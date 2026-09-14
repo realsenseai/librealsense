@@ -65,11 +65,12 @@ namespace librealsense
             raw_fourcc_to_rs2_stream_map->insert( { entry.first, RS2_STREAM_INFRARED } );
         }
 
-        raw_depth_sensor->set_stream_id_resolver( [this]( const std::vector< platform::stream_profile > & all,
+        const bool concurrent = ds::is_d585_rgb_concurrency_topology( dev_info->get_group().uvc_devices );
+        raw_depth_sensor->set_stream_id_resolver( [this, concurrent]( const std::vector< platform::stream_profile > & all,
                                                           const platform::stream_profile & p,
                                                           rs2_stream & type,
                                                           std::vector< int > & indexes )
-                                                  { resolve_color_stream( all, p, type, indexes ); } );
+                                                  { resolve_color_stream_by_pin_role( all, p, type, indexes, concurrent ); } );
         raw_depth_sensor->set_frame_stream_resolver( [this]( const frame_interface * f, int & index )
                                                      { return resolve_color_frame( f, index ); } );
 
@@ -425,6 +426,23 @@ namespace librealsense
                                               const platform::stream_profile & p, rs2_stream & type,
                                               std::vector< int > & indexes )
     {
+        resolve_color_stream_by_pin_role( all, p, type, indexes, false );
+    }
+
+    void d500_dual_color::resolve_concurrent_color_stream(
+        const std::vector< platform::stream_profile > & all,
+        const platform::stream_profile & p, rs2_stream & type, std::vector< int > & indexes )
+    {
+        // The hybrid depth sensor is assembled in manifest order: MI0 owns
+        // Dual Left, followed by the reserved Dual-Right UVC function.
+        resolve_color_stream_by_pin_role( all, p, type, indexes, true );
+    }
+
+    void d500_dual_color::resolve_color_stream_by_pin_role(
+        const std::vector< platform::stream_profile > & all,
+        const platform::stream_profile & p, rs2_stream & type, std::vector< int > & indexes,
+        bool depth_function_is_left )
+    {
         if( ! color_pin_formats.count( p.format ) )
             return;
 
@@ -454,7 +472,7 @@ namespace librealsense
         if( pin_count == 1 )
             indexes = { 1, 2 };
         else
-            indexes = { pin_count - rank };
+            indexes = { depth_function_is_left ? rank + 1 : pin_count - rank };
     }
 
     // Configuration metadata v4 names the source of every frame on a multiplexed pin; without it such a pin

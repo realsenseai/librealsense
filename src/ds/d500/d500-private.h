@@ -157,6 +157,12 @@ namespace librealsense
         {
             return pid == D535_2C_PID || pid == D585_2C_PID || pid == D585_2C_PROTO_PID;
         }
+        // The RGB-concurrency POC intentionally shares PID 0x0C08 with the
+        // legacy 3C topology. Its SuperSpeed descriptor is identified by the
+        // regular MI0/MI3 functions plus one dedicated Dual-Right UVC function
+        // at the reserved Dual-RGB logical MI (11 or later when CDC is built).
+        bool is_d585_rgb_concurrency_topology(
+            const std::vector< platform::uvc_device_info > & devices );
 
         static const std::map< std::uint16_t, std::string > rs500_sku_names = {
             { D555_PID,               "RealSense D555" },

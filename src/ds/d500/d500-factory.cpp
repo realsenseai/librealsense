@@ -278,6 +278,95 @@ namespace librealsense
     };
 
 
+    // D585 3C USB POC: dedicated Color 0 remains on MI3 while Dual Color
+    // 1/2 are carried by the depth sensor's MI0 and reserved Dual-RGB UVC
+    // functions. Mapping/OD are intentionally not mixed into this topology.
+    class rs5x5_rgb_concurrency_device
+        : public d500_active
+        , public d500_color
+        , public d500_motion
+        , public d500_dual_color
+        , public ds_advanced_mode_base
+        , public extended_firmware_logger_device
+    {
+    public:
+        rs5x5_rgb_concurrency_device( std::shared_ptr< const d500_info > const & dev_info )
+            : device( dev_info )
+            , backend_device( dev_info )
+            , d500_device( dev_info )
+            , d500_active( dev_info )
+            , d500_color( dev_info, RS2_FORMAT_NV12 )
+            , d500_motion( dev_info )
+            , d500_dual_color( dev_info )
+            , ds_advanced_mode_base()
+            , extended_firmware_logger_device(
+                  dev_info, d500_device::_hw_monitor, get_firmware_logs_command() )
+        {
+            ds_advanced_mode_base::initialize_advanced_mode( this );
+
+            if( d500_device::_fw_version >= firmware_version( "7.58.45911.14188" ) )
+            {
+                register_feature( std::make_shared< decimation_filter_feature >(
+                    dynamic_cast< d500_depth_sensor & >( get_depth_sensor() ) ) );
+                register_feature( std::make_shared< temporal_filter_feature >(
+                    dynamic_cast< d500_depth_sensor & >( get_depth_sensor() ) ) );
+                register_feature( std::make_shared< hdrd_filter_feature >(
+                    dynamic_cast< d500_depth_sensor & >( get_depth_sensor() ) ) );
+            }
+
+            if( d500_device::_fw_version >= firmware_version( "7.58.46064.14668" ) )
+            {
+                auto rectification = std::make_shared< dual_rgb_rectification_option >(
+                    d500_device::_hw_monitor, get_raw_depth_sensor() );
+                try
+                {
+                    rectification->set( rectification->get_range().def );
+                }
+                catch( const std::exception & e )
+                {
+                    LOG_WARNING( "Dual RGB rectification not available: " << e.what() );
+                    rectification.reset();
+                }
+                if( rectification )
+                    get_depth_sensor().register_option(
+                        RS2_OPTION_DUAL_RGB_RECTIFICATION, rectification );
+            }
+        }
+
+        std::shared_ptr< matcher > create_matcher( const frame_holder & frame ) const override
+        {
+            std::vector< std::shared_ptr< stream_interface > > streams = {
+                _depth_stream,
+                _color_stream,
+                _color_stream_1,
+                _color_stream_2,
+            };
+            add_motion_streams( _ds_motion_common, streams );
+            return create_default_matcher( streams );
+        }
+
+        std::vector< tagged_profile > get_profiles_tags() const override
+        {
+            return {
+                { RS2_STREAM_COLOR, 0, 1280, 720, RS2_FORMAT_RGB8, 30,
+                  profile_tag::PROFILE_TAG_SUPERSET | profile_tag::PROFILE_TAG_DEFAULT },
+                { RS2_STREAM_COLOR, 1, 1280, 720, RS2_FORMAT_RGB8, 30,
+                  profile_tag::PROFILE_TAG_SUPERSET | profile_tag::PROFILE_TAG_DEFAULT },
+                { RS2_STREAM_COLOR, 2, 1280, 720, RS2_FORMAT_RGB8, 30,
+                  profile_tag::PROFILE_TAG_SUPERSET | profile_tag::PROFILE_TAG_DEFAULT },
+                { RS2_STREAM_DEPTH, -1, 1280, 720, RS2_FORMAT_Z16, 30,
+                  profile_tag::PROFILE_TAG_SUPERSET | profile_tag::PROFILE_TAG_DEFAULT },
+                { RS2_STREAM_GYRO, -1, 0, 0, RS2_FORMAT_MOTION_XYZ32F,
+                  static_cast< int >( odr::IMU_FPS_200 ),
+                  profile_tag::PROFILE_TAG_SUPERSET | profile_tag::PROFILE_TAG_DEFAULT },
+                { RS2_STREAM_ACCEL, -1, 0, 0, RS2_FORMAT_MOTION_XYZ32F,
+                  static_cast< int >( odr::IMU_FPS_100 ),
+                  profile_tag::PROFILE_TAG_SUPERSET | profile_tag::PROFILE_TAG_DEFAULT },
+            };
+        }
+    };
+
+
     class rs585_legacy_device // Used for demo to customers. D585S without the safety.
         : public d500_active
         , public d500_color
@@ -524,7 +613,10 @@ namespace librealsense
             case ds::D535F_PID:
             case ds::D585_3C_PID:
             case ds::D585F_PID:
+                return std::make_shared< rs5x5_dedicated_color_device >( dev_info );
             case ds::D585_3C_PROTO_PID:
+                if( ds::is_d585_rgb_concurrency_topology( _group.uvc_devices ) )
+                    return std::make_shared< rs5x5_rgb_concurrency_device >( dev_info );
                 return std::make_shared< rs5x5_dedicated_color_device >( dev_info );
             default:
                 throw std::runtime_error( rsutils::string::from() << "unsupported D500 PID 0x" << hexdump( pid ) );

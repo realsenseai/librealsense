@@ -4,12 +4,43 @@
 #include "d500-private.h"
 #include <src/platform/uvc-device-info.h>
 
+#include <set>
+
 using namespace std;
 
 namespace librealsense
 {
     namespace ds
     {
+        bool is_d585_rgb_concurrency_topology(
+            const std::vector< platform::uvc_device_info > & devices )
+        {
+            if( devices.empty() || devices.front().pid != D585_3C_PROTO_PID )
+                return false;
+
+            std::set< uint16_t > video_control_interfaces;
+            bool has_superspeed_depth = false;
+            for( auto const & device : devices )
+            {
+                if( device.is_mipi )
+                    return false;
+                video_control_interfaces.insert( device.mi );
+                if( device.mi == 0 )
+                    has_superspeed_depth =
+                        device.usb_conn_spec >= platform::usb3_type
+                        || device.usb_conn_spec == platform::usb_undefined;
+            }
+
+            if( ! has_superspeed_depth || video_control_interfaces.size() != 3
+                || ! video_control_interfaces.count( 0 )
+                || ! video_control_interfaces.count( 3 ) )
+                return false;
+
+            // With no CDC interfaces the reserved Dual-RGB VC is MI11. Each
+            // optional CDC function adds two MIs, so later values are valid.
+            return *video_control_interfaces.rbegin() >= 11;
+        }
+
         bool d500_try_fetch_usb_device(std::vector<platform::usb_device_info>& devices,
             const platform::uvc_device_info& info, platform::usb_device_info& result)
         {
