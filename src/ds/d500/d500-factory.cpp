@@ -304,15 +304,7 @@ namespace librealsense
         {
             ds_advanced_mode_base::initialize_advanced_mode( this );
 
-            if( d500_device::_fw_version >= firmware_version( "7.58.45911.14188" ) )
-            {
-                register_feature( std::make_shared< decimation_filter_feature >(
-                    dynamic_cast< d500_depth_sensor & >( get_depth_sensor() ) ) );
-                register_feature( std::make_shared< temporal_filter_feature >(
-                    dynamic_cast< d500_depth_sensor & >( get_depth_sensor() ) ) );
-                register_feature( std::make_shared< hdrd_filter_feature >(
-                    dynamic_cast< d500_depth_sensor & >( get_depth_sensor() ) ) );
-            }
+            register_dpp_embedded_filters();
 
             if( d500_device::_fw_version >= firmware_version( "7.58.46064.14668" ) )
             {
