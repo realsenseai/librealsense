@@ -65,12 +65,11 @@ namespace librealsense
             raw_fourcc_to_rs2_stream_map->insert( { entry.first, RS2_STREAM_INFRARED } );
         }
 
-        const bool concurrent = ds::is_d585_rgb_concurrency_topology( dev_info->get_group().uvc_devices );
-        raw_depth_sensor->set_stream_id_resolver( [this, concurrent]( const std::vector< platform::stream_profile > & all,
+        raw_depth_sensor->set_stream_id_resolver( [this]( const std::vector< platform::stream_profile > & all,
                                                           const platform::stream_profile & p,
                                                           rs2_stream & type,
                                                           std::vector< int > & indexes )
-                                                  { resolve_color_stream_by_pin_role( all, p, type, indexes, concurrent ); } );
+                                                  { resolve_color_stream_by_pin_role( all, p, type, indexes, false ); } );
         raw_depth_sensor->set_frame_stream_resolver( [this]( const frame_interface * f, int & index )
                                                      { return resolve_color_frame( f, index ); } );
 

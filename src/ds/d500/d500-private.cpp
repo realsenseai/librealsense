@@ -15,14 +15,14 @@ namespace librealsense
         bool is_d585_rgb_concurrency_topology(
             const std::vector< platform::uvc_device_info > & devices )
         {
-            if( devices.empty() || devices.front().pid != D585_3C_PROTO_PID )
+            if( devices.empty() || devices.front().pid != D585_2C_PROTO_PID )
                 return false;
 
             std::set< uint16_t > video_control_interfaces;
             bool has_superspeed_depth = false;
             for( auto const & device : devices )
             {
-                if( device.is_mipi )
+                if( device.is_mipi || device.pid != D585_2C_PROTO_PID )
                     return false;
                 video_control_interfaces.insert( device.mi );
                 if( device.mi == 0 )
@@ -32,13 +32,18 @@ namespace librealsense
             }
 
             if( ! has_superspeed_depth || video_control_interfaces.size() != 3
-                || ! video_control_interfaces.count( 0 )
-                || ! video_control_interfaces.count( 3 ) )
+                || ! video_control_interfaces.count( 0 ) )
                 return false;
 
-            // With no CDC interfaces the reserved Dual-RGB VC is MI11. Each
-            // optional CDC function adds two MIs, so later values are valid.
-            return *video_control_interfaces.rbegin() >= 11;
+            // Base Depth VC0 contains Depth/IR/Dual Right/Left. Mapping and
+            // Dedicated RGB are separate VCs with FileSrc between them.
+            // Legacy 2C instead has PD and Mapping VCs separated by two MIs.
+            auto auxiliary = video_control_interfaces.begin();
+            ++auxiliary;
+            const auto mapping_mi = *auxiliary++;
+            const auto dedicated_mi = *auxiliary;
+            return mapping_mi >= 9 && mapping_mi <= 13
+                && ( mapping_mi - 9 ) % 2 == 0 && dedicated_mi == mapping_mi + 3;
         }
 
         bool d500_try_fetch_usb_device(std::vector<platform::usb_device_info>& devices,

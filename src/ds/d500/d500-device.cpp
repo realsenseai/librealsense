@@ -361,17 +361,7 @@ namespace librealsense
         std::vector<std::shared_ptr<platform::uvc_device>> depth_devices;
         auto depth_devs_info = filter_by_mi( all_device_infos, 0 );
 
-        if( is_d585_rgb_concurrency_topology( all_device_infos ) )
-        {
-            auto right_mi = std::max_element(
-                all_device_infos.begin(), all_device_infos.end(),
-                []( auto const & lhs, auto const & rhs ) { return lhs.mi < rhs.mi; } )->mi;
-            auto right_devs_info = filter_by_mi( all_device_infos, right_mi );
-            depth_devs_info.insert( depth_devs_info.end(),
-                                    right_devs_info.begin(), right_devs_info.end() );
-        }
-
-        for (auto&& info : depth_devs_info) // MI0 Depth, plus POC Dual-Right when present
+        for (auto&& info : depth_devs_info) // MI0 owns Depth/IR and both Dual-RGB pins
         {
             auto depth_uvc_device = get_backend()->create_uvc_device(info);
             if (depth_uvc_device)

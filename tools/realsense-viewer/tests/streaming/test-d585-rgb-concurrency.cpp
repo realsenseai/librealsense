@@ -15,7 +15,7 @@ VIEWER_TEST( "streaming", "d585_concurrent_rgb_independent_toggle" )
         for( auto & candidate : test.device_models )
         {
             if( ! candidate->dev.supports( RS2_CAMERA_INFO_PRODUCT_ID )
-                || std::string( candidate->dev.get_info( RS2_CAMERA_INFO_PRODUCT_ID ) ) != "0C08" )
+                || std::string( candidate->dev.get_info( RS2_CAMERA_INFO_PRODUCT_ID ) ) != "0C07" )
                 continue;
 
             for( auto & sub : candidate->subdevices )
@@ -64,22 +64,23 @@ VIEWER_TEST( "streaming", "d585_concurrent_rgb_independent_toggle" )
     };
 
     auto depth = find_profile( stereo, RS2_STREAM_DEPTH, 0, RS2_FORMAT_Z16, 15 );
+    auto infrared = find_profile( stereo, RS2_STREAM_INFRARED, 1, RS2_FORMAT_Y8, 15 );
     auto left = find_profile( stereo, RS2_STREAM_COLOR, 1, RS2_FORMAT_RGB8, 15 );
     auto right = find_profile( stereo, RS2_STREAM_COLOR, 2, RS2_FORMAT_RGB8, 15 );
     auto regular = find_profile( rgb, RS2_STREAM_COLOR, 0, RS2_FORMAT_RGB8, 30 );
-    if( ! depth || ! left || ! right || ! regular )
+    if( ! depth || ! infrared || ! left || ! right || ! regular )
     {
-        IM_ERRORF( "%s", "Required 640x480 Depth/Dual 15 FPS or RGB 30 FPS profile missing" );
+        IM_ERRORF( "%s", "Required 640x480 Depth/IR/Dual 15 FPS or RGB 30 FPS profile missing" );
         return;
     }
 
-    stereo->update_ui( { depth, left, right } );
+    stereo->update_ui( { depth, infrared, left, right } );
     rgb->update_ui( { regular } );
-    IM_CHECK( stereo->get_selected_profiles().size() == 3 );
+    IM_CHECK( stereo->get_selected_profiles().size() == 4 );
     IM_CHECK( rgb->get_selected_profiles().size() == 1 );
-    std::array< rs2::stream_profile, 3 > base{ depth, left, right };
+    std::array< rs2::stream_profile, 4 > base{ depth, infrared, left, right };
     auto frames_arrived = [&]( bool with_regular, bool after_baseline,
-                               std::array< unsigned long long, 3 > const & baseline )
+                               std::array< unsigned long long, 4 > const & baseline )
     {
         std::lock_guard< std::mutex > lock( test.viewer_model.streams_mutex );
         for( size_t i = 0; i < base.size(); ++i )
@@ -101,7 +102,7 @@ VIEWER_TEST( "streaming", "d585_concurrent_rgb_independent_toggle" )
     };
     auto snapshot = [&]()
     {
-        std::array< unsigned long long, 3 > numbers{};
+        std::array< unsigned long long, 4 > numbers{};
         std::lock_guard< std::mutex > lock( test.viewer_model.streams_mutex );
         for( size_t i = 0; i < base.size(); ++i )
         {

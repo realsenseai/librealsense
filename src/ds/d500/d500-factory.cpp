@@ -278,14 +278,14 @@ namespace librealsense
     };
 
 
-    // D585 3C USB POC: dedicated Color 0 remains on MI3 while Dual Color
-    // 1/2 are carried by the depth sensor's MI0 and reserved Dual-RGB UVC
-    // functions. Mapping/OD are intentionally not mixed into this topology.
+    // Extended 2C USB POC: MI0 retains Depth/IR and Dual Color 1/2.
+    // Dedicated Color 0 follows FileSrc; EP12 Mapping retains its base role.
     class rs5x5_rgb_concurrency_device
         : public d500_active
         , public d500_color
         , public d500_motion
         , public d500_dual_color
+        , public d500_depth_mapping
         , public ds_advanced_mode_base
         , public extended_firmware_logger_device
     {
@@ -298,6 +298,7 @@ namespace librealsense
             , d500_color( dev_info, RS2_FORMAT_NV12 )
             , d500_motion( dev_info )
             , d500_dual_color( dev_info )
+            , d500_depth_mapping( dev_info )
             , ds_advanced_mode_base()
             , extended_firmware_logger_device(
                   dev_info, d500_device::_hw_monitor, get_firmware_logs_command() )
@@ -329,25 +330,31 @@ namespace librealsense
         {
             std::vector< std::shared_ptr< stream_interface > > streams = {
                 _depth_stream,
+                _left_ir_stream,
+                _right_ir_stream,
                 _color_stream,
                 _color_stream_1,
                 _color_stream_2,
             };
+            d500_depth_mapping::add_streams_if_active( streams );
             add_motion_streams( _ds_motion_common, streams );
             return create_default_matcher( streams );
         }
 
         std::vector< tagged_profile > get_profiles_tags() const override
         {
-            return {
+            std::vector< tagged_profile > tags = {
                 { RS2_STREAM_COLOR, 0, 1280, 720, RS2_FORMAT_RGB8, 30,
                   profile_tag::PROFILE_TAG_SUPERSET | profile_tag::PROFILE_TAG_DEFAULT },
-                { RS2_STREAM_COLOR, 1, 1280, 720, RS2_FORMAT_RGB8, 30,
+                // Retain the USB 2C base's default cadence; Dedicated is independent.
+                { RS2_STREAM_COLOR, 1, 1280, 720, RS2_FORMAT_RGB8, 25,
                   profile_tag::PROFILE_TAG_SUPERSET | profile_tag::PROFILE_TAG_DEFAULT },
-                { RS2_STREAM_COLOR, 2, 1280, 720, RS2_FORMAT_RGB8, 30,
+                { RS2_STREAM_COLOR, 2, 1280, 720, RS2_FORMAT_RGB8, 25,
                   profile_tag::PROFILE_TAG_SUPERSET | profile_tag::PROFILE_TAG_DEFAULT },
-                { RS2_STREAM_DEPTH, -1, 1280, 720, RS2_FORMAT_Z16, 30,
+                { RS2_STREAM_DEPTH, -1, 1280, 720, RS2_FORMAT_Z16, 25,
                   profile_tag::PROFILE_TAG_SUPERSET | profile_tag::PROFILE_TAG_DEFAULT },
+                { RS2_STREAM_INFRARED, -1, 1280, 720, RS2_FORMAT_Y8, 25,
+                  profile_tag::PROFILE_TAG_SUPERSET },
                 { RS2_STREAM_GYRO, -1, 0, 0, RS2_FORMAT_MOTION_XYZ32F,
                   static_cast< int >( odr::IMU_FPS_200 ),
                   profile_tag::PROFILE_TAG_SUPERSET | profile_tag::PROFILE_TAG_DEFAULT },
@@ -355,6 +362,8 @@ namespace librealsense
                   static_cast< int >( odr::IMU_FPS_100 ),
                   profile_tag::PROFILE_TAG_SUPERSET | profile_tag::PROFILE_TAG_DEFAULT },
             };
+            d500_depth_mapping::add_profile_tag_if_active( tags );
+            return tags;
         }
     };
 
@@ -590,6 +599,10 @@ namespace librealsense
 
         try
         {
+            if( pid == ds::D585_2C_PROTO_PID
+                && ds::is_d585_rgb_concurrency_topology( _group.uvc_devices ) )
+                return std::make_shared< rs5x5_rgb_concurrency_device >( dev_info );
+
             if( ds::is_dual_rgb_pid( pid ) )
                 return std::make_shared< rs5x5_device >( dev_info );
 
@@ -607,8 +620,6 @@ namespace librealsense
             case ds::D585F_PID:
                 return std::make_shared< rs5x5_dedicated_color_device >( dev_info );
             case ds::D585_3C_PROTO_PID:
-                if( ds::is_d585_rgb_concurrency_topology( _group.uvc_devices ) )
-                    return std::make_shared< rs5x5_rgb_concurrency_device >( dev_info );
                 return std::make_shared< rs5x5_dedicated_color_device >( dev_info );
             default:
                 throw std::runtime_error( rsutils::string::from() << "unsupported D500 PID 0x" << hexdump( pid ) );

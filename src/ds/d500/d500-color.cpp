@@ -116,6 +116,13 @@ namespace librealsense
             if( mi0_infos.size() >= 2 )
                 color_devs_info = { mi0_infos[1] };
         }
+        else if( ds::is_d585_rgb_concurrency_topology( group.uvc_devices ) )
+        {
+            auto dedicated_mi = std::max_element(
+                group.uvc_devices.begin(), group.uvc_devices.end(),
+                []( auto const & lhs, auto const & rhs ) { return lhs.mi < rhs.mi; } )->mi;
+            color_devs_info = filter_by_mi( group.uvc_devices, dedicated_mi );
+        }
         else
             color_devs_info = filter_by_mi( group.uvc_devices, 3 );
 
