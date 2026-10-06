@@ -1,0 +1,130 @@
+// License: Apache 2.0. See LICENSE file in root directory.
+// Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
+
+#include "viewer-test-helpers.h"
+
+#include <array>
+
+
+VIEWER_TEST( "streaming", "d585_concurrent_rgb_independent_toggle" )
+{
+    rs2::device_model * device = nullptr;
+    std::shared_ptr< rs2::subdevice_model > stereo, rgb;
+    auto find_concurrent_device = [&]
+    {
+        for( auto & candidate : test.device_models )
+        {
+            if( ! candidate->dev.supports( RS2_CAMERA_INFO_PRODUCT_ID )
+                || std::string( candidate->dev.get_info( RS2_CAMERA_INFO_PRODUCT_ID ) ) != "0C08" )
+                continue;
+
+            for( auto & sub : candidate->subdevices )
+            {
+                bool depth = false, color0 = false, color1 = false, color2 = false;
+                for( auto & p : sub->profiles )
+                {
+                    depth |= p.stream_type() == RS2_STREAM_DEPTH;
+                    color0 |= p.stream_type() == RS2_STREAM_COLOR && p.stream_index() == 0;
+                    color1 |= p.stream_type() == RS2_STREAM_COLOR && p.stream_index() == 1;
+                    color2 |= p.stream_type() == RS2_STREAM_COLOR && p.stream_index() == 2;
+                }
+                if( depth && color1 && color2 ) stereo = sub;
+                if( color0 && !depth ) rgb = sub;
+            }
+            if( stereo && rgb )
+            {
+                device = candidate.get();
+                return true;
+            }
+            stereo.reset();
+            rgb.reset();
+        }
+        return false;
+    };
+    test.wait_until( 80, 0.2f, find_concurrent_device );
+
+    if( ! device )
+    {
+        IM_ERRORF( "%s", "D585 concurrent RGB USB topology not connected" );
+        return;
+    }
+
+    auto find_profile = []( std::shared_ptr< rs2::subdevice_model > const & sub,
+                            rs2_stream stream, int index, rs2_format format, int fps )
+    {
+        for( auto & p : sub->profiles )
+        {
+            auto video = p.as< rs2::video_stream_profile >();
+            if( video && p.stream_type() == stream && p.stream_index() == index
+                && p.format() == format && p.fps() == fps
+                && video.width() == 640 && video.height() == 480 )
+                return p;
+        }
+        return rs2::stream_profile();
+    };
+
+    auto depth = find_profile( stereo, RS2_STREAM_DEPTH, 0, RS2_FORMAT_Z16, 15 );
+    auto left = find_profile( stereo, RS2_STREAM_COLOR, 1, RS2_FORMAT_RGB8, 15 );
+    auto right = find_profile( stereo, RS2_STREAM_COLOR, 2, RS2_FORMAT_RGB8, 15 );
+    auto regular = find_profile( rgb, RS2_STREAM_COLOR, 0, RS2_FORMAT_RGB8, 30 );
+    if( ! depth || ! left || ! right || ! regular )
+    {
+        IM_ERRORF( "%s", "Required 640x480 Depth/Dual 15 FPS or RGB 30 FPS profile missing" );
+        return;
+    }
+
+    stereo->update_ui( { depth, left, right } );
+    rgb->update_ui( { regular } );
+    IM_CHECK( stereo->get_selected_profiles().size() == 3 );
+    IM_CHECK( rgb->get_selected_profiles().size() == 1 );
+    std::array< rs2::stream_profile, 3 > base{ depth, left, right };
+    auto frames_arrived = [&]( bool with_regular, bool after_baseline,
+                               std::array< unsigned long long, 3 > const & baseline )
+    {
+        std::lock_guard< std::mutex > lock( test.viewer_model.streams_mutex );
+        for( size_t i = 0; i < base.size(); ++i )
+        {
+            auto it = test.viewer_model.streams.find( base[i].unique_id() );
+            if( it == test.viewer_model.streams.end() || it->second.frame_number == 0
+                || ! it->second.is_stream_alive()
+                || ( after_baseline && it->second.frame_number <= baseline[i] ) )
+                return false;
+        }
+        if( with_regular )
+        {
+            auto it = test.viewer_model.streams.find( regular.unique_id() );
+            if( it == test.viewer_model.streams.end() || it->second.frame_number == 0
+                || ! it->second.is_stream_alive() )
+                return false;
+        }
+        return true;
+    };
+    auto snapshot = [&]()
+    {
+        std::array< unsigned long long, 3 > numbers{};
+        std::lock_guard< std::mutex > lock( test.viewer_model.streams_mutex );
+        for( size_t i = 0; i < base.size(); ++i )
+        {
+            auto it = test.viewer_model.streams.find( base[i].unique_id() );
+            if( it != test.viewer_model.streams.end() ) numbers[i] = it->second.frame_number;
+        }
+        return numbers;
+    };
+    test.click_stream_toggle_on( *device, stereo );
+    bool passed = test.wait_until( 30, 0.5f, [&] { return frames_arrived( false, false, {} ); } );
+    for( int cycle = 0; cycle < 2 && passed; ++cycle )
+    {
+        auto before = snapshot();
+        test.click_stream_toggle_on( *device, rgb );
+        passed = test.wait_until( 30, 0.5f, [&] { return frames_arrived( true, true, before ); } );
+        test.click_stream_toggle_off( *device, rgb );
+        before = snapshot();
+        passed &= test.wait_until( 30, 0.5f, [&]
+        {
+            return ! rgb->streaming && frames_arrived( false, true, before );
+        } );
+    }
+    if( rgb->streaming ) test.click_stream_toggle_off( *device, rgb );
+    if( stereo->streaming ) test.click_stream_toggle_off( *device, stereo );
+    IM_CHECK( passed );
+}

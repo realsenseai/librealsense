@@ -141,7 +141,8 @@ void refresh_devices(std::mutex& m,
     std::vector<std::pair<std::string, std::string>>& device_names,
     device_models_list& device_models,
     viewer_model& viewer_model,
-    std::string& error_message)
+    std::string& error_message,
+    std::string const & preferred_serial)
 {
     
     event_information info({}, {});
@@ -200,7 +201,10 @@ void refresh_devices(std::mutex& m,
                 device_names.push_back(dev_descriptor);
 
                 bool added = false;
-                if (device_models.size() == 0 &&
+                bool const preferred = preferred_serial.empty()
+                    || (dev.supports(RS2_CAMERA_INFO_SERIAL_NUMBER)
+                        && preferred_serial == dev.get_info(RS2_CAMERA_INFO_SERIAL_NUMBER));
+                if (device_models.size() == 0 && preferred &&
                     dev.supports(RS2_CAMERA_INFO_NAME) && std::string(dev.get_info(RS2_CAMERA_INFO_NAME)) != "Platform Camera" && std::string(dev.get_info(RS2_CAMERA_INFO_NAME)).find("IP Device") == std::string::npos)
                 {
                     try
@@ -298,6 +302,9 @@ int run_viewer( int argc, const char ** argv,
                 std::function< void() >                                                  on_teardown )
 {
     rs2::cli cmd( "realsense-viewer" );
+    rs2::cli::value< std::string > serial_arg( "serial", "serial", "",
+        "Automatically open the device with this serial number" );
+    cmd.arg( serial_arg );
     auto settings = cmd.process( argc, argv );
 
     std::shared_ptr<device_models_list> device_models = std::make_shared<device_models_list>();
@@ -384,7 +391,7 @@ int run_viewer( int argc, const char ** argv,
     window.on_load = [&]()
     {
         refresh_devices(m, ctx, devices_connection_changes, connected_devs,
-            device_names, *device_models, viewer_model, error_message);
+            device_names, *device_models, viewer_model, error_message, serial_arg.getValue());
         return true;
     };
 
@@ -399,7 +406,7 @@ int run_viewer( int argc, const char ** argv,
     while (window)
     {
         refresh_devices(m, ctx, devices_connection_changes, connected_devs,
-            device_names, *device_models, viewer_model, error_message);
+            device_names, *device_models, viewer_model, error_message, serial_arg.getValue());
 
         // Before anything below lays out from panel_width or reads the mouse
         viewer_model.handle_panel_resize(window);
