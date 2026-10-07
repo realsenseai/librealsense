@@ -6,7 +6,7 @@
 #include <array>
 
 
-VIEWER_TEST( "streaming", "d585_concurrent_rgb_independent_toggle" )
+static void run_d585_concurrent_rgb( viewer_test & test, int sessions, int cycles, int hold_seconds )
 {
     rs2::device_model * device = nullptr;
     std::shared_ptr< rs2::subdevice_model > stereo, rgb;
@@ -124,25 +124,76 @@ VIEWER_TEST( "streaming", "d585_concurrent_rgb_independent_toggle" )
         }
     };
     // EP13 PD/OD is deliberately outside this five-image validation.
-    test.imgui->LogInfo( "Starting Depth/IR/Dual base before Dedicated RGB (POC EP12)" );
-    test.click_stream_toggle_on( *device, stereo );
-    bool passed = test.wait_until( 30, 0.5f, [&] { return frames_arrived( false, false, {} ); } );
-    log_frames( "base" );
-    for( int cycle = 0; cycle < 2 && passed; ++cycle )
+    bool passed = true;
+    for( int session = 0; session < sessions && passed; ++session )
     {
-        auto before = snapshot();
-        test.click_stream_toggle_on( *device, rgb );
-        passed = test.wait_until( 30, 0.5f, [&] { return frames_arrived( true, true, before ); } );
-        log_frames( "Dedicated on" );
-        test.click_stream_toggle_off( *device, rgb );
-        before = snapshot();
-        passed &= test.wait_until( 30, 0.5f, [&]
+        test.imgui->LogInfo( "Session %d/%d: starting Depth/IR/Dual base (POC EP12)",
+                             session + 1, sessions );
+        test.click_stream_toggle_on( *device, stereo );
+        passed = test.wait_until( 30, 0.5f, [&] { return frames_arrived( false, false, {} ); } );
+        log_frames( "base" );
+        for( int cycle = 0; cycle < cycles && passed; ++cycle )
         {
-            return ! rgb->streaming && frames_arrived( false, true, before );
+            test.imgui->LogInfo( "Dedicated cycle %d/%d", cycle + 1, cycles );
+            auto before = snapshot();
+            test.click_stream_toggle_on( *device, rgb );
+            passed = test.wait_until( 30, 0.5f, [&] { return frames_arrived( true, true, before ); } );
+            log_frames( "Dedicated on" );
+            for( int second = 0; second < hold_seconds && passed; ++second )
+            {
+                before = snapshot();
+                unsigned long long regular_before = 0;
+                {
+                    std::lock_guard< std::mutex > lock( test.viewer_model.streams_mutex );
+                    auto it = test.viewer_model.streams.find( regular.unique_id() );
+                    if( it != test.viewer_model.streams.end() )
+                        regular_before = it->second.frame_number;
+                }
+                // Real wall time: --auto's simulated clock cannot establish a hold.
+                test.sleep( 1.f );
+                passed = frames_arrived( true, true, before );
+                {
+                    std::lock_guard< std::mutex > lock( test.viewer_model.streams_mutex );
+                    auto it = test.viewer_model.streams.find( regular.unique_id() );
+                    passed &= it != test.viewer_model.streams.end()
+                        && it->second.frame_number > regular_before;
+                }
+            }
+            if( hold_seconds ) log_frames( "Dedicated hold" );
+            test.click_stream_toggle_off( *device, rgb );
+            before = snapshot();
+            passed &= test.wait_until( 30, 0.5f, [&]
+            {
+                return ! rgb->streaming && frames_arrived( false, true, before );
+            } );
+            log_frames( "Dedicated off" );
+        }
+        if( rgb->streaming ) test.click_stream_toggle_off( *device, rgb );
+        if( stereo->streaming ) test.click_stream_toggle_off( *device, stereo );
+        // Let asynchronous CLOSE finish; the next session must open a fresh base.
+        test.sleep( 1.f );
+        passed &= test.wait_until( 20, 0.1f, [&]
+        {
+            std::lock_guard< std::mutex > lock( test.viewer_model.streams_mutex );
+            for( auto const & profile : { depth, infrared, left, right, regular } )
+                if( test.viewer_model.streams.find( profile.unique_id() )
+                    != test.viewer_model.streams.end() )
+                    return false;
+            return ! stereo->streaming && ! rgb->streaming;
         } );
-        log_frames( "Dedicated off" );
+        test.imgui->LogInfo( "Session %d/%d stopped", session + 1, sessions );
     }
-    if( rgb->streaming ) test.click_stream_toggle_off( *device, rgb );
-    if( stereo->streaming ) test.click_stream_toggle_off( *device, stereo );
     IM_CHECK( passed );
+}
+
+VIEWER_TEST( "streaming", "d585_concurrent_rgb_independent_toggle" )
+{
+    run_d585_concurrent_rgb( test, 1, 2, 0 );
+}
+
+VIEWER_TEST( "streaming", "d585_concurrent_rgb_reopen_regression" )
+{
+    // Three full base opens/closes, twelve independent RGB cycles, 36 seconds
+    // of five-stream holds with every stream required to advance each second.
+    run_d585_concurrent_rgb( test, 3, 4, 3 );
 }
