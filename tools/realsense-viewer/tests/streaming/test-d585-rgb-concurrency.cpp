@@ -111,19 +111,35 @@ VIEWER_TEST( "streaming", "d585_concurrent_rgb_independent_toggle" )
         }
         return numbers;
     };
+    auto log_frames = [&]( char const * stage )
+    {
+        std::lock_guard< std::mutex > lock( test.viewer_model.streams_mutex );
+        for( auto const & profile : { depth, infrared, left, right, regular } )
+        {
+            auto it = test.viewer_model.streams.find( profile.unique_id() );
+            test.imgui->LogInfo( "%s: %s %d frame=%llu alive=%d", stage,
+                rs2_stream_to_string( profile.stream_type() ), profile.stream_index(),
+                it == test.viewer_model.streams.end() ? 0ULL : it->second.frame_number,
+                it != test.viewer_model.streams.end() && it->second.is_stream_alive() );
+        }
+    };
+    test.imgui->LogInfo( "Starting Depth/IR/Dual base before Dedicated RGB" );
     test.click_stream_toggle_on( *device, stereo );
     bool passed = test.wait_until( 30, 0.5f, [&] { return frames_arrived( false, false, {} ); } );
+    log_frames( "base" );
     for( int cycle = 0; cycle < 2 && passed; ++cycle )
     {
         auto before = snapshot();
         test.click_stream_toggle_on( *device, rgb );
         passed = test.wait_until( 30, 0.5f, [&] { return frames_arrived( true, true, before ); } );
+        log_frames( "Dedicated on" );
         test.click_stream_toggle_off( *device, rgb );
         before = snapshot();
         passed &= test.wait_until( 30, 0.5f, [&]
         {
             return ! rgb->streaming && frames_arrived( false, true, before );
         } );
+        log_frames( "Dedicated off" );
     }
     if( rgb->streaming ) test.click_stream_toggle_off( *device, rgb );
     if( stereo->streaming ) test.click_stream_toggle_off( *device, stereo );
