@@ -279,13 +279,13 @@ namespace librealsense
 
 
     // Extended 2C USB POC: MI0 retains Depth/IR and Dual Color 1/2.
-    // Dedicated Color 0 follows FileSrc; EP12 Mapping retains its base role.
+    // Dedicated Color 0 uses EP12; PD keeps EP13 and Mapping is disabled.
     class rs5x5_rgb_concurrency_device
         : public d500_active
         , public d500_color
         , public d500_motion
         , public d500_dual_color
-        , public d500_depth_mapping
+        , public d500_object_detection
         , public ds_advanced_mode_base
         , public extended_firmware_logger_device
     {
@@ -298,7 +298,7 @@ namespace librealsense
             , d500_color( dev_info, RS2_FORMAT_NV12 )
             , d500_motion( dev_info )
             , d500_dual_color( dev_info )
-            , d500_depth_mapping( dev_info )
+            , d500_object_detection( dev_info )
             , ds_advanced_mode_base()
             , extended_firmware_logger_device(
                   dev_info, d500_device::_hw_monitor, get_firmware_logs_command() )
@@ -335,8 +335,8 @@ namespace librealsense
                 _color_stream,
                 _color_stream_1,
                 _color_stream_2,
+                _object_detection_stream,
             };
-            d500_depth_mapping::add_streams_if_active( streams );
             add_motion_streams( _ds_motion_common, streams );
             return create_default_matcher( streams );
         }
@@ -362,7 +362,8 @@ namespace librealsense
                   static_cast< int >( odr::IMU_FPS_100 ),
                   profile_tag::PROFILE_TAG_SUPERSET | profile_tag::PROFILE_TAG_DEFAULT },
             };
-            d500_depth_mapping::add_profile_tag_if_active( tags );
+            tags.push_back( { RS2_STREAM_OBJECT_DETECTION, -1, -1, -1,
+                              RS2_FORMAT_Y8, -1, profile_tag::PROFILE_TAG_SUPERSET } );
             return tags;
         }
     };

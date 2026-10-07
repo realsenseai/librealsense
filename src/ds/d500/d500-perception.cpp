@@ -19,6 +19,7 @@ using rs_fourcc = rsutils::type::fourcc;
 
 #include <map>
 #include <vector>
+#include <algorithm>
 
 namespace librealsense
 {
@@ -89,7 +90,14 @@ namespace librealsense
         {
             // OD VideoControl is MI 9 on all currently supported layouts (D555/D555e,
             // D585 0x0C08 and legacy 0x0B6A) - confirmed with the HKR firmware team.
-            constexpr uint32_t od_control_mi = 9;
+            uint32_t od_control_mi = 9;
+            if( ds::is_d585_rgb_concurrency_topology( dev_info->get_group().uvc_devices ) )
+            {
+                auto const & infos = dev_info->get_group().uvc_devices;
+                od_control_mi = std::max_element(
+                    infos.begin(), infos.end(),
+                    []( auto const & lhs, auto const & rhs ) { return lhs.mi < rhs.mi; } )->mi - 5;
+            }
             auto od_devs_info = filter_by_mi( dev_info->get_group().uvc_devices, od_control_mi );
 
             // Skip if the device does not expose the stream; the rest of the device enumerates normally.

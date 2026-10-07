@@ -45,9 +45,9 @@ int main() {
         }
     };
     check({}, false);
-    for (uint16_t mapping : {9, 11, 13}) {
-        uint16_t dedicated = mapping + 3;
-        auto d = make({0, 0, 0, 0, mapping, dedicated});
+    for (uint16_t pd : {7, 9, 11, 13}) {
+        uint16_t dedicated = pd + 5;
+        auto d = make({0, 0, 0, 0, pd, dedicated});
         check(d, true);
         std::reverse(d.begin(), d.end());
         check(d, true);
@@ -57,16 +57,17 @@ int main() {
         check(d, false);
         for (auto & device : d) { device.usb_conn_spec = platform::usb3_type; device.is_mipi = true; }
         check(d, false);
-        check(make({0, uint16_t(mapping - 2), mapping}), false); // stock 2C PD + Mapping
-        check(make({0, mapping, dedicated}, 0x0C08), false); // stock 3C PID
-        check(make({0, mapping}), false);
-        check(make({mapping, dedicated}), false);
-        check(make({0, mapping, dedicated, uint16_t(dedicated + 2)}), false);
+        check(make({0, pd, uint16_t(pd + 2)}), false); // stock 2C PD + Mapping
+        check(make({0, pd, uint16_t(pd + 3)}), false); // retired EP13 RGB POC
+        check(make({0, pd, dedicated}, 0x0C08), false); // stock 3C PID
+        check(make({0, pd}), false);
+        check(make({pd, dedicated}), false);
+        check(make({0, pd, dedicated, uint16_t(dedicated + 2)}), false);
     }
     check(make({0, 3, 15}, 0x0C08), false); // retired four-stream POC
     check(make({0, 8, 11}), false);
     check(make({0, 15, 18}), false);
-    auto mixed = make({0, 13, 16}); mixed.back().pid = 0x0C08;
+    auto mixed = make({0, 11, 16}); mixed.back().pid = 0x0C08;
     check(mixed, false);
     std::cout << "PASS " << count << " topology cases\n";
 }

@@ -257,7 +257,10 @@ namespace librealsense
 
         const auto pid = dev_info->get_group().uvc_devices.front().pid;
         const bool concurrent = is_d585_rgb_concurrency_topology( dev_info->get_group().uvc_devices );
-        _is_safety_layout = ( pid == D585S_PID || pid == D585_LEGACY_PID || concurrent );
+        // POC Dedicated RGB owns EP12; do not bind the remaining PD VC as Mapping.
+        if( concurrent )
+            return;
+        _is_safety_layout = ( pid == D585S_PID || pid == D585_LEGACY_PID );
         _is_d585s = ( pid == D585S_PID );
 
         // Over GMSL these Perception streams are multiplexed on the depth sensor's IR node, one device each; over USB
@@ -289,14 +292,6 @@ namespace librealsense
         else
         {
             uint32_t mapping_stream_mi = _is_safety_layout ? 13 : 11;
-            if( concurrent )
-            {
-                auto const & infos = dev_info->get_group().uvc_devices;
-                const auto dedicated = std::max_element(
-                    infos.begin(), infos.end(),
-                    []( auto const & lhs, auto const & rhs ) { return lhs.mi < rhs.mi; } );
-                mapping_stream_mi = dedicated->mi - 3;
-            }
             auto mapping_devs_info = filter_by_mi( dev_info->get_group().uvc_devices, mapping_stream_mi);
 
             // A missing interface most commonly means older FW that predates depth mapping.

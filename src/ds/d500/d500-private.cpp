@@ -35,15 +35,15 @@ namespace librealsense
                 || ! video_control_interfaces.count( 0 ) )
                 return false;
 
-            // Base Depth VC0 contains Depth/IR/Dual Right/Left. Mapping and
-            // Dedicated RGB are separate VCs with FileSrc between them.
+            // Base VC0 contains Depth/IR/Dual Right/Left. PD stays on EP13;
+            // Mapping's two MIs are placeholders, then FileSrc and Dedicated EP12.
             // Legacy 2C instead has PD and Mapping VCs separated by two MIs.
             auto auxiliary = video_control_interfaces.begin();
             ++auxiliary;
-            const auto mapping_mi = *auxiliary++;
+            const auto pd_mi = *auxiliary++;
             const auto dedicated_mi = *auxiliary;
-            return mapping_mi >= 9 && mapping_mi <= 13
-                && ( mapping_mi - 9 ) % 2 == 0 && dedicated_mi == mapping_mi + 3;
+            return pd_mi >= 7 && pd_mi <= 13
+                && ( pd_mi - 7 ) % 2 == 0 && dedicated_mi == pd_mi + 5;
         }
 
         bool d500_try_fetch_usb_device(std::vector<platform::usb_device_info>& devices,

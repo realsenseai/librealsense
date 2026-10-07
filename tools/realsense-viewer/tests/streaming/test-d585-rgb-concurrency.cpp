@@ -123,7 +123,8 @@ VIEWER_TEST( "streaming", "d585_concurrent_rgb_independent_toggle" )
                 it != test.viewer_model.streams.end() && it->second.is_stream_alive() );
         }
     };
-    test.imgui->LogInfo( "Starting Depth/IR/Dual base before Dedicated RGB" );
+    // EP13 PD/OD is deliberately outside this five-image validation.
+    test.imgui->LogInfo( "Starting Depth/IR/Dual base before Dedicated RGB (POC EP12)" );
     test.click_stream_toggle_on( *device, stereo );
     bool passed = test.wait_until( 30, 0.5f, [&] { return frames_arrived( false, false, {} ); } );
     log_frames( "base" );
