@@ -67,6 +67,8 @@ namespace librealsense
             static constexpr uint32_t RS_CAMERA_CID_GYRO_SENSITIVITY        = ( RS_CAMERA_CID_BASE + 0x26 );
             static constexpr uint32_t RS_CAMERA_CID_ACCEL_SENSITIVITY       = ( RS_CAMERA_CID_BASE + 0x27 );
             static constexpr uint32_t RS_CAMERA_CID_OD_DISTANCE             = ( RS_CAMERA_CID_BASE + 0x28 );
+            // PROVISIONAL: the d4xx driver has no depth mapping params control yet (RSDEV-16589); confirm the offset when it lands
+            static constexpr uint32_t RS_CAMERA_CID_DEPTH_MAPPING_PARAMS    = ( RS_CAMERA_CID_BASE + 60 );
             // D500 DPP composite XU CIDs, matching the MIPI driver's D500_CAMERA_CID_*
             // allocations (see realsense_mipi_platform_driver#658).
             static constexpr uint32_t RS_CAMERA_CID_MINZ                    = ( RS_CAMERA_CID_BASE + 44 );
@@ -121,6 +123,7 @@ namespace librealsense
             // D500 Mapping XU (ds::mapping_xu); over MIPI its controls are on the Depth node
             static constexpr uint8_t RS_MAPPING_XU_UNIT       = 0x18;
             static constexpr uint8_t RS_PCL_OCCLUSION_REMOVAL = 0x07;
+            static constexpr uint8_t RS_DEPTH_MAPPING_PARAMS  = 0x0A;
 
             bool is_auto_exposure_control( uint8_t control )
             {
@@ -425,6 +428,7 @@ namespace librealsense
                 switch( control )
                 {
                 case RS_PCL_OCCLUSION_REMOVAL: return RS_CAMERA_CID_PCL_OCCLUSION_REMOVAL;
+                case RS_DEPTH_MAPPING_PARAMS: return RS_CAMERA_CID_DEPTH_MAPPING_PARAMS;
                 default: throw not_implemented_exception( rsutils::string::from() << "no v4l2 mipi cid for D500 mapping XU control " << std::dec << int( control ) );
                 }
             }

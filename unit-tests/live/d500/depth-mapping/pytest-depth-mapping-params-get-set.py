@@ -10,7 +10,6 @@ log = logging.getLogger(__name__)
 pytestmark = [
     pytest.mark.device_each("D585"),
     pytest.mark.device_exclude("D585S"),  # D585S does not serve the depth mapping params
-    pytest.mark.device_type_exclude("GMSL"),  # Occupancy is a muxed slot over GMSL, with no controls of its own: the params XU is not reachable yet
     pytest.mark.requires(fw="7.59.46744"),  # first FW that serves the params (with a synchronous set); older FW rejects the control
 ]
 
