@@ -364,6 +364,16 @@ namespace librealsense
             std::unique_ptr<frame_timestamp_reader>(new global_timestamp_reader(std::move(ds_timestamp_reader_metadata), _tf_keeper, enable_global_time_option)),
             this);
 
+        // RSUSB reports both Occupancy and Labeled Point Cloud as GREY on the safety layout.
+        // Keep the original format for UVC negotiation.
+        raw_mapping_ep->set_stream_id_resolver( [](
+            const std::vector< platform::stream_profile > &, const platform::stream_profile & p, rs2_stream & type, std::vector< int > & )
+        {
+            if( p.format == rs_fourcc( 'G', 'R', 'E', 'Y' ) && p.width == 2880
+                && ( p.height == 1040 || p.height == 260 || p.height == 32 ) )
+                type = RS2_STREAM_LABELED_POINT_CLOUD;
+        } );
+
         auto mapping_ep = std::make_shared<d500_depth_mapping_camera>(this,
             raw_mapping_ep,
             mapping_fourcc_to_rs2_format,
