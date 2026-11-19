@@ -24,6 +24,17 @@ All Python tests run under pytest. `run-unit-tests.py` is kept only for C++ test
 | `py/rspy/pytest/plugins.py` | Required pytest plugin registry |
 | `py/rspy/devices.py` | Device discovery, hub port control (`enable_only()`) |
 
+## Test Design Rules
+
+1. **Extend before adding**: search `unit-tests/` for a test file already covering the same feature (same option, stream, sensor, API) and add a test case (new test function or parametrization) there. A new file is right only when the feature deserves its own (own setup/fixtures, own device gating, or a large standalone feature); never duplicate the setup and scope of an existing file.
+2. **pytest over C++**: write pytest (`pytest-*.py`). Add a C++ test (`test-*.cpp`) only when it is a must: the behavior is reachable only from internal C++ code not exposed to Python, or it is a C/C++ API-specific contract.
+3. **Non-live over live**: if the behavior can be tested without a camera (pure logic, parsing, processing blocks on synthetic frames, rsutils, recorded/playback data, infra mocks), make it non-live (no device marker) so it runs on GitHub Actions for every PR and saves lab time.
+4. **Tiered timing**: the whole run, all tests together, must stay ~30 min for gating (every PR), ~1.5 h for nightly and ~5 h for weekly. Cover each feature in tiers:
+   - **Gating** (no context marker): every feature gets a SHORT test of its main path — seconds to tens of seconds, one representative device/profile, few iterations, no long fixed sleeps (wait on a condition), no repeated hw-reset or FW update, `device_each` only on the devices the change affects, and the default 200s timeout. Nothing important should exist only in nightly/weekly.
+   - **Nightly** (`pytest.mark.context("nightly")`): only when more stability or more configurations need checking — more iterations, profiles/resolutions, devices, longer streaming.
+   - **Weekly** (scale up via `test_context_var` when `weekly` is in the context): only when even more is needed — long-duration stress, exhaustive sweeps.
+   - Prefer one test whose iterations/configurations scale by context over separate gating/nightly/weekly copies.
+
 ## Adding a New Test
 
 1. **Location and name**: put the file in the matching topic directory (e.g. `unit-tests/live/frames/`) named `pytest-<name>.py`. Start with the copyright header (current year).
