@@ -25,13 +25,15 @@ namespace librealsense
                                                                             bool with_object_detection,
                                                                             std::shared_ptr< uvc_sensor > xu_host );
 
-        // The stored Custom NN model's description, read when the stream opens; null when not available
-        std::shared_ptr< const nn::model_description > get_custom_nn_description() const;
+        // The stored Custom NN model's description, read when the stream opens; null when not available. A frame
+        // generation it doesn't describe has it read again in the background.
+        std::shared_ptr< const nn::model_description > get_custom_nn_description( uint32_t frame_generation );
 
     private:
         friend class d500_perception_sensor;
 
-        void read_custom_nn_description();
+        // frame_generation: the model of the frame that asked for the read, 0 when the stream opens
+        void read_custom_nn_description( uint32_t frame_generation = 0 );
 
         std::shared_ptr< platform::uvc_device > find_od_device( std::shared_ptr< const d500_info > const &, std::string & port );
 
@@ -40,6 +42,7 @@ namespace librealsense
         std::shared_ptr< stream_interface > _custom_nn_stream;
         mutable std::mutex _custom_nn_mutex;
         std::shared_ptr< const nn::model_description > _custom_nn_description;
+        uint32_t _custom_nn_reread_generation = 0;
         uint8_t _object_detection_device_idx = 0;
     };
 
