@@ -3,24 +3,36 @@
 
 #include "custom-nn-validator.h"
 #include "custom-nn-frame.h"
+#include "nn-info.h"
 
 #include <src/global_timestamp_reader.h>
 #include <src/core/notification.h>
 
 namespace librealsense {
 
-custom_nn_validator::custom_nn_validator( std::weak_ptr< time_diff_keeper > tf_keeper,
+custom_nn_validator::custom_nn_validator( describe_fn describe,
+                                          std::weak_ptr< time_diff_keeper > tf_keeper,
                                           std::shared_ptr< global_time_option > global_time,
                                           std::weak_ptr< notifications_processor > notifications )
     : processing_block( "Custom NN validator" )
 {
-    auto on_frame = [this, tf_keeper, global_time, notifications]( rs2::frame f, const rs2::frame_source & source )
+    auto on_frame = [this, describe, tf_keeper, global_time, notifications]( rs2::frame f, const rs2::frame_source & source )
     {
         auto nn = dynamic_cast< custom_nn_frame * >( (frame_interface *)f.get() );
-        if( ! nn || ! nn->is_valid() )
+        if( ! nn )
+            return;
+        auto description = describe();
+        nn->set_description( description );
+        if( ! nn->is_valid() )
             return;  // logged by the parser
         if( nn->get_status() == RS2_NN_STATUS_LOAD_FAILED && ! _load_failed_logged.exchange( true ) )
             LOG_ERROR( nn->get_status_message() );
+        rs2_metadata_type generation = 0;
+        nn->find_metadata( RS2_FRAME_METADATA_NN_MODEL_GENERATION, &generation );
+        if( description && generation && uint32_t( generation ) != description->generation
+            && ! _other_model_logged.exchange( true ) )
+            LOG_WARNING( "The camera runs a Custom NN model other than the installed one; its tensors are not "
+                         "described until the camera is reset" );
         // Every frame after a DSP crash says so; report it once, the application decides to stop
         if( nn->get_status() == RS2_NN_STATUS_DSP_FAULT && ! _dsp_fault_reported.exchange( true ) )
         {
