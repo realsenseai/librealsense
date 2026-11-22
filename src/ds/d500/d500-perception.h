@@ -6,6 +6,9 @@
 #include "d500-depth-mapping.h"
 #include <src/perception-sensor.h>
 #include "core/video.h"
+#include <src/nn/nn-info.h>
+
+#include <mutex>
 
 namespace librealsense
 {
@@ -22,12 +25,21 @@ namespace librealsense
                                                                             bool with_object_detection,
                                                                             std::shared_ptr< uvc_sensor > xu_host );
 
+        // The stored Custom NN model's description, read when the stream opens; null when not available
+        std::shared_ptr< const nn::model_description > get_custom_nn_description() const;
+
     private:
+        friend class d500_perception_sensor;
+
+        void read_custom_nn_description();
+
         std::shared_ptr< platform::uvc_device > find_od_device( std::shared_ptr< const d500_info > const &, std::string & port );
 
     protected:
         std::shared_ptr< stream_interface > _object_detection_stream;
         std::shared_ptr< stream_interface > _custom_nn_stream;
+        mutable std::mutex _custom_nn_mutex;
+        std::shared_ptr< const nn::model_description > _custom_nn_description;
         uint8_t _object_detection_device_idx = 0;
     };
 
@@ -48,6 +60,7 @@ namespace librealsense
         void set_depth_mapping_params( const std::string & params_json_str ) const override;
 
     protected:
+        d500_perception * _perception;
         std::shared_ptr< stream_interface > _object_detection_stream;
         std::shared_ptr< stream_interface > _custom_nn_stream;
     };

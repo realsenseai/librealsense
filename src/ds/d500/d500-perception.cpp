@@ -16,6 +16,7 @@
 #include <src/platform/uvc-option.h>
 #include <src/nn/custom-nn-frame.h>
 #include <src/nn/custom-nn-validator.h>
+#include <src/nn/nn-transport-hwm.h>
 
 #include <rsutils/type/fourcc.h>
 using rs_fourcc = rsutils::type::fourcc;
@@ -170,9 +171,9 @@ namespace librealsense
         od_ep->register_processing_block( od_pbf );
         processing_block_factory custom_nn_pbf = { { { RS2_FORMAT_Y8, RS2_STREAM_CUSTOM_NN } },
                                                    { { RS2_FORMAT_Y8, RS2_STREAM_CUSTOM_NN } },
-                                                   [keeper = std::weak_ptr< time_diff_keeper >( _tf_keeper ), enable_global_time_option,
+                                                   [this, keeper = std::weak_ptr< time_diff_keeper >( _tf_keeper ), enable_global_time_option,
                                                     notifications = std::weak_ptr< notifications_processor >( od_ep->get_notifications_processor() )]()
-                                                   { return std::make_shared< custom_nn_validator >( keeper, enable_global_time_option, notifications ); } };
+                                                   { return std::make_shared< custom_nn_validator >( [this] { return get_custom_nn_description(); }, keeper, enable_global_time_option, notifications ); } };
         od_ep->register_processing_block( custom_nn_pbf );
 
         // Object Detection and Occupancy are both GREY; Object Detection is the first sub-device's, and a custom
@@ -199,12 +200,39 @@ namespace librealsense
         return od_ep;
     }
 
+    std::shared_ptr< const nn::model_description > d500_perception::get_custom_nn_description() const
+    {
+        std::lock_guard< std::mutex > lock( _custom_nn_mutex );
+        return _custom_nn_description;
+    }
+
+    // NN_INFO describes the stored model, which the camera runs from its next boot; frames of another model stay raw
+    void d500_perception::read_custom_nn_description()
+    {
+        std::shared_ptr< const nn::model_description > description;
+        try
+        {
+            auto stored = nn_transport_hwm( _hw_monitor ).read_info( nn::CUSTOM_SLOT );
+            if( stored.block.present )
+                description = nn::parse_model_description( stored.metadata, stored.block.generation );
+            else
+                LOG_WARNING( "No Custom NN model is installed" );
+        }
+        catch( std::exception const & e )
+        {
+            LOG_WARNING( "Custom NN tensors are not described: " << e.what() );
+        }
+        std::lock_guard< std::mutex > lock( _custom_nn_mutex );
+        _custom_nn_description = std::move( description );
+    }
+
     d500_perception_sensor::d500_perception_sensor( d500_perception * owner,
                                                     std::shared_ptr< uvc_sensor > uvc_sensor,
                                                     std::shared_ptr< stream_interface > object_detection_stream,
                                                     std::shared_ptr< stream_interface > custom_nn_stream )
         : d500_depth_mapping_sensor( owner, uvc_sensor, mapping_fourcc_to_rs2_format, mapping_fourcc_to_rs2_stream,
                                      perception_sensor::SENSOR_NAME )
+        , _perception( owner )
         , _object_detection_stream( object_detection_stream )
         , _custom_nn_stream( custom_nn_stream )
     {
@@ -220,6 +248,8 @@ namespace librealsense
         // Both are frame sizes of one pin
         if( find_stream( requests, RS2_STREAM_CUSTOM_NN ) && find_stream( requests, RS2_STREAM_OBJECT_DETECTION ) )
             throw wrong_api_call_sequence_exception( "Custom NN and Object Detection can't stream together" );
+        if( find_stream( requests, RS2_STREAM_CUSTOM_NN ) )
+            _perception->read_custom_nn_description();
 
         // The checks, the selection and the commit inside open() are one transaction, also when a Mapping stream joins live
         std::lock_guard< std::recursive_mutex > lock( _synthetic_configure_lock );
