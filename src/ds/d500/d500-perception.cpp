@@ -22,6 +22,7 @@
 using rs_fourcc = rsutils::type::fourcc;
 
 #include <map>
+#include <thread>
 #include <vector>
 
 namespace librealsense
@@ -173,7 +174,7 @@ namespace librealsense
                                                    { { RS2_FORMAT_Y8, RS2_STREAM_CUSTOM_NN } },
                                                    [this, keeper = std::weak_ptr< time_diff_keeper >( _tf_keeper ), enable_global_time_option,
                                                     notifications = std::weak_ptr< notifications_processor >( od_ep->get_notifications_processor() )]()
-                                                   { return std::make_shared< custom_nn_validator >( [this] { return get_custom_nn_description(); }, keeper, enable_global_time_option, notifications ); } };
+                                                   { return std::make_shared< custom_nn_validator >( [this]( uint32_t generation ) { return get_custom_nn_description( generation ); }, keeper, enable_global_time_option, notifications ); } };
         od_ep->register_processing_block( custom_nn_pbf );
 
         // Object Detection and Occupancy are both GREY; Object Detection is the first sub-device's, and a custom
@@ -200,14 +201,26 @@ namespace librealsense
         return od_ep;
     }
 
-    std::shared_ptr< const nn::model_description > d500_perception::get_custom_nn_description() const
+    // A frame of a model other than the described one reads NN_INFO again, once per generation, off the frame thread
+    std::shared_ptr< const nn::model_description > d500_perception::get_custom_nn_description( uint32_t generation )
     {
         std::lock_guard< std::mutex > lock( _custom_nn_mutex );
+        if( generation && generation != _custom_nn_reread_generation
+            && ( ! _custom_nn_description || _custom_nn_description->generation != generation ) )
+        {
+            _custom_nn_reread_generation = generation;
+            std::weak_ptr< device_interface > device = shared_from_this();
+            std::thread( [this, device, generation]
+                         {
+                             if( auto alive = device.lock() )
+                                 read_custom_nn_description( generation );
+                         } ).detach();
+        }
         return _custom_nn_description;
     }
 
     // NN_INFO describes the stored model, which the camera runs from its next boot; frames of another model stay raw
-    void d500_perception::read_custom_nn_description()
+    void d500_perception::read_custom_nn_description( uint32_t frame_generation )
     {
         std::shared_ptr< const nn::model_description > description;
         try
@@ -222,6 +235,13 @@ namespace librealsense
         {
             LOG_WARNING( "Custom NN tensors are not described: " << e.what() );
         }
+        if( description )
+            for( auto const & out : description->outputs )
+                if( ! out.dense )
+                    LOG_ERROR( "Custom NN output '" << out.name << "' is not laid out densely; its tensor is exposed raw" );
+        if( frame_generation && ( ! description || description->generation != frame_generation ) )
+            LOG_WARNING( "The camera runs a Custom NN model other than the installed one; its tensors are exposed raw "
+                         "until the camera is reset" );
         std::lock_guard< std::mutex > lock( _custom_nn_mutex );
         _custom_nn_description = std::move( description );
     }

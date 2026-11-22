@@ -23,8 +23,8 @@ struct model_description;
 class custom_nn_validator : public processing_block
 {
 public:
-    // describe: the description of the model installed on the camera, or null
-    using describe_fn = std::function< std::shared_ptr< const nn::model_description >() >;
+    // describe: the description of the model of this generation installed on the camera, or null
+    using describe_fn = std::function< std::shared_ptr< const nn::model_description >( uint32_t generation ) >;
 
     custom_nn_validator( describe_fn describe,
                          std::weak_ptr< time_diff_keeper > tf_keeper,
@@ -33,7 +33,6 @@ public:
 
 private:
     std::atomic_bool _load_failed_logged{ false };
-    std::atomic_bool _other_model_logged{ false };
     std::atomic_bool _dsp_fault_reported{ false };
 };
 
