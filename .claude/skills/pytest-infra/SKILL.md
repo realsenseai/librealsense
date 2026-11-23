@@ -34,6 +34,12 @@ All Python tests run under pytest. `run-unit-tests.py` is kept only for C++ test
    - **Nightly** (`pytest.mark.context("nightly")`): only when more stability or more configurations need checking — more iterations, profiles/resolutions, devices, longer streaming.
    - **Weekly** (scale up via `test_context_var` when `weekly` is in the context): only when even more is needed — long-duration stress, exhaustive sweeps.
    - Prefer one test whose iterations/configurations scale by context over separate gating/nightly/weekly copies.
+   - A rate/FPS window starts at the first frame, so a slow-starting device (GMSL) doesn't fail it.
+5. **Isolation**: `open()`/`start()` go inside the `try`/fixture and cleanup stops only what started; viewer GUI tests close dialogs on the failure path too; a test that writes device state (calibration, flash) checks before writing and restores once. A test must pass when run alone.
+6. **Exact device scope**: `D585` also matches D585S, and `D500*` also matches D555 and D585S. Markers and in-test gates cover exactly the devices the test plan names (`device_exclude`). A runtime skip names the exact SKUs and raises for anything else.
+7. **Robust assertions**: nothing that depends on scene content or lighting (e.g. MJPEG frame sizes varying), or passes only because it reads before a FW delay.
+8. **FW gating**: gate on the minimum FW with `requires(fw=...)` / `require_min_fw_version`, and fail, not skip, when a supported FW lacks the feature.
+9. **Record / playback**: a new stream, format, metadata field or option gets a case in `unit-tests/live/rec-play/` that records it and checks the played-back value.
 
 ## Adding a New Test
 
