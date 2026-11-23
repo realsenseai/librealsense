@@ -35,7 +35,9 @@ description: Add new public API to the librealsense SDK (C/C++ headers, Windows 
 1. Add the value in the header before `*_COUNT` (e.g. `RS2_OPTION_*` in `rs_option.h`, `RS2_FRAME_METADATA_*` in `rs_frame.h`).
 2. Add its string in `src/to-string.cpp` (`CASE( NAME )` in the matching `*_to_string` switch).
 3. Implement it where it applies (e.g. the device/sensor option registration under `src/ds/...`, or the metadata parser).
-4. A **new enum type** also needs `src/core/enum-helpers.h`, its `rs2_<type>_to_string` declared, exported in `src/realsense.def`, and a Python binding in `wrappers/python/c_files.cpp`.
+4. Update every other place that lists the same set (backends, compressed-format lists, viewer, REST API, Python bindings); see `cpp-coding` → Design.
+5. **Record / playback**: a new stream, format, metadata field or option must survive `src/media/` (ROS bag writer and reader); add a case to the matching `unit-tests/live/rec-play/` test that records it and checks the played-back value.
+6. A **new enum type** also needs `src/core/enum-helpers.h`, its `rs2_<type>_to_string` declared, exported in `src/realsense.def`, and a Python binding in `wrappers/python/c_files.cpp`.
 
 ## Before Finishing
 

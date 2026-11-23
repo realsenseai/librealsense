@@ -31,6 +31,18 @@ Use this protocol to ensure all C++ code modifications align with the project's 
 ### 4. Error Handling
 *   **Exceptions**: Inside `src/`, throw the library exception types from `src/librealsense-exception.h` (e.g. `invalid_value_exception`, `wrong_api_call_sequence_exception`, `not_implemented_exception`); the C API wrappers translate them into `rs2_error`. `rs2::error` is the public C++ wrapper's type, used only in `include/librealsense2/hpp/` and client code.
 *   **Silence**: Never fail silently. Log errors or throw exceptions.
+*   **Cleanup never throws**: `stop()`, `close()`, destructors and unregister paths log failures (`LOG_WARNING`) and finish the cleanup.
+*   **Older FW**: a feature some FW lacks (e.g. IMU sensitivity) logs a warning instead of failing `open()`/`start()`.
+*   **Partial state**: when a step can throw after state was written (file headers, ids, registrations), roll it back or defer the write until the step succeeds.
+*   **Callbacks**: per-item work inside a frame callback (e.g. one filter) is caught and logged, so one failure doesn't drop the whole frame.
+
+### 4a. Design
+*   **No per-SKU flows**: no SKU/PID lists or blocking waits inside `start()` in SDK logic; ask whether FW should fix it instead.
+*   **Siblings**: when adding a format, option, SKU or device to one list or switch, update every other place holding the same set (V4L / RSUSB / MF backends, compressed-format lists, record/playback in `src/media/`, Python bindings, viewer, REST API).
+*   **New virtuals**: a new method on a base interface needs a working default for every implementor (UVC/synthetic, `software_sensor`, DDS proxy, record, playback).
+*   **Locks**: when changing locking or GIL release, check every other entry point that takes the same lock or touches the same state.
+*   **Compressed formats** (MJPEG, H264, Z16H): frame size isn't width × height × bpp; use `get_data_size()`.
+*   **Safety switches**: don't disable a feature (e.g. zero-copy) "to be safe" without a concrete failure path.
 
 ### 5. Modification Rules
 *   **Style**: Do **NOT** reformat existing code solely for style. Only apply these rules to *new* or *refactored* lines.
