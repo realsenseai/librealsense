@@ -18,6 +18,7 @@ import struct
 import time
 import pyrsutils as rsutils
 from rspy.pytest.device_helpers import require_min_fw_version
+from perception_helper import FRAME_TIMEOUT_S, device, close_sensors, perception, stereo_profile, depth, start, stop, first_frames
 import logging
 log = logging.getLogger(__name__)
 
@@ -32,7 +33,6 @@ pytestmark = [
 MIN_FRAMES = { rs.stream.object_detection: 8,   # GMSL runs PD at ~15 fps
                rs.stream.occupancy: 15, rs.stream.labeled_point_cloud: 15, rs.stream.point_cloud: 10,   # PCL 1280x720 runs at 15 fps
                rs.stream.depth: 15, rs.stream.infrared: 15, rs.stream.color: 15 }
-FRAME_TIMEOUT_S = 5       # first frames of a fresh stream
 QUIET_S = 0.3             # how long a stopped stream must stay silent
 SDK_REJECT_S = 1.0        # a camera refusal takes longer
 ODET_HEADER = 20          # magic, version, type, flags, payload size, spare, crc
@@ -43,53 +43,12 @@ COLOR_LEVELS = 8          # the FW and the SDK convert NV12 to RGB separately
 MD = rs.frame_metadata_value
 
 
-@pytest.fixture
-def device(test_device):
-    dev, _ = test_device
-    yield dev
-    close_sensors( dev )
-
-
-def close_sensors(dev):
-    for s in dev.query_sensors():        # never hand the next test an open sensor
-        for close in ( s.stop, s.close ):
-            try:
-                close()
-            except RuntimeError:
-                pass                     # not started/open, the normal path
-
-
 def is_gmsl(dev):
     return dev.get_info( rs.camera_info.connection_type ) == 'GMSL'
 
 
 def is_2c(dev):
     return not any( s.get_info( rs.camera_info.name ) == 'RGB Camera' for s in dev.query_sensors() )
-
-
-def perception(dev, stream_type, fmt=None, width=None):
-    """(sensor, profile) of a Perception sensor stream, skipping when the device does not expose it there."""
-    for s in dev.query_sensors():
-        if not s.is_perception_sensor():
-            continue   # D585 legacy keeps its Mapping streams on a Depth Mapping Camera
-        p = next( ( p for p in s.get_stream_profiles() if p.stream_type() == stream_type and fmt in ( None, p.format() )
-                    and width in ( None, p.as_video_stream_profile().width() ) ), None )
-        if p is not None:
-            return s, p
-    pytest.skip( f"Device has no {stream_type} {fmt or ''} {width or ''} stream" )
-
-
-def stereo_profile(dev, stream_type, fmt, w, h, fps=30, index=None, sensor=None):
-    for p in ( sensor or dev.first_depth_sensor() ).get_stream_profiles():
-        vp = p.as_video_stream_profile()
-        if p.stream_type() == stream_type and p.format() == fmt and p.fps() == fps and vp \
-                and ( vp.width(), vp.height() ) == ( w, h ) and index in ( None, p.stream_index() ):
-            return p
-    pytest.skip( f"No {stream_type} {fmt} {w}x{h}@{fps}" )
-
-
-def depth(dev, w, h, fps=30):
-    return stereo_profile( dev, rs.stream.depth, rs.format.z16, w, h, fps )
 
 
 def colors(dev):
@@ -167,17 +126,6 @@ def check_content(dev, profile, frames):
         assert all( b['counter'] > a['counter'] for a, b in zip( frames, frames[1:] ) )
 
 
-def start(sensor, profiles, frames):
-    sensor.open( profiles )
-    sensor.start( frames )
-    return time.monotonic()
-
-
-def stop(sensor):
-    sensor.stop()
-    sensor.close()
-
-
 def settle_depth(dev):
     """FW (base too): after Object Detection streamed with Occupancy/LPCL, Point Cloud and the next Depth start stay
     without frames until Depth streams once. Stream it until it does, so a test does not depend on the one before."""
@@ -193,18 +141,6 @@ def settle_depth(dev):
         if frames.of( rs.stream.depth ):
             return
     pytest.fail( "Depth gives no frames after two starts" )
-
-
-def first_frames(sensor, profile, count, keep=lambda f: f):
-    """keep(frame) of the first `count` frames of one session; fails when they don't arrive in time."""
-    got = []
-    start( sensor, profile, lambda f: got.append( keep( f ) ) if len( got ) < count else None )
-    deadline = time.monotonic() + FRAME_TIMEOUT_S
-    while len( got ) < count and time.monotonic() < deadline:
-        time.sleep( 0.05 )
-    stop( sensor )
-    assert len( got ) == count, f"{len( got )} frames, expected {count}"
-    return got
 
 
 def rejected(sensor, profiles, frames, match=None):
@@ -536,6 +472,18 @@ def mapping(device, request):
             sensor.set_option( option, original )
 
 
+def depth_refused(stereo, occ, requests, size):
+    """When the camera runs Depth for the Mapping stream `occ` at another size than `size`, checks that opening
+    `requests` is refused, stops `occ` and returns True."""
+    running = next( ( p.as_video_stream_profile() for p in stereo.get_camera_active_streams() if p.stream_type() == rs.stream.depth ), None )
+    if running is None or ( running.width(), running.height() ) == size:
+        return False
+    with pytest.raises( RuntimeError, match="already runs at" ):
+        stereo.open( requests )
+    stop( occ )
+    return True
+
+
 @pytest.mark.parametrize( 'source', DEPTH_SOURCES, ids=[f"{w}x{h}" for w, h, _ in DEPTH_SOURCES] )
 def test_occ_after_depth(device, mapping, source):
     """With Depth running, Occupancy/LPCL starts with any native size at its frame rate."""
@@ -553,11 +501,13 @@ def test_occ_after_depth(device, mapping, source):
 
 @pytest.mark.parametrize( 'source', DEPTH_SOURCES, ids=[f"{w}x{h}" for w, h, _ in DEPTH_SOURCES] )
 def test_depth_joins_occ(device, mapping, source):
-    """Native Depth can join either Mapping stream at the same rate."""
+    """Native Depth can join either Mapping stream at the profile the camera runs it at, any other one is refused."""
     occ, occ_profile = mapping
     stream_type = occ_profile.stream_type()
     stereo, frames = device.first_depth_sensor(), Collector()
     frames.wait( stream_type, start( occ, occ_profile, frames ) )
+    if depth_refused( stereo, occ, [depth( device, *source )], source[:2] ):
+        return
     since = start( stereo, [depth( device, *source )], frames )
     frames.wait( rs.stream.depth, since )
     frames.wait( stream_type, since )
@@ -579,6 +529,8 @@ def test_depth_and_ir_join_mapping(device, mapping, source, indices):
         stereo_profile( device, rs.stream.infrared, rs.format.y8, *source, index=i ) for i in indices
     ]
     frames.wait( stream_type, start( occ, occ_profile, frames ) )
+    if depth_refused( stereo, occ, requests, source ):
+        return
     since = start( stereo, requests, frames )
     frames.wait( rs.stream.depth, since )
     frames.wait( stream_type, since )

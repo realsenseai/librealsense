@@ -77,6 +77,14 @@ The other values of `rs2_point_cloud_label` are not used by D5x5 cameras.
 * Over GMSL, infrared and the perception streams cannot stream together.
 * The SDK does not check other combinations; the camera decides which ones it supports.
 
+#### Active streams
+
+`open( profiles )` on the Perception sensor returns once the camera confirms the streams run; one it does not confirm within 1.5 s fails the call, and the streams that already run are left untouched.
+
+`sensor.get_camera_active_streams()` lists the streams the user opened (`get_active_streams()`) plus the streams of the sensor that the camera runs for a Perception stream, with the profile the camera reports. That is the Color for Object Detection and the Depth for the Mapping streams. The Viewer marks running streams with a dot.
+
+FW without `GET_PROFILES` is used as before: `get_camera_active_streams()` lists only the streams the user opened, and a Depth or Color that runs only as a dependency is not listed.
+
 ### Options
 
 | Option | Values | Description |
