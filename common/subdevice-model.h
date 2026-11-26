@@ -292,8 +292,13 @@ namespace rs2
 
         rs2_stream stream_type_of(int unique_id) const;   // profile stream type for a unique id (ANY if not found)
         void close_unticked();  // closes the running streams that are no longer ticked
+        bool stream_running( rs2_stream type ) const;  // the camera runs the stream type for this sensor, see update_running()
+        void draw_module_dot( ImVec2 center ) const;  // a dot at `center` while the camera runs a stream type for this module
+        void update_running();  // reads the sensor's get_camera_active_streams(), at most once a second
 
     private:
+        std::set< rs2_stream > _running;  // the stream types update_running() read
+        std::chrono::steady_clock::time_point _running_read;
         std::vector<int> get_common_fps() const;
         bool draw_resolutions(std::string& error_message, std::string& label, std::function<void()> streaming_tooltip, float col0, float col1);
         bool draw_fps(std::string& error_message, std::string& label, std::function<void()> streaming_tooltip, float col0, float col1);

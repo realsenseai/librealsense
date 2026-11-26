@@ -357,6 +357,7 @@ namespace rs2
         std::string get_record_button_hover_text(bool is_streaming);
         bool is_depth_mapping_camera_streaming_alone();
         const char * stream_blocker( const subdevice_model & sub, int unique_id ) const;  // why the Viewer greys this stream, or null
+        bool has_perception() const;
 
         void open_hdr_config_tool_window();
 
