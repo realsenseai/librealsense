@@ -83,6 +83,12 @@ if(BUILD_UNIT_TESTS)
     endif()
 
     include(./unit-tests.cmake)
+    # The D500 session fixture exercises private SDK types, like the static
+    # internal tests; their headers also use src-relative includes.
+    if(TARGET test-d500-rgb-session)
+        target_include_directories(test-d500-rgb-session PRIVATE ${REPO_ROOT}/src)
+    endif()
+
 endif()
 
 

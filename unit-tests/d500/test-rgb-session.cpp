@@ -1,7 +1,7 @@
 // License: Apache 2.0. See LICENSE file in root directory.
 // Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
-//#test:static!
+//#cmake:static!
 
 #include <unit-tests/catch.h>
 #include <src/ds/d500/d500-rgb-session.h>
