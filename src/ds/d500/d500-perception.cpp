@@ -30,6 +30,20 @@ namespace librealsense
             { uint32_t( md_type::META_DATA_INTEL_OBJECT_DETECTION_ID ), uint32_t( md_type::META_DATA_INTEL_OBJECT_DETECTION_ID ), 83, false },
             { 2347, 1, rs_fourcc( 'G', 'R', 'E', 'Y' ), 2347, true } };
 
+    namespace
+    {
+        // The camera stream ids of the Perception streams among `profiles`
+        std::vector< uint32_t > member_ids( const stream_profiles & profiles )
+        {
+            std::vector< uint32_t > ids;
+            for( auto const & p : profiles )
+                for( auto const & s : ds::STREAMS )
+                    if( s.stream == p->get_stream_type() )
+                        ids.push_back( s.id );
+            return ids;
+        }
+    }
+
     d500_perception::d500_perception( std::shared_ptr< const d500_info > const & dev_info )
         : device( dev_info )
         , d500_device( dev_info )
@@ -205,6 +219,7 @@ namespace librealsense
 
         // The checks, the selection and the commit inside open() are one transaction, also when a Mapping stream joins live
         std::lock_guard< std::recursive_mutex > lock( _synthetic_configure_lock );
+        auto const ids = member_ids( requests );
         auto const is_mapping = []( const std::shared_ptr< stream_profile_interface > & p ) { return p->get_stream_type() != RS2_STREAM_OBJECT_DETECTION; };
         auto const active = get_active_streams();
         if( std::count_if( requests.begin(), requests.end(), is_mapping ) + std::count_if( active.begin(), active.end(), is_mapping ) > 1 )
@@ -214,6 +229,42 @@ namespace librealsense
         if( mapping != requests.end() )
             _owner->select_mapping_stream( { *mapping } );
         synthetic_sensor::open( requests );
+        try
+        {
+            _owner->wait_for_streams( ids, true );
+        }
+        catch( ... )  // only the delta unwinds; the streams that run are untouched
+        {
+            try
+            {
+                close_streams( requests );
+            }
+            catch( const std::exception & e )
+            {
+                LOG_ERROR( "Unwinding the failed open: " << e.what() );
+            }
+            throw;
+        }
+    }
+
+    stream_profiles d500_perception_sensor::get_camera_active_streams() const
+    {
+        return camera_active_streams( *this, _owner->read_running_profiles() );
+    }
+
+    void d500_perception_sensor::close()
+    {
+        auto const ids = member_ids( get_active_streams() );
+        synthetic_sensor::close();
+        _owner->wait_for_streams( ids, false );
+    }
+
+    void d500_perception_sensor::close_streams( const stream_profiles & profiles )
+    {
+        std::lock_guard< std::recursive_mutex > lock( _synthetic_configure_lock );
+        synthetic_sensor::close_streams( profiles );
+        if( ! get_active_streams().empty() )  // else the base called close(), which confirmed
+            _owner->wait_for_streams( member_ids( profiles ), false );
     }
 
     void d500_perception_sensor::start( rs2_frame_callback_sptr callback )

@@ -65,11 +65,10 @@ namespace librealsense
             OCCUPANCY_GRID_SEGMENTATION = 0x05,  // OccupancyGrid_Segmentation: 0 = off, 1 = on
             LPCL_SEGMENTATION           = 0x06,  // LPCL_Segmentation (Labeled PCL): 0 = off, 1 = on
             PCL_OCCLUSION_REMOVAL       = 0x07,  // PCL_Occlusion_Removal (XYZRGB): 0 = off, 1 = on
+            GET_PROFILES                = 0x08,  // read-only: the running Perception profiles
             DEPTH_MAPPING_PARAMS        = 0x0A   // OG/LPCL params as JSON (D5x5 family only)
         };
         enum d500_mapping_stream_select : uint8_t { MAPPING_STREAM_PCL = 1, MAPPING_STREAM_LPCL = 2, MAPPING_STREAM_OG = 3 };
-        const uint8_t MAPPING_PCL_FORMAT_XYZ = 0;
-        const uint8_t MAPPING_PCL_FORMAT_XYZRGB = 1;
         const int DEPTH_MAPPING_PARAMS_LEN = 1024;  // fixed control length; caps the JSON
         const uint16_t DEPTH_MAPPING_PARAMS_VERSION = 1;
 
@@ -200,12 +199,37 @@ namespace librealsense
         const uint32_t MUX_CONTROL_VERSION = 1;
         const uint32_t MUX_OBJECT_DETECTION_STREAM = 6;  // the ids od_muxed_stream and occupancy_muxed_stream carry
         const uint32_t MUX_OCCUPANCY_STREAM = 7;
+        const uint32_t MUX_LPCL_STREAM = 8;
         const uint32_t MUX_POINT_CLOUD_STREAM = 9;  // starts only with its profile; a plain enable picks the camera's default
+        const uint32_t MUX_DEPTH_STREAM = 10;  // Depth and Color run on the camera as dependencies of the streams above
+        const uint32_t MUX_COLOR_STREAM = 11;
+        // One entry per camera stream id: the SDK stream and the native format of each of the camera's format codes
+        // (PCL: XYZ = 0, XYZRGB = 1, the same in the action 6 profile and the Mapping XU; Depth 10 and Color 11 run for the others)
+        struct d500_stream { uint32_t id; rs2_stream stream; rs2_format formats[2]; };
+        const d500_stream STREAMS[]
+            = { { MUX_OBJECT_DETECTION_STREAM, RS2_STREAM_OBJECT_DETECTION },
+                { MUX_OCCUPANCY_STREAM, RS2_STREAM_OCCUPANCY },
+                { MUX_LPCL_STREAM, RS2_STREAM_LABELED_POINT_CLOUD },
+                { MUX_POINT_CLOUD_STREAM, RS2_STREAM_POINT_CLOUD, { RS2_FORMAT_XYZ32F, RS2_FORMAT_XYZRGB32F } },
+                { MUX_DEPTH_STREAM, RS2_STREAM_DEPTH, { RS2_FORMAT_Z16 } },
+                { MUX_COLOR_STREAM, RS2_STREAM_COLOR, { RS2_FORMAT_YUYV, RS2_FORMAT_NV12 } } };
+        // The camera's format code of `format` on stream `id`; throws when the stream has no such format
+        inline uint8_t stream_format_code( uint32_t id, rs2_format format )
+        {
+            for( auto const & s : STREAMS )
+                for( uint8_t code = 0; code < 2; ++code )
+                    if( s.id == id && s.formats[code] == format )
+                        return code;
+            throw invalid_value_exception( rsutils::string::from() << "Stream " << id << " has no format " << rs2_format_to_string( format ) );
+        }
+        // How long a camera that is not ready (a Mapping switch draining) is retried, and how long an open or close waits for the camera to confirm
+        const int MUX_NOT_READY_TIMEOUT_MS = 1500;
         enum d500_mux_action : uint32_t
         {
             MUX_SET_ENABLE = 1,
             MUX_GET_STATE = 2,
             MUX_ENABLE_WITH_PROFILE = 6,  // 8-byte profile ( format << 48 ) | ( width << 32 ) | ( height << 16 ) | fps, echoed in the reply
+            MUX_GET_PROFILES = 7,  // stream id or 0 for all; the reply is a u32 count and that many d500_stream_record
         };
         struct d500_mux_state
         {
@@ -213,6 +237,21 @@ namespace librealsense
             uint32_t applied;
             uint32_t capture_active;
         };
+
+        enum d500_stream_state : uint32_t { STREAM_INACTIVE = 0, STREAM_REQUESTED = 1, STREAM_APPLIED = 2 };
+        // A GET_PROFILES record; format codes are per stream id
+#pragma pack( push, 1 )
+        struct d500_stream_record
+        {
+            uint32_t stream_id;
+            uint32_t state;
+            uint16_t width;
+            uint16_t height;
+            uint16_t fps;
+            uint16_t format;
+        };
+#pragma pack( pop )
+        const int GET_PROFILES_XU_LEN = 4 + 7 * 16;  // USB: u32 count, up to seven records, zero padding
 
         inline std::string d500_fw_cmd2str(const d500_fw_cmd state)
         {
