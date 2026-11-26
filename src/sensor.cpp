@@ -573,6 +573,7 @@ void log_callback_end( uint32_t fps,
 
     void synthetic_sensor::open(const stream_profiles & requests)
     {
+        auto configuration_lease = acquire_configuration( true );
         if( get_format_conversion() == format_conversion::raw )
             throw wrong_api_call_sequence_exception( "'raw' format-conversion is not meant for streaming" );
 
@@ -609,6 +610,7 @@ void log_callback_end( uint32_t fps,
 
     void synthetic_sensor::close()
     {
+        auto configuration_lease = acquire_configuration( false );
         std::lock_guard< std::recursive_mutex > lock( _synthetic_configure_lock );
         record_rum_stream_duration();  // closing while still streaming would otherwise drop the interval
         _raw_sensor->close();
@@ -628,6 +630,7 @@ void log_callback_end( uint32_t fps,
 
     void synthetic_sensor::add_streams( const stream_profiles & requests )
     {
+        auto configuration_lease = acquire_configuration( true );
         auto active = get_active_streams();
         for( auto & request : requests )
             if( find_same_profile( active, request ) != active.end() )
@@ -653,6 +656,7 @@ void log_callback_end( uint32_t fps,
 
     void synthetic_sensor::close_streams( const stream_profiles & profiles )
     {
+        auto configuration_lease = acquire_configuration( false );
         std::lock_guard< std::recursive_mutex > lock( _synthetic_configure_lock );
         if( ! _raw_sensor->supports_incremental_streams() )
             return sensor_interface::close_streams( profiles );
@@ -703,6 +707,7 @@ void log_callback_end( uint32_t fps,
 
     void synthetic_sensor::start( rs2_frame_callback_sptr callback )
     {
+        auto configuration_lease = acquire_configuration( true );
         std::lock_guard< std::recursive_mutex > lock( _synthetic_configure_lock );
 
         // Set the post-processing callback as the user callback.

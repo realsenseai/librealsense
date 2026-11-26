@@ -5,6 +5,7 @@
 
 #include "ds/ds-private.h"
 #include <src/core/notification.h>
+#include <utility>
 
 namespace librealsense
 {
@@ -32,19 +33,21 @@ namespace librealsense
         const uint16_t D585F_PID              = 0x0C06; // 3C with IR only L/R cover
         const uint16_t D585_2C_PROTO_PID      = 0x0C07;
         const uint16_t D585_3C_PROTO_PID      = 0x0C08;
+        const uint16_t D585_3RGB_PROTO_PID    = 0x0C09;
 
         enum d500_xu_id : uint8_t // Note: some values may differ from the D400-family depth_xu selectors in ds-private.h.
         {
             DETECTION_DISTANCE    = 0x01,  // Enable FW depth-derived distance for detections
             ALIGN_DEPTH           = 0x10,  // Enable depth-to-RGB alignment for OD distance; must be sent before depth streaming starts
-            DUAL_RGB_MODE         = 0x12,  // FW spec: csEU_CONTROL_ADVANCED_DEVICE_MODE. 1-byte GET/SET: 0 = dedicated color sensor (3C), 1 = dual RGB (2C). SET triggers PID change on next enumeration.
+            DUAL_RGB_MODE         = 0x12,  // FW spec: csEU_CONTROL_ADVANCED_DEVICE_MODE. Prototype-only uint8 SET: 0 = 3C, 1 = 2C, 2 = 3C_3RGB. Applied at boot after reset.
             PVT_TEMPERATURE       = 0x15,
             PROJECTOR_TEMPERATURE = 0x16,
             OHM_TEMPERATURE       = 0x17,
             COLORED_IR_AE_POLICY  = 0x19,
             EXTERNAL_SYNC_MODE    = 0x1A,
             PASSIVE_DEPTH         = 0x1B,  // Dual RGB Passive Depth Mode
-            BOOT_PRIORITY         = 0x1F
+            BOOT_PRIORITY         = 0x1F,
+            PERCEPTION_RGB_SOURCE = 0x1E   // uint8: Middle 0, Dual Left 1; pre-open only
         };
 
         // Same GUID as safety_xu. FW publishes as either safety or inference, not both.
@@ -96,7 +99,8 @@ namespace librealsense
             D585_3C_PID,
             D585F_PID,
             D585_2C_PROTO_PID,
-            D585_3C_PROTO_PID
+            D585_3C_PROTO_PID,
+            D585_3RGB_PROTO_PID
         };
 
         // d500 PIDs that expose the projector temperature via HKR selector 0x16
@@ -109,7 +113,8 @@ namespace librealsense
             D585_3C_PID,
             D585F_PID,
             D585_2C_PROTO_PID,
-            D585_3C_PROTO_PID
+            D585_3C_PROTO_PID,
+            D585_3RGB_PROTO_PID
         };
 
         // D5x5 (non-safety, non-legacy) SKU family: D535 and D585 in their 2C/3C/F/proto variants.
@@ -122,7 +127,8 @@ namespace librealsense
             D585_3C_PID,
             D585F_PID,
             D585_2C_PROTO_PID,
-            D585_3C_PROTO_PID
+            D585_3C_PROTO_PID,
+            D585_3RGB_PROTO_PID
         };
 
         // The products the FW implements the NN upload for; others sharing the FW (D535 in the same device classes) never report it
@@ -131,19 +137,19 @@ namespace librealsense
             D585_3C_PID,
             D585F_PID,
             D585_2C_PROTO_PID,
-            D585_3C_PROTO_PID
+            D585_3C_PROTO_PID,
+            D585_3RGB_PROTO_PID
         };
 
-        // SKUs allowed to toggle Dual-RGB (2C) vs Dedicated-Color (3C) via the DUAL_RGB_MODE XU (0x12).
-        // The F SKUs are left out: their L/R imagers have IR-only covers.
+        // Existing configuration selector 0x12 is writable only on Prototype SKUs.
         static const std::set<std::uint16_t> d5x5_dual_rgb_mode_pids = {
-            D535_2C_PID,
-            D535_3C_PID,
-            D585_2C_PID,
-            D585_3C_PID,
-            D585_2C_PROTO_PID,
-            D585_3C_PROTO_PID
+            D585_2C_PROTO_PID, D585_3C_PROTO_PID, D585_3RGB_PROTO_PID
         };
+
+        // Trio is a distinct USB product, with Middle plus two Stereo color functions.
+        inline bool is_trio_rgb_pid( uint16_t pid ) { return pid == D585_3RGB_PROTO_PID; }
+        std::pair< uint16_t, uint16_t > trio_rgb_control_interfaces(
+            const std::vector< platform::uvc_device_info > & devices );
 
         // Interactive Triggered Calibration eligibility: D5x5 family + D585S safety.
         // D555 stays on the D400 OCC path; D585_LEGACY_PID stays on the current D500 triggered-calibration flow.
@@ -180,7 +186,8 @@ namespace librealsense
             { D585_3C_PID,            "RealSense D585" },
             { D585F_PID,              "RealSense D585F" },
             { D585_2C_PROTO_PID,      "RealSense D585 Proto Dual RGB" },
-            { D585_3C_PROTO_PID,      "RealSense D585 Prototype" }
+            { D585_3C_PROTO_PID,      "RealSense D585 Proto" },
+            { D585_3RGB_PROTO_PID,    "RealSense D585 Proto Trio" }
         };
 
         // D500-only HWM opcodes. Shared opcodes are in ds::fw_cmd (ds/ds-private.h).

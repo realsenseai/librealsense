@@ -140,7 +140,7 @@ extern "C" {
         RS2_OPTION_DOWNSCALE_RATIO, /**< Embedded filter: secondary-frame downscale ratio (pre-stream only) */
         RS2_OPTION_READOUT_SHAPING, /**< IR/depth sensor readout shaping [0-100%]; higher slows readout to avoid dropped frames */
         RS2_OPTION_DETECTION_DISTANCE, /**< Enable firmware calculation of per-detection distance (meters) on the object-detection stream */
-        RS2_OPTION_SENSORS_CONFIG_MODE, /**< D5x5: 0 = dedicated color sensor (3C), 1 = dual RGB (2C). Requires a hardware_reset after setting; the device then re-enumerates under the new PID. */
+        RS2_OPTION_SENSORS_CONFIG_MODE, /**< D585 Prototype only: 0 = 3C, 1 = 2C, 2 = 3C_3RGB. Requires a hardware_reset after setting; the device then re-enumerates under the new PID. */
         RS2_OPTION_DUAL_RGB_RECTIFICATION, /**< D585 2C: enable/disable firmware rectification of the dual-RGB pair (pre-stream only) */
         RS2_OPTION_EMITTER_MODE, /**< Emitter mode, mutually exclusive values: Off, On, Always On (constant laser), On Off (alternating per frame) */
         RS2_OPTION_ENABLE_ALIGNED_DEPTH, /**< Device-side depth-to-color alignment: the depth stream returns Z16 aligned to the color viewport. */
@@ -153,6 +153,7 @@ extern "C" {
         RS2_OPTION_LPCL_SEGMENTATION, /**< LPCL_Segmentation: Off (0) = depth-only labeling, On (1) = Labeled PCL uses the segmentation mode and classes (pre-stream only) */
         RS2_OPTION_PCL_OCCLUSION_REMOVAL, /**< Device XYZRGB point cloud: Off (0) / On (1) clears the color of points the RGB camera cannot see (pre-stream only) */
         RS2_OPTION_BOOT_PRIORITY, /**< Preferred boot link (GMSL First or USB First), applied on the next boot. */
+        RS2_OPTION_PERCEPTION_RGB_SOURCE, /**< D585 Perception input: Middle RGB (0) or Dual Left (1). Configure before any sensor open; nonpersistent, fixed until all sensors close. */
         RS2_OPTION_COUNT /**< Number of enumeration values. Not a valid input: intended to be used in for-loops. */
     } rs2_option;
 

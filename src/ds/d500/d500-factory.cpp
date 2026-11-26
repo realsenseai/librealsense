@@ -368,6 +368,92 @@ namespace librealsense
         }
     };
 
+    // Independent Prototype SKU: regular 3C Middle plus appended Stereo RGB.
+    class rs5x5_trio_device
+        : public d500_active
+        , public d500_color
+        , public d500_motion
+        , public d500_dual_color
+        , public d500_object_detection
+        , public d500_nn_loader
+        , public d500_depth_mapping
+        , public ds_advanced_mode_base
+        , public extended_firmware_logger_device
+    {
+    public:
+        rs5x5_trio_device( std::shared_ptr< const d500_info > const & dev_info )
+            : device( dev_info )
+            , backend_device( dev_info )
+            , d500_device( dev_info )
+            , d500_active( dev_info )
+            , d500_color( dev_info, RS2_FORMAT_NV12 )
+            , d500_motion( dev_info )
+            , d500_dual_color( dev_info )
+            , d500_object_detection( dev_info )
+            , d500_nn_loader( dev_info )
+            , d500_depth_mapping( dev_info )
+            , ds_advanced_mode_base()
+            , extended_firmware_logger_device(
+                  dev_info, d500_device::_hw_monitor, get_firmware_logs_command() )
+        {
+            ds_advanced_mode_base::initialize_advanced_mode( this );
+
+            register_dpp_embedded_filters();
+
+            if( d500_device::_fw_version >= firmware_version( "7.58.46064.14668" ) )
+            {
+                auto rectification = std::make_shared< dual_rgb_rectification_option >(
+                    d500_device::_hw_monitor, get_raw_depth_sensor() );
+                if( rectification )
+                    get_depth_sensor().register_option(
+                        RS2_OPTION_DUAL_RGB_RECTIFICATION, rectification );
+            }
+        }
+
+        std::shared_ptr< matcher > create_matcher( const frame_holder & frame ) const override
+        {
+            std::vector< std::shared_ptr< stream_interface > > streams = {
+                _depth_stream,
+                _left_ir_stream,
+                _right_ir_stream,
+                _color_stream,
+                _color_stream_1,
+                _color_stream_2,
+                _object_detection_stream,
+            };
+            d500_depth_mapping::add_streams_if_active( streams );
+            add_motion_streams( _ds_motion_common, streams );
+            return create_default_matcher( streams );
+        }
+
+        std::vector< tagged_profile > get_profiles_tags() const override
+        {
+            std::vector< tagged_profile > tags = {
+                { RS2_STREAM_COLOR, 0, 1280, 720, RS2_FORMAT_RGB8, 30,
+                  profile_tag::PROFILE_TAG_SUPERSET | profile_tag::PROFILE_TAG_DEFAULT },
+                // Stereo profiles retain current 2C cadence; Middle is independent.
+                { RS2_STREAM_COLOR, 1, 1280, 720, RS2_FORMAT_RGB8, 25,
+                  profile_tag::PROFILE_TAG_SUPERSET },
+                { RS2_STREAM_COLOR, 2, 1280, 720, RS2_FORMAT_RGB8, 25,
+                  profile_tag::PROFILE_TAG_SUPERSET },
+                { RS2_STREAM_DEPTH, -1, 1280, 720, RS2_FORMAT_Z16, 30,
+                  profile_tag::PROFILE_TAG_SUPERSET | profile_tag::PROFILE_TAG_DEFAULT },
+                { RS2_STREAM_INFRARED, -1, 1280, 720, RS2_FORMAT_Y8, 30,
+                  profile_tag::PROFILE_TAG_SUPERSET },
+                { RS2_STREAM_GYRO, -1, 0, 0, RS2_FORMAT_MOTION_XYZ32F,
+                  static_cast< int >( odr::IMU_FPS_200 ),
+                  profile_tag::PROFILE_TAG_SUPERSET | profile_tag::PROFILE_TAG_DEFAULT },
+                { RS2_STREAM_ACCEL, -1, 0, 0, RS2_FORMAT_MOTION_XYZ32F,
+                  static_cast< int >( odr::IMU_FPS_100 ),
+                  profile_tag::PROFILE_TAG_SUPERSET | profile_tag::PROFILE_TAG_DEFAULT },
+            };
+            tags.push_back( { RS2_STREAM_OBJECT_DETECTION, -1, -1, -1,
+                              RS2_FORMAT_Y8, -1, profile_tag::PROFILE_TAG_SUPERSET } );
+            d500_depth_mapping::add_profile_tag_if_active( tags );
+            return tags;
+        }
+    };
+
 
     class rs585_legacy_device // Used for demo to customers. D585S without the safety.
         : public d500_active
@@ -587,6 +673,15 @@ namespace librealsense
     };
 
 
+    template< class Device >
+    static std::shared_ptr< device_interface > make_rgb_device(
+        std::shared_ptr< const d500_info > const & info )
+    {
+        auto result = std::make_shared< Device >( info );
+        result->attach_rgb_session();
+        return result;
+    }
+
     std::shared_ptr< device_interface > d500_info::create_device()
     {
         using namespace ds;
@@ -597,15 +692,21 @@ namespace librealsense
         auto dev_info = std::dynamic_pointer_cast< const d500_info >( shared_from_this() );
 
         auto pid = _group.uvc_devices.front().pid;
+        // A malformed Trio layout must not turn into an apparently supported partial 3C device.
+        if( ds::is_trio_rgb_pid( pid ) )
+            ds::trio_rgb_control_interfaces( _group.uvc_devices );
 
         try
         {
+            if( ds::is_trio_rgb_pid( pid ) )
+                return make_rgb_device< rs5x5_trio_device >( dev_info );
+
             if( pid == ds::D585_2C_PROTO_PID
                 && ds::is_d585_rgb_concurrency_topology( _group.uvc_devices ) )
-                return std::make_shared< rs5x5_rgb_concurrency_device >( dev_info );
+                return make_rgb_device< rs5x5_rgb_concurrency_device >( dev_info );
 
             if( ds::is_dual_rgb_pid( pid ) )
-                return std::make_shared< rs5x5_device >( dev_info );
+                return make_rgb_device< rs5x5_device >( dev_info );
 
             switch( pid )
             {
@@ -619,9 +720,9 @@ namespace librealsense
             case ds::D535F_PID:
             case ds::D585_3C_PID:
             case ds::D585F_PID:
-                return std::make_shared< rs5x5_dedicated_color_device >( dev_info );
+                return make_rgb_device< rs5x5_dedicated_color_device >( dev_info );
             case ds::D585_3C_PROTO_PID:
-                return std::make_shared< rs5x5_dedicated_color_device >( dev_info );
+                return make_rgb_device< rs5x5_dedicated_color_device >( dev_info );
             default:
                 throw std::runtime_error( rsutils::string::from() << "unsupported D500 PID 0x" << hexdump( pid ) );
             }

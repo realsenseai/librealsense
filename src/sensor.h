@@ -2,6 +2,8 @@
 // Copyright(c) 2015-24 RealSense, Inc. All Rights Reserved.
 #pragma once
 
+#include "core/sensor-configuration-guard.h"
+
 #include "core/sensor-interface.h"
 
 #include "source.h"
@@ -234,6 +236,17 @@ namespace librealsense
                                    const std::map< uint32_t, rs2_stream > & fourcc_to_rs2_stream_map = {} );
         ~synthetic_sensor() override;
 
+        // Install before exposing the device; other products retain an empty guard.
+        void set_configuration_guard( std::shared_ptr< sensor_configuration_guard > guard )
+        {
+            _configuration_guard = std::move( guard );
+        }
+        std::shared_ptr< void > acquire_configuration( bool check_configuration = true )
+        {
+            return _configuration_guard ? _configuration_guard->acquire( *this, check_configuration ) : nullptr;
+        }
+
+
         virtual void register_option(rs2_option id, std::shared_ptr<option> option);
         virtual bool try_register_option(rs2_option id, std::shared_ptr<option> option);
         virtual void unregister_option(rs2_option id);
@@ -290,6 +303,7 @@ namespace librealsense
         void register_on_open( on_open callback ) override { _raw_sensor->register_on_open( callback ); }
 
     protected:
+        std::shared_ptr< sensor_configuration_guard > _configuration_guard;
         std::recursive_mutex _synthetic_configure_lock;  // recursive: close_streams() stops and closes under it
 
     private:

@@ -81,7 +81,8 @@ namespace librealsense
             [this]() -> rs2_extrinsics
             {
                 // Device-aligned depth is already expressed in the color optical frame
-                if( _aligned_depth_option && _aligned_depth_option->is_aligned() )
+                if( _aligned_depth_option && _aligned_depth_option->is_aligned()
+                    && ( ! ds::is_trio_rgb_pid( get_pid() ) || ! perception_uses_dual_left() ) )
                     return identity_matrix();
                 return from_pose( get_d500_color_stream_extrinsic( *_color_calib_table_raw ) );
             } );
@@ -104,6 +105,16 @@ namespace librealsense
         catch( std::exception const & e )
         {
             LOG_DEBUG( "Align Depth is not supported by this firmware: " << e.what() );
+        }
+        if( ds::is_trio_rgb_pid( get_pid() ) && _perception_source_option )
+        {
+            // Source options/sensors may outlive the device. Only retain the lazy
+            // cache weakly; device notification is attached after factory construction.
+            std::weak_ptr< rsutils::lazy< rs2_extrinsics > > extrinsics = _color_extrinsic;
+            auto invalidate = [extrinsics]
+                { if( auto value = extrinsics.lock() ) value->reset(); };
+            _perception_source_option->add_observer( [invalidate]( float ) { invalidate(); } );
+            _rgb_session->set_source_changed( invalidate );
         }
         register_stream_to_extrinsic_group(*_color_stream, 0);
 

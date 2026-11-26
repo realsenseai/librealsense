@@ -411,6 +411,38 @@ namespace librealsense
             }
         }
 
+        bool wmf_uvc_device::get_xu_control_info( const extension_unit & xu, uint8_t control,
+                                                xu_control_info & info ) const
+        {
+            auto ks = get_ks_control( xu );
+            KSP_NODE node{};
+            node.Property.Set = reinterpret_cast< const GUID & >( xu.id );
+            node.Property.Id = control;
+            node.Property.Flags = KSPROPERTY_TYPE_BASICSUPPORT | KSPROPERTY_TYPE_TOPOLOGY;
+            node.NodeId = xu.node;
+            ULONG access = 0;
+            ULONG received = 0;
+            if( FAILED( ks->KsProperty( reinterpret_cast< PKSPROPERTY >( &node ), sizeof( node ),
+                                       &access, sizeof( access ), &received ) )
+                || received < sizeof( access ) )
+                return false;
+            // KS exposes access support rather than raw UVC GET_INFO. A size-only
+            // GET discovers the byte payload without writing a control or a default.
+            node.Property.Flags = KSPROPERTY_TYPE_GET | KSPROPERTY_TYPE_TOPOLOGY;
+            received = 0;
+            auto const hr = ks->KsProperty( reinterpret_cast< PKSPROPERTY >( &node ), sizeof( node ),
+                                           nullptr, 0, &received );
+            if( FAILED( hr ) && hr != HRESULT_FROM_WIN32( ERROR_MORE_DATA )
+                && hr != HRESULT_FROM_WIN32( ERROR_INSUFFICIENT_BUFFER ) )
+                return false;
+            if( ! received || received > 65535u )
+                return false;
+            info.length = static_cast< uint16_t >( received );
+            info.flags = ( access & KSPROPERTY_TYPE_GET ? 1 : 0 )
+                       | ( access & KSPROPERTY_TYPE_SET ? 2 : 0 );
+            return true;
+        }
+
         control_range wmf_uvc_device::get_xu_range(const extension_unit& xu, uint8_t ctrl, int len) const
         {
             auto ks_control = get_ks_control(xu);
@@ -1087,7 +1119,7 @@ namespace librealsense
                                            && width == 2880
                                            && ( height == 1040 || height == 260 || height == 32 );
                     const bool d5xx_mapping_layout = ( this->_info.pid == 0x0b56
-                                                     || ( this->_info.pid >= 0x0c01 && this->_info.pid <= 0x0c08 ) )
+                                                     || ( this->_info.pid >= 0x0c01 && this->_info.pid <= 0x0c09 ) )
                                                   && ( this->_info.mi == 11 )
                                                   && width == 640 && height == 360;
                     if (d585s_layout || d5xx_mapping_layout)

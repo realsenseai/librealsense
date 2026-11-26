@@ -205,8 +205,10 @@ namespace librealsense
 
     void d500_perception_sensor::open( const stream_profiles & requests )
     {
+        auto configuration_lease = acquire_configuration();
         auto & depth_sensor = _owner->get_depth_sensor();
         if( find_stream( requests, RS2_STREAM_OBJECT_DETECTION )
+            && _owner->perception_uses_dual_left()
             && depth_sensor.supports_option( RS2_OPTION_DUAL_RGB_RECTIFICATION )
             && depth_sensor.get_option( RS2_OPTION_DUAL_RGB_RECTIFICATION ).query() != 0.f )
             throw wrong_api_call_sequence_exception( "Object detection is not supported while dual RGB rectification is on" );

@@ -54,14 +54,6 @@ namespace librealsense
                                    const platform::stream_profile & p, rs2_stream & type, std::vector< int > & indexes );
         // Frame resolver for the multiplexed pin: Color 1 / Color 2 from the frame's source index metadata
         bool resolve_color_frame( const frame_interface * frame, int & index );
-        // The concurrent D585 manifest orders Dual Left before Dual Right.
-        void resolve_concurrent_color_stream(
-            const std::vector< platform::stream_profile > & all,
-            const platform::stream_profile & p, rs2_stream & type, std::vector< int > & indexes );
-        void resolve_color_stream_by_pin_role(
-            const std::vector< platform::stream_profile > & all,
-            const platform::stream_profile & p, rs2_stream & type, std::vector< int > & indexes,
-            bool depth_function_is_left );
         static bool is_color_pin( const std::vector< platform::stream_profile > & all, uint32_t pin );
 
         std::atomic< bool > _warned_no_source_index{ false };

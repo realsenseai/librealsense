@@ -1013,6 +1013,7 @@ void d500_depth_mapping::register_processing_blocks( std::shared_ptr< d500_depth
 
     void d500_depth_mapping_sensor::open(const stream_profiles& requests)
     {
+        auto configuration_lease = acquire_configuration();
         // D585S keeps its own Mapping stream rules
         if( ! _owner->_is_safety_layout && requests.size() > 1 )
             throw invalid_value_exception(rsutils::string::from()

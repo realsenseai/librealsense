@@ -229,6 +229,19 @@ namespace librealsense
             return uvc_get_ctrl(xu.unit, ctrl, (void *) data, len, UVC_GET_CUR);
         }
 
+        bool rs_uvc_device::get_xu_control_info( const extension_unit & xu, uint8_t control,
+                                               xu_control_info & info ) const
+        {
+            uint8_t length[2] = {};
+            uint8_t flags = 0;
+            if( ! uvc_get_ctrl( xu.unit, control, length, sizeof( length ), UVC_GET_LEN )
+                || ! uvc_get_ctrl( xu.unit, control, &flags, sizeof( flags ), UVC_GET_INFO ) )
+                return false;
+            info.length = uint16_t( length[0] ) | ( uint16_t( length[1] ) << 8 );
+            info.flags = flags;
+            return true;
+        }
+
         control_range rs_uvc_device::get_xu_range(const extension_unit& xu, uint8_t control, int len) const
         {
             bool status;

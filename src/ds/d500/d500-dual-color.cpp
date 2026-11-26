@@ -69,7 +69,7 @@ namespace librealsense
                                                           const platform::stream_profile & p,
                                                           rs2_stream & type,
                                                           std::vector< int > & indexes )
-                                                  { resolve_color_stream_by_pin_role( all, p, type, indexes, false ); } );
+                                                  { resolve_color_stream( all, p, type, indexes ); } );
         raw_depth_sensor->set_frame_stream_resolver( [this]( const frame_interface * f, int & index )
                                                      { return resolve_color_frame( f, index ); } );
 
@@ -255,14 +255,14 @@ namespace librealsense
     void d500_dual_color::register_color_options( std::shared_ptr< const d500_info > const & dev_info )
     {
         // Route RGB controls via the RGB PU: node-based routing on WMF, a dedicated raw sensor on V4L2.
-        static const platform::processing_unit rgb_pu = { 0, D585_2C_RGB_PU_UNIT_ID, D585_2C_RGB_PU_KS_NODE };
+        const platform::processing_unit rgb_pu = { 0, D585_2C_RGB_PU_UNIT_ID, D585_2C_RGB_PU_KS_NODE };
 
         auto raw_ep = pick_rgb_pu_raw_endpoint( dev_info, rgb_pu );
         if( ! raw_ep )
             return;  // discovery failed on this backend; leave the options unregistered rather than expose broken ones
 
         auto & color_ep = get_depth_sensor();
-        auto make_rgb_option = [raw_ep](rs2_option option)
+        auto make_rgb_option = [raw_ep, rgb_pu](rs2_option option)
         {
             return std::make_shared<uvc_pu_option>(raw_ep, option, rgb_pu);
         };
@@ -325,6 +325,16 @@ namespace librealsense
         std::shared_ptr< const d500_info > const & dev_info,
         const platform::processing_unit & rgb_pu )
     {
+        if( ds::is_trio_rgb_pid( get_pid() ) )
+        {
+            auto const & group = dev_info->get_group().uvc_devices;
+            auto const left = ds::trio_rgb_control_interfaces( group ).first;
+            auto infos = filter_by_mi( group, left );
+            _raw_rgb_ep = std::make_shared< uvc_sensor >(
+                "Raw Stereo RGB PU", get_backend()->create_uvc_device( infos.front() ),
+                std::make_unique< ds_timestamp_reader >(), this );
+            return _raw_rgb_ep;
+        }
 #if defined(_WIN32)
         // WMF: any depth-function pin resolves to the same IMFMediaSource and node routing picks the PU.
         return get_raw_depth_sensor();
@@ -425,23 +435,6 @@ namespace librealsense
                                               const platform::stream_profile & p, rs2_stream & type,
                                               std::vector< int > & indexes )
     {
-        resolve_color_stream_by_pin_role( all, p, type, indexes, false );
-    }
-
-    void d500_dual_color::resolve_concurrent_color_stream(
-        const std::vector< platform::stream_profile > & all,
-        const platform::stream_profile & p, rs2_stream & type, std::vector< int > & indexes )
-    {
-        // The hybrid depth sensor is assembled in manifest order: MI0 owns
-        // Dual Left, followed by the reserved Dual-Right UVC function.
-        resolve_color_stream_by_pin_role( all, p, type, indexes, true );
-    }
-
-    void d500_dual_color::resolve_color_stream_by_pin_role(
-        const std::vector< platform::stream_profile > & all,
-        const platform::stream_profile & p, rs2_stream & type, std::vector< int > & indexes,
-        bool depth_function_is_left )
-    {
         if( ! color_pin_formats.count( p.format ) )
             return;
 
@@ -471,7 +464,7 @@ namespace librealsense
         if( pin_count == 1 )
             indexes = { 1, 2 };
         else
-            indexes = { depth_function_is_left ? rank + 1 : pin_count - rank };
+            indexes = { ds::is_trio_rgb_pid( get_pid() ) ? rank + 1 : pin_count - rank };
     }
 
     // Configuration metadata v4 names the source of every frame on a multiplexed pin; without it such a pin

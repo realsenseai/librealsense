@@ -4,6 +4,7 @@
 #pragma once
 
 #include "d500-private.h"
+#include "d500-rgb-session.h"
 
 #include <atomic>
 #include <memory>
@@ -103,6 +104,9 @@ namespace librealsense
             return std::dynamic_pointer_cast< uvc_sensor >( depth_sensor.get_raw_sensor() );
         }
 
+        void attach_rgb_session();
+        bool perception_uses_dual_left() const;
+
         d500_device( std::shared_ptr< const d500_info > const & );
         ~d500_device() override;
 
@@ -133,6 +137,8 @@ namespace librealsense
         bool extend_to( rs2_extension extension_type, void ** ptr ) override;
 
     protected:
+        std::shared_ptr< d500_preconfiguration_option > _perception_source_option;
+        std::shared_ptr< d500_rgb_session > _rgb_session = std::make_shared< d500_rgb_session >();
         std::shared_ptr<ds_device_common> _ds_device_common;
 
         std::vector<uint8_t> get_d500_raw_calibration_table(ds::d500_calibration_table_id table_id) const;

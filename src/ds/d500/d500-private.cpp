@@ -46,6 +46,32 @@ namespace librealsense
                 && ( pd_mi - 7 ) % 2 == 0 && dedicated_mi == pd_mi + 5;
         }
 
+        std::pair< uint16_t, uint16_t > trio_rgb_control_interfaces(
+            const std::vector< platform::uvc_device_info > & devices )
+        {
+            std::set< uint16_t > interfaces;
+            for( auto const & info : devices )
+            {
+                if( info.pid != D585_3RGB_PROTO_PID || info.is_mipi
+                    || ( info.usb_conn_spec != platform::usb_undefined
+                         && info.usb_conn_spec < platform::usb3_type ) )
+                    throw invalid_value_exception( "D585 Proto Trio requires its USB3 topology" );
+                interfaces.insert( info.mi );
+            }
+            // The regular 3C prefix ends at Mapping VC11. FileSrc and optional CDC
+            // precede the two appended color functions; repeated backend pins share a VC.
+            if( ! interfaces.count( 0 ) || ! interfaces.count( 3 )
+                || ! interfaces.count( 9 ) || ! interfaces.count( 11 )
+                || interfaces.size() < 6 )
+                throw invalid_value_exception( "Incomplete D585 Proto Trio UVC topology" );
+            auto it = interfaces.rbegin();
+            uint16_t const right = *it++;
+            uint16_t const left = *it;
+            if( left <= 11 || right != left + 2 || left > 20 )
+                throw invalid_value_exception( "Invalid D585 Proto Trio color functions" );
+            return { left, right };
+        }
+
         bool d500_try_fetch_usb_device(std::vector<platform::usb_device_info>& devices,
             const platform::uvc_device_info& info, platform::usb_device_info& result)
         {
@@ -69,6 +95,7 @@ namespace librealsense
                     case ds::D585_3C_PID:
                     case ds::D585F_PID:
                     case ds::D585_3C_PROTO_PID:
+                    case ds::D585_3RGB_PROTO_PID:
                         found = (result.mi == 6);
                         break;
                     default:

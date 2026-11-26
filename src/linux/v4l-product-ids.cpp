@@ -9,7 +9,7 @@ namespace librealsense
     {
         return ( pid == 0x0B56 )                      // D555
             || ( pid == 0x0B6A ) || ( pid == 0x0B6B ) // D585 legacy / D585S
-            || ( pid >= 0x0C01 && pid <= 0x0C08 );    // D535 / D585 2C+3C
+            || ( pid >= 0x0C01 && pid <= 0x0C09 );    // D535 / D585 2C+3C
     }
 
     bool is_d5xx_mapping_interface( uint16_t pid, uint16_t mi )
