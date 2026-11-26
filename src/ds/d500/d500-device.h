@@ -6,6 +6,7 @@
 #include "d500-private.h"
 
 #include <atomic>
+#include <chrono>
 #include <memory>
 #include <functional>
 #include "hw_monitor_extended_buffers.h"
@@ -31,6 +32,9 @@ namespace librealsense
 {
     class d500_device;
 
+    // What the sensor opened, plus its profiles that the camera runs according to its GET_PROFILES `records`
+    sensor_interface::stream_profiles camera_active_streams( const sensor_interface & sensor, const std::vector< ds::d500_stream_record > & records );
+
     class d500_depth_sensor
         : public synthetic_sensor
         , public video_sensor_interface
@@ -45,6 +49,7 @@ namespace librealsense
         void set_frame_metadata_modifier( on_frame_md callback ) override;
         void open( const stream_profiles & requests ) override;
         void close() override;
+        stream_profiles get_camera_active_streams() const override;
         rs2_intrinsics get_color_intrinsics( const stream_profile & profile ) const;
         stream_profiles init_stream_profiles() override;
         float get_depth_scale() const override;
@@ -132,6 +137,13 @@ namespace librealsense
         // Runtime opt-in for update_device_interface on GMSL only (see d500_mipi_device).
         bool extend_to( rs2_extension extension_type, void ** ptr ) override;
 
+        // Polls GET_PROFILES until the camera has `ids` applied (open) or inactive (close); throws on timeout. FW without it returns at once.
+        void wait_for_streams( const std::vector< uint32_t > & ids, bool open ) const;
+        // Throws if a request is a Depth or Color the camera already runs at another profile
+        void running_profile_or_throw( const stream_profiles & requests ) const;
+        // The camera's GET_PROFILES records; empty on FW without it
+        std::vector< ds::d500_stream_record > read_running_profiles() const;
+
     protected:
         std::shared_ptr<ds_device_common> _ds_device_common;
 
@@ -166,6 +178,11 @@ namespace librealsense
                                      rs2_option id );
         // GMSL MUX control: have the camera produce a stream multiplexed on the IR node at this profile, or stop it
         void enable_muxed_stream( uint32_t stream_id, bool on, uint32_t width, uint32_t height, uint32_t fps, uint8_t format = 0 );
+        // USB carries GET_PROFILES on the Mapping XU; empty where the device has none or the read fails
+        virtual std::vector< uint8_t > read_profiles_xu() const;
+        // MUX_CONTROL command; a camera that is not ready is retried until the deadline
+        std::vector< uint8_t > send_mux( command const & cmd, hwmon_response_type & response,
+                                         std::chrono::steady_clock::time_point deadline ) const;
         friend class d500_depth_sensor;
 
         std::shared_ptr<hw_monitor_extended_buffers> _hw_monitor;
@@ -191,6 +208,9 @@ namespace librealsense
         bool _is_locked = true;
         bool _is_symmetrization_enabled = true;
         bool _is_mipi_device = false;
+
+        // GET_PROFILES: GMSL assumes it and clears it on a "not supported" answer, USB probes the control at init
+        mutable std::atomic< bool > _profiles_supported{ false };
 
         // Populated in init() only when _is_mipi_device is true.
         std::unique_ptr< d500_mipi_device > _mipi_device;

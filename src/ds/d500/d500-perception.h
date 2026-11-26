@@ -39,6 +39,9 @@ namespace librealsense
 
         stream_profiles init_stream_profiles() override;
         void open( const stream_profiles & requests ) override;
+        void close() override;
+        stream_profiles get_camera_active_streams() const override;
+        void close_streams( const stream_profiles & profiles ) override;
         void start( rs2_frame_callback_sptr callback ) override;
         void stop() override;
 
