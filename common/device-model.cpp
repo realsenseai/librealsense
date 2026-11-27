@@ -1408,7 +1408,8 @@ namespace rs2
                     if( it != depth_sub->options_metadata.end() )
                     {
                         auto const & control = it->second;
-                        const char * labels[] = { "Configure 3C", "Configure 2C", "Configure 3C_3RGB" };
+                        const char * labels[] = { "Configure 3C", "Configure 2C",
+                                                  "Configure Trio (3C_3RGB)" };
                         for( int configuration = 0; configuration <= 2; ++configuration )
                         {
                             if( configuration > control.range.max )
