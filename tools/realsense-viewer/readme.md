@@ -36,4 +36,5 @@ For further information please refer to [D400 Advanced Mode](https://github.com/
 |---|---|
 |`--debug`|Turn on LibRS debug logs to console, regardless of other settings|
 |`--serial <serial>`|Automatically open the specified device when multiple cameras are connected|
+|`--usb-path <path>`|Restrict listed devices to a physical USB attachment, including after PID changes. Use a Windows PnP location path or a Linux port such as `2-4`; combine with `--serial` to select both identity and attachment.|
 |`--sw-only`|Show only software devices: playback, DDS, etc. -- but not USB/HID/etc.|
