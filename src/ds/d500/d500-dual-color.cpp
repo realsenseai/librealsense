@@ -254,8 +254,12 @@ namespace librealsense
 
     void d500_dual_color::register_color_options( std::shared_ptr< const d500_info > const & dev_info )
     {
-        // Route RGB controls via the RGB PU: node-based routing on WMF, a dedicated raw sensor on V4L2.
-        const platform::processing_unit rgb_pu = { 0, D585_2C_RGB_PU_UNIT_ID, D585_2C_RGB_PU_KS_NODE };
+        // Trio's dedicated Left RGB function has its own aggregate PU. The fixed KS node belongs
+        // to the combined 2C depth/RGB function; its node number does not apply to Trio on WMF.
+        // Keep the UVC entity ID for V4L2, which does not use the KS node.
+        const platform::processing_unit rgb_pu = {
+            0, D585_2C_RGB_PU_UNIT_ID,
+            ds::is_trio_rgb_pid( get_pid() ) ? platform::DEFAULT_PU_NODE : D585_2C_RGB_PU_KS_NODE };
 
         auto raw_ep = pick_rgb_pu_raw_endpoint( dev_info, rgb_pu );
         if( ! raw_ep )
