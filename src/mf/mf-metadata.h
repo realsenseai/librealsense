@@ -6,7 +6,6 @@
 #include <Windows.h>
 #include <mfapi.h>
 #include <mfidl.h>
-#include <mfreadwrite.h>
 #include <ks.h>
 #include <ksmedia.h>
 #include <atlcomcli.h>
@@ -81,16 +80,6 @@ inline bool try_read_metadata( IMFSample * sample, wmf_metadata_buffer & storage
     std::memcpy( storage.data() + sizeof( restored ), data + sizeof( header ), payload );
     metadata_size = static_cast< uint8_t >( sizeof( restored ) + payload );
     return true;
-}
-
-// Preserve the current sample before another asynchronous read can recycle its metadata.
-inline HRESULT read_next_sample_preserving_metadata( IMFSourceReader * reader, DWORD stream,
-                                                     IMFSample * current,
-                                                     wmf_metadata_buffer & storage,
-                                                     uint8_t & metadata_size )
-{
-    try_read_metadata( current, storage, metadata_size );
-    return reader->ReadSample( stream, 0, nullptr, nullptr, nullptr, nullptr );
 }
 
 }  // namespace platform
