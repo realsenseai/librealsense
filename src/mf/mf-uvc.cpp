@@ -116,27 +116,32 @@ namespace librealsense
                 }
                 owner->_has_started.set();
 
+                CComPtr< IMFSample > current_sample = sample;
+                uint8_t * metadata = nullptr;
+                uint8_t metadata_size = 0;
+#ifdef METADATA_SUPPORT
+                wmf_metadata_buffer metadata_storage{};
+                LOG_HR( read_next_sample_preserving_metadata( owner->_reader, dwStreamIndex,
+                                                              current_sample, metadata_storage,
+                                                              metadata_size ) );
+                if( metadata_size )
+                    metadata = metadata_storage.data();
+#else
                 LOG_HR(owner->_reader->ReadSample(dwStreamIndex, 0, nullptr, nullptr, nullptr, nullptr));
+#endif
 
                 if (!owner->_is_started)
                     return S_OK;
 
-                if (sample)
+                if (current_sample)
                 {
                     CComPtr<IMFMediaBuffer> buffer = nullptr;
-                    if (SUCCEEDED(sample->GetBufferByIndex(0, &buffer)))
+                    if (SUCCEEDED(current_sample->GetBufferByIndex(0, &buffer)))
                     {
                         uint8_t * byte_buffer=nullptr;
                         DWORD max_length{}, current_length{};
                         if (SUCCEEDED(buffer->Lock(&byte_buffer, &max_length, &current_length)))
                         {
-                            uint8_t * metadata = nullptr;
-                            uint8_t metadata_size = 0;
-#ifdef METADATA_SUPPORT
-                            wmf_metadata_buffer metadata_storage{};
-                            if( try_read_metadata( sample, metadata_storage, metadata_size ) )
-                                metadata = metadata_storage.data();
-#endif
                             try
                             {
                                 auto& stream = owner->_streams[dwStreamIndex];

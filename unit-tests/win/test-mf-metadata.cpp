@@ -159,6 +159,72 @@ void invalid_capacity()
     require( ! parse( frame, output, size ), "Reject length above capacity" );
     require( buffer->unlocks == 1, "Invalid length buffer unlocked" );
 }
+class recycling_reader : public IMFSourceReader
+{
+    LONG refs = 1;
+    CComPtr< IMFAttributes > attributes;
+public:
+    unsigned reads = 0;
+    DWORD stream = 0;
+    explicit recycling_reader( IMFAttributes * value ) : attributes( value ) {}
+    STDMETHODIMP QueryInterface( REFIID id, void ** out ) override
+    {
+        if( ! out ) return E_POINTER;
+        *out = nullptr;
+        if( id != __uuidof( IUnknown ) && id != __uuidof( IMFSourceReader ) ) return E_NOINTERFACE;
+        *out = static_cast< IMFSourceReader * >( this ); AddRef(); return S_OK;
+    }
+    STDMETHODIMP_( ULONG ) AddRef() override { return InterlockedIncrement( &refs ); }
+    STDMETHODIMP_( ULONG ) Release() override
+    {
+        auto n = InterlockedDecrement( &refs ); if( ! n ) delete this; return n;
+    }
+    STDMETHODIMP GetStreamSelection( DWORD, BOOL * ) override { return E_NOTIMPL; }
+    STDMETHODIMP SetStreamSelection( DWORD, BOOL ) override { return E_NOTIMPL; }
+    STDMETHODIMP GetNativeMediaType( DWORD, DWORD, IMFMediaType ** ) override { return E_NOTIMPL; }
+    STDMETHODIMP GetCurrentMediaType( DWORD, IMFMediaType ** ) override { return E_NOTIMPL; }
+    STDMETHODIMP SetCurrentMediaType( DWORD, DWORD *, IMFMediaType * ) override { return E_NOTIMPL; }
+    STDMETHODIMP SetCurrentPosition( REFGUID, const PROPVARIANT & ) override { return E_NOTIMPL; }
+    STDMETHODIMP ReadSample( DWORD index, DWORD, DWORD *, DWORD *, LONGLONG *, IMFSample ** ) override
+    {
+        ++reads; stream = index;
+        // A queued read can hand the capture metadata object back to its source.
+        attributes->DeleteItem( MF_CAPTURE_METADATA_FRAME_RAWSTREAM );
+        return S_OK;
+    }
+    STDMETHODIMP Flush( DWORD ) override { return E_NOTIMPL; }
+    STDMETHODIMP GetServiceForStream( DWORD, REFGUID, REFIID, LPVOID * ) override { return E_NOTIMPL; }
+    STDMETHODIMP GetPresentationAttribute( DWORD, REFGUID, PROPVARIANT * ) override { return E_NOTIMPL; }
+};
+
+void preserve_before_next_read()
+{
+    for( bool preserve : { false, true } )
+    {
+        CComPtr< tracked_buffer > buffer; buffer.Attach( new tracked_buffer( bytes( 32 ) ) );
+        auto frame = sample( buffer );
+        CComPtr< IMFAttributes > attributes;
+        require( SUCCEEDED( frame->GetUnknown( MFSampleExtension_CaptureMetadata,
+                                               IID_PPV_ARGS( &attributes ) ) ), "Get capture attributes" );
+        CComPtr< recycling_reader > reader; reader.Attach( new recycling_reader( attributes ) );
+        wmf_metadata_buffer output{}; uint8_t size = 99;
+        if( preserve )
+        {
+            require( SUCCEEDED( read_next_sample_preserving_metadata( reader, 3, frame, output, size ) ),
+                     "Queue next read after preserving metadata" );
+            require( size == 44 && buffer->unlocks == 1, "Current metadata survives next read" );
+            uvc_header header; std::memcpy( &header, output.data(), sizeof( header ) );
+            require( header.timestamp == 0x12345678, "Preserved current timestamp" );
+        }
+        else
+        {
+            reader->ReadSample( 3, 0, nullptr, nullptr, nullptr, nullptr );
+            require( ! try_read_metadata( frame, output, size ) && size == 0,
+                     "Baseline ordering loses recycled metadata" );
+        }
+        require( reader->reads == 1 && reader->stream == 3, "Exactly one next read on the same stream" );
+    }
+}
 }
 int main( int argc, char ** argv )
 {
@@ -168,7 +234,7 @@ int main( int argc, char ** argv )
     try
     {
         missing_raw();
-        if( argc == 1 ) { missing_container(); valid_copy(); malformed(); payload_limit(); lock_failure(); invalid_capacity(); }
+        if( argc == 1 ) { missing_container(); valid_copy(); malformed(); payload_limit(); lock_failure(); invalid_capacity(); preserve_before_next_read(); }
         std::cout << "MF metadata regression PASS: " << checks << " checks\n";
     }
     catch( std::exception const & error ) { std::cerr << "MF metadata regression FAIL: " << error.what() << '\n'; result = 1; }
