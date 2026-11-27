@@ -14,7 +14,11 @@ import tempfile
 root = Path(__file__).resolve().parents[2]
 source = (root / "src/ds/d500/d500-private.cpp").read_text()
 start = source.index("        bool is_d585_rgb_concurrency_topology(")
-end = source.index("        bool d500_try_fetch_usb_device", start)
+end = source.index("{", start) + 1
+depth = 1
+while depth:
+    depth += (source[end] == "{") - (source[end] == "}")
+    end += 1
 predicate = source[start:end]
 harness = r'''
 #include <src/platform/uvc-device-info.h>
