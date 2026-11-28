@@ -120,7 +120,6 @@ public:
     // (so refresh_devices() ticks at ~20 Hz) then sleep_for accumulates 50 ms of real time.
     void sleep( float seconds )
     {
-        // Convert first: steady_clock ticks since boot in a float lose sub-second precision after ~13 days of uptime
         auto const deadline = std::chrono::steady_clock::now()
                             + std::chrono::duration_cast< std::chrono::steady_clock::duration >( std::chrono::duration< float >( seconds ) );
         while( std::chrono::steady_clock::now() < deadline )
