@@ -7,7 +7,7 @@ import pytest
 pytestmark = [
     pytest.mark.device_each("D400*"),
     pytest.mark.device_each("D500*"),
-    pytest.mark.context("weekly"),
+    pytest.mark.context("nightly"),
 ]
 
 
