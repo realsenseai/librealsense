@@ -1,14 +1,31 @@
 # License: Apache 2.0. See LICENSE file in root directory.
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
+import logging
 import pyrealsense2 as rs
 import pytest
+
+log = logging.getLogger(__name__)
 
 pytestmark = [
     pytest.mark.device_each("D400*"),
     pytest.mark.device_each("D500*"),
-    pytest.mark.context("weekly"),
+    pytest.mark.context("nightly"),
 ]
+
+
+def ae_metadata_after(pipe, skip=5, tries=10):
+    """AE metadata of the first color frame that carries it, after skipping a few frames; None if none of `tries` does.
+    Over DDS a frame whose metadata comes late is delivered without it, so one missing frame is not a failure."""
+    for _ in range(skip):
+        pipe.wait_for_frames()
+    for i in range(tries):
+        frame = pipe.wait_for_frames().get_color_frame()
+        if frame.supports_frame_metadata(rs.frame_metadata_value.auto_exposure):
+            if i:
+                log.warning(f"{i} color frame(s) without auto_exposure metadata before #{frame.get_frame_number()}")
+            return frame.get_frame_metadata(rs.frame_metadata_value.auto_exposure)
+    return None
 
 
 def test_rgb_ae_metadata(test_device):
@@ -25,19 +42,9 @@ def test_rgb_ae_metadata(test_device):
     pipe.start(cfg)
     try:
         sensor.set_option(rs.option.enable_auto_exposure, True)
-        for _ in range(5):
-            pipe.wait_for_frames()
-        frameset = pipe.wait_for_frames()
-        frame = frameset.get_color_frame()
-        assert frame.supports_frame_metadata(rs.frame_metadata_value.auto_exposure)
-        assert frame.get_frame_metadata(rs.frame_metadata_value.auto_exposure) == 1
+        assert ae_metadata_after(pipe) == 1
 
         sensor.set_option(rs.option.enable_auto_exposure, False)
-        for _ in range(5):
-            pipe.wait_for_frames()
-        frameset = pipe.wait_for_frames()
-        frame = frameset.get_color_frame()
-        assert frame.supports_frame_metadata(rs.frame_metadata_value.auto_exposure)
-        assert frame.get_frame_metadata(rs.frame_metadata_value.auto_exposure) == 0
+        assert ae_metadata_after(pipe) == 0
     finally:
         pipe.stop()
