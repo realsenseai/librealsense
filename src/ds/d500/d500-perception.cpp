@@ -252,6 +252,15 @@ namespace librealsense
         return od_ep;
     }
 
+    rs2_stream d500_perception::running_perception_stream() const
+    {
+        // The index is 0 (depth) when the FW has no perception sensor, so only these two types count
+        for( auto const & p : get_sensor( _object_detection_device_idx ).get_active_streams() )
+            if( p->get_stream_type() == RS2_STREAM_CUSTOM_NN || p->get_stream_type() == RS2_STREAM_OBJECT_DETECTION )
+                return p->get_stream_type();
+        return RS2_STREAM_ANY;
+    }
+
     d500_perception_sensor::d500_perception_sensor( d500_perception * owner,
                                                     std::shared_ptr< uvc_sensor > uvc_sensor,
                                                     std::shared_ptr< stream_interface > object_detection_stream,

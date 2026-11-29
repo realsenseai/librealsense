@@ -74,6 +74,7 @@ namespace librealsense
         rs2_intrinsics get_intrinsics(const stream_profile& profile) const override;
         stream_profiles init_stream_profiles() override;
         processing_blocks get_recommended_processing_blocks() const override;
+        void open( const stream_profiles & requests ) override;
 
     protected:
         const d500_color* _owner;
