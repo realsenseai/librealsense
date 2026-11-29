@@ -269,7 +269,7 @@ namespace librealsense
         std::vector< platform::muxed_stream > descs = { occupancy_muxed_stream, labeled_point_cloud_muxed_stream };
         if( ! _is_safety_layout )
             for( auto const & t : pcl_profiles )
-                if( t.format == RS2_FORMAT_XYZ32F )  // GMSL carries XYZ only for now
+                if( t.format == RS2_FORMAT_XYZ32F )  // the GMSL FW sends XYZ only and has no control to select XYZRGB
                     descs.push_back( pcl_xyz_muxed_stream( t.width, t.height ) );
         for( auto const & desc : descs )
             if( auto dev = depth_uvc->create_muxed_stream_device( desc, enable ) )

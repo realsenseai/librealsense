@@ -12,10 +12,10 @@ namespace msg {
 size_t PointField::getCdrSerializedSize( const PointField & data, size_t current_alignment )
 {
     size_t const initial_alignment = current_alignment;
-    current_alignment += 4 + Cdr::alignment( current_alignment, 4 ) + data.name.size() + 1;  // name
-    current_alignment += 4 + Cdr::alignment( current_alignment, 4 );                         // offset
-    current_alignment += 1;                                                                  // datatype
-    current_alignment += 4 + Cdr::alignment( current_alignment, 4 );                         // count
+    current_alignment += 4 + Cdr::alignment( current_alignment, 4 ) + data.name.size() + 1;
+    current_alignment += 4 + Cdr::alignment( current_alignment, 4 );
+    current_alignment += 1;
+    current_alignment += 4 + Cdr::alignment( current_alignment, 4 );
     return current_alignment - initial_alignment;
 }
 
@@ -33,16 +33,16 @@ size_t PointCloud2::getCdrSerializedSize( const PointCloud2 & data, size_t curre
 {
     size_t const initial_alignment = current_alignment;
     current_alignment += std_msgs::msg::Header::getCdrSerializedSize( data.header, current_alignment );
-    current_alignment += 4 + Cdr::alignment( current_alignment, 4 );  // height
-    current_alignment += 4 + Cdr::alignment( current_alignment, 4 );  // width
-    current_alignment += 4 + Cdr::alignment( current_alignment, 4 );  // fields count
+    current_alignment += 4 + Cdr::alignment( current_alignment, 4 );
+    current_alignment += 4 + Cdr::alignment( current_alignment, 4 );
+    current_alignment += 4 + Cdr::alignment( current_alignment, 4 );
     for( auto & field : data.fields )
         current_alignment += PointField::getCdrSerializedSize( field, current_alignment );
-    current_alignment += 1;                                           // is_bigendian
-    current_alignment += 4 + Cdr::alignment( current_alignment, 4 );  // point_step
-    current_alignment += 4 + Cdr::alignment( current_alignment, 4 );  // row_step
+    current_alignment += 1;
+    current_alignment += 4 + Cdr::alignment( current_alignment, 4 );
+    current_alignment += 4 + Cdr::alignment( current_alignment, 4 );
     current_alignment += 4 + Cdr::alignment( current_alignment, 4 ) + data.data.size();
-    current_alignment += 1;                                           // is_dense
+    current_alignment += 1;
     return current_alignment - initial_alignment;
 }
 
