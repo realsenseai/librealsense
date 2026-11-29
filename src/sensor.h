@@ -213,6 +213,12 @@ namespace librealsense
 
         std::shared_ptr< std::map< uint32_t, rs2_format > > & get_fourcc_to_rs2_format_map();
         std::shared_ptr< std::map< uint32_t, rs2_stream > > & get_fourcc_to_rs2_stream_map();
+
+        // Whether open() adds streams to an open or streaming sensor, and close_streams() removes some of them
+        bool supports_incremental_streams() const { return _incremental_streams; }
+
+    protected:
+        bool _incremental_streams = false;
     };
 
     // A sensor pointer to another "raw sensor", usually UVC/HID
@@ -241,6 +247,7 @@ namespace librealsense
 
         void open(const stream_profiles& requests) override;
         void close() override;
+        void close_streams( const stream_profiles & profiles ) override;
         void start( rs2_frame_callback_sptr callback ) override;
         void stop() override;
 
@@ -282,11 +289,14 @@ namespace librealsense
 
         void register_on_open( on_open callback ) override { _raw_sensor->register_on_open( callback ); }
 
+    protected:
+        std::recursive_mutex _synthetic_configure_lock;  // recursive: close_streams() stops and closes under it
+
     private:
         void register_processing_block_options(const processing_block& pb);
         void unregister_processing_block_options(const processing_block& pb);
-
-        std::mutex _synthetic_configure_lock;
+        void add_streams( const stream_profiles & requests );
+        void update_active_streams( const stream_profiles & streams );
 
         rs2_frame_callback_sptr _post_process_callback;
         std::shared_ptr<raw_sensor_base> _raw_sensor;
