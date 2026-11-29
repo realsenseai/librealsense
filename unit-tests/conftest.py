@@ -67,6 +67,7 @@ from rspy.pytest.device_helpers import (
     select_target_device,
     split_cli_patterns,
     unmet_requirement,
+    known_issue_xfail,
     _MISSING_SENTINEL_PREFIX,
     _SKIP_SENTINEL_PREFIX,
 )
@@ -364,6 +365,10 @@ def pytest_configure(config):
                    "lacks the FW / option / sensor before powering it"
     )
     config.addinivalue_line(
+        "markers", "known_issue(ticket, device=, fw=, reason=, run=True): a failing or unstable test with an open "
+                   "ticket runs as non-strict xfail on matching cameras (device_each-style spec) from FW fw= up"
+    )
+    config.addinivalue_line(
         "markers", "dds: test requires a DDS-enabled build (selected by --tag dds / -m dds)"
     )
     config.addinivalue_line(
@@ -469,6 +474,16 @@ def _test_log_banner(request):
     _record_log_alias(request)
     yield
     ensure_newline()
+
+
+@pytest.fixture(autouse=True)
+def _known_issue(request, module_device_setup):
+    """Apply the test's matching ``known_issue`` marker on its camera as a non-strict xfail."""
+    markers = list(request.node.iter_markers("known_issue"))
+    sn = module_device_setup if isinstance(module_device_setup, str) else None
+    xfail = markers and known_issue_xfail(devices.get(sn) if sn else None, markers)
+    if xfail:
+        request.applymarker(pytest.mark.xfail(**xfail))
 
 
 @pytest.hookimpl(hookwrapper=True)

@@ -5,7 +5,7 @@
 
 import pytest
 
-from rspy.pytest.device_helpers import REQUIRES_FLAGS, check_fw_requirement
+from rspy.pytest.device_helpers import REQUIRES_FLAGS, KNOWN_ISSUE_FLAGS, check_fw_requirement, parse_fw_version
 
 
 # Module-scoped fixtures that are intentionally device-independent (not re-created per camera).
@@ -86,7 +86,8 @@ def assert_module_fixtures_are_per_camera(session, items):
 
 def assert_requires_markers_valid(items):
     """``requires`` is checked by module_device_setup, which sees only module markers: fail collection on one that
-    isn't in the module's pytestmark, takes other than fw= / option= / sensor=, or has a bad fw= (check_fw_requirement)."""
+    isn't in the module's pytestmark, takes other than fw= / option= / sensor=, or has a bad fw= (check_fw_requirement).
+    Also fail on a ``known_issue`` marker without exactly one ticket, with an unknown flag or a bad fw=."""
     for item in items:
         for marker in item.iter_markers("requires"):
             try:
@@ -96,6 +97,14 @@ def assert_requires_markers_valid(items):
                 check_fw_requirement(marker.kwargs.get("fw"))
             except ValueError as e:
                 raise pytest.UsageError(f"{item.nodeid}: bad requires marker: {e}")
+        for marker in item.iter_markers("known_issue"):
+            try:
+                if len(marker.args) != 1 or set(marker.kwargs) - set(KNOWN_ISSUE_FLAGS):
+                    raise ValueError("use pytest.mark.known_issue('RSDEV-123', device=..., fw=..., reason=..., run=...)")
+                if marker.kwargs.get("fw"):
+                    parse_fw_version(marker.kwargs["fw"])
+            except ValueError as e:
+                raise pytest.UsageError(f"{item.nodeid}: bad known_issue marker: {e}")
 
 
 def filter_and_sort_items(config, items):
