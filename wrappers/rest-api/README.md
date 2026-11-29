@@ -35,6 +35,12 @@ Frames are sent raw (720p depth + color is about 1 Gbit/s), so a slower link dro
 
 ## Changes from v2.59.2
 The API now mirrors the SDK's own objects and calls. Breaking changes:
+*   **Streaming and events:**
+    *   WebRTC is gone (`/webrtc/offer`, `answer`, `ice-candidates`, `sessions`): each stream's frames come raw over its own WebSocket, `/api/v1/devices/{device_id}/frames/{stream_type}/{stream_index}`.
+    *   Socket.IO (`/socket`) is gone: events come over a plain WebSocket, `/api/v1/events`; there is no metadata broadcast, a frame's metadata is in its header.
+    *   `GET .../stream/status` is gone: `streaming_changed` says when streams start and stop, and a sensor's `active_streams` what runs now.
+    *   `POST .../stream/start` takes a list of `rs.config.enable_stream` arguments (`stream`, `index`, `width`, `height`, `format`, `fps`) instead of `StreamStart` (`configs`, `align_to`, `apply_filters`); start and stop answer nothing instead of `StreamStatus`.
+    *   The point cloud routes (`.../point_cloud/activate`, `deactivate`, `status`) and `.../stream/depth-range` and `depth-at-pixel` are gone: a client computes them from the depth frames.
 *   **Sensors:**
     *   A sensor is addressed by `sensor_index` (int) instead of `sensor_id`, and driven by `POST .../sensors/{index}/open`, `/start`, `/stop`, `/close`, as `rs2::sensor`, instead of the combined `start` and `stop`.
     *   `SensorInfo` loses `sensor_id`, `type` and `options`; `supported_stream_profiles` is `stream_profiles`, `active_profiles` is `active_streams`.
