@@ -7,7 +7,7 @@ It simplifies remote control and data streaming from RealSense devices by handli
 
 1.  **RESTful Operations:** For device discovery, configuration, and control.
 2.  **WebSocket frames:** Each stream's frames as the SDK gives them, one WebSocket per stream.
-3.  **WebSocket events:** `/api/v1/events` tells every client what changed (devices, streaming, firmware updates).
+3.  **WebSocket events:** `/api/v1/events` tells every client what changed (devices, streaming, firmware writes).
 
 Frames are sent raw (720p depth + color is about 1 Gbit/s), so a slower link drops the FPS; compression for remote viewing is planned (RSDEV-16485).
 
@@ -30,11 +30,17 @@ Frames are sent raw (720p depth + color is about 1 Gbit/s), so a slower link dro
     *   Each binary message is one frame: a JSON header (number, timestamp, metadata, profile, size, intrinsics) and the frame's bytes, unchanged; see `app/services/frame_sender.py`.
 *   **Events:**
     *   Open a plain WebSocket to `/api/v1/events`; each message is JSON, `{"event": name, ...fields}`.
-    *   `devices_changed`, `streaming_changed`, `firmware_progress`, `firmware_update_success`, `firmware_update_failed`, `options_changed`; see `app/services/events.py`.
+    *   `devices_changed`, `streaming_changed`, `firmware_progress`, `options_changed`; see `app/services/events.py`.
     *   Events are not replayed: read the current state through the REST API once connected.
 
 ## Changes from v2.59.2
 The API now mirrors the SDK's own objects and calls. Breaking changes:
+*   **Streaming and events:**
+    *   WebRTC is gone (`/webrtc/offer`, `answer`, `ice-candidates`, `sessions`): each stream's frames come raw over its own WebSocket, `/api/v1/devices/{device_id}/frames/{stream_type}/{stream_index}`.
+    *   Socket.IO (`/socket`) is gone: events come over a plain WebSocket, `/api/v1/events`; there is no metadata broadcast, a frame's metadata is in its header.
+    *   `GET .../stream/status` is gone: `streaming_changed` says when streams start and stop, and a sensor's `active_streams` what runs now.
+    *   `POST .../stream/start` takes a list of `rs.config.enable_stream` arguments (`stream`, `index`, `width`, `height`, `format`, `fps`) instead of `StreamStart` (`configs`, `align_to`, `apply_filters`); start and stop answer nothing instead of `StreamStatus`.
+    *   The point cloud routes (`.../point_cloud/activate`, `deactivate`, `status`) and `.../stream/depth-range` and `depth-at-pixel` are gone: a client computes them from the depth frames.
 *   **Sensors:**
     *   A sensor is addressed by `sensor_index` (int) instead of `sensor_id`, and driven by `POST .../sensors/{index}/open`, `/start`, `/stop`, `/close`, as `rs2::sensor`, instead of the combined `start` and `stop`.
     *   `SensorInfo` loses `sensor_id`, `type` and `options`; `supported_stream_profiles` is `stream_profiles`, `active_profiles` is `active_streams`.
@@ -47,12 +53,15 @@ The API now mirrors the SDK's own objects and calls. Breaking changes:
     *   A route to one option has no trailing slash: `.../options/{option_id}`, `.../filters/{name}/{field}`, `.../advanced_mode/controls/{group}/{field}`.
     *   Advanced-mode controls are `AdvancedControl` (`current_value`, `min_value`, `max_value`, `integer`) by group, instead of `OptionInfo` lists.
 *   **Devices and frames:**
-    *   A device is the SDK's camera info by name (`serial_number`, `firmware_version`, `advanced_mode`, ...) instead of `DeviceInfo`; its ID is its serial number. `force_refresh` and `POST /devices/refresh` are gone.
+    *   A device is the SDK's camera info by name (`serial_number`, `firmware_version`, `advanced_mode`, ...) instead of `DeviceInfo`; its ID is its firmware-update ID, which a camera in recovery mode also has. `force_refresh` and `POST /devices/refresh` are gone.
     *   `GET .../advanced_mode/` is gone: read the camera info `advanced_mode`, YES or NO.
     *   Metadata status is `GET .../is_metadata_enabled`; `POST /system/enable-metadata` is `enable_metadata` and answers nothing.
     *   `extrinsics` takes `from_stream`, `from_index`, `to_stream`, `to_index` and answers one `Extrinsics`.
     *   `POST .../hw_reset/` is `POST .../hardware_reset` and answers nothing.
     *   HWM answers the firmware's raw reply bytes instead of `HwmResponse`: its first uint32 echoes the opcode, or is the firmware's error code.
+*   **Firmware:**
+    *   `GET .../firmware/`, `POST .../firmware/update_from_file` and `update_from_recommended` are gone: the client finds and downloads the image itself, from the online versions list, as the legacy viewer does, and drives the SDK's calls: `POST .../firmware/check_firmware_compatibility`, `enter_update_state` and `update`, each taking the image as the request body, sent with `Content-Type: application/octet-stream` (without it the request is refused, 422).
+    *   A camera in recovery mode is listed, under the same ID; `GET .../is_update_device` says whether it is in recovery mode.
 
 ## Missing Features
 * Not all SDK capabilities are yet supported(e.g. Texture Mapping, Post processing filters,...)
