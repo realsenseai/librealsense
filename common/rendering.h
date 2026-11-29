@@ -397,6 +397,9 @@ namespace rs2
         mutable rs2::frame last[2];
         std::vector< uint8_t > raw16_preview;
         std::vector< uint8_t > blank_preview;  // never written, stays zeroed
+        std::vector< rs2_vector > _pose_trajectory;
+        unsigned long long _last_pose_number = 0;
+        rs2_metadata_type _last_reset_count = 0;
     public:
         std::shared_ptr<colorizer> colorize;
         std::shared_ptr<yuy_decoder> yuy2rgb;
@@ -704,8 +707,10 @@ namespace rs2
                 {
                     if (auto pose = frame.as<pose_frame>())
                     {
-                        rs2_pose pose_data = pose.get_pose_data();
-                        draw_pose_data(pose_data, frame.get_profile().unique_id());
+                        if( pose.supports_frame_metadata( RS2_FRAME_METADATA_TRACKER_STATE ) )
+                            draw_tracker_pose( pose );
+                        else
+                            draw_pose_data( pose.get_pose_data(), frame.get_profile().unique_id() );
                     }
                     else
                     {
@@ -1062,6 +1067,70 @@ namespace rs2
             glMatrixMode(GL_MODELVIEW);
             glPopMatrix();
             glMatrixMode(GL_PROJECTION);
+            glPopMatrix();
+        }
+
+        // On-device tracker pose (D585): camera axes (x right, y down, z forward), seen from above. State-only frames
+        // (tracker not RUNNING) carry an identity pose and are not drawn; the trajectory restarts with the tracker.
+        void draw_tracker_pose( const pose_frame & pose )
+        {
+            auto const state = pose.get_frame_metadata( RS2_FRAME_METADATA_TRACKER_STATE );
+            auto const reset_count = pose.get_frame_metadata( RS2_FRAME_METADATA_TRACKER_RESET_COUNT );
+            if( pose.get_frame_number() < _last_pose_number || reset_count != _last_reset_count )
+                _pose_trajectory.clear();  // new session (the sequence restarts) or tracker reset
+            _last_pose_number = pose.get_frame_number();
+            _last_reset_count = reset_count;
+
+            rs2_pose const p = pose.get_pose_data();
+            bool const running = state == RS2_TRACKER_STATE_RUNNING;
+            if( running
+                && ( _pose_trajectory.empty() || std::hypot( p.translation.x - _pose_trajectory.back().x,
+                                                             p.translation.z - _pose_trajectory.back().z ) > 0.005f ) )
+            {
+                if( _pose_trajectory.size() >= 100000 )
+                    _pose_trajectory.erase( _pose_trajectory.begin(), _pose_trajectory.begin() + 50000 );
+                _pose_trajectory.push_back( p.translation );
+            }
+
+            // Camera world to the top-down view: x stays, forward (z) goes up the screen, up (-y) toward the viewer
+            float top_down[4][4] = { { 1, 0, 0, 0 }, { 0, 0, 1, 0 }, { 0, -1, 0, 0 }, { 0, 0, 0, 1 } };
+            matrix4 view( top_down );
+
+            glMatrixMode( GL_PROJECTION );
+            glPushMatrix();
+            glMatrixMode( GL_MODELVIEW );
+            glPushMatrix();
+            glViewport( 0, 0, 1024, 1024 );
+            glClearColor( 0, 0, 0, 1 );
+            glClear( GL_COLOR_BUFFER_BIT );
+            glMatrixMode( GL_PROJECTION );
+            glLoadIdentity();
+
+            draw_grid( 1.f );
+            float model[16];
+            view.to_column_major( model );
+            glMatrixMode( GL_MODELVIEW );
+            glLoadMatrixf( model );
+            draw_axes( 0.3f, 2.f );
+
+            glLineWidth( 2 );
+            glColor3f( 1.f, 1.f, 0.f );
+            glBegin( GL_LINE_STRIP );
+            for( auto const & t : _pose_trajectory )
+                glVertex3f( t.x, t.y, t.z );
+            glEnd();
+
+            if( running )
+            {
+                ( view * matrix4( p.translation ) * matrix4( p.rotation ) ).to_column_major( model );
+                glLoadMatrixf( model );
+                draw_axes( 0.3f, 2.f );
+            }
+
+            glCopyTexImage2D( GL_TEXTURE_2D, 0, GL_RGBA, 0, 0, 1024, 1024, 0 );
+            glMatrixMode( GL_MODELVIEW );
+            glPopMatrix();
+            glMatrixMode( GL_PROJECTION );
             glPopMatrix();
         }
 
