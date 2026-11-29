@@ -361,9 +361,17 @@ TEST_CASE( "custom nn host-built frames" )
     CHECK_THAT( nn::custom_nn_status_message( layout.payload.status, layout.header.generation ), ContainsSubstring( "Upload it again" ) );
 
     CHECK_THAT( error_of( frame_file( "v2_90_refused_ok_1024x313.bin" ) ), ContainsSubstring( "unsupported version 0x200" ) );
-    CHECK_THAT( error_of( frame_file( "v3_91_bad_crc_1024x313.bin" ) ), ContainsSubstring( "CRC" ) );
-    CHECK_THAT( error_of( frame_file( "v3_92_bad_size_1024x313.bin" ) ), ContainsSubstring( "payload size" ) );
-    CHECK_THAT( error_of( frame_file( "v3_93_unknown_version_1024x313.bin" ) ), ContainsSubstring( "unsupported version 0x400" ) );
+    // File 01 with one byte changed: a bad CRC, a frame that would end past the wire frame, an unknown version
+    auto bad = frame;
+    bad[128] ^= 1;
+    CHECK_THAT( error_of( bad ), ContainsSubstring( "CRC" ) );
+    bad = frame;
+    uint32_t const wire_size = 1024 * 313;
+    std::memcpy( &bad[7], &wire_size, sizeof( wire_size ) );
+    CHECK_THAT( error_of( bad ), ContainsSubstring( "payload size" ) );
+    bad = frame;
+    bad[5] = 0x04;
+    CHECK_THAT( error_of( bad ), ContainsSubstring( "unsupported version 0x400" ) );
 }
 
 
