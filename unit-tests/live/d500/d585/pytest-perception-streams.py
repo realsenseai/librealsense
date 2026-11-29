@@ -168,6 +168,18 @@ def stop(sensor):
     sensor.close()
 
 
+def first_frames(sensor, profile, count, keep=lambda f: f):
+    """keep(frame) of the first `count` frames of one session; fails when they don't arrive in time."""
+    got = []
+    start( sensor, profile, lambda f: got.append( keep( f ) ) if len( got ) < count else None )
+    deadline = time.monotonic() + FRAME_TIMEOUT_S
+    while len( got ) < count and time.monotonic() < deadline:
+        time.sleep( 0.05 )
+    stop( sensor )
+    assert len( got ) == count, f"{len( got )} frames, expected {count}"
+    return got
+
+
 def rejected(sensor, profiles, frames, match=None):
     """True when the SDK refuses the start quickly, before the camera is involved."""
     begin = time.monotonic()
@@ -225,14 +237,7 @@ def test_xyzrgb_stream(device, width):
 def test_xyzrgb_vertices_and_ply(device, tmp_path):
     """get_vertices() is an x, y, z view over the colored points, and the PLY carries each point's own color."""
     sensor, profile = perception( device, rs.stream.point_cloud, rs.format.xyzrgb32f, 640 )
-    got = []
-    start( sensor, profile, lambda f: got.append( f ) if not got else None )
-    deadline = time.monotonic() + FRAME_TIMEOUT_S
-    while not got and time.monotonic() < deadline:
-        time.sleep( 0.05 )
-    stop( sensor )
-    assert got, "no XYZRGB frame"
-    cloud = got[0].as_colored_points()
+    cloud = first_frames( sensor, profile, 1 )[0].as_colored_points()
     v = np.asanyarray( cloud.get_colored_vertices() ).view( XYZRGB )
     xyz = np.asanyarray( cloud.get_vertices( 2 ) )
     assert np.shares_memory( xyz, v ), "a view, not a copy"
@@ -266,8 +271,7 @@ def test_pcl_format_switch(device):
 def occlusion_removal(device):
     """The XYZRGB sensor and profile, with the occlusion removal control restored after the test."""
     sensor, profile = perception( device, rs.stream.point_cloud, rs.format.xyzrgb32f, 640 )
-    if not sensor.supports( rs.option.pcl_occlusion_removal ):
-        pytest.skip( "No PCL occlusion removal control" )
+    assert sensor.supports( rs.option.pcl_occlusion_removal ), "FW with XYZRGB has the occlusion removal control"
     original = sensor.get_option( rs.option.pcl_occlusion_removal )
     yield sensor, profile
     close_sensors( device )   # writable only before streaming, including after a failed test
@@ -300,26 +304,15 @@ def test_pcl_record_playback(device, tmp_path, fmt):
     sensor, profile = perception( device, rs.stream.point_cloud, getattr( rs.format, fmt ), 640 )
     name, path = sensor.get_info( rs.camera_info.name ), str( tmp_path / 'pcl.db3' )
     kind = lambda f: 'colored_points' if f.is_colored_points() else 'points' if f.is_points() else 'frame'
-    recorded, played = [], []
     recorder = rs.recorder( path, device )
-    rec_sensor = sensor_named( recorder, name )
-    start( rec_sensor, profile, lambda f: recorded.append( bytes( f.get_data() ) ) if len( recorded ) < XYZRGB_FRAMES else None )
-    deadline = time.monotonic() + FRAME_TIMEOUT_S
-    while len( recorded ) < XYZRGB_FRAMES and time.monotonic() < deadline:
-        time.sleep( 0.05 )
-    stop( rec_sensor )
-    rec_sensor = recorder = None   # closes the file
-    assert len( recorded ) == XYZRGB_FRAMES
+    recorded = first_frames( sensor_named( recorder, name ), profile, XYZRGB_FRAMES, lambda f: bytes( f.get_data() ) )
+    recorder = None   # closes the file
 
     player = rs.context().load_device( path )
     player.as_playback().set_real_time( False )
     play_sensor = sensor_named( player, name )
-    start( play_sensor, play_sensor.get_stream_profiles()[0],
-           lambda f: played.append( ( kind( f ), bytes( f.get_data() ) ) ) if len( played ) < XYZRGB_FRAMES else None )
-    deadline = time.monotonic() + FRAME_TIMEOUT_S
-    while len( played ) < XYZRGB_FRAMES and time.monotonic() < deadline:
-        time.sleep( 0.05 )
-    stop( play_sensor )
+    played = first_frames( play_sensor, play_sensor.get_stream_profiles()[0], XYZRGB_FRAMES,
+                           lambda f: ( kind( f ), bytes( f.get_data() ) ) )
     expected = 'colored_points' if fmt == 'xyzrgb32f' else 'points'
     assert played == [( expected, data ) for data in recorded]
 
