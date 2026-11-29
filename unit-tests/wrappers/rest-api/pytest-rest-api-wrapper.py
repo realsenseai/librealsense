@@ -30,7 +30,6 @@ _REQUIRED_MODULES = {
     "fastapi": "fastapi",
     "uvicorn": "uvicorn",
     "pydantic": "pydantic",
-    "multipart": "python-multipart",  # FastAPI File/UploadFile route registration
     "httpx": "httpx",  # FastAPI TestClient
 }
 
