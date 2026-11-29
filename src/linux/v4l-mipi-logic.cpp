@@ -150,17 +150,25 @@ namespace librealsense
                 int retries = 5;
                 bool opcode_ok = false;
                 bool answered = false;
+                int last_errno = 0;
                 while( ! opcode_ok && retries-- )
                 {
-                    if( xioctl( *fd, VIDIOC_G_EXT_CTRLS, &ext ) != 0 )
-                        break;  // each failed call blocks on the driver's I2C retries, so do not repeat it
-
-                    answered = true;
-                    auto opcode = gvd[0];
-                    if( opcode != GVD_VALID_OPCODE )
-                        LOG_WARNING( "Wrong opcode when pulling GVD: gvd[0] returned as: " << static_cast< int >( opcode ) );
+                    if( xioctl( *fd, VIDIOC_G_EXT_CTRLS, &ext ) == 0 )
+                    {
+                        answered = true;
+                        auto opcode = gvd[0];
+                        if( opcode != GVD_VALID_OPCODE )
+                            LOG_WARNING( "Wrong opcode when pulling GVD: gvd[0] returned as: " << static_cast< int >( opcode ) );
+                        else
+                            opcode_ok = true;
+                    }
                     else
-                        opcode_ok = true;
+                    {
+                        last_errno = errno;
+                        // a stale node fails with EINVAL, each failed call blocks on the driver's I2C retries
+                        if( last_errno == EINVAL && retries < 4 )
+                            break;
+                    }
                     if( ! opcode_ok && retries )  // wait before the next attempt, but not after the last
                         std::this_thread::sleep_for( std::chrono::milliseconds( 100 ) );
                 }
@@ -169,7 +177,10 @@ namespace librealsense
                 {
                     if( ! answered )  // stale node, no live device behind it (e.g. GMSL link lost)
                     {
-                        LOG_DEBUG( "No GVD from " << dev_name << ", node is not backed by a live device" );
+                        if( last_errno == EINVAL )
+                            LOG_DEBUG( "No GVD from " << dev_name << ", node is not backed by a live device" );
+                        else
+                            LOG_WARNING( "No GVD from " << dev_name << ": " << strerror( last_errno ) );
                         return {};
                     }
                     throw linux_backend_exception( "Failed to pull a valid GVD from " + dev_name );

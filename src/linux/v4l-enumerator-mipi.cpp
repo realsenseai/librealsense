@@ -460,8 +460,6 @@ namespace librealsense
                         LOG_WARNING("MIPI video metadata device issue: " << e.what());
                         continue;
                     }
-                    if (!info.pid)
-                        continue;
                     info.mi = 3;
                     info.unique_id += "-" + std::to_string(i);
                     mipi_rs_enum_nodes.emplace_back(info, video_md_path);
