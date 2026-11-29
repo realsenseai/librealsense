@@ -289,8 +289,12 @@ namespace librealsense
 
         void register_on_open( on_open callback ) override { _raw_sensor->register_on_open( callback ); }
 
+        // Lets the device refuse an open (by throwing) for rules that span sensors
+        void set_open_check( std::function< void( const stream_profiles & ) > check ) { _open_check = std::move( check ); }
+
     protected:
-        std::recursive_mutex _synthetic_configure_lock;  // recursive: close_streams() stops and closes under it
+        std::recursive_mutex _synthetic_configure_lock;
+        std::function< void( const stream_profiles & ) > _open_check;  // recursive: close_streams() stops and closes under it
 
     private:
         void add_streams( const stream_profiles & requests );

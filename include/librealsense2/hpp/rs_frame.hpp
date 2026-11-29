@@ -1194,6 +1194,18 @@ namespace rs2
             error::handle(e);
             return pose_data;
         }
+        /**
+        * Retrieve the covariance of the pose; its valid field is 0 when the device gives none
+        * \return rs2_pose_covariance - [translation, rotation] 6x6 upper triangle
+        */
+        rs2_pose_covariance get_pose_covariance() const
+        {
+            rs2_pose_covariance covariance;
+            rs2_error* e = nullptr;
+            rs2_pose_frame_get_pose_covariance(get(), &covariance, &e);
+            error::handle(e);
+            return covariance;
+        }
     };
 
     class perception_frame : public frame

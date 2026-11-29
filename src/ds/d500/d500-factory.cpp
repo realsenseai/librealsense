@@ -21,6 +21,7 @@
 #include "d500-safety.h"
 #include "d500-depth-mapping.h"
 #include "d500-perception.h"
+#include "d500-vio.h"
 #include "d500-nn-loader.h"
 #include "sync.h"
 #include <src/ds/ds-thermal-monitor.h>
@@ -226,6 +227,7 @@ namespace librealsense
         , public d500_motion
         , public d500_perception
         , public d500_nn_loader
+        , public d500_vio
         , public ds_advanced_mode_base
         , public extended_firmware_logger_device
     {
@@ -239,6 +241,7 @@ namespace librealsense
             , d500_motion( dev_info )
             , d500_perception( dev_info )
             , d500_nn_loader( dev_info )
+            , d500_vio( dev_info )
             , ds_advanced_mode_base()
             , extended_firmware_logger_device( dev_info, d500_device::_hw_monitor, get_firmware_logs_command() )
         {
@@ -254,6 +257,7 @@ namespace librealsense
                                                                            _object_detection_stream };
             d500_depth_mapping::add_streams_if_active( streams );
             add_motion_streams( _ds_motion_common, streams );
+            add_pose_stream_if_present( streams );
             return create_default_matcher( streams );
         }
 

@@ -127,6 +127,13 @@ typedef struct rs2_pose
     unsigned int    mapper_confidence;    /**< Pose map confidence 0x0 - Failed, 0x1 - Low, 0x2 - Medium, 0x3 - High                                      */
 } rs2_pose;
 
+/** \brief Covariance of a pose: 6x6 over [translation (m), rotation (rad)], in the frame of the pose, as its upper triangle row by row */
+typedef struct rs2_pose_covariance
+{
+    float pose[21];     /**< (0,0) (0,1) .. (0,5) (1,1) .. (1,5) .. (5,5); the rotation error is applied on the left of the pose rotation */
+    int   valid;        /**< 0 when the tracker gives no covariance (not initialized, inertial only); pose[] is then all zeros */
+} rs2_pose_covariance;
+
 /** \brief Object detection result from algorithm */
 typedef struct rs2_object_detection
 {
@@ -280,6 +287,29 @@ typedef enum rs2_point_cloud_label
     RS2_POINT_CLOUD_LABEL_COUNT
 } rs2_point_cloud_label;
 const char* rs2_point_cloud_label_to_string(rs2_point_cloud_label label);
+
+/** \brief State of an on-device pose tracker, see RS2_FRAME_METADATA_TRACKER_STATE */
+typedef enum rs2_tracker_state
+{
+    RS2_TRACKER_STATE_UNSPECIFIED,              /**< Not reported, or a state this SDK does not know */
+    RS2_TRACKER_STATE_INACTIVE,                 /**< Not tracking */
+    RS2_TRACKER_STATE_DYNAMIC_INITIALIZATION,   /**< Initializing; the pose is not valid yet */
+    RS2_TRACKER_STATE_RUNNING,                  /**< Tracking with all sensors */
+    RS2_TRACKER_STATE_INERTIAL_ONLY,            /**< Only the orientation is tracked */
+    RS2_TRACKER_STATE_COUNT
+} rs2_tracker_state;
+const char* rs2_tracker_state_to_string(rs2_tracker_state state);
+
+/** \brief Error of an on-device pose tracker, see RS2_FRAME_METADATA_TRACKER_ERROR */
+typedef enum rs2_tracker_error
+{
+    RS2_TRACKER_ERROR_NONE,     /**< No error */
+    RS2_TRACKER_ERROR_VISION,   /**< No visual features in the last image: normal for fast motion or a blank wall */
+    RS2_TRACKER_ERROR_SPEED,    /**< Faster motion than expected; the pose can be invalid */
+    RS2_TRACKER_ERROR_OTHER,    /**< Internal error; stop and start the pose stream to recover */
+    RS2_TRACKER_ERROR_COUNT
+} rs2_tracker_error;
+const char* rs2_tracker_error_to_string(rs2_tracker_error error);
 
 typedef enum rs2_calib_location
 {

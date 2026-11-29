@@ -343,7 +343,8 @@ void init_frame(py::module &m) {
     py::class_<rs2::pose_frame, rs2::frame> pose_frame(m, "pose_frame", "Extends the frame class with additional pose related attributes and functions.");
     pose_frame.def(py::init<rs2::frame>())
         .def("get_pose_data", &rs2::pose_frame::get_pose_data, "Retrieve the pose data from T2xx position tracking sensor.")
-        .def_property_readonly("pose_data", &rs2::pose_frame::get_pose_data, "Pose data from T2xx position tracking sensor. Identical to calling get_pose_data.");
+        .def_property_readonly("pose_data", &rs2::pose_frame::get_pose_data, "Pose data from T2xx position tracking sensor. Identical to calling get_pose_data.")
+        .def("get_pose_covariance", &rs2::pose_frame::get_pose_covariance, "Retrieve the covariance of the pose (valid is 0 when the device gives none).");
 
     py::class_<rs2::colored_points, rs2::frame> colored_points(m, "colored_points", "Extends the frame class with a device colored point cloud, each point with its color.");
     colored_points.def(py::init<rs2::frame>())

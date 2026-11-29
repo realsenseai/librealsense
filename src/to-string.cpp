@@ -412,6 +412,39 @@ const char * get_string( rs2_accel_sensitivity value )
 #undef CASE
 }
 
+const char * get_string( rs2_tracker_state value )
+{
+#define CASE( X ) STRCASE( TRACKER_STATE, X )
+    switch( value )
+    {
+        CASE( UNSPECIFIED )
+        CASE( INACTIVE )
+        CASE( DYNAMIC_INITIALIZATION )
+        CASE( RUNNING )
+        CASE( INERTIAL_ONLY )
+    default:
+        assert( ! is_valid( value ) );
+        return UNKNOWN_VALUE;
+    }
+#undef CASE
+}
+
+const char * get_string( rs2_tracker_error value )
+{
+#define CASE( X ) STRCASE( TRACKER_ERROR, X )
+    switch( value )
+    {
+        CASE( NONE )
+        CASE( VISION )
+        CASE( SPEED )
+        CASE( OTHER )
+    default:
+        assert( ! is_valid( value ) );
+        return UNKNOWN_VALUE;
+    }
+#undef CASE
+}
+
 const char * get_string( rs2_extension value )
 {
 #define CASE( X ) STRCASE( EXTENSION, X )
@@ -661,6 +694,7 @@ std::string const & get_string_( rs2_option value )
         arr[RS2_OPTION_LPCL_SEGMENTATION] = "LPCL Segmentation";
         arr[RS2_OPTION_PCL_OCCLUSION_REMOVAL] = "PCL Occlusion Removal";
         CASE( BOOT_PRIORITY )
+        CASE( TRACKER_FEATURE_OVERLAY )
 #undef CASE
         return arr;
     }();
@@ -973,6 +1007,9 @@ std::string const & get_string( rs2_frame_metadata_value value )
         CASE( SEGMENTATION_CLASSES )
         CASE( PCL_OCCLUSION_REMOVAL )
         CASE( AE_POLICY )
+        CASE( TRACKER_STATE )
+        CASE( TRACKER_ERROR )
+        CASE( TRACKER_RESET_COUNT )
         CASE( NUMBER_OF_3D_VERTICES )
         CASE( SAFETY_PRESET_ERROR_TYPE )
         CASE( SAFETY_PRESET_ERROR_PARAM_1 )
@@ -1171,6 +1208,8 @@ const char * rs2_calib_location_to_string(rs2_calib_location calib_location) { r
 const char * rs2_embedded_filter_type_to_string(rs2_embedded_filter_type embedded_filter_type) { return librealsense::get_string(embedded_filter_type); }
 const char * rs2_gyro_sensitivity_to_string( rs2_gyro_sensitivity mode ){return librealsense::get_string( mode );}
 const char * rs2_accel_sensitivity_to_string( rs2_accel_sensitivity mode ){return librealsense::get_string( mode );}
+const char * rs2_tracker_state_to_string( rs2_tracker_state state ) { return librealsense::get_string( state ); }
+const char * rs2_tracker_error_to_string( rs2_tracker_error error ) { return librealsense::get_string( error ); }
 const char * rs2_eth_link_priority_to_string( rs2_eth_link_priority priority ){return librealsense::get_string( priority );}
 const char * rs2_nn_target_to_string( rs2_nn_target target ) { return librealsense::get_string( target ); }
 const char * rs2_composite_option_id_to_string( rs2_composite_option_id id ) { return librealsense::get_string( id ).c_str(); }

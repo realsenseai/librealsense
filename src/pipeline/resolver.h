@@ -237,19 +237,35 @@ namespace librealsense
                 }
 
                 // Sensor indices in open/start order: producers first (in the given direction), derived-stream sensors last
+                // A pose sensor goes first: tracker mode must be on before the camera opens the other streams
                 std::vector< int > ordered_sensor_indices( bool reverse ) const
                 {
-                    std::vector< int > producers, derived;
+                    std::vector< int > pose, producers, derived;
                     auto add = [&]( int index )
-                    { ( has_derived_stream( _dev_to_profiles.at( index ) ) ? derived : producers ).push_back( index ); };
+                    {
+                        auto const & profiles = _dev_to_profiles.at( index );
+                        if( has_stream( profiles, RS2_STREAM_POSE ) )
+                            pose.push_back( index );
+                        else
+                            ( has_derived_stream( profiles ) ? derived : producers ).push_back( index );
+                    };
                     if( reverse )
                         for( auto it = _dev_to_profiles.rbegin(); it != _dev_to_profiles.rend(); ++it )
                             add( it->first );
                     else
                         for( auto & kvp : _dev_to_profiles )
                             add( kvp.first );
-                    producers.insert( producers.end(), derived.begin(), derived.end() );
-                    return producers;
+                    pose.insert( pose.end(), producers.begin(), producers.end() );
+                    pose.insert( pose.end(), derived.begin(), derived.end() );
+                    return pose;
+                }
+
+                static bool has_stream( stream_profiles const & profiles, rs2_stream stream )
+                {
+                    for( auto const & profile : profiles )
+                        if( profile->get_stream_type() == stream )
+                            return true;
+                    return false;
                 }
 
                 // Streams the device computes from another stream it produces: object detection

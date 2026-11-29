@@ -3415,6 +3415,19 @@ float rs2_depth_stereo_frame_get_baseline(const rs2_frame* frame_ref, rs2_error*
 }
 HANDLE_EXCEPTIONS_AND_RETURN(0, frame_ref)
 
+void rs2_pose_frame_get_pose_covariance(const rs2_frame* frame, rs2_pose_covariance* covariance, rs2_error** error) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL(frame);
+    VALIDATE_NOT_NULL(covariance);
+
+    auto pf = VALIDATE_INTERFACE((frame_interface*)frame, librealsense::pose_frame);
+    auto const cov = pf->get_pose_covariance();
+    static_assert( sizeof( covariance->pose ) == sizeof( cov.pose ), "covariance size mismatch" );
+    std::memcpy( covariance->pose, cov.pose, sizeof( cov.pose ) );
+    covariance->valid = cov.valid;
+}
+HANDLE_EXCEPTIONS_AND_RETURN(, frame, covariance)
+
 void rs2_pose_frame_get_pose_data(const rs2_frame* frame, rs2_pose* pose, rs2_error** error) BEGIN_API_CALL
 {
     VALIDATE_NOT_NULL(frame);

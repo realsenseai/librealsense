@@ -52,6 +52,11 @@ if(${BACKEND} STREQUAL RS2_USE_LIBUVC_BACKEND)
     include(${_rel_path}/libuvc/CMakeLists.txt)
 endif()
 
+# Raw vendor HID collections (the D585 pose report) are supported by the V4L2 backend only
+if(NOT ${BACKEND} STREQUAL RS2_USE_V4L2_BACKEND)
+    target_sources(${LRS_TARGET} PRIVATE "${CMAKE_CURRENT_LIST_DIR}/platform/hid-raw-none.cpp")
+endif()
+
 if(BUILD_WITH_CUDA OR BUILD_WITH_HIP)
     include(${_rel_path}/cuda/CMakeLists.txt)
 endif()
@@ -118,6 +123,7 @@ target_sources(${LRS_TARGET}
         "${CMAKE_CURRENT_LIST_DIR}/platform/frame-object.h"
         "${CMAKE_CURRENT_LIST_DIR}/platform/hid-data.h"
         "${CMAKE_CURRENT_LIST_DIR}/platform/hid-device.h"
+        "${CMAKE_CURRENT_LIST_DIR}/platform/hid-raw-device.h"
         "${CMAKE_CURRENT_LIST_DIR}/platform/hid-device-info.h"
         "${CMAKE_CURRENT_LIST_DIR}/platform/mipi-device.h"
         "${CMAKE_CURRENT_LIST_DIR}/platform/mipi-device-info.h"

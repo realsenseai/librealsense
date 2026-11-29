@@ -8,6 +8,8 @@
 
 #include "extension.h"
 
+#include <cstring>
+
 namespace librealsense {
 
 
@@ -27,6 +29,13 @@ public:
         uint32_t mapper_confidence;  // pose data confidence 0x0 - Failed, 0x1 - Low, 0x2 - Medium, 0x3 - High
     };
 
+    // Optional block after pose_info; frames without it (T265, software, recordings) have no covariance
+    struct pose_covariance
+    {
+        float pose[21];  // [t, theta] 6x6 upper triangle, row by row
+        int32_t valid;
+    };
+
     pose_frame()
         : frame()
     {
@@ -42,6 +51,14 @@ public:
     float3 get_angular_acceleration() const { return get_pose_frame_data()->angular_acceleration; }
     uint32_t get_tracker_confidence() const { return get_pose_frame_data()->tracker_confidence; }
     uint32_t get_mapper_confidence() const { return get_pose_frame_data()->mapper_confidence; }
+
+    pose_covariance get_pose_covariance() const
+    {
+        pose_covariance cov = {};
+        if( size_t( get_frame_data_size() ) >= sizeof( pose_info ) + sizeof( pose_covariance ) )
+            std::memcpy( &cov, get_frame_data() + sizeof( pose_info ), sizeof( cov ) );
+        return cov;
+    }
 };
 
 MAP_EXTENSION( RS2_EXTENSION_POSE_FRAME, librealsense::pose_frame );
