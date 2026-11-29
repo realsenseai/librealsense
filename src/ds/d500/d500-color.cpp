@@ -8,6 +8,7 @@
 #include "proc/color-formats-converter.h"
 #include "d500-options.h"
 #include "d500-color.h"
+#include "d500-perception.h"
 #include "d500-info.h"
 #include "backend.h"
 #include "platform/platform-utils.h"
@@ -17,6 +18,7 @@
 #include <src/ds/features/auto-exposure-roi-feature.h>
 
 #include <rsutils/type/fourcc.h>
+#include <rsutils/string/from.h>
 using rsutils::type::fourcc;
 
 namespace librealsense
@@ -284,6 +286,32 @@ namespace librealsense
             *_owner->_color_calib_table_raw,
             ds::d500_calibration_table_id::rgb_calibration_id,
             profile.width, profile.height);
+    }
+
+    void d500_color_sensor::open( const stream_profiles & requests )
+    {
+        try
+        {
+            synthetic_sensor::open( requests );
+        }
+        catch( backend_exception const & e )
+        {
+            // A running perception stream takes Color only at profiles its graph serves; the camera refuses others
+            auto perception = dynamic_cast< const d500_perception * >( _owner );
+            auto const running = perception ? perception->running_perception_stream() : RS2_STREAM_ANY;
+            if( running == RS2_STREAM_ANY )
+                throw;
+            std::string profiles;
+            for( auto const & p : requests )
+                if( auto vp = std::dynamic_pointer_cast< video_stream_profile_interface >( p ) )
+                    profiles += rsutils::string::from() << ( profiles.empty() ? "" : ", " ) << vp->get_width() << "x"
+                                                        << vp->get_height() << " " << get_string( vp->get_format() )
+                                                        << " @ " << vp->get_framerate();
+            throw wrong_api_call_sequence_exception( rsutils::string::from()
+                << "The camera can't add Color " << profiles << " to the running " << get_string( running )
+                << " stream. Use 1280x720 @ 30 fps (not MJPEG), or start Color before " << get_string( running )
+                << " (" << e.what() << ")" );
+        }
     }
 
     stream_profiles d500_color_sensor::init_stream_profiles()
