@@ -165,6 +165,7 @@ void init_frame(py::module &m) {
         .def(BIND_DOWNCAST(frame, frame))
         .def(BIND_DOWNCAST(frame, points))
         .def(BIND_DOWNCAST(frame, labeled_points))
+        .def(BIND_DOWNCAST(frame, colored_points))
         .def(BIND_DOWNCAST(frame, frameset))
         .def(BIND_DOWNCAST(frame, video_frame))
         .def(BIND_DOWNCAST(frame, depth_frame))
@@ -343,6 +344,31 @@ void init_frame(py::module &m) {
     pose_frame.def(py::init<rs2::frame>())
         .def("get_pose_data", &rs2::pose_frame::get_pose_data, "Retrieve the pose data from T2xx position tracking sensor.")
         .def_property_readonly("pose_data", &rs2::pose_frame::get_pose_data, "Pose data from T2xx position tracking sensor. Identical to calling get_pose_data.");
+
+    py::class_<rs2::colored_points, rs2::frame> colored_points(m, "colored_points", "Extends the frame class with a device colored point cloud, each point with its color.");
+    colored_points.def(py::init<rs2::frame>())
+        .def("get_colored_vertices", [](rs2::colored_points& self) {
+        auto verts = const_cast<rs2::colored_vertex*>(self.get_colored_vertices());
+        return BufData(verts, sizeof(rs2::colored_vertex), "@fffBBBB", self.size());
+            }, "Retrieve the points (x, y, z in meters, then b, g, r, a; a = 0 means no color)", py::keep_alive<0, 1>())
+        .def("get_vertices", [](rs2::colored_points& self, int dims) {
+            // A view of x, y, z over the colored points, no copy: one point every sizeof(colored_vertex) bytes
+            auto verts = const_cast<rs2::colored_vertex*>(self.get_colored_vertices());
+            auto profile = self.get_profile().as<rs2::video_stream_profile>();
+            size_t h = profile.height(), w = profile.width(), step = sizeof(rs2::colored_vertex);
+            switch (dims) {
+            case 1:
+                return BufData(verts, sizeof(rs2::vertex), "@fff", 1, { self.size() }, { step });
+            case 2:
+                return BufData(verts, sizeof(float), "@f", 2, { self.size(), 3 }, { step, sizeof(float) });
+            case 3:
+                return BufData(verts, sizeof(float), "@f", 3, { h, w, 3 }, { w*step, step, sizeof(float) });
+            default:
+                throw std::domain_error("dims arg only supports values of 1, 2 or 3");
+            }
+        }, "Retrieve the x, y, z of the points, as points.get_vertices() does (a view, not a copy)", py::keep_alive<0, 1>(), "dims"_a=1)
+        .def("export_to_ply", &rs2::colored_points::export_to_ply, "Export the point cloud to a PLY file, each point with its own color")
+        .def("size", &rs2::colored_points::size, "Number of points");
 
     py::class_<rs2::labeled_points, rs2::frame> labeled_points(m, "labeled_points", "Extends the frame class with additional labeled points related attributes and functions.");
     labeled_points.def(py::init<rs2::frame>())

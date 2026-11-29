@@ -426,6 +426,31 @@ unsigned int rs2_get_frame_labeled_points_height(const rs2_frame* frame, rs2_err
 unsigned int rs2_get_frame_labeled_points_bits_per_pixel(const rs2_frame* frame, rs2_error** error);
 
 /**
+* When called on a Colored Points frame (RS2_FORMAT_XYZRGB32F), returns its points, each with its color
+* \param[in] frame       Colored Points frame
+* \param[out] error      If non-null, receives any error that occurs during this call, otherwise, errors are ignored
+* \return                Pointer to an array of colored vertices, lifetime is managed by the frame
+*/
+const rs2_colored_vertex* rs2_get_frame_colored_vertices(const rs2_frame* frame, rs2_error** error);
+
+/**
+* When called on a Colored Points frame, returns the number of points in the frame
+* \param[in] frame       Colored Points frame
+* \param[out] error      If non-null, receives any error that occurs during this call, otherwise, errors are ignored
+* \return                Number of points
+*/
+int rs2_get_frame_colored_points_count(const rs2_frame* frame, rs2_error** error);
+
+/**
+* When called on a Colored Points frame, creates a ply file of the model with each point's own color
+* (black for a point with no color)
+* \param[in] frame       Colored Points frame
+* \param[in] fname       The name for the ply file
+* \param[out] error      If non-null, receives any error that occurs during this call, otherwise, errors are ignored
+*/
+void rs2_export_colored_points_to_ply(const rs2_frame* frame, const char* fname, rs2_error** error);
+
+/**
 * Returns the stream profile that was used to start the stream of this frame
 * \param[in] frame       frame reference, owned by the user
 * \param[out] error      If non-null, receives any error that occurs during this call, otherwise, errors are ignored

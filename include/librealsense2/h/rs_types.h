@@ -89,6 +89,14 @@ typedef struct rs2_vertex
     float xyz[3];
 } rs2_vertex;
 
+/** \brief Point of a device colored point cloud (RS2_FORMAT_XYZRGB32F): rs2_vertex coordinates in meters, then the color.
+     a is 0xFF when the color is valid and 0 when the point has no color (b, g, r are 0 then) */
+typedef struct rs2_colored_vertex
+{
+    float xyz[3];
+    unsigned char bgra[4];
+} rs2_colored_vertex;
+
 /** \brief Pixel location within 2D image. (0,0) is the topmost, left corner. Positive X is right, positive Y is down */
 typedef struct rs2_pixel
 {
@@ -223,6 +231,7 @@ typedef enum rs2_extension
     RS2_EXTENSION_PERCEPTION_PROFILE,
     RS2_EXTENSION_GPU_FRAME,
     RS2_EXTENSION_NN_LOADER,
+    RS2_EXTENSION_COLORED_POINTS,
     RS2_EXTENSION_COUNT
 } rs2_extension;
 const char* rs2_extension_type_to_string(rs2_extension type);

@@ -2228,7 +2228,13 @@ int rs2_is_frame_extendable_to(const rs2_frame* f, rs2_extension extension_type,
     {
     case RS2_EXTENSION_VIDEO_FRAME              : return VALIDATE_INTERFACE_NO_THROW((frame_interface*)f, librealsense::video_frame)     != nullptr;
     case RS2_EXTENSION_COMPOSITE_FRAME          : return VALIDATE_INTERFACE_NO_THROW((frame_interface*)f, librealsense::composite_frame) != nullptr;
-    case RS2_EXTENSION_POINTS                   : return VALIDATE_INTERFACE_NO_THROW((frame_interface*)f, librealsense::points)          != nullptr;
+    case RS2_EXTENSION_POINTS                   :
+    case RS2_EXTENSION_COLORED_POINTS           :
+    {
+        // A colored points frame is a points frame object of format XYZRGB32F; each frame extends to one of the two
+        auto points = VALIDATE_INTERFACE_NO_THROW((frame_interface*)f, librealsense::points);
+        return points && points->is_colored() == ( extension_type == RS2_EXTENSION_COLORED_POINTS );
+    }
     case RS2_EXTENSION_DEPTH_FRAME              : return VALIDATE_INTERFACE_NO_THROW((frame_interface*)f, librealsense::depth_frame)     != nullptr;
     case RS2_EXTENSION_DISPARITY_FRAME          : return VALIDATE_INTERFACE_NO_THROW((frame_interface*)f, librealsense::disparity_frame) != nullptr;
     case RS2_EXTENSION_MOTION_FRAME             : return VALIDATE_INTERFACE_NO_THROW((frame_interface*)f, librealsense::motion_frame)    != nullptr;
@@ -3042,36 +3048,64 @@ int rs2_embedded_frames_count(rs2_frame* composite, rs2_error** error) BEGIN_API
 }
 HANDLE_EXCEPTIONS_AND_RETURN(0, composite)
 
+// Points and colored points (XYZRGB32F) share one internal frame object; the API of each refuses the other
+static librealsense::points * points_or_throw( const rs2_frame * frame, bool colored )
+{
+    auto points = VALIDATE_INTERFACE( (frame_interface *)frame, librealsense::points );
+    if( points->is_colored() != colored )
+        throw invalid_value_exception( colored ? "not a colored points frame"
+                                               : "a colored points frame is not a points frame; use the colored points API" );
+    return points;
+}
+
 rs2_vertex* rs2_get_frame_vertices(const rs2_frame* frame, rs2_error** error) BEGIN_API_CALL
 {
     VALIDATE_NOT_NULL(frame);
-    auto points = VALIDATE_INTERFACE((frame_interface*)frame, librealsense::points);
-    return (rs2_vertex*)points->get_vertices();
+    return (rs2_vertex*)points_or_throw( frame, false )->get_vertices();
 }
 HANDLE_EXCEPTIONS_AND_RETURN(nullptr, frame)
+
+const rs2_colored_vertex* rs2_get_frame_colored_vertices(const rs2_frame* frame, rs2_error** error) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL(frame);
+    return points_or_throw( frame, true )->get_colored_vertices();
+}
+HANDLE_EXCEPTIONS_AND_RETURN(nullptr, frame)
+
+int rs2_get_frame_colored_points_count(const rs2_frame* frame, rs2_error** error) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL(frame);
+    return static_cast< int >( points_or_throw( frame, true )->get_vertex_count() );
+}
+HANDLE_EXCEPTIONS_AND_RETURN(0, frame)
+
+void rs2_export_colored_points_to_ply(const rs2_frame* frame, const char* fname, rs2_error** error) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL(frame);
+    VALIDATE_NOT_NULL(fname);
+    points_or_throw( frame, true )->export_to_ply( fname, frame_holder() );
+}
+HANDLE_EXCEPTIONS_AND_RETURN(, frame, fname)
 
 void rs2_export_to_ply(const rs2_frame* frame, const char* fname, rs2_frame* texture, rs2_error** error) BEGIN_API_CALL
 {
     VALIDATE_NOT_NULL(frame);
     VALIDATE_NOT_NULL(fname);
-    auto points = VALIDATE_INTERFACE((frame_interface*)frame, librealsense::points);
-    points->export_to_ply(fname, (frame_interface*)texture);
+    points_or_throw( frame, false )->export_to_ply(fname, (frame_interface*)texture);
 }
 HANDLE_EXCEPTIONS_AND_RETURN(, frame, fname)
 
 rs2_pixel* rs2_get_frame_texture_coordinates(const rs2_frame* frame, rs2_error** error) BEGIN_API_CALL
 {
     VALIDATE_NOT_NULL(frame);
-    auto points = VALIDATE_INTERFACE((frame_interface*)frame, librealsense::points);
-    return (rs2_pixel*)points->get_texture_coordinates();
+    return (rs2_pixel*)points_or_throw( frame, false )->get_texture_coordinates();
 }
 HANDLE_EXCEPTIONS_AND_RETURN(nullptr, frame)
 
 int rs2_get_frame_points_count(const rs2_frame* frame, rs2_error** error) BEGIN_API_CALL
 {
     VALIDATE_NOT_NULL(frame);
-    auto points = VALIDATE_INTERFACE((frame_interface*)frame, librealsense::points);
-    return static_cast<int>(points->get_vertex_count());
+    return static_cast<int>(points_or_throw( frame, false )->get_vertex_count());
 }
 HANDLE_EXCEPTIONS_AND_RETURN(0, frame)
 
