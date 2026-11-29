@@ -149,10 +149,12 @@ namespace librealsense
 
                 int retries = 5;
                 bool opcode_ok = false;
+                bool answered = false;
                 while( ! opcode_ok && retries-- )
                 {
                     if( xioctl( *fd, VIDIOC_G_EXT_CTRLS, &ext ) == 0 )
                     {
+                        answered = true;
                         auto opcode = gvd[0];
                         if( opcode != GVD_VALID_OPCODE )
                             LOG_WARNING( "Wrong opcode when pulling GVD: gvd[0] returned as: " << static_cast< int >( opcode ) );
@@ -164,7 +166,14 @@ namespace librealsense
                 }
 
                 if( ! opcode_ok )
+                {
+                    if( ! answered )  // stale node, no live device behind it (e.g. GMSL link lost)
+                    {
+                        LOG_DEBUG( "No GVD from " << dev_name << ", node is not backed by a live device" );
+                        return {};
+                    }
                     throw linux_backend_exception( "Failed to pull a valid GVD from " + dev_name );
+                }
 
                 return gvd;
             }

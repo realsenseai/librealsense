@@ -432,6 +432,8 @@ namespace librealsense
                         LOG_WARNING("MIPI video device issue: " << e.what());
                         continue;
                     }
+                    if (!info.pid) // camera could not be identified, e.g. stale node
+                        continue;
 
                     info.mi = vs.compare("imu") ? 0 : 4;
                     info.unique_id += "-" + std::to_string(i);
@@ -456,6 +458,8 @@ namespace librealsense
                         LOG_WARNING("MIPI video metadata device issue: " << e.what());
                         continue;
                     }
+                    if (!info.pid)
+                        continue;
                     info.mi = 3;
                     info.unique_id += "-" + std::to_string(i);
                     mipi_rs_enum_nodes.emplace_back(info, video_md_path);

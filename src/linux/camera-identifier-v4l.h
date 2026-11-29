@@ -30,7 +30,7 @@ namespace librealsense
         public:
             camera_identifier_v4l_mipi() { _vid = 0x8086; }  // Legacy Intel VID by default; Current models overrides to RealSense VID
 
-            // Read the device's GVD and set PID/VID from it. dev_name must be the depth video node. Throws on failure.
+            // Read the device's GVD and set PID/VID from it. dev_name must be the depth video node. Leaves the PID unresolved if no live device answers; throws on other failures.
             void resolve( const std::string & dev_name );
 
             // Clear a previously resolved PID/VID.
