@@ -11,6 +11,8 @@ log = logging.getLogger(__name__)
 
 def test_option_range_order():
     r = rs.option_range( 0, 100, 5, 20 )
+    check.equal( r.min, 0 )
+    check.equal( r.max, 100 )
     check.equal( r.step, 5 )
     check.equal( r.default, 20 )
 
