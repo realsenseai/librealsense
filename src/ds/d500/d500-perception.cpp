@@ -297,7 +297,7 @@ namespace librealsense
             for( auto const & out : description->outputs )
                 if( ! out.dense )
                     LOG_ERROR( "Custom NN output '" << out.name << "' is not laid out densely; its tensor is exposed raw" );
-        if( frame_generation && ( ! description || description->generation != frame_generation ) )
+        if( frame_generation && description && description->generation != frame_generation )
             LOG_WARNING( "The camera runs a Custom NN model other than the installed one; its tensors are exposed raw "
                          "until the camera is reset" );
         std::lock_guard< std::mutex > lock( _custom_nn_mutex );
