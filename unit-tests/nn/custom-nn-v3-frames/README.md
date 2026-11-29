@@ -26,21 +26,18 @@ Common values:
 | `v3_09_too_large_1024x313.bin` | 320,512 | 64 | TOO_LARGE (2), made by the writer itself: the six outputs of 01 offered to a 4,096-byte buffer |
 | `v3_10_tensor_invalid_1024x313.bin` | 320,512 | 64 | TENSOR_INVALID (3) |
 | `v2_90_refused_ok_1024x313.bin` | 320,512 | 320,064 | Version 2 (0x0200, 19-byte header, no `model_id`), the same tensors as 01. Built by the same writer at device-mgr `68e95e53`. A version 3 parser refuses it as an unknown version |
-| `v3_91_bad_crc_1024x313.bin` | 320,512 | | 01 with byte 128 XOR 0x01; refused, CRC mismatch |
-| `v3_92_bad_size_1024x313.bin` | 320,512 | | 01 with `size` (byte 7) = 320,512, so the frame would end past the wire frame; refused |
-| `v3_93_unknown_version_1024x313.bin` | 320,512 | | 01 with `version` (byte 4) = 0x0400; refused |
 
-In every error frame (status 1-5) `flags` = 1, `tensor_count` = 0 and the frame is 64 bytes (`size` 41). In the OK frames `flags` = 0. Files 91-93 were changed by the generator after the writer ran, to test refusals.
+In every error frame (status 1-5) `flags` = 1, `tensor_count` = 0 and the frame is 64 bytes (`size` 41). In the OK frames `flags` = 0. The test also refuses 01 with one byte changed: byte 128 XOR 0x01 (CRC mismatch), `size` (byte 7) = 320,512 (the frame would end past the wire frame) and `version` (byte 4) = 0x0400.
 
 sha256 of every file: `SHA256SUMS`.
 
 ## Checks
 
 Each file was read by two parsers:
-- the struct reading in `generator/make_frames.py`, which checks every field, the CRC (zlib), the zero padding and the tensor pattern;
+- the generator's struct reading (`make_frames.py`), which checks every field, the CRC (zlib), the zero padding and the tensor pattern;
 - hkr-test `scripts/custom_nn_frame.py` `parse_frame(blob, padded_to=len)` at `0c22f1cb`.
 
-Both agree on every field of files 01-10. The parser refuses 90-93 with the reason given above.
+Both agree on every field of files 01-10. The parser refuses 90 as an unknown version.
 
 ## Not covered
 
@@ -50,4 +47,4 @@ Both agree on every field of files 01-10. The parser refuses 90-93 with the reas
 
 ## Rebuild
 
-`generator/run.sh`: it takes the version 2 writer from device-mgr `68e95e53` with `git show`, compiles `generator/driver.cpp` with the writer, and runs `generator/make_frames.py`. The paths in it are those of the HKR build tree.
+The generator is not in this repository; it runs in the HKR build tree. Its `run.sh` takes the version 2 writer from device-mgr `68e95e53` with `git show`, compiles `driver.cpp` with the writer, and runs `make_frames.py`.
