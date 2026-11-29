@@ -10,7 +10,6 @@
 #include <sensor_msgs/msg/CompressedImage.h>
 #include <deque>
 #include <future>
-#include <memory>
 
 #include "ros2_file_format.h"
 
@@ -36,21 +35,14 @@ namespace librealsense
 
     private:
         void write_file_version();
-        void write_camera_info(const stream_identifier& stream_id, const nanoseconds& timestamp, const std::shared_ptr<stream_profile_interface>& stream);
+        void write_frame_metadata(const stream_identifier& stream_id, const nanoseconds& timestamp, frame_interface* frame);
+        void write_camera_info(const stream_identifier& stream_id, const nanoseconds& timestamp, frame_interface* frame);
         void write_string( std::string const & topic, const device_serializer::nanoseconds & ts, std::string const & payload );
         void ensure_topic( const std::string & name, const std::string & type, const std::string & offered_qos = "" );
 
         void write_notification(const sensor_identifier& sensor_id, const nanoseconds& timestamp, const notification& n) override;
         void write_extrinsics(const stream_identifier& stream_id, uint32_t reference_id, const rs2_extrinsics& ext) override;
-        // What the extra per-frame messages need from a frame, so a frame can be released before they are written
-        struct frame_extras
-        {
-            std::string metadata;
-            std::shared_ptr< stream_profile_interface > stream;
-            std::shared_ptr< sensor_interface > sensor;
-        };
-        static frame_extras make_frame_extras( frame_interface * frame );
-        void write_additional_frame_messages( const stream_identifier & stream_id, const nanoseconds & timestamp, const frame_extras & extras );
+        void write_additional_frame_messages(const stream_identifier& stream_id, const nanoseconds& timestamp, frame_interface* frame);
         void write_stream_info(nanoseconds timestamp, const sensor_identifier& sensor_id, std::shared_ptr<stream_profile_interface> profile);
         void write_streaming_info(nanoseconds timestamp, const sensor_identifier& sensor_id, std::shared_ptr<video_stream_profile_interface> profile);
         void write_streaming_info(nanoseconds timestamp, const sensor_identifier& sensor_id, std::shared_ptr<motion_stream_profile_interface> profile);
@@ -103,30 +95,28 @@ namespace librealsense
 
         // Compression happens inside CompressedImage payloads (PNG or zstd) so the bag
         // stays natively playable by ROS2; whole-CDR compression is playback-breaking.
-        // Encoding runs on worker threads, each releasing its frame as soon as it is encoded, so a slow encoder
-        // does not exhaust the sensor's frame pool; storage is still only touched by the calling thread, in submission order.
+        // Frames are encoded on their own threads, off the write thread, and written in order. A pending frame is
+        // held until written, so the cap keeps it well within the sensor's frame queue.
         struct encoded_frame
         {
             std::string topic;
             sensor_msgs::msg::CompressedImage msg;
-            frame_extras extras;
         };
         struct pending_frame
         {
             device_serializer::stream_identifier stream_id;
             nanoseconds timestamp;
+            frame_holder frame;
             std::future< encoded_frame > encoded;
         };
-        class encode_pool;
-
         static encoded_frame encode_compressed_frame( const device_serializer::stream_identifier & stream_id,
                                                       const nanoseconds & timestamp,
                                                       frame_interface * frame );
         void queue_compressed_frame( const device_serializer::stream_identifier & stream_id,
                                      const nanoseconds & timestamp,
                                      frame_holder && frame );
-        // Writes encoded frames in order: those already done, and the oldest ones while more than max_pending are queued
-        void commit_encoded_frames( size_t max_pending );
+        // Writes the finished frames, oldest first, and waits for the oldest while more than keep are pending
+        void write_pending( size_t keep );
 
         static uint8_t is_big_endian();
         std::string m_file_path;
@@ -134,9 +124,7 @@ namespace librealsense
         // Reused across calls. Safe only while _storage->write() stays synchronous
         // (sqlite binds SQLITE_STATIC and drops the ref in execute_and_reset).
         std::shared_ptr<rcutils_uint8_array_t> _cdr_buf;
-        std::unique_ptr< encode_pool > _encoders;
         std::deque< pending_frame > _pending;
-        size_t _max_pending = 0;
         std::map< std::string, rosbag2_storage::TopicMetadata > _topics; // created topics cache
         std::shared_ptr< rosbag2_storage::storage_interfaces::ReadWriteInterface > _storage;
         std::map<uint32_t, std::set<rs2_option>> m_written_options_descriptions;
