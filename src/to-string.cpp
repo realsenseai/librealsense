@@ -64,7 +64,7 @@ const char * get_string( rs2_stream value )
     CASE( LABELED_POINT_CLOUD )
     CASE( OBJECT_DETECTION )
     CASE( POINT_CLOUD )
-    CASE( CUSTOM_NN )
+    case RS2_STREAM_CUSTOM_NN: return "Custom NN";  // not "Custom Nn"
     default:
         assert( ! is_valid( value ) );
         return UNKNOWN_VALUE;
