@@ -369,6 +369,16 @@ TEST_CASE( "model description" )
     CHECK_FALSE( nn::parse_model_description( with( "\"strides\": [80, 80, 1]", "\"strides\": [80, 1]" ), 0 )->outputs[0].dense );
     CHECK( nn::parse_model_description( with( ", \"strides\": [80, 80, 1]", "" ), 0 )->outputs[0].dense );
 
+    // No output index, as in older packages (c6): the outputs are in listed order
+    auto no_index = YOLO_METADATA;
+    std::string const index_key = "\"index\": 0, ";
+    for( auto pos = no_index.find( "\"index\"", no_index.find( "outputs" ) ); pos != std::string::npos;
+         pos = no_index.find( "\"index\"", pos ) )
+        no_index.erase( pos, index_key.size() );
+    auto const listed = nn::parse_model_description( no_index, 0 );
+    CHECK( listed->outputs[0].name == "boxes" );
+    CHECK( listed->outputs[1].name == "scores" );
+
     // Model id: 0 unless a whole number that fits 32 bits
     auto model_id = [&]( const std::string & value )
     { return nn::parse_model_description( with( "\"model_id\": null", "\"model_id\": " + value ), 0 )->model_id; };
