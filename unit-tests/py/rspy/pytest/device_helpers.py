@@ -395,6 +395,7 @@ def is_d585_on_gmsl(dev):
 
 
 REQUIRES_FLAGS = ('fw', 'option', 'sensor')
+KNOWN_ISSUE_FLAGS = ('device', 'fw', 'reason', 'run')
 
 
 def parse_fw_version(text):
@@ -441,6 +442,24 @@ def unmet_requirement(device, requires_markers):
         sensor = marker.kwargs.get('sensor')
         if sensor and sensor not in sensor_names:
             return f"{device.name} has no {sensor} sensor"
+    return None
+
+
+def known_issue_xfail(device, known_issue_markers):
+    """xfail() kwargs of the first ``known_issue(ticket, device=, fw=, reason=, run=)`` marker that matches the camera
+    (a device_each-style spec) and its FW (this version and up), or None; no device= / fw= matches any camera."""
+    for marker in known_issue_markers:
+        spec, min_fw = marker.kwargs.get('device'), marker.kwargs.get('fw')
+        if spec and not (device and device.serial_number in devices.by_spec(spec, [])):
+            continue
+        if min_fw:
+            import pyrealsense2 as rs
+            dev = device.handle if device else None
+            if not dev or dev.is_in_recovery_mode() or not dev.supports(rs.camera_info.firmware_version) \
+                    or parse_fw_version(dev.get_info(rs.camera_info.firmware_version)) < parse_fw_version(min_fw):
+                continue
+        reason = ' - '.join(filter(None, (marker.args[0], marker.kwargs.get('reason'))))
+        return dict(reason=reason, run=marker.kwargs.get('run', True), strict=False)
     return None
 
 
