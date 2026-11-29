@@ -9,6 +9,8 @@
 
 import pytest
 import pyrealsense2 as rs
+import numpy as np
+import re
 import struct
 import time
 import pyrsutils as rsutils
@@ -32,6 +34,8 @@ QUIET_S = 0.3             # how long a stopped stream must stay silent
 SDK_REJECT_S = 1.0        # a camera refusal takes longer
 ODET_HEADER = 20          # magic, version, type, flags, payload size, spare, crc
 ODET_PAYLOAD_MIN = 23     # payload header of a result with no detections
+XYZRGB = np.dtype( [( 'x', '<f4' ), ( 'y', '<f4' ), ( 'z', '<f4' ), ( 'b', 'u1' ), ( 'g', 'u1' ), ( 'r', 'u1' ), ( 'a', 'u1' )] )
+XYZRGB_FRAMES = 5         # enough to check content at any XYZRGB rate
 MD = rs.frame_metadata_value
 
 
@@ -59,13 +63,14 @@ def is_2c(dev):
     return not any( s.get_info( rs.camera_info.name ) == 'RGB Camera' for s in dev.query_sensors() )
 
 
-def perception(dev, stream_type):
+def perception(dev, stream_type, fmt=None, width=None):
     """(sensor, profile) of a perception stream, skipping when the device does not expose it."""
     for s in dev.query_sensors():
-        p = next( ( p for p in s.get_stream_profiles() if p.stream_type() == stream_type ), None )
+        p = next( ( p for p in s.get_stream_profiles() if p.stream_type() == stream_type and fmt in ( None, p.format() )
+                    and width in ( None, p.as_video_stream_profile().width() ) ), None )
         if p is not None:
             return s, p
-    pytest.skip( f"Device has no {stream_type} stream" )
+    pytest.skip( f"Device has no {stream_type} {fmt or ''} {width or ''} stream" )
 
 
 def stereo_profile(dev, stream_type, fmt, w, h, fps=30, index=None):
@@ -105,7 +110,16 @@ class Collector:
                 points = f.as_labeled_points()
                 info.update( points=( points.get_width(), points.get_height() ) )
             elif stream_type == rs.stream.point_cloud:
-                info.update( points=f.as_points().size() )
+                info.update( format=f.get_profile().format(), occlusion=md( MD.pcl_occlusion_removal ) )
+                if f.is_colored_points():
+                    v = np.asanyarray( f.as_colored_points().get_colored_vertices() ).view( XYZRGB )
+                    colored = v['a'] == 255
+                    info.update( points=len( v ), colored=int( colored.sum() ),
+                                 alpha_ok=bool( np.all( colored | ( v['a'] == 0 ) ) ),
+                                 colors_on_depth=bool( np.all( v['z'][colored] > 0 ) ),
+                                 uncolored_black=not any( v[c][~colored].any() for c in 'bgr' ) )
+                else:
+                    info.update( points=f.as_points().size() )
         self.frames.append( info )
     def of(self, stream_type, since=0., index=None):
         return [i for i in self.frames if i['type'] == stream_type and i['time'] >= since and index in ( None, i['index'] )]
@@ -130,7 +144,12 @@ def check_content(dev, profile, frames):
     if profile.stream_type() == rs.stream.labeled_point_cloud:
         assert all( i['points'] == ( vp.width(), vp.height() ) for i in frames )
     elif profile.stream_type() == rs.stream.point_cloud:
-        assert all( i['points'] == vp.width() * vp.height() for i in frames )
+        assert all( i['points'] == vp.width() * vp.height() and i['format'] == profile.format() for i in frames )
+        if profile.format() == rs.format.xyzrgb32f:
+            assert all( i['size'] == XYZRGB.itemsize * i['points'] for i in frames )
+            assert all( i['alpha_ok'] and i['colors_on_depth'] and i['uncolored_black'] for i in frames ), \
+                "alpha is 0xFF or 0, and only points with depth have a color"
+            assert any( i['colored'] for i in frames ), "no colored point"
     else:
         assert all( i['grid'] == ( vp.height(), vp.width() ) for i in frames ), "grids need their occupancy metadata"
     if is_gmsl( dev ):   # over USB the FW reports counter 0 on every grid until its fix lands
@@ -190,6 +209,119 @@ def test_mapping_stream_switch(device):
         sensor, profile = perception( device, stream_type )
         check_content( device, profile, frames.wait( stream_type, start( sensor, profile, frames ) ) )
         stop( sensor )
+
+
+@pytest.mark.device_exclude( "D555" )
+@pytest.mark.parametrize( 'width', [640, 1280] )
+def test_xyzrgb_stream(device, width):
+    """XYZRGB arrives as colored points: organized, 16 bytes a point, colors only on points with depth."""
+    sensor, profile = perception( device, rs.stream.point_cloud, rs.format.xyzrgb32f, width )
+    frames = Collector()
+    check_content( device, profile, frames.wait( rs.stream.point_cloud, start( sensor, profile, frames ), XYZRGB_FRAMES ) )
+    stop( sensor )
+
+
+@pytest.mark.device_exclude( "D555" )
+def test_xyzrgb_vertices_and_ply(device, tmp_path):
+    """get_vertices() is an x, y, z view over the colored points, and the PLY carries each point's own color."""
+    sensor, profile = perception( device, rs.stream.point_cloud, rs.format.xyzrgb32f, 640 )
+    got = []
+    start( sensor, profile, lambda f: got.append( f ) if not got else None )
+    deadline = time.monotonic() + FRAME_TIMEOUT_S
+    while not got and time.monotonic() < deadline:
+        time.sleep( 0.05 )
+    stop( sensor )
+    assert got, "no XYZRGB frame"
+    cloud = got[0].as_colored_points()
+    v = np.asanyarray( cloud.get_colored_vertices() ).view( XYZRGB )
+    xyz = np.asanyarray( cloud.get_vertices( 2 ) )
+    assert np.shares_memory( xyz, v ), "a view, not a copy"
+    assert np.array_equal( xyz, np.stack( [v['x'], v['y'], v['z']], axis=1 ) )
+    vp = profile.as_video_stream_profile()
+    assert np.asanyarray( cloud.get_vertices( 3 ) ).shape == ( vp.height(), vp.width(), 3 )
+
+    path = str( tmp_path / 'cloud.ply' )
+    cloud.export_to_ply( path )
+    header, body = re.split( rb'end_header\r?\n', open( path, 'rb' ).read(), 1 )   # text-mode header: CRLF on Windows
+    assert re.search( rb'property uchar red\r?\nproperty uchar green\r?\nproperty uchar blue', header )
+    kept = v[( np.abs( v['x'] ) >= 1e-6 ) | ( np.abs( v['y'] ) >= 1e-6 ) | ( np.abs( v['z'] ) >= 1e-6 )]
+    ply = np.frombuffer( body, dtype=[( 'x', '<f4' ), ( 'y', '<f4' ), ( 'z', '<f4' ), ( 'r', 'u1' ), ( 'g', 'u1' ), ( 'b', 'u1' )],
+                         count=len( kept ) )   # y and z are flipped in the PLY; faces follow the vertices
+    assert np.array_equal( ply['x'], kept['x'] ) and np.array_equal( ply['y'], -kept['y'] ) and np.array_equal( ply['z'], -kept['z'] )
+    assert all( np.array_equal( ply[c], kept[c] ) for c in 'rgb' )
+
+
+@pytest.mark.device_exclude( "D555" )
+def test_pcl_format_switch(device):
+    """XYZ and XYZRGB share 1280x720@15: each start delivers the format it asked for."""
+    xyzrgb = perception( device, rs.stream.point_cloud, rs.format.xyzrgb32f, 1280 )   # skips on FW without XYZRGB
+    xyz = perception( device, rs.stream.point_cloud, rs.format.xyz32f, 1280 )
+    frames = Collector()
+    for sensor, profile in ( xyz, xyzrgb, xyz ):
+        check_content( device, profile, frames.wait( rs.stream.point_cloud, start( sensor, profile, frames ), XYZRGB_FRAMES ) )
+        stop( sensor )
+
+
+@pytest.fixture
+def occlusion_removal(device):
+    """The XYZRGB sensor and profile, with the occlusion removal control restored after the test."""
+    sensor, profile = perception( device, rs.stream.point_cloud, rs.format.xyzrgb32f, 640 )
+    if not sensor.supports( rs.option.pcl_occlusion_removal ):
+        pytest.skip( "No PCL occlusion removal control" )
+    original = sensor.get_option( rs.option.pcl_occlusion_removal )
+    yield sensor, profile
+    close_sensors( device )   # writable only before streaming, including after a failed test
+    sensor.set_option( rs.option.pcl_occlusion_removal, original )
+
+
+@pytest.mark.device_exclude( "D555" )
+def test_pcl_occlusion_removal(device, occlusion_removal):
+    """The XYZRGB occlusion removal control is set before streaming, and the frames report the value set."""
+    sensor, profile = occlusion_removal
+    frames = Collector()
+    for value in ( 0, 1 ):
+        sensor.set_option( rs.option.pcl_occlusion_removal, value )
+        assert sensor.get_option( rs.option.pcl_occlusion_removal ) == value
+        got = frames.wait( rs.stream.point_cloud, start( sensor, profile, frames ), XYZRGB_FRAMES )
+        check_content( device, profile, got )
+        assert all( i['occlusion'] == value for i in got )
+        stop( sensor )
+
+
+def sensor_named(dev, name):
+    return next( s for s in dev.query_sensors() if s.get_info( rs.camera_info.name ) == name )
+
+
+@pytest.mark.device_exclude( "D555" )
+@pytest.mark.parametrize( 'fmt', ['xyz32f', 'xyzrgb32f'] )
+def test_pcl_record_playback(device, tmp_path, fmt):
+    """A recorded device point cloud plays back byte for byte, in its own frame class."""
+    require_min_fw_version( device, rsutils.version( "7.61.47150" ), "device point cloud" )
+    sensor, profile = perception( device, rs.stream.point_cloud, getattr( rs.format, fmt ), 640 )
+    name, path = sensor.get_info( rs.camera_info.name ), str( tmp_path / 'pcl.db3' )
+    kind = lambda f: 'colored_points' if f.is_colored_points() else 'points' if f.is_points() else 'frame'
+    recorded, played = [], []
+    recorder = rs.recorder( path, device )
+    rec_sensor = sensor_named( recorder, name )
+    start( rec_sensor, profile, lambda f: recorded.append( bytes( f.get_data() ) ) if len( recorded ) < XYZRGB_FRAMES else None )
+    deadline = time.monotonic() + FRAME_TIMEOUT_S
+    while len( recorded ) < XYZRGB_FRAMES and time.monotonic() < deadline:
+        time.sleep( 0.05 )
+    stop( rec_sensor )
+    rec_sensor = recorder = None   # closes the file
+    assert len( recorded ) == XYZRGB_FRAMES
+
+    player = rs.context().load_device( path )
+    player.as_playback().set_real_time( False )
+    play_sensor = sensor_named( player, name )
+    start( play_sensor, play_sensor.get_stream_profiles()[0],
+           lambda f: played.append( ( kind( f ), bytes( f.get_data() ) ) ) if len( played ) < XYZRGB_FRAMES else None )
+    deadline = time.monotonic() + FRAME_TIMEOUT_S
+    while len( played ) < XYZRGB_FRAMES and time.monotonic() < deadline:
+        time.sleep( 0.05 )
+    stop( play_sensor )
+    expected = 'colored_points' if fmt == 'xyzrgb32f' else 'points'
+    assert played == [( expected, data ) for data in recorded]
 
 
 def test_pd_and_occ_standalone(device):

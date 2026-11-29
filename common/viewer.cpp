@@ -416,7 +416,7 @@ namespace rs2
                     // Same name as the stream's tile, so raw and device-aligned depth can be told apart
                     std::string stream_name = viewer_stream_name( s.second.profile.stream_name() );
                     if (s.second.profile.stream_type() == RS2_STREAM_POINT_CLOUD)
-                        stream_name += " (depth colors)";
+                        stream_name += s.second.profile.format() == RS2_FORMAT_XYZRGB32F ? " (colors)" : " (depth colors)";
                     else if (s.second.profile.stream_type() == RS2_STREAM_LABELED_POINT_CLOUD)
                         stream_name += " (labels)";
                     tex_sources_str.push_back( rsutils::string::from() << dev_name << " " << stream_name );
@@ -1117,7 +1117,7 @@ namespace rs2
 
             if (last_device_points && last_device_points.get_profile().unique_id() == i)
             {
-                last_device_points = points();
+                last_device_points = rs2::frame();
             }
 
             if (selected_tex_source_uid == i)
@@ -1173,7 +1173,7 @@ namespace rs2
 
             if (!is_stream_streaming(key))
             {
-                last_device_points = points();
+                last_device_points = rs2::frame();
                 _device_pc_colors = rs2::frame();
                 _device_pc_host_points = points();
                 _device_pc_frame_number = 0;
@@ -1789,7 +1789,8 @@ namespace rs2
             {
                 auto f = frame.second;
 
-                const bool device_pc = f.is< points >() && f.get_profile().stream_type() == RS2_STREAM_POINT_CLOUD;
+                const bool device_pc = ( f.is< points >() || f.is< colored_points >() )
+                                    && f.get_profile().stream_type() == RS2_STREAM_POINT_CLOUD;
                 if (device_pc)
                 {
                     // Device point cloud: drawn on its own in 3D; still uploaded below for its 2D tile
@@ -1798,7 +1799,7 @@ namespace rs2
                         // A point cloud has no 2D picture of its own: go to 3D when the stream starts (once, so
                         // switching back to 2D while it streams is respected)
                         const bool starting = !last_device_points;
-                        update_device_points(f.as< points >());
+                        update_device_points(f);
                         if (starting)
                             switch_to_3d_view(window, viewer_rect);
                     }
@@ -5028,8 +5029,27 @@ namespace rs2
         return _device_pc_colorizer->colorize( depth );
     }
 
+    // A device cloud's points, rs2::points or rs2::colored_points: x of the first point (y, z follow), the floats from
+    // one point to the next, and the point count; nullptr when the frame is neither
+    static const float * device_cloud_xyz( const rs2::frame & cloud, size_t & step, size_t & count )
+    {
+        step = count = 0;
+        if( auto colored = cloud.as< rs2::colored_points >() )
+        {
+            step = sizeof( rs2::colored_vertex ) / sizeof( float );
+            count = colored.size();
+            return &colored.get_colored_vertices()->x;
+        }
+        auto points = cloud.as< rs2::points >();
+        if( ! points )
+            return nullptr;
+        step = sizeof( rs2::vertex ) / sizeof( float );
+        count = points.size();
+        return &points.get_vertices()->x;
+    }
+
     // A new device point-cloud frame: keep it and colorize it once, for both the 3D view and the 2D tile
-    void viewer_model::update_device_points( rs2::points pc )
+    void viewer_model::update_device_points( rs2::frame pc )
     {
         last_device_points = pc;
         _device_pc_colors = rs2::frame();
@@ -5039,27 +5059,25 @@ namespace rs2
             return;
         const int width = profile.width(), height = profile.height();
 
-        const rs2::vertex * vertices = nullptr;
-        size_t count = 0;
+        const float * xyz = nullptr;
+        size_t step = 0, count = 0;
         try
         {
-            vertices = pc.get_vertices();
-            count = pc.size();
+            xyz = device_cloud_xyz( pc, step, count );
         }
         catch( const std::exception & e )
         {
             LOG_ERROR( "Failed to read device point cloud data: " << e.what() );
             return;
         }
-        if( count != size_t( width ) * height )
+        if( ! xyz || count != size_t( width ) * height )
             return;  // not organized: no image to colorize
 
         _device_pc_z16.assign( count, 0 );
-        for( size_t i = 0; i < count; ++i )
+        for( size_t i = 0; i < count; ++i, xyz += step )
         {
-            const auto & v = vertices[i];
-            if( v.z > 0.f && std::isfinite( v.x ) && std::isfinite( v.y ) && std::isfinite( v.z ) )
-                _device_pc_z16[i] = static_cast< uint16_t >( std::min( v.z * 1000.f + .5f, 65535.f ) );
+            if( xyz[2] > 0.f && std::isfinite( xyz[0] ) && std::isfinite( xyz[1] ) && std::isfinite( xyz[2] ) )
+                _device_pc_z16[i] = static_cast< uint16_t >( std::min( xyz[2] * 1000.f + .5f, 65535.f ) );
         }
         try
         {
@@ -5068,6 +5086,23 @@ namespace rs2
         catch( const std::exception & e )
         {
             LOG_ERROR( "Failed to colorize device point cloud: " << e.what() );
+        }
+
+        // XYZRGB: each point's own color, black for points without one (alpha 0); a frame with no color at all keeps the
+        // depth colors
+        auto colored = pc.as< rs2::colored_points >();
+        auto vertices = colored ? colored.get_colored_vertices() : nullptr;
+        if( _device_pc_colors && vertices
+            && std::any_of( vertices, vertices + count, []( const rs2::colored_vertex & v ) { return v.a != 0; } ) )
+        {
+            auto rgb = static_cast< uint8_t * >( const_cast< void * >( _device_pc_colors.get_data() ) );
+            for( size_t i = 0; i < count; ++i, rgb += 3 )
+            {
+                const auto & v = vertices[i];
+                rgb[0] = v.a ? v.r : 0;
+                rgb[1] = v.a ? v.g : 0;
+                rgb[2] = v.a ? v.b : 0;
+            }
         }
     }
 
@@ -5180,7 +5215,7 @@ namespace rs2
     }
 
     // Device point cloud: host-style points (invalid -> 0,0,0), once per frame. Texture: the selected Color / IR
-    // stream, each point projected into it as rs2::pointcloud does; else the colorized depth
+    // stream, each point projected into it as rs2::pointcloud does; else the cloud's colors (_device_pc_colors)
     void viewer_model::prepare_device_cloud()
     {
         rs2::video_frame tex_frame{ rs2::frame() };
@@ -5197,16 +5232,16 @@ namespace rs2
 
         auto profile = last_device_points.get_profile().as<video_stream_profile>();
         auto colors = _device_pc_colors.as<video_frame>();
-        if (!profile || (!colors && tex_uid < 0) || last_device_points.size() != size_t(profile.width()) * profile.height())
+        size_t step = 0, count = 0;
+        auto xyz = device_cloud_xyz( last_device_points, step, count );
+        if (!profile || (!colors && tex_uid < 0) || !xyz || count != size_t(profile.width()) * profile.height())
             return;
 
-        auto vertices = last_device_points.get_vertices();
-        _host_points_xyz.resize(last_device_points.size());
-        for (size_t i = 0; i < _host_points_xyz.size(); ++i)
+        _host_points_xyz.resize(count);
+        for (size_t i = 0; i < count; ++i, xyz += step)
         {
-            const auto& v = vertices[i];
-            const bool valid = v.z > 0.f && std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
-            _host_points_xyz[i] = valid ? v : rs2::vertex{ 0.f, 0.f, 0.f };
+            const bool valid = xyz[2] > 0.f && std::isfinite(xyz[0]) && std::isfinite(xyz[1]) && std::isfinite(xyz[2]);
+            _host_points_xyz[i] = valid ? rs2::vertex{ xyz[0], xyz[1], xyz[2] } : rs2::vertex{ 0.f, 0.f, 0.f };
         }
 
         auto host_points = make_textured_host_points( last_device_points, _host_points_xyz.data(), tex_frame, tex_uid );

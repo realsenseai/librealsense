@@ -1241,6 +1241,7 @@ namespace rs2
         {
             case RS2_FORMAT_ANY:
             case RS2_FORMAT_XYZ32F:
+            case RS2_FORMAT_XYZRGB32F:
             case RS2_FORMAT_MOTION_RAW:
             case RS2_FORMAT_MOTION_XYZ32F:
             case RS2_FORMAT_COMBINED_MOTION:
