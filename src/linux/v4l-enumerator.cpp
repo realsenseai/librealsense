@@ -286,8 +286,12 @@ namespace librealsense
                                                                  const std::vector<std::pair <std::string, std::string>>& v4l_to_dev_video_paths)
         {
             std::vector<node_info> uvc_nodes = get_mipi_rs_enum_nodes();
-            glob_t rs_links = {};  // a stale rs link must not trigger the scan of all video nodes
-            bool is_mipi_rs_enum_nodes_empty = uvc_nodes.empty() && glob("/dev/video-rs-*", 0, nullptr, &rs_links) != 0;
+            bool is_mipi_rs_enum_nodes_empty = uvc_nodes.empty();
+            glob_t rs_links = {};  // a stale node behind an rs link must not trigger the scan of all video nodes
+            if (is_mipi_rs_enum_nodes_empty && glob("/dev/video-rs-*", 0, nullptr, &rs_links) == 0)
+                for (size_t i = 0; i < rs_links.gl_pathc; ++i)
+                    if (access(rs_links.gl_pathv[i], F_OK) == 0) // dangling links are ignored
+                        is_mipi_rs_enum_nodes_empty = false;
             globfree(&rs_links);
 
             // Carries a fallback MIPI camera's PID/VID from its depth node to its sibling nodes across the loop
