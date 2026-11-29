@@ -22,6 +22,9 @@ namespace librealsense
                                                                             bool with_object_detection,
                                                                             std::shared_ptr< uvc_sensor > xu_host );
 
+        // Custom NN or Object Detection while one is open, otherwise RS2_STREAM_ANY
+        rs2_stream running_perception_stream() const;
+
     private:
         std::shared_ptr< platform::uvc_device > find_od_device( std::shared_ptr< const d500_info > const &, std::string & port );
 
