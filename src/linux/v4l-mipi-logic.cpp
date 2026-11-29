@@ -147,12 +147,15 @@ namespace librealsense
                 ext.controls = &ctrl;
                 ext.count = 1;
 
+                const int MAX_EINVAL_ATTEMPTS = 2;
                 int retries = 5;
+                int attempts = 0;
                 bool opcode_ok = false;
                 bool answered = false;
                 int last_errno = 0;
                 while( ! opcode_ok && retries-- )
                 {
+                    ++attempts;
                     if( xioctl( *fd, VIDIOC_G_EXT_CTRLS, &ext ) == 0 )
                     {
                         answered = true;
@@ -166,7 +169,7 @@ namespace librealsense
                     {
                         last_errno = errno;
                         // a stale node fails with EINVAL, each failed call blocks on the driver's I2C retries
-                        if( last_errno == EINVAL && retries < 4 )
+                        if( last_errno == EINVAL && attempts >= MAX_EINVAL_ATTEMPTS )
                             break;
                     }
                     if( ! opcode_ok && retries )  // wait before the next attempt, but not after the last
@@ -177,10 +180,7 @@ namespace librealsense
                 {
                     if( ! answered )  // stale node, no live device behind it (e.g. GMSL link lost)
                     {
-                        if( last_errno == EINVAL )
-                            LOG_DEBUG( "No GVD from " << dev_name << ", node is not backed by a live device" );
-                        else
-                            LOG_WARNING( "No GVD from " << dev_name << ": " << strerror( last_errno ) );
+                        LOG_WARNING( "No GVD from " << dev_name << ": " << strerror( last_errno ) );
                         return {};
                     }
                     throw linux_backend_exception( "Failed to pull a valid GVD from " + dev_name );
