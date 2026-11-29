@@ -23,12 +23,16 @@ def profile( sensor, stream, width, height, fmt, fps ):
     pytest.skip( f"no {stream} {width}x{height} {fmt} @ {fps} profile" )
 
 
+def custom_nn_sensor( dev ):
+    for s in dev.query_sensors():
+        if any( p.stream_type() == rs.stream.custom_nn for p in s.get_stream_profiles() ):
+            return s
+    pytest.skip( "no Custom NN profile: slot 2 holds no model" )
+
+
 def test_late_color_refused_then_joins( test_device ):
     dev, _ = test_device
-    perception = next( ( s for s in dev.query_sensors()
-                         if any( p.stream_type() == rs.stream.custom_nn for p in s.get_stream_profiles() ) ), None )
-    if not perception:
-        pytest.skip( "no Custom NN profile: slot 2 holds no model" )
+    perception = custom_nn_sensor( dev )
     color = dev.first_color_sensor()
     nn_queue, color_queue = rs.frame_queue( 10 ), rs.frame_queue( 10 )
 
@@ -49,3 +53,22 @@ def test_late_color_refused_then_joins( test_device ):
     finally:
         perception.stop()
         perception.close()
+
+
+def test_pipeline_starts_color_first( test_device ):
+    # The pipeline opens Color before Custom NN, so a profile refused as a late Color works here
+    dev, ctx = test_device
+    custom_nn_sensor( dev )
+    cfg = rs.config()
+    cfg.enable_device( dev.get_info( rs.camera_info.serial_number ) )
+    cfg.enable_stream( rs.stream.custom_nn, rs.format.y8, 30 )
+    cfg.enable_stream( rs.stream.color, 640, 480, rs.format.rgb8, 30 )
+    pipe = rs.pipeline( ctx )
+    pipe.start( cfg )
+    try:
+        streams = set()
+        for _ in range( 60 ):
+            streams |= { f.get_profile().stream_type() for f in pipe.wait_for_frames() }
+        assert streams == { rs.stream.custom_nn, rs.stream.color }
+    finally:
+        pipe.stop()
