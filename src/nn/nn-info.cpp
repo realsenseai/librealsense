@@ -68,9 +68,10 @@ std::shared_ptr< const model_description > parse_model_description( const std::s
         auto const & outputs = j.at( "outputs" );
         desc->outputs.resize( outputs.size() );
         std::vector< bool > seen( outputs.size() );
-        for( auto const & o : outputs )
+        for( size_t n = 0; n < outputs.size(); ++n )
         {
-            size_t const index = o.at( "index" ).get< size_t >();
+            auto const & o = outputs[n];
+            size_t const index = o.value( "index", n );  // older packages (c6) list the outputs in order, with no index
             if( index >= outputs.size() || seen[index] )
                 throw invalid_value_exception( rsutils::string::from() << "output index " << index );
             seen[index] = true;
