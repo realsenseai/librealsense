@@ -73,6 +73,7 @@ from rspy.pytest.device_helpers import (
 )
 from rspy.pytest.collection import (
     filter_and_sort_items, assert_module_fixtures_are_per_camera, assert_requires_markers_valid,
+    assert_known_issue_markers_valid,
 )
 from rspy.pytest.plugins import check_required_plugins
 
@@ -443,6 +444,7 @@ def pytest_collection_modifyitems(session, config, items):
     """Auto-skip nightly/dds tests, filter --live, sort by priority."""
     assert_module_fixtures_are_per_camera(session, items)
     assert_requires_markers_valid(items)
+    assert_known_issue_markers_valid(items)
     test_dirs = config.getoption("--test-dir", default=[])
     if test_dirs:
         abs_dirs = [os.path.abspath(p) for p in test_dirs]

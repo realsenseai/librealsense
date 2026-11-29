@@ -12,7 +12,7 @@ import types
 import pytest
 from rspy import devices
 from rspy.pytest.device_helpers import parse_fw_version, unmet_requirement, known_issue_xfail
-from rspy.pytest.collection import assert_requires_markers_valid
+from rspy.pytest.collection import assert_requires_markers_valid, assert_known_issue_markers_valid
 
 
 @pytest.fixture(autouse=True)
@@ -214,7 +214,7 @@ class TestKnownIssueMarkerValidation:
         pytest.mark.known_issue("RSDEV-1", device="D585S", fw="8.62.47520", reason="x", run=False),
     ])
     def test_valid(self, marker):
-        assert_requires_markers_valid([item_with(marker, module_level=False)])
+        assert_known_issue_markers_valid([item_with(marker, module_level=False)])
 
     @pytest.mark.parametrize("marker", [
         pytest.mark.known_issue(),                            # no ticket
@@ -224,4 +224,4 @@ class TestKnownIssueMarkerValidation:
     ])
     def test_invalid(self, marker):
         with pytest.raises(pytest.UsageError, match="bad known_issue marker"):
-            assert_requires_markers_valid([item_with(marker, module_level=False)])
+            assert_known_issue_markers_valid([item_with(marker, module_level=False)])
