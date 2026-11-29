@@ -309,6 +309,8 @@ namespace librealsense
                 LOG_WARNING("MIPI device product id detection issue, device will be skipped: " << e.what());
                 mipi_id.reset();
             }
+            if (!mipi_id.get_pid()) // not identified (e.g. stale node), skip the slow DFU probing
+                return {};
 
             uint16_t mi{};
             int cam_id{};

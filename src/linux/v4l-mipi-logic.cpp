@@ -152,15 +152,15 @@ namespace librealsense
                 bool answered = false;
                 while( ! opcode_ok && retries-- )
                 {
-                    if( xioctl( *fd, VIDIOC_G_EXT_CTRLS, &ext ) == 0 )
-                    {
-                        answered = true;
-                        auto opcode = gvd[0];
-                        if( opcode != GVD_VALID_OPCODE )
-                            LOG_WARNING( "Wrong opcode when pulling GVD: gvd[0] returned as: " << static_cast< int >( opcode ) );
-                        else
-                            opcode_ok = true;
-                    }
+                    if( xioctl( *fd, VIDIOC_G_EXT_CTRLS, &ext ) != 0 )
+                        break;  // each failed call blocks on the driver's I2C retries, so do not repeat it
+
+                    answered = true;
+                    auto opcode = gvd[0];
+                    if( opcode != GVD_VALID_OPCODE )
+                        LOG_WARNING( "Wrong opcode when pulling GVD: gvd[0] returned as: " << static_cast< int >( opcode ) );
+                    else
+                        opcode_ok = true;
                     if( ! opcode_ok && retries )  // wait before the next attempt, but not after the last
                         std::this_thread::sleep_for( std::chrono::milliseconds( 100 ) );
                 }
