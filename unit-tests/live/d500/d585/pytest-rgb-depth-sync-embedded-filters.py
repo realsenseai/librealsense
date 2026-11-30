@@ -87,7 +87,13 @@ def filter_setup( test_device, request ):
         toggle.set( initial[t] )
 
 
-@pytest.mark.parametrize( "filter_setup", FILTERS, indirect=True )
+# Temporary: remove once the FW stamps dual RGB color in sync with depth
+unfiltered_sync_fails = pytest.mark.known_issue( "RSDEV-16967", device="Dual RGB",
+                                                 reason="color is stamped half a frame period off depth, so the 2 ms sync KPI is not met" )
+
+
+@pytest.mark.parametrize( "filter_setup", [pytest.param( f, marks=unfiltered_sync_fails ) if f == "none" else f for f in FILTERS],
+                          indirect=True )
 def test_rgb_depth_sync( test_device, filter_setup ):
     dev, ctx = test_device
     applied_bit, depth_res = filter_setup

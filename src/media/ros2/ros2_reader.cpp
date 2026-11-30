@@ -4,6 +4,7 @@
 #include "ros2_reader.h"
 #include "ros2_image_codec.h"
 #include <sensor_msgs/msg/CompressedImage.h>
+#include <sensor_msgs/msg/PointCloud2.h>
 #include <zstd.h>
 #include "image.h"
 #include "ds/ds-device-common.h"
@@ -161,7 +162,7 @@ namespace librealsense
         return std::make_shared<serialized_end_of_file>();
     }
 
-    // Reverses write_compressed_video_frame: zstd payloads carry the raw pixels; PNG payloads
+    // Reverses ros2_writer::encode_compressed_frame: zstd payloads carry the raw pixels; PNG payloads
     // (optionally behind a compressedDepth ConfigHeader) are decoded and restored to the
     // source channel order.
     static std::vector<uint8_t> decode_compressed_image(const sensor_msgs::msg::CompressedImage& ci)
@@ -334,8 +335,14 @@ namespace librealsense
                 }
             }
         }
+        else if( std::any_of( _topics_cache.begin(), _topics_cache.end(), [&]( const rosbag2_storage::TopicMetadata & t )
+                              { return t.name == msg->topic_name && t.type == "sensor_msgs/msg/PointCloud2"; } ) )
+        {
+            data = std::move( deserialize_message< sensor_msgs::msg::PointCloud2 >( msg ).data );
+        }
         else
         {
+            // Image, also of device point clouds recorded before they were PointCloud2
             auto img = deserialize_message<sensor_msgs::msg::Image>(msg);
             data = std::move(img.data());
         }
@@ -1004,6 +1011,8 @@ namespace librealsense
             << ")").str();
         auto regex = std::regex(regex_str);
         auto filter_topics = filter_topics_by_regex(regex);
+        if (filter_topics.empty())  // no device description - not a valid recording
+            throw io_exception("Invalid file: no device description found in recording");
 
         _storage->set_filter({filter_topics});
 
@@ -1032,12 +1041,14 @@ namespace librealsense
             else if (std::regex_match(msg->topic_name, std::regex(sensor_option_regex_str)))
             {
                 uint32_t sensor_index = ros2_topic::get_sensor_index(msg->topic_name);
-                // An option re-written mid-recording starts a second, partial scan; keep the first, full
-                // snapshot - later changes still reach playback as serialized_option messages.
+                // A later, partial scan is an option change: one at time 0 (set before the first frame) is part of
+                // the initial state; later ones still reach playback as serialized_option messages.
                 auto options = read_sensor_options({ get_device_index(), sensor_index });
                 auto & recorded_options = sensors_options[sensor_index];
                 if( ! recorded_options )
                     recorded_options = options;
+                else if( msg->time_stamp == 0 )
+                    recorded_options->update( options );
             }
             else if (std::regex_match(msg->topic_name, std::regex(post_processing_blocks_regex_str)))
             {
@@ -1064,6 +1075,8 @@ namespace librealsense
 
                 sensor_to_streams[stream_id.sensor_index].push_back(stream_profile);
             }
+            if (peek_next_cached() == msg)
+                read_next_cached();  // skip anything no branch consumed so the loop always advances
         }
 
         // Build sensor descriptions from info and streams

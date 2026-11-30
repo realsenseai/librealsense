@@ -62,6 +62,7 @@ namespace librealsense
         ++m_samples_itrator;
 
         if (next_msg.isType<sensor_msgs::Image>()
+            || next_msg.isType<sensor_msgs::PointCloud2>()
             || next_msg.isType<sensor_msgs::Imu>()
             || next_msg.isType<realsense_legacy_msgs::pose>()
             || next_msg.isType<geometry_msgs::Transform>())
@@ -134,7 +135,7 @@ namespace librealsense
         std::map<device_serializer::stream_identifier, rs2rosinternal::Time> last_frames;
         for (auto&& m : view)
         {
-            if (m.isType<sensor_msgs::Image>() || m.isType<sensor_msgs::Imu>())
+            if (m.isType<sensor_msgs::Image>() || m.isType<sensor_msgs::PointCloud2>() || m.isType<sensor_msgs::Imu>())
             {
                 auto id = ros_topic::get_stream_identifier(m.getTopic());
                 last_frames[id] = m.getTime();
@@ -269,6 +270,10 @@ namespace librealsense
         if (msg.isType<sensor_msgs::Image>())
         {
             frame = create_image_from_message(msg);
+        }
+        else if (msg.isType<sensor_msgs::PointCloud2>())
+        {
+            frame = create_points_from_message(msg);
         }
         else if (msg.isType<sensor_msgs::Imu>())
         {
@@ -469,20 +474,51 @@ namespace librealsense
         else
         {
             // Labeled point cloud or device point cloud: the raw buffer, no 2D geometry
-            librealsense::frame* lab_points = static_cast<librealsense::frame*>(frame);
             rs2_format stream_format;
             convert(msg->encoding, stream_format);
-            //attaching a temp stream to the frame. Playback sensor should assign the real stream
-            frame->set_stream( std::make_shared< video_stream_profile >() );
-            frame->get_stream()->set_format(stream_format);
-            frame->get_stream()->set_stream_index(int(stream_id.stream_index));
-            frame->get_stream()->set_stream_type(stream_id.stream_type);
-            librealsense::assign_frame_data(lab_points->data, msg->data);  // msg->data is const -> copy
-            librealsense::frame_holder fh{ lab_points };
             LOG_DEBUG("Created image frame: " << stream_id << " " << stream_format);
-
-            return fh;
+            return create_cloud_frame(frame, stream_id, stream_format, 0, 0, msg->data);
         }
+    }
+
+    // A point cloud frame over the recorded payload. Its temp stream is what .bag to .db3 conversion writes from;
+    // playback sensor should assign the real stream
+    frame_holder ros_reader::create_cloud_frame(frame_interface* frame, const stream_identifier& stream_id, rs2_format format,
+                                                uint32_t width, uint32_t height, const std::vector<uint8_t>& data) const
+    {
+        auto profile = std::make_shared< video_stream_profile >();
+        profile->set_format(format);
+        profile->set_stream_index(int(stream_id.stream_index));
+        profile->set_stream_type(stream_id.stream_type);
+        profile->set_dims(width, height);
+        frame->set_stream(profile);
+        librealsense::assign_frame_data(static_cast<librealsense::frame*>(frame)->data, data);  // data is const -> copy
+        return frame_holder{ frame };
+    }
+
+    // Device point cloud recorded as PointCloud2: the payload as-is
+    frame_holder ros_reader::create_points_from_message(const rosbag::MessageInstance &points_data) const
+    {
+        auto msg = instantiate_msg<sensor_msgs::PointCloud2>(points_data);
+        frame_additional_data additional_data{};
+        std::chrono::duration<double, std::milli> timestamp_ms(std::chrono::duration<double>(msg->header.stamp.toSec()));
+        additional_data.timestamp = timestamp_ms.count();
+        additional_data.frame_number = msg->header.seq;
+        auto stream_id = ros_topic::get_stream_identifier(points_data.getTopic());
+        get_frame_metadata(m_file, ros_topic::frame_metadata_topic(stream_id), stream_id, points_data, additional_data);
+
+        frame_interface * frame = m_frame_source->alloc_frame(
+            { stream_id.stream_type, stream_id.stream_index, frame_source::stream_to_frame_types( stream_id.stream_type ) },
+            msg->data.size(),
+            std::move( additional_data ),
+            true );
+        if (frame == nullptr)
+        {
+            LOG_WARNING("Failed to allocate new frame");
+            return nullptr;
+        }
+        auto const format = msg->fields.size() > 3 ? RS2_FORMAT_XYZRGB32F : RS2_FORMAT_XYZ32F;  // x, y, z [, rgb]
+        return create_cloud_frame(frame, stream_id, format, msg->width, msg->height, msg->data);
     }
 
     frame_holder ros_reader::create_motion_sample(const rosbag::MessageInstance &motion_data) const

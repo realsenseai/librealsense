@@ -488,6 +488,7 @@ const char * get_string( rs2_extension value )
     CASE( PERCEPTION_PROFILE )
     CASE( GPU_FRAME )
     CASE( NN_LOADER )
+    CASE( COLORED_POINTS )
     default:
         assert( ! is_valid( value ) );
         return UNKNOWN_VALUE;
@@ -658,6 +659,7 @@ std::string const & get_string_( rs2_option value )
         CASE( ACCEL_SENSITIVITY )
         CASE( OCCUPANCY_GRID_SEGMENTATION )
         arr[RS2_OPTION_LPCL_SEGMENTATION] = "LPCL Segmentation";
+        arr[RS2_OPTION_PCL_OCCLUSION_REMOVAL] = "PCL Occlusion Removal";
 #undef CASE
         return arr;
     }();
@@ -797,6 +799,7 @@ const char * get_string( rs2_format value )
     CASE( M420 )
     CASE( NV12 )
     CASE( H264 )
+    CASE( XYZRGB32F )
     default:
         assert( ! is_valid( value ) );
         return UNKNOWN_VALUE;

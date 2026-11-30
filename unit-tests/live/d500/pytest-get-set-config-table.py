@@ -18,6 +18,11 @@ pytestmark = [
 # D500 devices support an extended buffer (> 1 KB) on HWMC for reading / writing calibration tables.
 # This test only test the 'read' part as we don't want to ruin our calibration tables in the device.
 
+# Temporary: remove once the FW config-table read regression is fixed
+config_table_read_fails = pytest.mark.known_issue("RSDEV-16962", device="D585S", fw="8.62.47520",
+                                                  reason="config-table read fails (-41 / short chunk)")
+
+
 @pytest.fixture
 def dp_device(test_device):
     dev, _ = test_device
@@ -54,6 +59,7 @@ def test_ds5_standard_buffer(dp_device):
     check.equal(rcv_gvd_payload_size_integer, gvd_expected_payload_size)
 
 
+@config_table_read_fails
 def test_get_buffer_less_than_1kb(dp_device):
     # getting depth_calibration_table - size is 512
     depth_calib_table_id = 0xb4
@@ -66,6 +72,7 @@ def test_get_buffer_less_than_1kb(dp_device):
     check.equal(len(ans), depth_calib_table_size + 4)
 
 
+@config_table_read_fails
 def test_get_buffer_more_than_1kb_whole(dp_device):
     # getting rgb_lens_shading table - size is 1088
     rgb_lens_shading_table_id = 0xb2
@@ -77,6 +84,7 @@ def test_get_buffer_more_than_1kb_whole(dp_device):
     check.equal(len(ans), rgb_lens_shading_table_size + 4)
 
 
+@config_table_read_fails
 def test_get_buffer_more_than_1kb_chunks(dp_device):
     # getting rgb_lens_shading table - size is 1088
     rgb_lens_shading_table_id = 0xb2

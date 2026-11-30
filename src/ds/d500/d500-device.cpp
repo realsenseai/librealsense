@@ -853,14 +853,17 @@ namespace librealsense
     // Both probes ask the hardware directly, so a control the firmware lacks never costs an option object
     // that is built only to be dropped.
     bool d500_device::is_xu_published( const std::shared_ptr< uvc_sensor > & ep, const platform::extension_unit & xu,
-                                       uint8_t control, int size, rs2_option id )
+                                       uint8_t control, int size, rs2_option id, platform::control_range * range )
     {
         if( ! ep )
             return false;
         try
         {
-            return is_published( ep->invoke_powered( [&]( platform::uvc_device & dev )
-                                                     { return dev.get_xu_range( xu, control, size ); } ) );
+            auto const published = ep->invoke_powered( [&]( platform::uvc_device & dev )
+                                                       { return dev.get_xu_range( xu, control, size ); } );
+            if( range )
+                *range = published;
+            return is_published( published );
         }
         catch( const std::exception & e )
         {

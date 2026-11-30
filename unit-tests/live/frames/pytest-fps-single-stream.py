@@ -13,7 +13,9 @@ import pyrsutils as rsutils
 import fps_helper
 import platform
 import logging
+import time
 from rspy.pytest.device_helpers import require_min_fw_version
+from rspy.snippets import is_d585_dual_rgb
 log = logging.getLogger(__name__)
 
 pytestmark = [
@@ -66,6 +68,8 @@ def check_fps_ladder(sensor, exposure, label, matches):
         fps_helper.TIME_TO_COUNT_FRAMES = count_time
         fps_helper.TIME_FOR_STEADY_STATE = 2.5 if requested_fps == 5 else 1.2  # D405 color takes over 2 s to its first 5 fps frame
         fps = fps_helper.measure_fps({sensor: [profile]}).get(profile.stream_name(), 0)
+        if requested_fps <= 6:
+            time.sleep(2)  # FW HW monitor stays 'not ready' for over 1 s after a slow stream stops; remove once FW is fixed
         log.info(f"Exposure: {f'{exposure_us / 1000:.1f} [msec]' if exposure_us else exposure}, "
                  f"requested fps: {requested_fps:.1f} [Hz], actual fps: {fps:.1f} [Hz]")
         delta_Hz = requested_fps * FPS_TOLERANCE
@@ -106,13 +110,16 @@ def test_color_fps(test_device, exposure):
     if product_line == "D400" and exposure == "manual":
         require_min_fw_version(dev, rsutils.version(5, 17, 4, 6), "color manual exposure FPS")
 
+    if is_d585_dual_rgb(product_name):
+        require_min_fw_version(dev, rsutils.version(7, 62, 0, 0), "D585 dual RGB color fps")
+
     log.info(f"Testing color fps ({exposure} exposure) {product_line} device - {platform.system()} OS")
 
     # D405 and D401 expose color through the depth sensor (no separate color sensor)
     try:
         cs = dev.first_color_sensor()
     except RuntimeError:
-        if 'D405' in product_name or 'D401' in product_name:
+        if 'D405' in product_name or 'D401' in product_name or is_d585_dual_rgb(product_name):
             cs = dev.first_depth_sensor()
         elif 'D421' in product_name:
             pytest.skip(f"Device {product_name} has no color sensor")
