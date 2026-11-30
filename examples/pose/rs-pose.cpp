@@ -41,7 +41,7 @@ int main( int argc, char * argv[] ) try
                      pf.get_frame_number(), p.translation.x, p.translation.y, p.translation.z, p.rotation.x,
                      p.rotation.y, p.rotation.z, p.rotation.w, p.tracker_confidence,
                      c.valid ? std::sqrt( c.pose[0] + c.pose[6] + c.pose[11] ) : 0.f,
-                     rs2_tracker_error_to_string( error ) );
+                     error != RS2_TRACKER_ERROR_NONE ? rs2_tracker_error_to_string( error ) : "" );
     }
     return EXIT_SUCCESS;
 }

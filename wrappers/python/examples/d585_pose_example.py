@@ -8,7 +8,7 @@ import math
 import pyrealsense2 as rs
 
 cfg = rs.config()
-cfg.enable_stream(rs.stream.pose, rs.format.six_dof)
+cfg.enable_stream(rs.stream.pose, rs.format.six_dof, 200)
 pipe = rs.pipeline()
 pipe.start(cfg)
 try:
