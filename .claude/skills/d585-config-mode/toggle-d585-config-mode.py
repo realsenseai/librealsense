@@ -7,7 +7,9 @@ import sys
 import time
 import pyrealsense2 as rs
 
-OPT = rs.option.sensors_config_mode
+OPT = getattr( rs.option, 'sensors_config_mode', None )
+if OPT is None:
+    sys.exit( f"{rs.__file__} has no sensors_config_mode -- use a newer build (see SKILL.md)" )
 NAMES = { 0: "Dedicated Color Sensor (3C)", 1: "Dual RGB (2C)" }
 
 def find( sn=None ):
