@@ -178,7 +178,7 @@ namespace librealsense
 
                 if( ! opcode_ok )
                 {
-                    if( ! answered )  // stale node, no live device behind it (e.g. GMSL link lost)
+                    if( ! answered && last_errno == EINVAL )  // stale node, no live device behind it (e.g. GMSL link lost)
                     {
                         LOG_WARNING( "No GVD from " << dev_name << ": " << strerror( last_errno ) );
                         return {};
