@@ -85,19 +85,23 @@ public:
 
     void open() override
     {
-        std::lock_guard< std::mutex > lock( _mutex );
-        if( _fd >= 0 )
+        if( is_open() )
             return;
-        _fd = ::open( _node.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC );
-        if( _fd < 0 )
+        int const fd = ::open( _node.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC );
+        if( fd < 0 )
             throw linux_backend_exception( rsutils::string::from()
                                            << "failed to open " << _node << " (check the udev rules)" );
         uint8_t buf[1024];
         int drained = 0;
-        while( ::read( _fd, buf, sizeof( buf ) ) > 0 )
+        while( ::read( fd, buf, sizeof( buf ) ) > 0 )
             ++drained;
         if( drained )
             LOG_DEBUG( _node << ": dropped " << drained << " queued input reports" );
+        std::lock_guard< std::mutex > lock( _mutex );
+        if( _fd >= 0 )
+            ::close( fd );
+        else
+            _fd = fd;
     }
 
     void close() override
