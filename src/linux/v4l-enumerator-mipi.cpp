@@ -249,7 +249,8 @@ namespace librealsense
                 for (int retry = 10; retry; retry--) {
                     std::ifstream fw_path_in_device(mipi_dfu_path);
                     std::getline(fw_path_in_device, dfu_ver);
-                    if (dfu_ver.size()) {
+                    // a read error means no live camera behind the node, retrying only adds delay
+                    if (dfu_ver.size() || fw_path_in_device.bad()) {
                         fw_path_in_device.close();
                         break;
                     }
