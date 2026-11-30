@@ -430,6 +430,8 @@ namespace rs2
         {
             auto id = tex_sources[i];
             auto it = std::find(begin(last_tex_sources), end(last_tex_sources), id);
+            if( selected_tex_source_uid == -1 && tex_profiles[i].stream_type() == RS2_STREAM_INFRARED )
+                selected_tex_source_uid = id;  // nothing selected: IR textures the cloud, whichever starts first
             if (it == last_tex_sources.end())
             {
                 // Don't auto-switch to IR stream, to depth (when the source changes it would override the user's texture),
@@ -4344,7 +4346,13 @@ namespace rs2
             return false;
 
         auto index = f.get_profile().unique_id();
-        auto mapped_index = streams_origin[index];
+        int mapped_index = -2;  // matches no source uid; operator[] would insert 0, a real uid
+        {
+            std::lock_guard< std::mutex > lock( streams_mutex );
+            auto it = streams_origin.find( index );
+            if( it != streams_origin.end() )
+                mapped_index = it->second;
+        }
 
         if(index == selected_depth_source_uid || mapped_index  == selected_depth_source_uid
                 ||(selected_depth_source_uid == -1 && f.get_profile().stream_type() == RS2_STREAM_DEPTH))

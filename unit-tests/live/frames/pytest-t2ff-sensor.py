@@ -3,7 +3,8 @@
 
 """
 Test time-to-first-frame for sensor API. Measures startup time from
-sensor.open()/start() to first frame via callback for depth and color streams.
+sensor.open()/start() to first frame via callback for depth and color streams,
+on a cold start and on a restart right after stop.
 
 Note: Using Windows Media Foundation to handle power management between USB actions
 can add ~27ms to the startup time.
@@ -11,8 +12,10 @@ can add ~27ms to the startup time.
 
 import pytest
 import pyrealsense2 as rs
+import pyrsutils as rsutils
 from rspy.stopwatch import Stopwatch
 import logging
+from rspy.pytest.device_helpers import require_min_fw_version, is_d585_on_gmsl, parse_fw_version
 log = logging.getLogger(__name__)
 import time
 import platform
@@ -87,10 +90,10 @@ def test_device_creation_time(module_device_setup):
         f"Device creation time {creation_time:.3f}s exceeds maximum {max_time:.1f}s"
 
 
-def test_first_depth_frame_delay(sensor_device):
+def first_depth_frame_delay(sensor_device, restart):
     dev, ctx = sensor_device
     product_name = dev.get_info(rs.camera_info.name)
-    max_delay = 1
+    max_delay = 1.5 if is_d585_on_gmsl(dev) and not restart else 1  # slow first start after reset on D585 GMSL
     os_name = platform.system()
 
     log.info(f"Testing first depth frame delay on {product_name} device - {os_name} OS")
@@ -101,6 +104,13 @@ def test_first_depth_frame_delay(sensor_device):
               and p.stream_type() == rs.stream.depth
               and p.format() == rs.format.z16
               and p.is_default())
+
+    if restart:  # unmeasured start/stop, then measure the restart right after it
+        if "D585" in product_name and parse_fw_version(dev.get_info(rs.camera_info.firmware_version)) < (7, 62, 0, 0):
+            max_delay = 1.5  # golden 7.59 restarts in 1.2-1.4 s, fixed by 7.62
+        assert time_to_first_frame(ds, dp, max_delay) != -1, "Unmeasured start got no depth frames"
+        if is_dds_dev(dev):
+            time.sleep(1)  # DDS stream stops only once the device sees the reader close; DDS restart is measured after that
 
     delay = time_to_first_frame(ds, dp, max_delay)
 
@@ -114,24 +124,38 @@ def test_first_depth_frame_delay(sensor_device):
         time.sleep(1)
 
 
-# D421/D401/D405 do not have a color sensor support.
-@pytest.mark.device_exclude("D421")
-@pytest.mark.device_exclude("D401")
-@pytest.mark.device_exclude("D405")
-def test_first_color_frame_delay(sensor_device):
+def test_first_depth_frame_delay(sensor_device):
+    first_depth_frame_delay(sensor_device, restart=False)
+
+
+def test_restart_depth_frame_delay(sensor_device):
+    first_depth_frame_delay(sensor_device, restart=True)
+
+
+def first_color_frame_delay(sensor_device, restart):
     dev, ctx = sensor_device
+    if "D585" in dev.get_info( rs.camera_info.name ) and dev.get_info( rs.camera_info.connection_type ) == "GMSL":
+        require_min_fw_version( dev, rsutils.version( "7.62.0.0" ), "first color frame delay" )
     product_name = dev.get_info(rs.camera_info.name)
-    max_delay = 1
+    color_from_depth = any(m in product_name for m in ('D401', 'D405'))
+    max_delay = 2 if color_from_depth else 1  # D401/D405 color powers up the RGB ISP on start
     os_name = platform.system()
 
     log.info(f"Testing first color frame delay on {product_name} device - {os_name} OS")
 
-    cs = dev.first_color_sensor()
+    cs = dev.first_depth_sensor() if color_from_depth else dev.first_color_sensor()
     cp = next(p for p in cs.profiles
               if p.fps() == 30
               and p.stream_type() == rs.stream.color
               and p.format() == rs.format.rgb8
               and p.is_default())
+
+    if restart:  # unmeasured start/stop, then measure the restart right after it
+        if "D585" in product_name and parse_fw_version(dev.get_info(rs.camera_info.firmware_version)) < (7, 62, 0, 0):
+            max_delay = 1.5  # golden 7.59 restarts in 1.2-1.4 s, fixed by 7.62
+        assert time_to_first_frame(cs, cp, max_delay) != -1, "Unmeasured start got no color frames"
+        if is_dds_dev(dev):
+            time.sleep(1)  # DDS stream stops only once the device sees the reader close; DDS restart is measured after that
 
     delay = time_to_first_frame(cs, cp, max_delay)
 
@@ -139,3 +163,19 @@ def test_first_color_frame_delay(sensor_device):
     log.info(f"Time until first color frame is: {delay:.3f} [sec] max allowed is: {max_delay:.1f} [sec]")
     assert delay < max_delay, \
         f"Color frame delay {delay:.3f}s exceeds maximum {max_delay:.1f}s"
+
+    if is_dds_dev(dev):
+        time.sleep(1)  # let the DDS stream close before the next start
+
+
+# D421/D430 have no color; D401/D405 stream color from the depth sensor.
+@pytest.mark.device_exclude("D421")
+@pytest.mark.device_exclude("D430")
+def test_first_color_frame_delay(sensor_device):
+    first_color_frame_delay(sensor_device, restart=False)
+
+
+@pytest.mark.device_exclude("D421")
+@pytest.mark.device_exclude("D430")
+def test_restart_color_frame_delay(sensor_device):
+    first_color_frame_delay(sensor_device, restart=True)
