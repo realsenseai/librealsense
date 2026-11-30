@@ -446,6 +446,7 @@ namespace librealsense
         info.tracker_confidence = vio::to_rs2_confidence( pose.confidence );
         pose_frame::pose_covariance cov = {};
         cov.valid = pose.covariance_valid;
+        static_assert( sizeof( cov.pose ) == sizeof( pose.pose_covariance ), "covariance size mismatch" );
         std::memcpy( cov.pose, pose.pose_covariance, sizeof( cov.pose ) );
 
         auto dst = const_cast< uint8_t * >( frame->get_frame_data() );

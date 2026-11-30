@@ -190,7 +190,7 @@ void init_c_files(py::module &m) {
 
     py::class_<rs2_pose_covariance> pose_covariance(m, "pose_covariance", "Covariance of a pose: 6x6 over [translation, rotation], upper triangle row by row");
     pose_covariance.def(py::init<>())
-        .def_property(BIND_RAW_ARRAY_PROPERTY(rs2_pose_covariance, pose, float, 21), "21 values: (0,0) (0,1) .. (0,5) (1,1) .. (5,5)")
+        .def_property(BIND_RAW_ARRAY_PROPERTY(rs2_pose_covariance, pose, float, sizeof(rs2_pose_covariance::pose) / sizeof(float)), "21 values: (0,0) (0,1) .. (0,5) (1,1) .. (5,5)")
         .def_readwrite("valid", &rs2_pose_covariance::valid, "0 when the device gives no covariance");
     /** end rs_types.h **/
 
