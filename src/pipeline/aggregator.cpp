@@ -11,9 +11,12 @@ namespace librealsense
 {
     namespace pipeline
     {
+        // Must hold the burst of framesets the syncer releases when a late stream (e.g. depth) arrives.
+        static constexpr unsigned int SYNC_QUEUE_CAPACITY = 4;
+
         aggregator::aggregator(const std::vector<int>& streams_to_aggregate, const std::vector<int>& streams_to_sync) :
             processing_block("aggregator"),
-            _queue(new single_consumer_frame_queue<frame_holder>(1)),
+            _queue(new single_consumer_frame_queue<frame_holder>(SYNC_QUEUE_CAPACITY)),
             _streams_to_aggregate_ids(streams_to_aggregate),
             _streams_to_sync_ids(streams_to_sync),
             _accepting(true)
