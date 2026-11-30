@@ -36,10 +36,12 @@ All Python tests run under pytest. `run-unit-tests.py` is kept only for C++ test
    - Prefer one test whose iterations/configurations scale by context over separate gating/nightly/weekly copies.
    - A rate/FPS window starts at the first frame, so a slow-starting device (GMSL) doesn't fail it.
 5. **Isolation**: `open()`/`start()` go inside the `try`/fixture and cleanup stops only what started; viewer GUI tests close dialogs on the failure path too; a test that writes device state (calibration, flash) checks before writing and restores once. A test must pass when run alone.
-6. **Exact device scope**: `D585` also matches D585S, and `D500*` also matches D555 and D585S. Markers and in-test gates cover exactly the devices the test plan names (`device_exclude`). A runtime skip names the exact SKUs and raises for anything else.
+6. **Exact device scope**: `D585` also matches D585S, `D500*` also matches D555 and D585S, and `Dual RGB` also matches D401, D405 and D535. Markers and in-test gates cover exactly the devices the test plan names (`device_exclude`). Prefer selecting by capability (`requires(sensor=...)`, `D400*` plus excludes) over a fixed SKU list. A runtime skip names the exact SKUs and raises for anything else.
 7. **Robust assertions**: nothing that depends on scene content or lighting (e.g. MJPEG frame sizes varying), or passes only because it reads before a FW delay.
 8. **FW gating**: gate on the minimum FW with `requires(fw=...)` / `require_min_fw_version`, and fail, not skip, when a supported FW lacks the feature.
 9. **Record / playback**: a new stream, format, metadata field or option gets a case in `unit-tests/live/rec-play/` that records it and checks the played-back value.
+10. **Fails on the bug**: a test for a fix must fail on the old code: distinct values so a swap shows, a limit strictly below the bug's symptom, and a check of the feature's effect (the guard raising, the metadata bit), not just frames arriving.
+11. **Timestamps**: `get_timestamp()` in the global time domain can step; assert on frame numbers or `frame_timestamp` metadata. Restore `global_time_enabled` after `stop()`, before `close()`.
 
 ## Adding a New Test
 
