@@ -9,10 +9,7 @@
 
 namespace librealsense
 {
-    // Object Detection and the Mapping streams on one sensor (D585 legacy: Object Detection only)
-    // Adding an object-detection stream support. Device classes inherit it to expose object detection.
-    // Since it is supported only on some FW versions, if the device does not provide the stream, the sensor is silently
-    // created without it (not at all without the Mapping streams), not failing the device initialization.
+    // Object Detection and the Mapping streams on one sensor; a stream the device lacks is left out (D585 legacy: OD only)
     class d500_perception : public d500_depth_mapping
     {
     public:
