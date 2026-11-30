@@ -115,6 +115,10 @@ typedef struct rs2_quaternion
     float x, y, z, w;
 }rs2_quaternion;
 
+/** \brief Pose of a tracking device.
+    On D585 the pose API is beta and subject to change. There, velocity and angular_velocity are in the body (camera)
+    frame, unlike T265 (world velocity is the pose rotation applied to them), and acceleration, angular_acceleration and
+    mapper_confidence are not provided (always 0). */
 typedef struct rs2_pose
 {
     rs2_vector      translation;          /**< X, Y, Z values of translation, in meters (relative to initial position)                                    */

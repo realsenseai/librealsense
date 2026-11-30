@@ -3,6 +3,7 @@
 
 # Prints the pose of the on-device tracker (D585 over USB). Enabling only the pose is enough: the firmware runs color
 # and depth for the tracker itself. Pose axes: x right, y down, z forward (as the camera streams).
+# Velocities are in the body (camera) frame; acceleration and mapper confidence are not provided.
 
 import math
 import pyrealsense2 as rs
