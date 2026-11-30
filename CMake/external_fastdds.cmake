@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.16.3)  # same as in FastDDS (U20)
+cmake_minimum_required(VERSION 3.20)  # same as in FastDDS 2.14
 include(FetchContent)
 
 # We use a function to enforce a scoped variables creation only for FastDDS build (i.e turn off BUILD_SHARED_LIBS which is used on LRS build as well)
@@ -16,11 +16,7 @@ function(get_fastdds)
     FetchContent_Declare(
       fastdds
       GIT_REPOSITORY https://github.com/eProsima/Fast-DDS.git
-      # 2.10.x is eProsima's last LTS version that still supports U20
-      # 2.10.4 has specific modifications based on support provided, but it has some incompatibility
-      # with the way we clone (which works with v2.11+), so they made a fix and tagged it for us:
-      # Once they have 2.10.5 we should move to it
-      GIT_TAG        v2.10.4-realsense
+      GIT_TAG        v2.14.6
       GIT_SUBMODULES ""     # Submodules will be cloned as part of the FastDDS cmake configure stage
       GIT_SHALLOW ON        # No history needed
       SOURCE_DIR ${CMAKE_BINARY_DIR}/third-party/fastdds
@@ -45,25 +41,13 @@ function(get_fastdds)
     set(CMAKE_INSTALL_PREFIX ${CMAKE_BINARY_DIR}/fastdds/fastdds_install)
     set(CMAKE_PREFIX_PATH ${CMAKE_BINARY_DIR}/fastdds/fastdds_install)
 
-    # Get fastdds
+    # Get fastdds, without our UNICODE: it calls the char versions of Win32 APIs (e.g. GetCurrentDirectory)
+    get_directory_property(_lrs_definitions COMPILE_DEFINITIONS)
+    set(_fastdds_definitions ${_lrs_definitions})
+    list(REMOVE_ITEM _fastdds_definitions UNICODE _UNICODE)
+    set_directory_properties(PROPERTIES COMPILE_DEFINITIONS "${_fastdds_definitions}")
     FetchContent_MakeAvailable(fastdds)
-
-    # GCC 14 / libstdc++-15 (Ubuntu 26.04 "resolute") removed transitive <cstdint>
-    # includes from many std headers. FastDDS 2.10.4 uses uint8_t (e.g. in
-    # DDSFilterCompoundCondition.hpp) without explicitly including <cstdint>,
-    # which fails to compile. Force-include <cstdint> ONLY on FastDDS's own
-    # targets, and only for their C++ translation units: <cstdint> is a C++
-    # header, so applying it directory-wide (add_compile_options) breaks C
-    # compilation elsewhere in the tree (e.g. third-party/glad/glad.c in
-    # realsense2-gl fatal-errors with "cstdint: No such file"). PRIVATE keeps it
-    # off consumers; harmless on older toolchains.
-    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
-        foreach(_fastdds_tgt fastcdr fastrtps foonathan_memory)
-            if(TARGET ${_fastdds_tgt})
-                target_compile_options(${_fastdds_tgt} PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-include cstdint>)
-            endif()
-        endforeach()
-    endif()
+    set_directory_properties(PROPERTIES COMPILE_DEFINITIONS "${_lrs_definitions}")
 
     # Mark new options from FetchContent as advanced options
     mark_as_advanced(FETCHCONTENT_SOURCE_DIR_FASTDDS)

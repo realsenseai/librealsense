@@ -45,6 +45,7 @@ Some OEM/Vendors choose to lock the kernel for modifications. Unlocking this cap
    ```
    > Note: The installation is split into separate commands because some platforms encounter dependency issues when installing these packages in a single step. Running them separately helps avoid those issues.
    **Cmake Note:** certain _librealsense_ [CMAKE](https://cmake.org/download/) flags (e.g. CUDA) require version 3.8+ which is currently not made available via apt manager for Ubuntu LTS.
+   **DDS Note:** building with `BUILD_WITH_DDS` requires CMake 3.20+; Ubuntu 20.04 ships 3.16, so install a newer one there (e.g. `pip install cmake`).
 4. Install build tools
    ```sh
    sudo apt-get install git wget cmake build-essential
