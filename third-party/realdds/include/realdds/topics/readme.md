@@ -38,8 +38,8 @@ The generator version must match the FastDDS version (see `CMake/external_fastdd
     (cd blob && $FDDSGEN -cs -d out blob.idl)
     # ROS2 types, from the Humble IDLs (see ROS2 below), in the IDL root folder:
     $FDDSGEN -typeros2 -cs -typeobject -I . -d out std_msgs/msg/String.idl
-    for idl in builtin_interfaces/msg/Time geometry_msgs/msg/Quaternion geometry_msgs/msg/Vector3 \
-               sensor_msgs/msg/CompressedImage sensor_msgs/msg/Image sensor_msgs/msg/Imu std_msgs/msg/Header \
+    for idl in builtin_interfaces/msg/Time geometry_msgs/msg/{Quaternion,Transform,TransformStamped,Vector3} \
+               sensor_msgs/msg/{CameraInfo,CompressedImage,Image,Imu,PointCloud2,PointField,RegionOfInterest} std_msgs/msg/Header tf2_msgs/msg/TFMessage \
                rcl_interfaces/msg/{FloatingPointRange,IntegerRange,ListParametersResult,Parameter,ParameterDescriptor,ParameterEvent,ParameterType,ParameterValue,SetParametersResult} \
                rcl_interfaces/srv/{DescribeParameters,GetParameters,ListParameters,SetParameters} \
                rmw_dds_common/msg/{Gid,NodeEntitiesInfo,ParticipantEntitiesInfo}
@@ -50,6 +50,7 @@ The generator version must match the FastDDS version (see `CMake/external_fastdd
     Only `flexible` and `String` carry TypeObjects (`-typeobject`), matching what older realdds (FastDDS 2.10) peers send: the other ROS types (`Image`, `Imu`, etc.) must not, or their discovery messages grow over the 1470 bytes librealsense sends and cameras ignore them.
 
 3. Place the output: each `.cxx` goes to `src/topics/` (under the same `ros2/<package>/<msg|srv>/` subfolder for ROS2 types) renamed to `.cpp`, together with the `*TypeObject.h` and `*CdrAux.hpp/.ipp` files; the other headers go to `include/realdds/topics/` next to the IDL (`ros2/<package>/<msg|srv>/` for ROS2 types). Delete any previously generated file that is no longer generated.
+    `CameraInfo`, `PointCloud2`, `PointField`, `RegionOfInterest`, `Transform`, `TransformStamped` and `TFMessage` are used only by the bag-file code, not over DDS: keep only their type `.h`/`.cpp` and `CdrAux` files, not their `PubSubTypes`.
 
 4. After generating, apply these hand edits:
     * Replace the eProsima license block at the top of every file with LibRealSense's `License: Apache 2.0` line and the file's existing `Copyright(c)` line (`2026 RealSense, Inc.` for new files)
