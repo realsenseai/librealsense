@@ -956,11 +956,11 @@ namespace librealsense
                 throw invalid_value_exception( rsutils::string::from() << "MUX stream " << stream_id
                                                                        << " enable echoed another profile" );
             }
-            // Camera firmware without the profile action does not know it, and picks the rate itself
-            if( response == d500_hwmon_response::COMMAND_NOT_SUPPORTED && stream_id != MUX_POINT_CLOUD_STREAM )
+            // Camera firmware without the profile action serves Object Detection and Occupancy at 30 fps only
+            if( ( response == d500_hwmon_response::COMMAND_NOT_SUPPORTED || response == d500_hwmon_response::ILLEGAL_SIZE )
+                && ( stream_id == MUX_OBJECT_DETECTION_STREAM || stream_id == MUX_OCCUPANCY_STREAM ) && fps == 30 )
             {
-                LOG_WARNING( "MUX stream " << stream_id << " profile action not supported by the camera; enabling without a rate, "
-                                           << "the requested " << fps << " fps may not be served" );
+                LOG_WARNING( "MUX stream " << stream_id << " profile action not supported by the camera; enabling it at its own 30 fps" );
                 state = send( MUX_SET_ENABLE, 1 );
             }
             if( response != d500_hwmon_response::SUCCESS )

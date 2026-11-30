@@ -102,6 +102,9 @@ namespace librealsense
 
         void rs_uvc_device::probe_and_commit(stream_profile profile, frame_callback callback, int buffers)
         {
+            // close() keeps the stopped streamers of the last profile; a reopen while still powered drops them
+            if (_profiles.empty())
+                _streamers.clear();
             if (!_streamers.empty())
                 throw std::runtime_error("Device is already streaming!");
 
