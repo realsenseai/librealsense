@@ -216,10 +216,10 @@ private:
 }  // namespace
 
 
-std::shared_ptr< hid_raw_device > create_hid_raw_device( const uvc_device_info & interface, uint16_t usage_page )
+std::shared_ptr< hid_raw_device > create_hid_raw_device( const uvc_device_info & uvc, uint16_t usage_page )
 {
     // From /sys/devices/.../M-N/M-N:1.0/video4linux/videoX up to the USB device /sys/devices/.../M-N
-    std::string const usb_dir = real_path( interface.device_path + "/../../.." );
+    std::string const usb_dir = real_path( uvc.device_path + "/../../.." );
     if( usb_dir.empty() )
         return nullptr;
 

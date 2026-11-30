@@ -41,9 +41,9 @@ public:
 };
 
 
-// The collection with this usage page on the same USB device as `interface`, or null when there is none or this
+// The collection with this usage page on the same USB device as `uvc`, or null when there is none or this
 // backend does not support it
-std::shared_ptr< hid_raw_device > create_hid_raw_device( const uvc_device_info & interface, uint16_t usage_page );
+std::shared_ptr< hid_raw_device > create_hid_raw_device( const uvc_device_info & uvc, uint16_t usage_page );
 
 
 }  // namespace platform

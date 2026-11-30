@@ -52,8 +52,10 @@ if(${BACKEND} STREQUAL RS2_USE_LIBUVC_BACKEND)
     include(${_rel_path}/libuvc/CMakeLists.txt)
 endif()
 
-# Raw vendor HID collections (the D585 pose report) are supported by the V4L2 backend only
-if(NOT ${BACKEND} STREQUAL RS2_USE_V4L2_BACKEND)
+# Raw vendor HID collections (the D585 pose report) are supported by the V4L2 and WMF backends only
+if(${BACKEND} STREQUAL RS2_USE_WMF_BACKEND)
+    target_sources(${LRS_TARGET} PRIVATE "${CMAKE_CURRENT_LIST_DIR}/win/hid-raw-win.cpp")
+elseif(NOT ${BACKEND} STREQUAL RS2_USE_V4L2_BACKEND)
     target_sources(${LRS_TARGET} PRIVATE "${CMAKE_CURRENT_LIST_DIR}/platform/hid-raw-none.cpp")
 endif()
 
