@@ -158,7 +158,7 @@ def test_pipeline_pose_only(test_device, pose_sensor):
     dev, ctx = test_device
     cfg = rs.config()
     cfg.enable_device(dev.get_info(rs.camera_info.serial_number))
-    cfg.enable_stream(rs.stream.pose, rs.format.six_dof)
+    cfg.enable_stream(rs.stream.pose, rs.format.six_dof, POSE_FPS)
     pipe = rs.pipeline(ctx)
     pipe.start(cfg)
     try:
