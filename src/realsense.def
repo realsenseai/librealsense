@@ -304,8 +304,6 @@ EXPORTS
     rs2_record_device_resume
     rs2_record_device_filename
 
-    rs2_context_add_device
-    rs2_context_remove_device
     rs2_context_unload_tracking_module
 
     rs2_playback_device_get_file_path

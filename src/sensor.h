@@ -293,15 +293,12 @@ namespace librealsense
         std::recursive_mutex _synthetic_configure_lock;  // recursive: close_streams() stops and closes under it
 
     private:
-        void register_processing_block_options(const processing_block& pb);
-        void unregister_processing_block_options(const processing_block& pb);
         void add_streams( const stream_profiles & requests );
         void update_active_streams( const stream_profiles & streams );
 
         rs2_frame_callback_sptr _post_process_callback;
         std::shared_ptr<raw_sensor_base> _raw_sensor;
         formats_converter _formats_converter;
-        std::vector<rs2_option> _cached_processing_blocks_options;
 
         synthetic_options_watcher _options_watcher;
     };
