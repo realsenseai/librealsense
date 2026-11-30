@@ -151,3 +151,11 @@ def test_mode_changes_until_the_camera_is_in_the_instances_mode( monkeypatch, la
     assert d585_config.mode_changes( '541' )
     d585_config.restore_all()
     assert not d585_config.mode_changes( '541' )
+
+
+def test_known_issue_with_a_dual_rgb_spec_matches_only_the_dual_rgb_run( lab ):
+    from rspy.pytest.device_helpers import known_issue_xfail
+    markers = [pytest.mark.known_issue( 'RSDEV-1', device='Dual RGB' ).mark]
+    assert known_issue_xfail( lab['541'], markers, '541-dual-rgb' )['reason'] == 'RSDEV-1'
+    assert known_issue_xfail( lab['541'], markers, '541' ) is None
+    assert known_issue_xfail( lab['353'], markers, '353-dual-rgb' ) is None   # cannot switch to dual RGB

@@ -459,12 +459,17 @@ def unmet_requirement(device, requires_markers):
     return None
 
 
-def known_issue_xfail(device, known_issue_markers):
+def known_issue_xfail(device, known_issue_markers, instance=None):
     """xfail() kwargs of the first ``known_issue(ticket, device=, fw=, reason=, run=)`` marker that matches the camera
-    (a device_each-style spec) and its FW (this version and up), or None; no device= / fw= matches any camera."""
+    (a device_each-style spec) and its FW (this version and up), or None; no device= / fw= matches any camera.
+    A "Dual RGB" spec matches only the dual RGB run of the camera, the test instance id passed as `instance`."""
     for marker in known_issue_markers:
         spec, min_fw = marker.kwargs.get('device'), marker.kwargs.get('fw')
-        if spec and not (device and device.serial_number in devices.by_spec(spec, [])):
+        if spec and 'DUAL RGB' in spec.upper():
+            matches = device and d585_config.runs_last(instance) and device.serial_number in d585_config.switchable_to(spec)
+        else:
+            matches = not spec or (device and device.serial_number in devices.by_spec(spec, []))
+        if not matches:
             continue
         if min_fw:
             import pyrealsense2 as rs

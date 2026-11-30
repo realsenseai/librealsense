@@ -9,7 +9,6 @@ import pytest
 import pyrealsense2 as rs
 import pyrsutils as rsutils
 from rspy.pytest.device_helpers import require_min_fw_version
-from rspy.snippets import is_d585_dual_rgb
 import logging
 log = logging.getLogger(__name__)
 
@@ -67,8 +66,6 @@ class FilterToggle:
 @pytest.fixture
 def filter_setup( test_device, request ):
     dev, _ = test_device
-    if request.param == "none" and is_d585_dual_rgb( dev.get_info( rs.camera_info.name ) ):
-        pytest.skip( "In dual RGB the color is stamped half a frame period off depth, so the 2 ms sync KPI cannot be met" )
     if dev.get_info( rs.camera_info.connection_type ) == "GMSL":
         require_min_fw_version( dev, rsutils.version( "7.62.0.0" ), "temporal DPP and pipeline start/stop on GMSL" )
     if request.param == "temporal":
@@ -90,7 +87,13 @@ def filter_setup( test_device, request ):
         toggle.set( initial[t] )
 
 
-@pytest.mark.parametrize( "filter_setup", FILTERS, indirect=True )
+# Temporary: remove once the FW stamps dual RGB color in sync with depth
+unfiltered_sync_fails = pytest.mark.known_issue( "RSDEV-16967", device="Dual RGB",
+                                                 reason="color is stamped half a frame period off depth, so the 2 ms sync KPI is not met" )
+
+
+@pytest.mark.parametrize( "filter_setup", [pytest.param( f, marks=unfiltered_sync_fails ) if f == "none" else f for f in FILTERS],
+                          indirect=True )
 def test_rgb_depth_sync( test_device, filter_setup ):
     dev, ctx = test_device
     applied_bit, depth_res = filter_setup

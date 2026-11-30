@@ -489,7 +489,7 @@ def _known_issue(request, module_device_setup):
     """Apply the test's matching ``known_issue`` marker on its camera as a non-strict xfail."""
     markers = list(request.node.iter_markers("known_issue"))
     sn = module_device_setup if isinstance(module_device_setup, str) else None
-    xfail = markers and known_issue_xfail(devices.get(sn) if sn else None, markers)
+    xfail = markers and known_issue_xfail(devices.get(d585_config.real_serial(sn)) if sn else None, markers, sn)
     if xfail:
         request.applymarker(pytest.mark.xfail(**xfail))
 
