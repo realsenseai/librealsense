@@ -4,6 +4,7 @@
 #include "ros2_reader.h"
 #include "ros2_image_codec.h"
 #include <sensor_msgs/msg/CompressedImage.h>
+#include <sensor_msgs/msg/PointCloud2.h>
 #include <zstd.h>
 #include "image.h"
 #include "ds/ds-device-common.h"
@@ -334,8 +335,14 @@ namespace librealsense
                 }
             }
         }
+        else if( std::any_of( _topics_cache.begin(), _topics_cache.end(), [&]( const rosbag2_storage::TopicMetadata & t )
+                              { return t.name == msg->topic_name && t.type == "sensor_msgs/msg/PointCloud2"; } ) )
+        {
+            data = std::move( deserialize_message< sensor_msgs::msg::PointCloud2 >( msg ).data );
+        }
         else
         {
+            // Image, also of device point clouds recorded before they were PointCloud2
             auto img = deserialize_message<sensor_msgs::msg::Image>(msg);
             data = std::move(img.data());
         }

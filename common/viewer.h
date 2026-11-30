@@ -390,8 +390,8 @@ namespace rs2
         
         rs2::labeled_points last_labeled_points;
 
-        // Device point cloud (RS2_STREAM_POINT_CLOUD): ready-made XYZ, drawn without texture.
-        rs2::points last_device_points;
+        // Device point cloud (RS2_STREAM_POINT_CLOUD): rs2::points, or rs2::colored_points with per-point colors
+        rs2::frame last_device_points;
         rs2::points _device_pc_host_points;  // host-style copy for the point-cloud renderer
         std::shared_ptr< texture_buffer > _device_pc_texture;
         unsigned long long _device_pc_frame_number = 0;
@@ -419,7 +419,7 @@ namespace rs2
         std::shared_ptr< rs2::colorizer > _device_pc_colorizer;
         rs2::frame _device_pc_colors;  // colorized W x H image of the latest device cloud (3D colors and 2D tile)
         rs2::frame colorize_device_points( int width, int height );
-        void update_device_points( rs2::points pc );
+        void update_device_points( rs2::frame pc );
 
         // Infinite pan / rotate feature:
         bool manipulating = false;

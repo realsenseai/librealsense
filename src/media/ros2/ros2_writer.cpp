@@ -13,6 +13,7 @@
 #include "ros2_writer.h"
 #include "ros2_image_codec.h"
 #include <sensor_msgs/msg/CompressedImage.h>
+#include <sensor_msgs/msg/PointCloud2.h>
 #include <tf2_msgs/msg/TFMessage.h>
 #include <zstd.h>
 #include "media/ros_factory.h"
@@ -130,10 +131,9 @@ namespace librealsense
             stride = vid_frame->get_stride();
             format = vid_frame->get_stream()->get_format();
         }
-        else if (As<labeled_points>(frame)
-                 || (As<points>(frame) && frame->get_stream()->get_stream_type() == RS2_STREAM_POINT_CLOUD))
+        else if (As<labeled_points>(frame))
         {
-            // labeled / device point clouds have no 2D geometry — encode as a single row of bytes
+            // labeled point clouds have no 2D geometry — encode as a single row of bytes
             auto data_size = static_cast<uint32_t>(frame->get_frame_data_size());
             pixels = frame->get_frame_data();
             width = stride = data_size;
@@ -353,10 +353,19 @@ namespace librealsense
 
             write_message(ros2_topic::frame_data_topic(stream_id), "sensor_msgs/msg/Imu", timestamp, imu);
         }
-        else if (Is<labeled_points>(frame.frame)
-                 || (Is<points>(frame.frame) && stream_id.stream_type == RS2_STREAM_POINT_CLOUD))
+        else if( Is< points >( frame.frame ) && stream_id.stream_type == RS2_STREAM_POINT_CLOUD )
         {
-            // Labeled point cloud and device point cloud: the raw frame buffer, no 2D geometry
+            // Device point cloud: a standard organized PointCloud2 carrying the payload as-is, never compressed
+            sensor_msgs::msg::PointCloud2 cloud;
+            cloud.header.stamp().sec( stamp_sec );
+            cloud.header.stamp().nanosec( stamp_nsec );
+            cloud.header.frame_id( stream_name );
+            to_point_cloud2( frame.frame, is_big_endian() != 0, cloud );
+            write_message( ros2_topic::frame_data_topic( stream_id ), "sensor_msgs/msg/PointCloud2", timestamp, cloud );
+        }
+        else if (Is<labeled_points>(frame.frame))
+        {
+            // Labeled point cloud: the raw frame buffer, no 2D geometry
             if (_compress)
             {
                 queue_compressed_frame( stream_id, timestamp, std::move( frame ) );
