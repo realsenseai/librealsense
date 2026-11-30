@@ -43,6 +43,9 @@ Use this protocol to ensure all C++ code modifications align with the project's 
 *   **Locks**: when changing locking or GIL release, check every other entry point that takes the same lock or touches the same state.
 *   **Compressed formats** (MJPEG, H264, Z16H): frame size isn't width × height × bpp; use `get_data_size()`.
 *   **Safety switches**: don't disable a feature (e.g. zero-copy) "to be safe" without a concrete failure path.
+*   **Cached state**: fill a cached device/option value (FW value, watcher baseline) at open/subscribe, before the first query or change event, on every backend.
+*   **FW gates**: a new feature gets its own minimum FW, even when it extends a feature that already has a gate.
+*   **Smallest design**: prefer a standard facility (e.g. `std::async`) over custom machinery, and no parameters or members for generality only one caller uses.
 
 ### 5. Modification Rules
 *   **Style**: Do **NOT** reformat existing code solely for style. Only apply these rules to *new* or *refactored* lines.
