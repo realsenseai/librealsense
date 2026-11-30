@@ -128,7 +128,7 @@ namespace librealsense
         return true;
     }
 
-    // Device point cloud as an organized sensor_msgs/PointCloud2 (ROS1 or ROS2 message) carrying the payload as-is:
+    // Device point cloud as an organized sensor_msgs/PointCloud2 (ROS1 message; the ROS2 writer copies it) carrying the payload as-is:
     // float32 x, y, z, and for XYZRGB the packed rgb float of ROS (bytes b, g, r, a)
     template< class point_cloud2 >
     void to_point_cloud2( frame_interface * frame, bool big_endian, point_cloud2 & cloud )

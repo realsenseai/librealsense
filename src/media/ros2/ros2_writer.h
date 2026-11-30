@@ -5,9 +5,10 @@
 #include <rosbag2_storage/serialized_bag_message.hpp>
 #include <rosbag2_storage/topic_metadata.hpp>
 #include <rosbag2_storage_default_plugins/sqlite/sqlite_storage.hpp>
-#include <sensor_msgs/msg/CameraInfo.h>
-#include <geometry_msgs/msg/TransformStamped.h>
-#include <sensor_msgs/msg/CompressedImage.h>
+#include <realdds/topics/ros2/sensor_msgs/msg/CameraInfo.h>
+#include <realdds/topics/ros2/geometry_msgs/msg/TransformStamped.h>
+#include <realdds/topics/ros2/sensor_msgs/msg/CompressedImage.h>
+#include <fastcdr/CdrSizeCalculator.hpp>
 #include <deque>
 #include <future>
 
@@ -76,13 +77,14 @@ namespace librealsense
                            const std::string& offered_qos = "")
         {
             // Serialize into reusable CDR buffer — avoids per-message malloc on the hot path
-            auto total_size = T::getCdrSerializedSize(data) + CDR_HEADER_SIZE;
+            size_t alignment = 0;
+            auto total_size = eprosima::fastcdr::CdrSizeCalculator(ros2_cdr_version).calculate_serialized_size(data, alignment) + CDR_HEADER_SIZE;
             auto& buffer = ensure_buffer_capacity(_cdr_buf, total_size);
             eprosima::fastcdr::FastBuffer fb(reinterpret_cast<char*>(buffer->buffer), total_size);
-            eprosima::fastcdr::Cdr cdr(fb, eprosima::fastcdr::Cdr::DEFAULT_ENDIAN, eprosima::fastcdr::Cdr::DDS_CDR);
+            eprosima::fastcdr::Cdr cdr(fb, eprosima::fastcdr::Cdr::DEFAULT_ENDIAN, ros2_cdr_version);
             cdr.serialize_encapsulation();
-            data.serialize(cdr);
-            buffer->buffer_length = static_cast<size_t>(cdr.getSerializedDataLength());
+            cdr << data;
+            buffer->buffer_length = cdr.get_serialized_data_length();
 
             // Write to storage
             ensure_topic(topic, msg_type, offered_qos);

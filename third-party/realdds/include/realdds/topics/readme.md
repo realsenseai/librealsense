@@ -51,6 +51,7 @@ The generator version must match the FastDDS version (see `CMake/external_fastdd
 
 3. Place the output: each `.cxx` goes to `src/topics/` (under the same `ros2/<package>/<msg|srv>/` subfolder for ROS2 types) renamed to `.cpp`, together with the `*TypeObject.h` and `*CdrAux.hpp/.ipp` files; the other headers go to `include/realdds/topics/` next to the IDL (`ros2/<package>/<msg|srv>/` for ROS2 types). Delete any previously generated file that is no longer generated.
     `CameraInfo`, `PointCloud2`, `PointField`, `RegionOfInterest`, `Transform`, `TransformStamped` and `TFMessage` are used only by the bag-file code, not over DDS: keep only their type `.h`/`.cpp` and `CdrAux` files, not their `PubSubTypes`.
+    The bag-file code also compiles the ROS2 type `.cpp` files it uses into librealsense when building without DDS (see `src/media/CMakeLists.txt`).
 
 4. After generating, apply these hand edits:
     * Replace the eProsima license block at the top of every file with LibRealSense's `License: Apache 2.0` line and the file's existing `Copyright(c)` line (`2026 RealSense, Inc.` for new files)
