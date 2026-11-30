@@ -10,6 +10,7 @@
 import pytest
 import pyrealsense2 as rs
 import numpy as np
+import os
 import re
 import struct
 import time
@@ -265,6 +266,31 @@ def test_pcl_format_switch(device):
     for sensor, profile in ( xyz, xyzrgb, xyz ):
         check_content( device, profile, frames.wait( rs.stream.point_cloud, start( sensor, profile, frames ), XYZRGB_FRAMES ) )
         stop( sensor )
+
+
+@pytest.mark.device_exclude( "D555" )
+def test_xyzrgb_geometry(device, request):
+    """XYZRGB points sit where XYZ puts them, in the same units. Medians over the points valid in both, so noise or
+    someone walking by does not fail it; on failure both clouds are saved as PLY in the test log directory."""
+    rgb_sensor, rgb_profile = perception( device, rs.stream.point_cloud, rs.format.xyzrgb32f, 1280 )   # skips on FW without XYZRGB
+    xyz_sensor, xyz_profile = perception( device, rs.stream.point_cloud, rs.format.xyz32f, 1280 )
+    xyz = first_frames( xyz_sensor, xyz_profile, XYZRGB_FRAMES )[-1].as_points()
+    rgb = first_frames( rgb_sensor, rgb_profile, XYZRGB_FRAMES )[-1].as_colored_points()
+    a, b = np.asanyarray( xyz.get_vertices( 2 ) ), np.asanyarray( rgb.get_vertices( 2 ) )
+    valid = ( a[:, 2] > 0 ) & ( b[:, 2] > 0 )
+    offset = np.linalg.norm( np.median( b[valid] - a[valid], axis=0 ) )
+    ratio = np.median( b[valid, 2] / a[valid, 2] )
+    depth = next( p for p in device.first_depth_sensor().get_stream_profiles() if p.stream_type() == rs.stream.depth )
+    color = next( p for s in device.query_sensors() for p in s.get_stream_profiles() if p.stream_type() == rs.stream.color )
+    limit = np.linalg.norm( depth.get_extrinsics_to( color ).translation ) / 2   # a cloud left in the color frame is off by all of it
+    if not ( offset < limit and abs( ratio - 1 ) < 0.01 ):
+        base = os.path.join( getattr( request.config, '_test_logdir', os.getcwd() ),
+                             f"xyzrgb-geometry-{device.get_info( rs.camera_info.serial_number )}" )
+        xyz.export_to_ply( base + "-xyz.ply", rs.video_frame( rs.frame() ) )
+        rgb.export_to_ply( base + "-xyzrgb.ply" )
+        log.error( f"Saved the clouds: {base}-xyz.ply, {base}-xyzrgb.ply" )
+    assert offset < limit, f"median XYZRGB - XYZ offset {offset * 1000:.1f} mm over {valid.sum()} points, limit {limit * 1000:.1f} mm"
+    assert abs( ratio - 1 ) < 0.01, f"median XYZRGB / XYZ depth {ratio:.4f}"
 
 
 @pytest.fixture
