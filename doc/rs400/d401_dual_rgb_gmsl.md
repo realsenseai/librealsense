@@ -107,16 +107,16 @@ On the D401 GMSL all controls are exposed on a single **Stereo Module** sensor (
 
 ## Frame metadata
 
-The two modes come from different hardware paths, so their color frames carry different metadata records. `Color` alone and `Color 1` therefore show different fields; this is expected.
+The two modes deliver color through different hardware paths, so their color frames carry different metadata:
 
-| Mode | Streams | Metadata record | Mode-specific fields |
-|------|---------|-----------------|----------------------|
-| **ISP** color | `Color` alone | RGB (ISP) | Brightness, Contrast, Saturation, Sharpness, Hue, Gamma, White Balance, Auto White Balance Temperature, Backlight Compensation, Power Line Frequency, Low Light Compensation |
-| **Raw** dual-RGB | `Color 1`, alone or with `Color` | Depth / infrared (same as `Infrared 1/2`) | Frame Laser Power, Frame Emitter Mode, Exposure Priority, Sequence Name / ID / Size, Sub Preset Info, Calib Info, CRC |
+| Mode | Color frames carry | Example fields |
+|------|--------------------|----------------|
+| **ISP** (`Color` alone) | The RGB (ISP) record | Brightness, Contrast, Gamma, White Balance |
+| **Raw** dual-RGB (`Color 1` enabled) | The depth / infrared record, as on `Infrared 1/2` | Frame Laser Power, Exposure Priority, Calib Info, CRC |
 
-Both records also carry Frame Counter, Frame Timestamp, Sensor Timestamp, Actual Exposure, Gain Level, Auto Exposure, and Input Width / Height.
+Timestamps, frame counter, exposure, gain, and auto exposure are in both. So `Color` alone and `Color 1` show different fields by design.
 
-> With `Color` and `Color 1` streaming together, `Color` frames carry the depth / infrared record only on firmware **5.17.5.11 or newer**. On older firmware they carry only the frame counter and timestamp.
+> On firmware older than 5.17.5.11, when `Color` and `Color 1` stream together, `Color` frames carry only the frame counter and timestamp.
 
 ## Limitations
 
