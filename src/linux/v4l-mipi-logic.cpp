@@ -168,7 +168,7 @@ namespace librealsense
                     else
                     {
                         last_errno = errno;
-                        // a stale node fails with EINVAL, each failed call blocks on the driver's I2C retries
+                        // a stale node fails with EINVAL and does not recover, no point in more retries
                         if( last_errno == EINVAL && attempts >= MAX_EINVAL_ATTEMPTS )
                             break;
                     }
