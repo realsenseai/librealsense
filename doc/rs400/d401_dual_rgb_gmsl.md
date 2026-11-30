@@ -107,16 +107,17 @@ On the D401 GMSL all controls are exposed on a single **Stereo Module** sensor (
 
 ## Frame metadata
 
-The two modes deliver color through different hardware paths, so their color frames carry different metadata:
+The two modes deliver color through different hardware paths, so the color frames carry different metadata. In ISP mode `Color` carries the RGB (ISP) record. In raw dual-RGB mode `Color` and `Color 1` both carry the depth / infrared record, the same one as `Depth` and `Infrared 1/2`.
 
-| Mode | Color frames carry | Example fields |
-|------|--------------------|----------------|
-| **ISP** (`Color` alone) | The RGB (ISP) record | Brightness, Contrast, Gamma, White Balance |
-| **Raw** dual-RGB (`Color 1` enabled) | The depth / infrared record, as on `Infrared 1/2` | Frame Laser Power, Exposure Priority, Calib Info, CRC |
+| Metadata attributes | `Color`, ISP mode | `Color` and `Color 1`, raw dual-RGB |
+|---------------------|:-----------------:|:-----------------------------------:|
+| Frame Counter, Frame Timestamp, Sensor Timestamp, Actual Exposure, Gain Level, Auto Exposure, Input Width, Input Height | ✓ | ✓ |
+| Brightness, Contrast, Saturation, Sharpness, Hue, Gamma, Manual White Balance, Auto White Balance Temperature, Backlight Compensation, Power Line Frequency, Low Light Compensation | ✓ | |
+| Frame Laser Power, Frame Emitter Mode, Exposure Priority, Sequence Name, Sequence ID, Sequence Size, Sub Preset Info, Calib Info, CRC | | ✓ |
 
-Timestamps, frame counter, exposure, gain, and auto exposure are in both. So `Color` alone and `Color 1` show different fields by design.
+Measured on firmware 5.17.5.15. The host-side attributes (Time Of Arrival, Backend Timestamp, Raw Frame Size) are on every frame and are not listed.
 
-> On firmware older than 5.17.5.11, when `Color` and `Color 1` stream together, `Color` frames carry only the frame counter and timestamp.
+> On firmware older than 5.17.5.11, `Color` in raw dual-RGB mode carries only Frame Counter and Frame Timestamp.
 
 ## Limitations
 
