@@ -127,8 +127,15 @@ def stop_perception(perception_sensor):
     perception_sensor.close()
 
 
-@pytest.mark.parametrize( "filter_type", EMBEDDED_FILTERS, ids=lambda t: t.name )
-def test_perception_starts_with_filter_enabled(perception_sensor, perception_profile, embedded_filter):
+# Temporary: remove once the FW accepts the decimation DPP SET with perception open in dual RGB
+decimation_set_rejected = pytest.mark.known_issue( "RSDEV-16969", device="Dual RGB",
+                                                   reason="the FW rejects the decimation DPP SET while the perception sensor is open" )
+FILTERS_WITH_KNOWN_ISSUES = [pytest.param( t, marks=decimation_set_rejected ) if t == rs.embedded_filter_type.decimation else t
+                             for t in EMBEDDED_FILTERS]
+
+
+@pytest.mark.parametrize( "filter_type", FILTERS_WITH_KNOWN_ISSUES, ids=lambda t: t.name )
+def test_perception_starts_with_filter_enabled(test_device, filter_type, perception_sensor, perception_profile, embedded_filter):
     embedded_filter.set( 1.0 )
     start_perception( perception_sensor, perception_profile )
     try:
@@ -137,8 +144,8 @@ def test_perception_starts_with_filter_enabled(perception_sensor, perception_pro
         stop_perception( perception_sensor )
 
 
-@pytest.mark.parametrize( "filter_type", EMBEDDED_FILTERS, ids=lambda t: t.name )
-def test_filter_toggles_while_perception_streams(perception_sensor, perception_profile, embedded_filter):
+@pytest.mark.parametrize( "filter_type", FILTERS_WITH_KNOWN_ISSUES, ids=lambda t: t.name )
+def test_filter_toggles_while_perception_streams(test_device, filter_type, perception_sensor, perception_profile, embedded_filter):
     embedded_filter.set( 0.0 )
     start_perception( perception_sensor, perception_profile )
     try:
@@ -150,8 +157,8 @@ def test_filter_toggles_while_perception_streams(perception_sensor, perception_p
         stop_perception( perception_sensor )
 
 
-@pytest.mark.parametrize( "filter_type", EMBEDDED_FILTERS, ids=lambda t: t.name )
-def test_filter_enables_while_perception_opened_not_streaming(perception_sensor, perception_profile, embedded_filter):
+@pytest.mark.parametrize( "filter_type", FILTERS_WITH_KNOWN_ISSUES, ids=lambda t: t.name )
+def test_filter_enables_while_perception_opened_not_streaming(test_device, filter_type, perception_sensor, perception_profile, embedded_filter):
     # Covers the open()->start() window: the perception sensor is opened but not yet streaming
     embedded_filter.set( 0.0 )
     perception_sensor.open( perception_profile )
