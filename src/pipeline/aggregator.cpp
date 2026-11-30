@@ -11,7 +11,9 @@ namespace librealsense
 {
     namespace pipeline
     {
-        // Must hold the burst of framesets the syncer releases when a late stream (e.g. depth) arrives.
+        // Holds the burst the syncer releases when a late stream arrives: 1 + skew / faster-stream period
+        // (3 for D585: depth 32 ms late, color 90 vs depth 30 fps) plus one slot of margin.
+        // A larger skew or a faster color stream can still overflow it.
         static constexpr unsigned int SYNC_QUEUE_CAPACITY = 4;
 
         aggregator::aggregator(const std::vector<int>& streams_to_aggregate, const std::vector<int>& streams_to_sync) :
