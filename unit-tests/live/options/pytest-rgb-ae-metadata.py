@@ -3,7 +3,9 @@
 
 import logging
 import pyrealsense2 as rs
+import pyrsutils as rsutils
 import pytest
+from rspy.pytest.device_helpers import require_min_fw_version
 
 log = logging.getLogger(__name__)
 
@@ -33,6 +35,11 @@ def test_rgb_ae_metadata(test_device):
     sensor = next(s for s in dev.sensors
                   if any(p.stream_type() == rs.stream.color for p in s.profiles))
 
+    # Dual RGB colors stream from the depth sensor, whose enable_auto_exposure is the depth AE
+    ae = next(o for o in (rs.option.dual_rgb_enable_auto_exposure, rs.option.enable_auto_exposure) if sensor.supports(o))
+    if ae == rs.option.dual_rgb_enable_auto_exposure:
+        require_min_fw_version(dev, rsutils.version(7, 62, 0, 0), "RGB auto-exposure state in the dual RGB color metadata")
+
     cfg = rs.config()
     # On hubless multi-device rigs (e.g. Jetson with D457 + D436) the context sees every
     # connected device; without enable_device(sn) the pipeline picks the first match.
@@ -40,8 +47,6 @@ def test_rgb_ae_metadata(test_device):
     cfg.enable_stream(rs.stream.color)
     pipe = rs.pipeline(ctx)
     pipe.start(cfg)
-    # Dual RGB colors stream from the depth sensor, whose enable_auto_exposure is the depth AE
-    ae = next(o for o in (rs.option.dual_rgb_enable_auto_exposure, rs.option.enable_auto_exposure) if sensor.supports(o))
     try:
         sensor.set_option(ae, True)
         assert ae_metadata_after(pipe) == 1
