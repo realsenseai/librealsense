@@ -12,6 +12,7 @@ Detailed how-to guides for common tasks are maintained as agent skills under `.c
 | `.claude/skills/build/SKILL.md` | Building the project (CMake configure, compile, flags) |
 | `.claude/skills/testing/SKILL.md` | Running, filtering, and debugging unit tests |
 | `.claude/skills/pytest-infra/SKILL.md` | Writing a new pytest test, modifying pytest/hub infrastructure |
+| `.claude/skills/d585-config-mode/SKILL.md` | Switching a D585 between 3C (dedicated color sensor) and 2C (dual RGB) |
 | `.claude/skills/pr-create/SKILL.md` | Opening a pull request, pushing commits to it, updating its description |
 | `.claude/skills/pr-review/SKILL.md` | Reviewing a pull request, replying to review comments on one |
 
