@@ -88,11 +88,13 @@ def filter_setup( test_device, request ):
 
 
 # Temporary: remove once the FW stamps dual RGB color in sync with depth
-unfiltered_sync_fails = pytest.mark.known_issue( "RSDEV-16967", device="Dual RGB",
-                                                 reason="color is stamped half a frame period off depth, so the 2 ms sync KPI is not met" )
+color_half_frame_off = pytest.mark.known_issue( "RSDEV-16967", device="Dual RGB",
+                                                reason="color is stamped half a frame period off depth: over the 2 ms sync KPI, "
+                                                       "and at the half-frame limit with decimation (16.67 ms on FW 7.59)" )
 
 
-@pytest.mark.parametrize( "filter_setup", [pytest.param( f, marks=unfiltered_sync_fails ) if f == "none" else f for f in FILTERS],
+@pytest.mark.parametrize( "filter_setup", [pytest.param( f, marks=color_half_frame_off ) if f in ( "none", "decimation" ) else f
+                                           for f in FILTERS],
                           indirect=True )
 def test_rgb_depth_sync( test_device, filter_setup ):
     dev, ctx = test_device
