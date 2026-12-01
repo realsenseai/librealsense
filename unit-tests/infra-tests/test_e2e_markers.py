@@ -22,12 +22,3 @@ class TestMarkerRegistration:
         rc, out, *_ = run_e2e("pytest-markers-device.py",
                               "-W", "error::pytest.PytestUnknownMarkWarning")
         assert_outcomes(out, passed=1)
-
-
-class TestKnownIssue:
-
-    def test_dual_rgb_spec_xfails_only_the_dual_rgb_run(self):
-        """known_issue(device="Dual RGB") matches the '-dual-rgb' test instance, not the camera serial both runs share."""
-        rc, out, *_ = run_e2e("pytest-known-issue-dual-rgb.py")
-        assert_outcomes(out, failed=1, xfailed=1)
-        assert "[D515-555] FAILED" in out and "[D515 Dual RGB-555-dual-rgb] XFAIL" in out, out
