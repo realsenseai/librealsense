@@ -672,13 +672,18 @@ namespace librealsense
                 depth_sensor.register_option(RS2_OPTION_PROJECTOR_TEMPERATURE, proj_temperature);
             }
 
-            if( ! _is_mipi_device && d5x5_dual_rgb_mode_pids.count( _pid )
+            if( d5x5_dual_rgb_mode_pids.count( _pid )
                 && _fw_version >= firmware_version( "7.58.40897.13078" ) )
             {
+                bool const prototype = _pid == D585_2C_PROTO_PID || _pid == D585_3C_PROTO_PID
+                    || _pid == D585_3RGB_PROTO_PID;
                 auto mode = std::make_shared< ensure_set_xu_option< uint8_t > >(
                     raw_depth_sensor, depth_xu, d500_xu_id::DUAL_RGB_MODE,
-                    "Prototype boot configuration. Requires reset and re-enumeration.",
-                    std::map< float, std::string >{ { 0.f, "3C" }, { 1.f, "2C" }, { 2.f, "3C_3RGB" } },
+                    "Sensors configuration. Requires reset and re-enumeration.",
+                    prototype
+                        ? std::map< float, std::string >{ { 0.f, "3C" }, { 1.f, "2C" },
+                                                          { 2.f, "3C_3RGB" } }
+                        : std::map< float, std::string >{ { 0.f, "3C" }, { 1.f, "2C" } },
                     std::chrono::milliseconds( 250 ), false );
                 float const active = ds::is_trio_rgb_pid( _pid ) ? 2.f
                     : ds::is_dual_rgb_pid( _pid ) ? 1.f : 0.f;

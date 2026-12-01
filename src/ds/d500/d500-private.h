@@ -141,8 +141,10 @@ namespace librealsense
             D585_3RGB_PROTO_PID
         };
 
-        // Existing configuration selector 0x12 is writable only on Prototype SKUs.
+        // Keep existing non-F 2C/3C switching; value 2 is Prototype-only.
         static const std::set<std::uint16_t> d5x5_dual_rgb_mode_pids = {
+            D535_2C_PID, D535_3C_PID,
+            D585_2C_PID, D585_3C_PID,
             D585_2C_PROTO_PID, D585_3C_PROTO_PID, D585_3RGB_PROTO_PID
         };
 
