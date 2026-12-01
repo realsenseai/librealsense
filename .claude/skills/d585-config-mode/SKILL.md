@@ -16,6 +16,7 @@ A D585 runs in one of two sensor configurations, selected by `RS2_OPTION_SENSORS
 
 - The new value takes effect only after a `hardware_reset()`; the camera then re-enumerates under a different PID and name, same serial.
 - The option exists only on FW 7.58.40897.13078 or newer (see `src/ds/d500/d500-device.cpp`); it cannot be set while streaming.
+- D585F and D535F are 3C only (IR-only covers): the SDK never registers the option on them, so no newer pyrealsense2 or build helps.
 - The lab default is 3C. Put the camera back when you are done.
 
 ## Getting pyrealsense2 -- leave the machine as you found it
@@ -61,7 +62,7 @@ PYTHONPATH=<path> python3 .claude/skills/d585-config-mode/toggle-d585-config-mod
 ```
 
 It prints the current mode, sets the option, resets, waits up to ~33 s for the camera to come back, and prints the new
-name and mode. It exits non-zero if no camera is found, the option is not supported, or the camera does not come back.
+name and mode. With no serial it picks the first camera that can switch. It exits non-zero if none can (giving the reason, e.g. an F SKU), the camera does not come back, or it comes back in the wrong mode.
 
 Other ways to switch: the realsense-viewer device "more" menu (`Switch to Dual-RGB Mode` / `Switch to Dedicated-RGB Mode`,
 disabled while streaming), or `rspy.d585_config.ensure( serial, 'dual_rgb' )` inside the test infra.
