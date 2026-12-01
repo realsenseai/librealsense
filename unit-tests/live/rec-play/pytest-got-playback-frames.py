@@ -147,7 +147,7 @@ def recording( test_device, tmp_path_factory, request ):
 
 @pytest.mark.device_exclude( "D401" )  # failure not yet checked
 @pytest.mark.device_exclude( "D555" )  # unstable
-@pytest.mark.known_issue( "RSDEV-17131", device="Dual RGB",
+@pytest.mark.known_issue( "RSDEV-16967", device="Dual RGB",
                           reason="toggle_emitter() mid-stream stops color and the FW sends depth at twice its fps" )
 def test_fps_while_recording( recording ):
     for _, p in recording['picks']:
