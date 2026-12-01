@@ -2,7 +2,6 @@
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
 import os
-import subprocess
 import tempfile
 import shutil
 import re
@@ -12,6 +11,7 @@ import pyrealsense2 as rs
 import pyrsutils as rsutils
 from rspy import devices, repo, fw_compat, config_file, libci, tests_wrapper
 from rspy.timer import Timer
+from rspy.pytest.tool_runner import run_tool
 import time
 import logging
 
@@ -51,23 +51,10 @@ def run_fw_tool( cmd, timeout = FW_TOOL_TIMEOUT ):
     repo so a surviving process cannot pin the workspace. On timeout the child is killed and a
     non-zero result is returned, so callers keep their normal reboot-wait and failure flow.
     """
-    log.debug( f'running: {cmd}' )
     tool_cwd = tempfile.mkdtemp()
-    output = None
     try:
-        result = subprocess.run( cmd, cwd=tool_cwd, timeout=timeout, stdout=subprocess.PIPE, stderr=subprocess.STDOUT )
-        output = result.stdout
-        return result
-    except subprocess.TimeoutExpired as e:
-        output = e.output
-        log.error( f'{cmd[0]} did not exit within {timeout} seconds; killed it' )
-        return subprocess.CompletedProcess( cmd, returncode=-1 )
+        return run_tool( cmd, timeout, cwd=tool_cwd )
     finally:
-        # log the tool's console; progress is redrawn with '\r', so keep each line's last state
-        for line in ( output or b'' ).decode( errors='replace' ).split( '\n' ):
-            line = line.rstrip( '\r' ).rsplit( '\r', 1 )[-1]
-            if line.strip():
-                log.debug( f'    {line}' )
         shutil.rmtree( tool_cwd, ignore_errors=True )
 
 

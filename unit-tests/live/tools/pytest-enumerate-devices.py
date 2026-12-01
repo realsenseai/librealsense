@@ -1,10 +1,10 @@
 # License: Apache 2.0. See LICENSE file in root directory.
 # Copyright(c) 2024 RealSense, Inc. All Rights Reserved.
 
-import subprocess
 import logging
 import pytest
 from rspy import repo
+from rspy.pytest.tool_runner import run_tool
 from rspy.snippets import is_dds_dev
 from rspy.stopwatch import Stopwatch
 
@@ -29,14 +29,7 @@ def test_rs_enumerate_devices(test_device):
     if not is_dds:
         cmd.append("--no-eth")
     run_time_stopwatch = Stopwatch()
-    p = subprocess.run(
-        cmd,
-        stdout=None,
-        stderr=subprocess.STDOUT,
-        universal_newlines=True,
-        timeout=10,
-        check=False,
-    )
+    p = run_tool(cmd, timeout=10)
     run_time_seconds = run_time_stopwatch.get_elapsed()
     assert p.returncode == 0
     log.debug("rs-enumerate-devices completed in: %s seconds", run_time_seconds)

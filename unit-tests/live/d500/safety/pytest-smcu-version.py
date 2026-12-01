@@ -4,12 +4,12 @@
 # Not frequently changing, no need to test for each commit
 
 import pytest
-import subprocess
 import re
 import pyrealsense2 as rs
 import pyrsutils as rsutils
 from pytest_check import check
 from rspy import repo
+from rspy.pytest.tool_runner import run_tool
 import logging
 log = logging.getLogger(__name__)
 
@@ -52,7 +52,9 @@ def test_smcu_version_consistent_across_methods(test_device):
     rs_fw_update_tool_path = repo.find_built_exe('tools/fw-update', 'rs-fw-update')
     log.debug("rs-fw-update path in the directory : %s", rs_fw_update_tool_path)
 
-    version = subprocess.check_output(rs_fw_update_tool_path).decode("utf-8")
+    p = run_tool([rs_fw_update_tool_path], timeout=60)
+    assert p.returncode == 0
+    version = p.stdout
 
     rs_fw_update_smcu_version = re.search(r'SMCU firmware version: ([\d.]+)', version)
     if rs_fw_update_smcu_version:
