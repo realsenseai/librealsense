@@ -47,9 +47,6 @@ namespace librealsense
             BOOT_PRIORITY         = 0x1F
         };
 
-        constexpr uint8_t boot_priority_usb_first = 3;
-        constexpr uint8_t boot_priority_gmsl_first = 4;
-
         // Same GUID as safety_xu. FW publishes as either safety or inference, not both.
         const platform::extension_unit inference_xu = { 0, 0x10, 2,
         { 0xf6c3c3d1, 0x5cde, 0x4477, { 0xad, 0xf0, 0x41, 0x33, 0xf5, 0x8d, 0xa6, 0xf4 } } };

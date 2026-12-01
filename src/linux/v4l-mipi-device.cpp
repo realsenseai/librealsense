@@ -5,7 +5,6 @@
 
 #include "v4l-mipi-logic.h"
 #include "v4l-product-ids.h"
-#include <src/ds/d500/d500-private.h>
 #include <src/librealsense-exception.h>
 #include <rsutils/string/from.h>
 
@@ -113,8 +112,7 @@ namespace librealsense
         bool v4l_mipi_device::set_xu(const extension_unit& xu, uint8_t control, const uint8_t* data, int size)
         {
             const uint32_t cid = v4l_mipi_logic::xu_to_cid(xu,control,is_d5xx_product_line(_info.pid));
-            bool const boot_priority = control == ds::d500_xu_id::BOOT_PRIORITY;
-            v4l2_ext_control xctrl{cid, uint32_t(boot_priority ? 0 : size), 0, 0};
+            v4l2_ext_control xctrl{cid, uint32_t(size), 0, 0};
 
             // size > 8 cannot fit in xctrl.value/value64 - always the byte pointer. For size <= 8
             // the compound-vs-scalar choice is ambiguous (e.g. an 8-byte compound array that must
@@ -122,17 +120,14 @@ namespace librealsense
             // disambiguate. If the query fails the CID is unlikely to exist and the S_EXT_CTRLS
             // below will fail anyway; falling back to the size-based scalar routing is fine there.
             bool use_pointer = size > 8;
-            if( ! use_pointer && ! boot_priority )
+            if( ! use_pointer )
             {
                 v4l2_query_ext_ctrl qctrl{};
                 qctrl.id = cid;
                 if( ioctl(_fd, VIDIOC_QUERY_EXT_CTRL, &qctrl) == 0 )
                     use_pointer = (qctrl.flags & V4L2_CTRL_FLAG_HAS_PAYLOAD) != 0;
             }
-            // The driver exposes USB First and GMSL First as menu indices 0 and 1.
-            if( boot_priority )
-                xctrl.value = *data - ds::boot_priority_usb_first;
-            else if (use_pointer)
+            if (use_pointer)
                 xctrl.p_u8 = const_cast<uint8_t*>(data);
             else switch (size)
             {
@@ -164,11 +159,8 @@ namespace librealsense
 
         bool v4l_mipi_device::get_xu(const extension_unit& xu, uint8_t control, uint8_t* data, int size) const
         {
-            bool const boot_priority = control == ds::d500_xu_id::BOOT_PRIORITY;
-            v4l2_ext_control xctrl{v4l_mipi_logic::xu_to_cid(xu,control,is_d5xx_product_line(_info.pid)),
-                                    uint32_t(boot_priority ? 0 : size), 0, 0};
-            if( ! boot_priority )
-                xctrl.p_u8 = data;
+            v4l2_ext_control xctrl{v4l_mipi_logic::xu_to_cid(xu,control,is_d5xx_product_line(_info.pid)), uint32_t(size), 0, 0};
+            xctrl.p_u8 = data;
 
             v4l2_ext_controls ext {xctrl.id & 0xffff0000, 1, 0, 0, 0, &xctrl};
 
@@ -187,14 +179,10 @@ namespace librealsense
                 if (v4l_mipi_logic::is_auto_exposure_control(control))
                   xctrl.value = (V4L2_EXPOSURE_MANUAL == xctrl.value) ? 0 : 1;
 
-                if( boot_priority )
-                {
-                    if( xctrl.value < 0 || xctrl.value > 1 )
-                        throw linux_backend_exception( "Unexpected V4L2 Boot Priority menu index" );
-                    *data = static_cast< uint8_t >( ds::boot_priority_usb_first + xctrl.value );
-                }
-                else if (size < sizeof(__s64))
-                    memcpy(data,(void*)(&xctrl.value), size);  // Scalar controls return a value in the ioctl struct.
+                // used to parse the data when only a value is returned (e.g. laser power),
+                // and not a pointer to a buffer of data (e.g. gvd)
+                if (size < sizeof(__s64))
+                    memcpy(data,(void*)(&xctrl.value), size);
 
                 return true;
             }
@@ -225,14 +213,6 @@ namespace librealsense
 
             if (v4l_mipi_logic::is_auto_exposure_control(control))
                 return {0, 1, 1, 1};
-            if( control == ds::d500_xu_id::BOOT_PRIORITY )
-            {
-                if( xctrl_query.type != V4L2_CTRL_TYPE_MENU || xctrl_query.minimum != 0 || xctrl_query.maximum != 1
-                    || xctrl_query.default_value < 0 || xctrl_query.default_value > 1 )
-                    throw linux_backend_exception( "Unexpected V4L2 Boot Priority menu range" );
-                return { ds::boot_priority_usb_first, ds::boot_priority_gmsl_first, 1,
-                         ds::boot_priority_usb_first + static_cast< int32_t >( xctrl_query.default_value ) };
-            }
             return { static_cast<int32_t>(xctrl_query.minimum), static_cast<int32_t>(xctrl_query.maximum),
                      static_cast<int32_t>(xctrl_query.step), static_cast<int32_t>(xctrl_query.default_value)};
         }

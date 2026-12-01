@@ -4,7 +4,6 @@
 #include "v4l-mipi-logic.h"
 #include "v4l-ioctl.h"  // xioctl()
 
-#include <src/ds/d500/d500-private.h>
 #include <src/librealsense-exception.h>  // linux_backend_exception
 
 #include <src/platform/uvc-device.h>  // extension_unit
@@ -105,6 +104,7 @@ namespace librealsense
             static constexpr uint8_t RS_COLORED_IR_AE_POLICY            = 0x19; // d500_xu_id::COLORED_IR_AE_POLICY
             static constexpr uint8_t RS_EXTERNAL_SYNC_D500              = 0x1A; // d500_xu_id::EXTERNAL_SYNC_MODE
             static constexpr uint8_t RS_PASSIVE_DEPTH                   = 0x1B; // d500_xu_id::PASSIVE_DEPTH
+            static constexpr uint8_t RS_BOOT_PRIORITY                   = 0x1F; // d500_xu_id::BOOT_PRIORITY
 
             // D500-only selectors that collide with a different D400 control at the same number.
             static constexpr uint8_t RS_ALIGN_DEPTH           = 0x10; // vs RS_EMITTER_FREQUENCY
@@ -354,7 +354,7 @@ namespace librealsense
                     case RS_ICR_CONTROL:          return RS_CAMERA_CID_MINZ;
                     case RS_ALIGN_DEPTH:           return RS_CAMERA_CID_ALIGNED_DEPTH;
                     case RS_PASSIVE_DEPTH:         return RS_CAMERA_CID_PASSIVE_DEPTH;
-                    case ds::d500_xu_id::BOOT_PRIORITY: return RS_CAMERA_CID_BOOT_PRIORITY;
+                    case RS_BOOT_PRIORITY:          return RS_CAMERA_CID_BOOT_PRIORITY;
                     default: break;  // the rest are common to both families
                     }
                 }
