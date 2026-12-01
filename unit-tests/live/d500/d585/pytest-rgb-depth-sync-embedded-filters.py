@@ -3,8 +3,8 @@
 
 # RGB and Depth must stay internally synced on D585 while the decimation / temporal embedded filters run.
 # Without filters the depth/color timestamp delta must meet the 2 ms sync KPI; with filters its median must stay below half a frame period.
-# In dual RGB depth and color take alternating slots of the same imagers, so color is captured half a frame period after depth
-# (RSDEV-16967): the delta is measured from that offset.
+# In dual RGB depth and color take alternating slots of the same imagers, so color is captured half a frame period away from
+# depth: the delta is measured from that offset.
 
 import statistics
 import pytest
