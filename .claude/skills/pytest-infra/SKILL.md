@@ -1,6 +1,6 @@
 ---
 name: pytest-infra
-description: Write a new librealsense pytest test (pytest-*.py) - markers, fixtures, assertions, FW gating, temp files - or change the pytest infrastructure (conftest.py, rspy/pytest). Use before adding a Python test or modifying conftest.py / rspy.
+description: Choose, design and write librealsense tests (pytest-*.py) - where a test goes, gating/nightly/weekly tier, markers, fixtures, assertions, FW gating, temp files - or change the pytest infrastructure (conftest.py, rspy/pytest). Use before adding or extending any test, or modifying conftest.py / rspy.
 ---
 
 # Pytest Tests & Infrastructure
@@ -35,8 +35,8 @@ All Python tests run under pytest. `run-unit-tests.py` is kept only for C++ test
    - **Weekly** (scale up via `test_context_var` when `weekly` is in the context): only when even more is needed — long-duration stress, exhaustive sweeps.
    - Prefer one test whose iterations/configurations scale by context over separate gating/nightly/weekly copies.
    - A rate/FPS window starts at the first frame, so a slow-starting device (GMSL) doesn't fail it.
-5. **Isolation**: `open()`/`start()` go inside the `try`/fixture and cleanup stops only what started; viewer GUI tests close dialogs on the failure path too; a test that writes device state (calibration, flash) checks before writing and restores once. A test must pass when run alone.
-6. **Exact device scope**: `D585` also matches D585S, `D500*` also matches D555 and D585S, and `Dual RGB` also matches D401, D405 and D535. Markers and in-test gates cover exactly the devices the test plan names (`device_exclude`). Prefer selecting by capability (`requires(sensor=...)`, `D400*` plus excludes) over a fixed SKU list. A runtime skip names the exact SKUs and raises for anything else.
+5. **Isolation**: when a test starts several sensors, each `open()`/`start()` goes inside the `try`/fixture and cleanup stops only what started (a single `pipe.start()` may come before the `try`, as in the example below); viewer GUI tests close dialogs on the failure path too; a test that writes device state (calibration, flash) checks before writing and restores once. A test must pass when run alone.
+6. **Exact device scope**: `D585` also matches D585S, `D500*` also matches D555 and D585S, and `Dual RGB` also matches D401, D405 and D535. Markers and in-test gates cover exactly the devices the test plan names (`device_exclude`). Prefer selecting by capability (`requires(sensor=...)`, `D400*` plus excludes) over a fixed SKU list. Use a runtime skip only when no marker (`device_exclude`, `requires`) can express the gate; it then names the exact SKUs and raises for anything else.
 7. **Robust assertions**: nothing that depends on scene content or lighting (e.g. MJPEG frame sizes varying), or passes only because it reads before a FW delay.
 8. **FW gating**: gate on the minimum FW with `requires(fw=...)` / `require_min_fw_version`, and fail, not skip, when a supported FW lacks the feature.
 9. **Record / playback**: a new stream, format, metadata field or option gets a case in `unit-tests/live/rec-play/` that records it and checks the played-back value.
