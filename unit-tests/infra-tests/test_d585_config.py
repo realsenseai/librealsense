@@ -159,3 +159,4 @@ def test_known_issue_with_a_dual_rgb_spec_matches_only_the_dual_rgb_run( lab ):
     assert known_issue_xfail( lab['541'], markers, '541-dual-rgb' )['reason'] == 'RSDEV-1'
     assert known_issue_xfail( lab['541'], markers, '541' ) is None
     assert known_issue_xfail( lab['353'], markers, '353-dual-rgb' ) is None   # cannot switch to dual RGB
+    assert known_issue_xfail( lab['541'], [pytest.mark.known_issue( 'RSDEV-1', device='D585 Dual RGB' ).mark], '541-dual-rgb' ) is None

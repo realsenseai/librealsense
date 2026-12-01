@@ -30,6 +30,12 @@ def test_excluded_from_dual_rgb(module_device_setup):
     assert module_device_setup == '111'
 
 
+@pytest.mark.device_each("D455")
+@pytest.mark.known_issue("RSDEV-1", device="Dual RGB")
+def test_known_issue_in_dual_rgb(request, module_device_setup):
+    assert not request.node.name.endswith('-dual-rgb]')  # fails in dual RGB only, where the known issue xfails it
+
+
 @pytest.mark.device_each("D435")
 def test_other_camera_untouched(module_device_setup):
     assert module_device_setup == '222'
