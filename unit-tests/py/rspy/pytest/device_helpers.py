@@ -466,7 +466,7 @@ def known_issue_xfail(device, known_issue_markers, instance=None):
     for marker in known_issue_markers:
         spec, min_fw = marker.kwargs.get('device'), marker.kwargs.get('fw')
         if spec and 'DUAL RGB' in spec.upper():
-            matches = device and d585_config.runs_last(instance) and device.serial_number in d585_config.switchable_to(spec)
+            matches = device and d585_config.runs_last(instance) and spec.upper() in d585_config.dual_rgb_name(device).upper()
         else:
             matches = not spec or (device and device.serial_number in devices.by_spec(spec, []))
         if not matches:
