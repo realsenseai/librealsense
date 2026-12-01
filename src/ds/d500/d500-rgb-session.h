@@ -73,6 +73,14 @@ namespace librealsense
             return token;
         }
 
+        void verify_after_open() override
+        {
+            std::lock_guard< std::mutex > lock( _mutex );
+            if( _snapshot_valid && _source && _source->query() != _snapshot )
+                throw wrong_api_call_sequence_exception(
+                    "Perception RGB Source changed during open; close all sensors and reopen" );
+        }
+
         void configure( std::function< void() > write, bool configuration, float requested, float active )
         {
             {

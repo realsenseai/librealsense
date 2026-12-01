@@ -14,5 +14,6 @@ namespace librealsense
     public:
         virtual ~sensor_configuration_guard() = default;
         virtual std::shared_ptr< void > acquire( sensor_base &, bool check_configuration ) = 0;
+        virtual void verify_after_open() {}
     };
 }

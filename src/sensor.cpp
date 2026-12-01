@@ -603,6 +603,20 @@ void log_callback_end( uint32_t fps,
                 RS2_EXCEPTION_TYPE_INVALID_VALUE);
         }
 
+        try
+        {
+            // The firmware freezes the source at UVC COMMIT. Recheck after
+            // transport open so calibration bound before COMMIT cannot race
+            // another client's idle XU SET.
+            verify_configuration_after_open();
+        }
+        catch( ... )
+        {
+            try { _raw_sensor->close(); }
+            catch( ... ) {}
+            throw;
+        }
+
         set_active_streams(requests);
 
         rum::hooks::on_open( get_device(), requests );

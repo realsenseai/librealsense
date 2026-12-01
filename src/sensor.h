@@ -245,6 +245,11 @@ namespace librealsense
         {
             return _configuration_guard ? _configuration_guard->acquire( *this, check_configuration ) : nullptr;
         }
+        void verify_configuration_after_open()
+        {
+            if( _configuration_guard )
+                _configuration_guard->verify_after_open();
+        }
 
 
         virtual void register_option(rs2_option id, std::shared_ptr<option> option);

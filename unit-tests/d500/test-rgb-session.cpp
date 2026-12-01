@@ -47,6 +47,8 @@ void open( std::shared_ptr< d500_rgb_session > const & session, fake_sensor & se
 {
     auto admission = session->acquire( sensor, true );
     sensor.open( {} );
+    try { session->verify_after_open(); }
+    catch( ... ) { sensor.close(); throw; }
 }
 void close( std::shared_ptr< d500_rgb_session > const & session, fake_sensor & sensor )
 {
@@ -98,6 +100,22 @@ TEST_CASE( "Failed opens release reservations and a cross-client source drift re
     CHECK_THROWS_AS( source.set( 0.f ), invalid_value_exception );
     raw->fail = false;
     CHECK_NOTHROW( source.set( 0.f ) );
+}
+
+TEST_CASE( "A source change between admission and UVC COMMIT fails open", "[d500][software]" )
+{
+    auto session = std::make_shared< d500_rgb_session >();
+    auto raw = std::make_shared< fake_source >();
+    session->set_source( raw );
+    fake_sensor sensor;
+    auto admission = session->acquire( sensor, true );
+    raw->value = 1.f;  // A different process writes before this sensor commits.
+    sensor.open( {} );
+    CHECK_THROWS_AS( session->verify_after_open(), wrong_api_call_sequence_exception );
+    sensor.close();
+    admission.reset();
+    CHECK_NOTHROW( open( session, sensor ) );
+    close( session, sensor );
 }
 
 TEST_CASE( "Pending Prototype configuration blocks admissions and failed writes remain conservative", "[d500][software]" )
