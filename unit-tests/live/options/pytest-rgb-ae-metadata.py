@@ -3,9 +3,7 @@
 
 import logging
 import pyrealsense2 as rs
-import pyrsutils as rsutils
 import pytest
-from rspy.pytest.device_helpers import require_min_fw_version
 
 log = logging.getLogger(__name__)
 
@@ -38,7 +36,6 @@ def test_rgb_ae_metadata(test_device):
     ae = rs.option.enable_auto_exposure
     if "Dual RGB" in dev.get_info(rs.camera_info.name):  # colors stream from the depth sensor, whose enable_auto_exposure is the depth AE
         ae = rs.option.dual_rgb_enable_auto_exposure
-        require_min_fw_version(dev, rsutils.version(7, 62, 0, 0), "RGB auto-exposure state in the dual RGB color metadata")
 
     cfg = rs.config()
     # On hubless multi-device rigs (e.g. Jetson with D457 + D436) the context sees every
