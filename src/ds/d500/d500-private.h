@@ -187,7 +187,7 @@ namespace librealsense
             { D585F_PID,              "RealSense D585F" },
             { D585_2C_PROTO_PID,      "RealSense D585 Proto Dual RGB" },
             { D585_3C_PROTO_PID,      "RealSense D585 Proto" },
-            { D585_3RGB_PROTO_PID,    "RealSense D585 Proto Triple RG" }
+            { D585_3RGB_PROTO_PID,    "RealSense D585 Proto Triple RGB" }
         };
 
         // D500-only HWM opcodes. Shared opcodes are in ds::fw_cmd (ds/ds-private.h).

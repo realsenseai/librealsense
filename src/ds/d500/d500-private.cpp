@@ -55,7 +55,7 @@ namespace librealsense
                 if( info.pid != D585_3RGB_PROTO_PID || info.is_mipi
                     || ( info.usb_conn_spec != platform::usb_undefined
                          && info.usb_conn_spec < platform::usb3_type ) )
-                    throw invalid_value_exception( "D585 Proto Triple RG requires its USB3 topology" );
+                    throw invalid_value_exception( "D585 Proto Triple RGB requires its USB3 topology" );
                 interfaces.insert( info.mi );
             }
             // The regular 3C prefix ends at Mapping VC11. FileSrc and optional CDC
@@ -63,12 +63,12 @@ namespace librealsense
             if( ! interfaces.count( 0 ) || ! interfaces.count( 3 )
                 || ! interfaces.count( 9 ) || ! interfaces.count( 11 )
                 || interfaces.size() < 6 )
-                throw invalid_value_exception( "Incomplete D585 Proto Triple RG UVC topology" );
+                throw invalid_value_exception( "Incomplete D585 Proto Triple RGB UVC topology" );
             auto it = interfaces.rbegin();
             uint16_t const right = *it++;
             uint16_t const left = *it;
             if( left <= 11 || right != left + 2 || left > 20 )
-                throw invalid_value_exception( "Invalid D585 Proto Triple RG color functions" );
+                throw invalid_value_exception( "Invalid D585 Proto Triple RGB color functions" );
             return { left, right };
         }
 
