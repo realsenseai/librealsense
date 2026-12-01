@@ -512,6 +512,9 @@ namespace rs2
         * The method blocks the calling thread, and fetches the latest unread frames set.
         * Device frames, which were produced while the function wasn't called, are dropped. To avoid frame drops, this method
         * should be called as fast as the device frame rate.
+        * When streams run at different frame rates, or one stream arrives later than the others, several frames sets can
+        * become available at once. Only the latest is kept, so frames of the faster stream are dropped even at that rate.
+        * To receive every frames set, start the pipeline with a callback.
         * The application can maintain the frames handles to defer processing. However, if the application maintains too long
         * history, the device may lack memory resources to produce new frames, and the following call to this method shall fail
         * to retrieve new frames, until resources become available.
@@ -535,6 +538,9 @@ namespace rs2
         * If available, it fetches the latest frames set.
         * Device frames, which were produced while the function wasn't called, are dropped.
         * To avoid frame drops, this method should be called as fast as the device frame rate.
+        * When streams run at different frame rates, or one stream arrives later than the others, several frames sets can
+        * become available at once. Only the latest is kept, so frames of the faster stream are dropped even at that rate.
+        * To receive every frames set, start the pipeline with a callback.
         * The application can maintain the frames handles to defer processing. However, if the application maintains too long
         * history, the device may lack memory resources to produce new frames, and the following calls to this method shall
         * return no new frames, until resources become available.

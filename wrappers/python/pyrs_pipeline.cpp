@@ -148,6 +148,8 @@ void init_pipeline(py::module &m) {
              "In case of different frame rates of the streams, the frames set include a matching frame of the slow stream, which may have been included in previous frames set.\n"
              "The method blocks the calling thread, and fetches the latest unread frames set.\n"
              "Device frames, which were produced while the function wasn't called, are dropped. To avoid frame drops, this method should be called as fast as the device frame rate.\n"
+             "When streams run at different frame rates, or one stream arrives later than the others, several frames sets can become available at once. Only the latest is kept, so frames of the faster stream are dropped even at that rate.\n"
+             "To receive every frames set, start the pipeline with a callback.\n"
              "The application can maintain the frames handles to defer processing. However, if the application maintains too long history, "
              "the device may lack memory resources to produce new frames, and the following call to this method shall fail to retrieve new "
              "frames, until resources become available.", "timeout_ms"_a = 5000, py::call_guard<py::gil_scoped_release>())
@@ -161,6 +163,8 @@ void init_pipeline(py::module &m) {
              "If available, it fetches the latest frames set.\n"
              "Device frames, which were produced while the function wasn't called, are dropped.\n"
              "To avoid frame drops, this method should be called as fast as the device frame rate.\n"
+             "When streams run at different frame rates, or one stream arrives later than the others, several frames sets can become available at once. Only the latest is kept, so frames of the faster stream are dropped even at that rate.\n"
+             "To receive every frames set, start the pipeline with a callback.\n"
              "The application can maintain the frames handles to defer processing. However, if the application maintains too long "
              "history, the device may lack memory resources to produce new frames, and the following calls to this method shall "
              "return no new frames, until resources become available.", py::call_guard<py::gil_scoped_release>())
