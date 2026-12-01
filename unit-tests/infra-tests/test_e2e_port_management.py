@@ -113,8 +113,9 @@ class TestDevicePortManagement:
 
     def test_d585_config_runs_one_camera_in_both_modes(self):
         """Every test on a switchable camera also runs on it in dual RGB, after all the dedicated sensor runs (a test that excludes
-        "Dual RGB" does not); the camera is switched to dual RGB for those and back to dedicated sensor once, at the end."""
+        "Dual RGB" does not); the camera is switched to dual RGB for those and back to dedicated sensor once, at the end.
+        A known_issue on "Dual RGB" xfails only the dual RGB run."""
         rc, out, tracking = run_e2e("pytest-config-variant.py")
-        assert_outcomes(out, passed=4)
+        assert_outcomes(out, passed=5, xfailed=1)
         assert out.index("test_runs_in_both_modes[D455 Dual RGB-111-dual-rgb]") > out.index("test_other_camera_untouched[D435-222]")
         assert tracking["ensure_calls"] == [['111', 'dedicated_sensor'], ['111', 'dual_rgb'], ['111', 'dedicated_sensor']]
