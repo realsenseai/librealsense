@@ -11,6 +11,8 @@
 #include <platform/stream-profile.h>
 #include <librealsense2/h/rs_advanced_mode_command.h>
 
+#include <atomic>
+
 
 typedef enum
 {
@@ -316,13 +318,15 @@ namespace librealsense
         const char* get_description() const override;
         const char* get_value_description(float val) const override;
 
-    private:
-        uint16_t get_device_pid(const sensor_base& sensor) const;
+        bool has_selected_preset() const;
+        void clear_preset_selection();
 
+    private:
         std::mutex _mtx;
         sensor_base & _ep;
         ds_advanced_mode_base& _advanced;
-        rs2_rs400_visual_preset _last_preset;
+        // COUNT represents the initial state before the SDK has selected a preset.
+        std::atomic< rs2_rs400_visual_preset > _selected_preset{ RS2_RS400_VISUAL_PRESET_COUNT };
         std::vector< platform::stream_profile > _sensor_profiles;
     };
 }
