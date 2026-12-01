@@ -591,7 +591,8 @@ namespace librealsense
                         depth_xu,
                         d500_xu_id::BOOT_PRIORITY,
                         "Select the preferred link for the next boot",
-                        std::map< float, std::string >{ { 0.f, "GMSL First" }, { 1.f, "USB First" } } ) );
+                        std::map< float, std::string >{ { 0.f, "GMSL First" }, { 1.f, "USB First" } },
+                        false /* not settable while streaming */ ) );
 
             {
                 auto depth_scale = std::make_shared<depth_scale_option>(*_hw_monitor);
