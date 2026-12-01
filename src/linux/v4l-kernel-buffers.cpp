@@ -73,17 +73,13 @@ namespace librealsense
                 constexpr uint32_t dma_align = 128;
                 const size_t page = static_cast< size_t >( sysconf( _SC_PAGESIZE ) );
                 _qbuf_length = ( _length + dma_align - 1 ) & ~( dma_align - 1 );
-                const size_t alloc_len = ( size_t( _qbuf_length ) + page - 1 ) & ~( page - 1 );
+                _alloc_length = ( size_t( _qbuf_length ) + page - 1 ) & ~( page - 1 );
                 void * p = nullptr;
-                if( posix_memalign( &p, page, alloc_len ) != 0 || ! p )
+                if( posix_memalign( &p, page, _alloc_length ) != 0 || ! p )
                     throw linux_backend_exception( "posix_memalign for USERPTR DMA buffer failed!" );
                 _start = static_cast< uint8_t * >( p );
-                memset( _start, 0, alloc_len );
-#ifdef RS2_USE_CUDA_ZEROCOPY
-                // Map it for the GPU too, like the MMAP path does, so a zero-copy frame stays GPU-resident.
-                if( rs_v4l2_zc_register( _start, alloc_len ) )
-                    _zc_registered = true;
-#endif
+                memset( _start, 0, _alloc_length );
+                // Registered with CUDA in prepare_for_streaming(), after the first QBUF.
             }
             else
             {
@@ -120,6 +116,13 @@ namespace librealsense
                 throw linux_backend_exception("xioctl(VIDIOC_QBUF) failed");
             else
                 LOG_DEBUG_V4L("prepare_for_streaming fd " << std::dec << fd);
+#ifdef RS2_USE_CUDA_ZEROCOPY
+            // Map a USERPTR buffer for the GPU too, like the MMAP path does, so a zero-copy frame stays GPU-resident.
+            // Only after its first QBUF: that QBUF pins the pages long-term, which can mean moving them out of CMA,
+            // and pages CUDA has already pinned can't be moved, so the QBUF failed with EFAULT (RSDEV-17030).
+            if( _userptr_dma && ! _zc_registered && rs_v4l2_zc_register( _start, _alloc_length ) )
+                _zc_registered = true;
+#endif
         }
 
         buffer::~buffer()
