@@ -30,9 +30,13 @@ def split( serial ):
 def switchable_to( pattern ):
     """:return: serials of the dedicated sensor cameras whose dual RGB name matches a "Dual RGB" pattern"""
     from rspy import devices
+    return [ sn for sn in devices.all() if matches_dual_rgb( pattern, devices.get( sn ) ) and can_toggle( devices.get( sn ) ) ]
+
+
+def matches_dual_rgb( pattern, device ):
+    """True if a "Dual RGB" pattern matches the dual RGB name of this camera"""
     p = pattern.upper()
-    return [ sn for sn in devices.all()
-             if 'DUAL RGB' in p and p in DUAL_RGB_NAMES.get( devices.get( sn ).name, '' ).upper() and can_toggle( devices.get( sn ) ) ]
+    return 'DUAL RGB' in p and p in dual_rgb_name( device ).upper()
 
 
 def real_serial( serial ):
