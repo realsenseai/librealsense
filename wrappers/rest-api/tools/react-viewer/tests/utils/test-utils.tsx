@@ -1,7 +1,7 @@
 import { ReactElement, ReactNode } from 'react'
 import { render, RenderOptions } from '@testing-library/react'
 import { useAppStore } from '@/store'
-import type { DeviceInfo, SensorInfo, OptionInfo, StreamConfig, DeviceState } from '@/api/types'
+import type { DeviceInfo, SensorInfo, OptionInfo, StreamConfig, DeviceState, SupportedStreamProfile } from '@/api/types'
 
 /**
  * Reset the store to initial state before each test
@@ -28,14 +28,17 @@ export function resetStore() {
 export function createMockDevice(overrides: Partial<DeviceInfo> = {}): DeviceInfo {
   return {
     device_id: 'test-device-1',
-    name: 'RealSense D435',
-    serial_number: '123456789',
-    firmware_version: '5.16.0.1',
-    usb_type: '3.2',
-    product_line: 'D400',
-    sensors: ['sensor-0', 'sensor-1', 'sensor-2'],
     ...overrides,
-  } as DeviceInfo
+    info: {
+      name: 'RealSense D435',
+      serial_number: '123456789',
+      firmware_update_id: overrides.device_id ?? 'test-device-1',
+      firmware_version: '5.16.0.1',
+      usb_type_descriptor: '3.2',
+      product_line: 'D400',
+      ...overrides.info,
+    },
+  }
 }
 
 /**
@@ -47,14 +50,7 @@ export function createMockDeviceState(device: DeviceInfo, overrides: Partial<Dev
     sensors: [],
     controls: {},
     streamConfigs: [],
-    sensorConfigs: {},
-    isActive: false,
-    isStreaming: false,
     sensorStreamingStatus: {},
-    isPointCloudEnabled: false,
-    pointCloudVertices: null,
-    streamMetadata: {},
-    latestMetadata: null,
     ...overrides,
   }
 }
@@ -64,14 +60,22 @@ export function createMockDeviceState(device: DeviceInfo, overrides: Partial<Dev
  */
 export function createMockSensor(overrides: Partial<SensorInfo> = {}): SensorInfo {
   return {
-    sensor_id: 'test-device-1-sensor-0',
+    sensor_index: 0,
     name: 'Stereo Module',
-    supported_stream_profiles: [
+    stream_profiles: [
       { stream_type: 'depth', stream_index: 0, format: 'z16', width: 640, height: 480, fps: 30, default: true },
     ],
-    is_streaming: false,
+    active_streams: [],
     ...overrides,
   }
+}
+
+/** The profiles a sensor status reports started, by streamKey ("depth", "infrared-1"). */
+export function startedProfiles(...keys: string[]): SupportedStreamProfile[] {
+  return keys.map((key) => {
+    const [stream_type, index] = key.split('-')
+    return { stream_type, stream_index: Number(index ?? 0), format: 'z16', width: 640, height: 480, fps: 30, default: true }
+  })
 }
 
 /**
@@ -96,7 +100,7 @@ export function createMockOption(overrides: Partial<OptionInfo> = {}): OptionInf
  */
 export function createMockStreamConfig(overrides: Partial<StreamConfig> = {}): StreamConfig {
   return {
-    sensor_id: 'test-device-1-sensor-0',
+    sensor_index: 0,
     stream_type: 'depth',
     format: 'Z16',
     enable: true,
