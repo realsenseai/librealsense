@@ -166,8 +166,11 @@ namespace librealsense
             const std::vector< platform::stream_profile > &, const platform::stream_profile & p, rs2_stream & type, std::vector< int > & )
         {
             auto pin = p.pin_index;
+            // FW with a custom network also lists its output there, as GREY 1024 x H (the SDK chose the 1024 width
+            // to tell it apart); no processing block takes ANY, so it is not offered, and an Object Detection request
+            // resolves to the Object Detection profile alone
             if( with_object_detection && pins->decode_pin( pin ) == 0 )
-                type = RS2_STREAM_OBJECT_DETECTION;
+                type = p.width == 1024 ? RS2_STREAM_ANY : RS2_STREAM_OBJECT_DETECTION;
             else if( is_pcl_transport( p ) )
                 type = RS2_STREAM_POINT_CLOUD;
         } );
