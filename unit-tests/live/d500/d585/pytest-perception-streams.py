@@ -79,8 +79,8 @@ def perception(dev, stream_type, fmt=None, width=None):
     pytest.skip( f"Device has no {stream_type} {fmt or ''} {width or ''} stream" )
 
 
-def stereo_profile(dev, stream_type, fmt, w, h, fps=30, index=None):
-    for p in dev.first_depth_sensor().get_stream_profiles():
+def stereo_profile(dev, stream_type, fmt, w, h, fps=30, index=None, sensor=None):
+    for p in ( sensor or dev.first_depth_sensor() ).get_stream_profiles():
         vp = p.as_video_stream_profile()
         if p.stream_type() == stream_type and p.format() == fmt and p.fps() == fps and vp \
                 and ( vp.width(), vp.height() ) == ( w, h ) and index in ( None, p.stream_index() ):
@@ -376,14 +376,9 @@ def test_xyzrgb_color_mapping(device, request, width):
     color_sync_delta before the cloud, at the FW's 640x360 and the XYZRGB rate: the RGB camera in 3C, Color 1 in 2C
     (it shares the depth origin). On failure the cloud and its Color frame are saved in the test log directory."""
     pcl_sensor, pcl_profile = perception( device, rs.stream.point_cloud, rs.format.xyzrgb32f, width )
-    if is_2c( device ):
-        color_sensor = device.first_depth_sensor()
-        color = stereo_profile( device, rs.stream.color, rs.format.rgb8, 640, 360, 15, 1 ).as_video_stream_profile()
-    else:
-        color_sensor = sensor_named( device, 'RGB Camera' )
-        vps = ( p.as_video_stream_profile() for p in color_sensor.get_stream_profiles() )
-        color = next( p for p in vps if p.stream_type() == rs.stream.color and p.format() == rs.format.rgb8 and p.fps() == 15
-                      and ( p.width(), p.height() ) == ( 640, 360 ) )
+    color_sensor = device.first_depth_sensor() if is_2c( device ) else sensor_named( device, 'RGB Camera' )
+    color = stereo_profile( device, rs.stream.color, rs.format.rgb8, 640, 360, 15, 1 if is_2c( device ) else None,
+                            color_sensor ).as_video_stream_profile()
     images, clouds = [], []
     start( color_sensor, color, lambda f: images.append( ( f.get_timestamp(), f.get_frame_metadata( MD.frame_counter ),
                                                            np.asanyarray( f.get_data() ).copy() ) ) )
