@@ -39,6 +39,15 @@ description: Add new public API to the librealsense SDK (C/C++ headers, Windows 
 5. **Record / playback**: a new stream, format, metadata field or option must survive `src/media/` (ROS bag writer and reader); add a case to the matching `unit-tests/live/rec-play/` test that records it and checks the played-back value.
 6. A **new enum type** also needs `src/core/enum-helpers.h`, its `rs2_<type>_to_string` declared, exported in `src/realsense.def`, and a Python binding in `wrappers/python/c_files.cpp`.
 
+## Checklist — new device option
+
+1. **Copy the closest existing option** of the same kind and register it the same way (e.g. an XU enum option: `uvc_xu_option< uint8_t >` with a value-to-label map, like `RS2_OPTION_INTER_CAM_SYNC_MODE` in `d500-device.cpp`). No custom option class or `set()` override that re-checks what `rs2_set_option` already validates against the FW range.
+2. **Gate by family and capability**, not a PID list: the family set in the device's `*-private.h` (e.g. `ds::d5x5_family_pids`) plus a capability check such as `is_xu_published`.
+3. **Transport differences go in registration** (e.g. `_is_mipi_device` picks the GMSL or USB value map). Backends only map generically (e.g. XU to V4L2 CID) and never include device headers or special-case one option.
+4. **Don't widen a fix**: a backend change for one control (e.g. the range-request width for every XU) affects every option; if FW deviates from the protocol, fix FW.
+5. **Public doc** in `rs_option.h` names the modes and when they apply, not raw transport-specific values.
+6. **Live test**: a pytest that sets each value, reads it back and restores the original in teardown, run on every transport the option is registered on.
+
 ## Before Finishing
 
 - `git diff` shows no changed signatures, struct layouts or enum values in `include/librealsense2/`.
