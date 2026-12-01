@@ -20,7 +20,7 @@ def ae_metadata_after(pipe, skip=5, tries=10):
     for _ in range(skip):
         pipe.wait_for_frames()
     for i in range(tries):
-        frame = pipe.wait_for_frames().get_color_frame()
+        frame = pipe.wait_for_frames().first_or_default(rs.stream.color)  # dual RGB colors have index 1 and 2
         if frame.supports_frame_metadata(rs.frame_metadata_value.auto_exposure):
             if i:
                 log.warning(f"{i} color frame(s) without auto_exposure metadata before #{frame.get_frame_number()}")
@@ -40,11 +40,13 @@ def test_rgb_ae_metadata(test_device):
     cfg.enable_stream(rs.stream.color)
     pipe = rs.pipeline(ctx)
     pipe.start(cfg)
+    # Dual RGB colors stream from the depth sensor, whose enable_auto_exposure is the depth AE
+    ae = next(o for o in (rs.option.dual_rgb_enable_auto_exposure, rs.option.enable_auto_exposure) if sensor.supports(o))
     try:
-        sensor.set_option(rs.option.enable_auto_exposure, True)
+        sensor.set_option(ae, True)
         assert ae_metadata_after(pipe) == 1
 
-        sensor.set_option(rs.option.enable_auto_exposure, False)
+        sensor.set_option(ae, False)
         assert ae_metadata_after(pipe) == 0
     finally:
         pipe.stop()
