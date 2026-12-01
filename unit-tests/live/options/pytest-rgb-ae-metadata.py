@@ -20,7 +20,7 @@ def ae_metadata_after(pipe, skip=5, tries=10):
     for _ in range(skip):
         pipe.wait_for_frames()
     for i in range(tries):
-        frame = pipe.wait_for_frames().get_color_frame()
+        frame = pipe.wait_for_frames().first_or_default(rs.stream.color)  # dual RGB colors have index 1 and 2
         if frame.supports_frame_metadata(rs.frame_metadata_value.auto_exposure):
             if i:
                 log.warning(f"{i} color frame(s) without auto_exposure metadata before #{frame.get_frame_number()}")
@@ -33,6 +33,10 @@ def test_rgb_ae_metadata(test_device):
     sensor = next(s for s in dev.sensors
                   if any(p.stream_type() == rs.stream.color for p in s.profiles))
 
+    ae = rs.option.enable_auto_exposure
+    if "Dual RGB" in dev.get_info(rs.camera_info.name):  # colors stream from the depth sensor, whose enable_auto_exposure is the depth AE
+        ae = rs.option.dual_rgb_enable_auto_exposure
+
     cfg = rs.config()
     # On hubless multi-device rigs (e.g. Jetson with D457 + D436) the context sees every
     # connected device; without enable_device(sn) the pipeline picks the first match.
@@ -41,10 +45,10 @@ def test_rgb_ae_metadata(test_device):
     pipe = rs.pipeline(ctx)
     pipe.start(cfg)
     try:
-        sensor.set_option(rs.option.enable_auto_exposure, True)
+        sensor.set_option(ae, True)
         assert ae_metadata_after(pipe) == 1
 
-        sensor.set_option(rs.option.enable_auto_exposure, False)
+        sensor.set_option(ae, False)
         assert ae_metadata_after(pipe) == 0
     finally:
         pipe.stop()
