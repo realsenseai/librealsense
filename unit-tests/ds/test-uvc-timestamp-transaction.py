@@ -60,4 +60,3 @@ with tempfile.TemporaryDirectory(prefix='uvc-timestamp-') as directory:
     (p/'before.cpp').write_text(before)
     subprocess.run(['c++','-std=c++14','-O2','-pthread',str(p/'before.cpp'),'-o',str(p/'before')],check=True)
     assert subprocess.run([str(p/'before')],timeout=20).returncode==1, 'Race did not reproduce; retain diagnostic failure'
-
