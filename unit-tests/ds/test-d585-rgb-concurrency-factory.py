@@ -93,7 +93,8 @@ names=['rs5x5_rgb_concurrency_device','rs5x5_device','rs555_device','rs585_legac
 fixture=fixture.replace('IDS',ids).replace('DUAL',block(header,'inline bool is_dual_rgb_pid('))
 fixture=fixture.replace('TRIO_INTERFACES',block(private,'std::pair< uint16_t, uint16_t > trio_rgb_control_interfaces('))
 fixture=fixture.replace('TRIO',block(header,'inline bool is_trio_rgb_pid('))
-fixture=fixture.replace('PREDICATE',block(private,'bool is_d585_rgb_concurrency_topology('))
+fixture=fixture.replace('PREDICATE',block(private,'int d585_rgb_concurrency_dedicated_mi(') + '\n' +
+                        block(header,'inline bool is_d585_rgb_concurrency_topology('))
 fixture=fixture.replace('RGB_FACTORY',block(factory,'template< class Device >\n    static std::shared_ptr< device_interface > make_rgb_device('))
 fixture=fixture.replace('FACTORY',block(factory,'std::shared_ptr< device_interface > d500_info::create_device('))
 fixture=fixture.replace('CLASSES','\n'.join('struct '+name+':device_interface {explicit '+name+'(std::shared_ptr<const d500_info>):device_interface('+str(i+1)+'){} };' for i,name in enumerate(names)))

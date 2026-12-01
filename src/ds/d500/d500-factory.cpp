@@ -720,7 +720,6 @@ namespace librealsense
             case ds::D535F_PID:
             case ds::D585_3C_PID:
             case ds::D585F_PID:
-                return make_rgb_device< rs5x5_dedicated_color_device >( dev_info );
             case ds::D585_3C_PROTO_PID:
                 return make_rgb_device< rs5x5_dedicated_color_device >( dev_info );
             default:

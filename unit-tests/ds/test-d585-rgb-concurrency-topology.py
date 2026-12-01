@@ -13,7 +13,7 @@ import tempfile
 
 root = Path(__file__).resolve().parents[2]
 source = (root / "src/ds/d500/d500-private.cpp").read_text()
-start = source.index("        bool is_d585_rgb_concurrency_topology(")
+start = source.index("        int d585_rgb_concurrency_dedicated_mi(")
 end = source.index("{", start) + 1
 depth = 1
 while depth:
@@ -43,7 +43,7 @@ int main() {
     int count = 0;
     auto check = [&](const std::vector<platform::uvc_device_info> & d, bool expected) {
         ++count;
-        if (ds::is_d585_rgb_concurrency_topology(d) != expected) {
+        if ((ds::d585_rgb_concurrency_dedicated_mi(d) >= 0) != expected) {
             std::cerr << "topology case " << count << " failed\n";
             std::exit(1);
         }
@@ -53,6 +53,7 @@ int main() {
         uint16_t dedicated = pd + 5;
         auto d = make({0, 0, 0, 0, pd, dedicated});
         check(d, true);
+        if (ds::d585_rgb_concurrency_dedicated_mi(d) != dedicated) std::abort();
         std::reverse(d.begin(), d.end());
         check(d, true);
         for (auto & device : d) device.usb_conn_spec = platform::usb_undefined;

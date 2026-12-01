@@ -400,7 +400,8 @@ namespace librealsense
             }
         }
 
-        for (auto&& info : depth_devs_info) // MI0 owns Depth/IR and both Dual-RGB pins
+        // The depth sensor groups MI0 with the appended stereo color interfaces on Triple RGB.
+        for (auto&& info : depth_devs_info)
         {
             auto depth_uvc_device = get_backend()->create_uvc_device(info);
             if (depth_uvc_device)

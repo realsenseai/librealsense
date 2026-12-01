@@ -12,18 +12,18 @@ namespace librealsense
 {
     namespace ds
     {
-        bool is_d585_rgb_concurrency_topology(
+        int d585_rgb_concurrency_dedicated_mi(
             const std::vector< platform::uvc_device_info > & devices )
         {
             if( devices.empty() || devices.front().pid != D585_2C_PROTO_PID )
-                return false;
+                return -1;
 
             std::set< uint16_t > video_control_interfaces;
             bool has_superspeed_depth = false;
             for( auto const & device : devices )
             {
                 if( device.is_mipi || device.pid != D585_2C_PROTO_PID )
-                    return false;
+                    return -1;
                 video_control_interfaces.insert( device.mi );
                 if( device.mi == 0 )
                     has_superspeed_depth =
@@ -33,7 +33,7 @@ namespace librealsense
 
             if( ! has_superspeed_depth || video_control_interfaces.size() != 3
                 || ! video_control_interfaces.count( 0 ) )
-                return false;
+                return -1;
 
             // Base VC0 contains Depth/IR/Dual Right/Left. PD stays on EP13;
             // Mapping's two MIs are placeholders, then FileSrc and Dedicated EP12.
@@ -43,7 +43,7 @@ namespace librealsense
             const auto pd_mi = *auxiliary++;
             const auto dedicated_mi = *auxiliary;
             return pd_mi >= 7 && pd_mi <= 13
-                && ( pd_mi - 7 ) % 2 == 0 && dedicated_mi == pd_mi + 5;
+                && ( pd_mi - 7 ) % 2 == 0 && dedicated_mi == pd_mi + 5 ? dedicated_mi : -1;
         }
 
         std::pair< uint16_t, uint16_t > trio_rgb_control_interfaces(
