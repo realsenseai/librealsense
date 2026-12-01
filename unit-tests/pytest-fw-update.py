@@ -1,7 +1,6 @@
 # License: Apache 2.0. See LICENSE file in root directory.
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
-import sys
 import os
 import subprocess
 import tempfile
@@ -53,14 +52,22 @@ def run_fw_tool( cmd, timeout = FW_TOOL_TIMEOUT ):
     non-zero result is returned, so callers keep their normal reboot-wait and failure flow.
     """
     log.debug( f'running: {cmd}' )
-    sys.stdout.flush()
     tool_cwd = tempfile.mkdtemp()
+    output = None
     try:
-        return subprocess.run( cmd, cwd=tool_cwd, timeout=timeout )
-    except subprocess.TimeoutExpired:
+        result = subprocess.run( cmd, cwd=tool_cwd, timeout=timeout, stdout=subprocess.PIPE, stderr=subprocess.STDOUT )
+        output = result.stdout
+        return result
+    except subprocess.TimeoutExpired as e:
+        output = e.output
         log.error( f'{cmd[0]} did not exit within {timeout} seconds; killed it' )
         return subprocess.CompletedProcess( cmd, returncode=-1 )
     finally:
+        # log the tool's console; progress is redrawn with '\r', so keep each line's last state
+        for line in ( output or b'' ).decode( errors='replace' ).split( '\n' ):
+            line = line.rstrip( '\r' ).rsplit( '\r', 1 )[-1]
+            if line.strip():
+                log.debug( f'    {line}' )
         shutil.rmtree( tool_cwd, ignore_errors=True )
 
 
