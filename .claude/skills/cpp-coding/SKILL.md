@@ -45,6 +45,7 @@ Use this protocol to ensure all C++ code modifications align with the project's 
 *   **Safety switches**: don't disable a feature (e.g. zero-copy) "to be safe" without a concrete failure path.
 *   **Cached state**: fill a cached device/option value (FW value, watcher baseline) at open/subscribe, before the first query or change event, on every backend.
 *   **FW gates**: a new feature gets its own minimum FW, even when it extends a feature that already has a gate.
+*   **Layering**: platform backends (`src/linux`, `src/mf`, `src/uvc`, MIPI) don't include device-layer headers or special-case a device option; device-specific values are set where the option is registered.
 *   **Smallest design**: prefer a standard facility (e.g. `std::async`) over custom machinery, and no parameters or members for generality only one caller uses.
 
 ### 5. Modification Rules
