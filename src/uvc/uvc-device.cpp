@@ -7,6 +7,8 @@
 
 #include <rsutils/string/from.h>
 
+#include <algorithm>
+
 #define UVC_AE_MODE_D0_MANUAL   ( 1 << 0 )
 #define UVC_AE_MODE_D1_AUTO     ( 1 << 1 )
 #define UVC_AE_MODE_D2_SP       ( 1 << 2 )
@@ -232,26 +234,28 @@ namespace librealsense
         control_range rs_uvc_device::get_xu_range(const extension_unit& xu, uint8_t control, int len) const
         {
             bool status;
-            int max;
-            int min;
-            int step;
-            int def;
-            status = uvc_get_ctrl(xu.unit, control, &max, sizeof(int32_t),
+            int32_t max = 0;
+            int32_t min = 0;
+            int32_t step = 0;
+            int32_t def = 0;
+            // Some XUs require a GET range request of the same width as GET_CUR.
+            const int query_len = std::min( len, static_cast< int >( sizeof( int32_t ) ) );
+            status = uvc_get_ctrl(xu.unit, control, &max, query_len,
                                   UVC_GET_MAX);
             if (!status)
                 throw std::runtime_error("uvc_get_ctrl(UVC_GET_MAX) failed");
 
-            status = uvc_get_ctrl(xu.unit, control, &min, sizeof(int32_t),
+            status = uvc_get_ctrl(xu.unit, control, &min, query_len,
                                   UVC_GET_MIN);
             if (!status)
                 throw std::runtime_error("uvc_get_ctrl(UVC_GET_MIN) failed");
 
-            status = uvc_get_ctrl(xu.unit, control, &step, sizeof(int32_t),
+            status = uvc_get_ctrl(xu.unit, control, &step, query_len,
                                   UVC_GET_RES);
             if (!status)
                 throw std::runtime_error("uvc_get_ctrl(UVC_GET_RES) failed");
 
-            status = uvc_get_ctrl(xu.unit, control, &def, sizeof(int32_t),
+            status = uvc_get_ctrl(xu.unit, control, &def, query_len,
                                   UVC_GET_DEF);
             if (!status)
                 throw std::runtime_error("uvc_get_ctrl(UVC_GET_DEF) failed");

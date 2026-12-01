@@ -163,6 +163,14 @@ namespace librealsense
         std::weak_ptr< sensor_base > _sensor;
     };
 
+    class d500_boot_priority_option : public uvc_xu_option< uint8_t >
+    {
+    public:
+        explicit d500_boot_priority_option( const std::weak_ptr< uvc_sensor > & raw_ep );
+
+        void set( float value ) override;
+    };
+
     // Device-side depth-to-color alignment. Enabling it replaces the raw depth payload (over USB) with Z16 projected into the color viewport,
     // so the mode may only change while the sensor is closed. Last known value is cached because intrinsics lookups consult it per frame.
     class d500_enable_aligned_depth_option : public uvc_xu_option< uint8_t >

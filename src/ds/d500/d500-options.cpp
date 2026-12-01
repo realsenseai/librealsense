@@ -249,6 +249,23 @@ namespace librealsense
         bool_option::set( value );
     }
 
+    d500_boot_priority_option::d500_boot_priority_option( const std::weak_ptr< uvc_sensor > & raw_ep )
+        : uvc_xu_option< uint8_t >( raw_ep,
+                                   ds::depth_xu,
+                                   ds::d500_xu_id::BOOT_PRIORITY,
+                                   "Select the preferred link for the next boot",
+                                   { { ds::boot_priority_usb_first, "USB First" },
+                                     { ds::boot_priority_gmsl_first, "GMSL First" } } )
+    {
+    }
+
+    void d500_boot_priority_option::set( float value )
+    {
+        if( value != ds::boot_priority_usb_first && value != ds::boot_priority_gmsl_first )
+            throw invalid_value_exception( "Boot Priority requires 3 (USB First) or 4 (GMSL First)" );
+        uvc_xu_option< uint8_t >::set( value );
+    }
+
     d500_enable_aligned_depth_option::d500_enable_aligned_depth_option( const std::weak_ptr< uvc_sensor > & raw_ep )
         : uvc_xu_option< uint8_t >( raw_ep,
                                     ds::depth_xu,

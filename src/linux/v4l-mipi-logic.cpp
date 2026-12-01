@@ -4,6 +4,7 @@
 #include "v4l-mipi-logic.h"
 #include "v4l-ioctl.h"  // xioctl()
 
+#include <src/ds/d500/d500-private.h>
 #include <src/librealsense-exception.h>  // linux_backend_exception
 
 #include <src/platform/uvc-device.h>  // extension_unit
@@ -75,6 +76,7 @@ namespace librealsense
 
             static constexpr uint32_t RS_CAMERA_CID_ALIGNED_DEPTH           = ( RS_CAMERA_CID_BASE + 55 );
             static constexpr uint32_t RS_CAMERA_CID_PASSIVE_DEPTH           = ( RS_CAMERA_CID_BASE + 17 ); // D500 reuses D400's manual-exposure offset
+            static constexpr uint32_t RS_CAMERA_CID_BOOT_PRIORITY           = ( RS_CAMERA_CID_BASE + 76 );
 
             static constexpr uint8_t GVD_VALID_OPCODE = 0x10;
 
@@ -352,6 +354,7 @@ namespace librealsense
                     case RS_ICR_CONTROL:          return RS_CAMERA_CID_MINZ;
                     case RS_ALIGN_DEPTH:           return RS_CAMERA_CID_ALIGNED_DEPTH;
                     case RS_PASSIVE_DEPTH:         return RS_CAMERA_CID_PASSIVE_DEPTH;
+                    case ds::d500_xu_id::BOOT_PRIORITY: return RS_CAMERA_CID_BOOT_PRIORITY;
                     default: break;  // the rest are common to both families
                     }
                 }

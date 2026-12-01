@@ -43,8 +43,12 @@ namespace librealsense
             OHM_TEMPERATURE       = 0x17,
             COLORED_IR_AE_POLICY  = 0x19,
             EXTERNAL_SYNC_MODE    = 0x1A,
-            PASSIVE_DEPTH         = 0x1B   // Dual RGB Passive Depth Mode
+            PASSIVE_DEPTH         = 0x1B,  // Dual RGB Passive Depth Mode
+            BOOT_PRIORITY         = 0x1F
         };
+
+        constexpr uint8_t boot_priority_usb_first = 3;
+        constexpr uint8_t boot_priority_gmsl_first = 4;
 
         // Same GUID as safety_xu. FW publishes as either safety or inference, not both.
         const platform::extension_unit inference_xu = { 0, 0x10, 2,
