@@ -79,7 +79,6 @@ namespace librealsense
                     throw linux_backend_exception( "posix_memalign for USERPTR DMA buffer failed!" );
                 _start = static_cast< uint8_t * >( p );
                 memset( _start, 0, _alloc_length );
-                // Registered with CUDA in prepare_for_streaming(), after the first QBUF.
             }
             else
             {
