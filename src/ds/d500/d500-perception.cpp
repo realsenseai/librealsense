@@ -420,7 +420,7 @@ namespace librealsense
         {
             auto pose = _pose->get_stream_profiles( profile_tag::PROFILE_TAG_ANY );
             for( auto const & p : pose )
-                p->set_name( perception_sensor::VIO_STREAM_NAME );
+                p->set_name( perception_sensor::POSE_STREAM_NAME );
             results.insert( results.end(), pose.begin(), pose.end() );
         }
         for( auto p : results )

@@ -16,7 +16,7 @@ public:
     // Shared names for the perception sensor and its stream profile, used by both the USB and DDS paths
     static constexpr const char * SENSOR_NAME = "Perception";
     static constexpr const char * STREAM_NAME = "Object Detection";
-    static constexpr const char * VIO_STREAM_NAME = "VIO";
+    static constexpr const char * POSE_STREAM_NAME = "Pose";
 
     virtual ~perception_sensor() = default;
 
