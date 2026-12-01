@@ -11,6 +11,7 @@ import itertools
 import pytest
 import pyrealsense2 as rs
 import numpy as np
+import cv2
 import os
 import re
 import struct
@@ -38,6 +39,7 @@ ODET_HEADER = 20          # magic, version, type, flags, payload size, spare, cr
 ODET_PAYLOAD_MIN = 23     # payload header of a result with no detections
 XYZRGB = np.dtype( [( 'x', '<f4' ), ( 'y', '<f4' ), ( 'z', '<f4' ), ( 'b', 'u1' ), ( 'g', 'u1' ), ( 'r', 'u1' ), ( 'a', 'u1' )] )
 XYZRGB_FRAMES = 5         # enough to check content at any XYZRGB rate
+COLOR_LEVELS = 8          # the FW and the SDK convert NV12 to RGB separately
 MD = rs.frame_metadata_value
 
 
@@ -120,6 +122,7 @@ class Collector:
                     v = np.asanyarray( f.as_colored_points().get_colored_vertices() ).view( XYZRGB )
                     colored = v['a'] == 255
                     info.update( points=len( v ), colored=int( colored.sum() ),
+                                 color_counter=md( MD.color_frame_counter ),
                                  alpha_ok=bool( np.all( colored | ( v['a'] == 0 ) ) ),
                                  colors_on_depth=bool( np.all( v['z'][colored] > 0 ) ),
                                  uncolored_black=not any( v[c][~colored].any() for c in 'bgr' ) )
@@ -155,6 +158,7 @@ def check_content(dev, profile, frames):
             assert all( i['alpha_ok'] and i['colors_on_depth'] and i['uncolored_black'] for i in frames ), \
                 "alpha is 0xFF or 0, and only points with depth have a color"
             assert any( i['colored'] for i in frames ), "no colored point"
+            assert all( i['color_counter'] is not None for i in frames if i['colored'] ), "a colored cloud names its Color frame"
     else:
         assert all( i['grid'] == ( vp.height(), vp.width() ) for i in frames ), "grids need their occupancy metadata"
     if is_gmsl( dev ):   # over USB the FW reports counter 0 on every grid until its fix lands
@@ -351,8 +355,9 @@ def test_xyzrgb_geometry(device, request):
     offset = np.linalg.norm( np.median( b[valid] - a[valid], axis=0 ) )
     ratio = np.median( b[valid, 2] / a[valid, 2] )
     depth = next( p for p in device.first_depth_sensor().get_stream_profiles() if p.stream_type() == rs.stream.depth )
-    color = next( p for s in device.query_sensors() for p in s.get_stream_profiles() if p.stream_type() == rs.stream.color )
-    limit = np.linalg.norm( depth.get_extrinsics_to( color ).translation ) / 2   # a cloud left in the color frame is off by all of it
+    streams = { p.stream_index(): p for s in device.query_sensors() for p in s.get_stream_profiles() if p.stream_type() == rs.stream.color }
+    # a cloud left in a color frame is off by that color's baseline; the widest, since 2C Color 1 shares the depth origin
+    limit = max( np.linalg.norm( depth.get_extrinsics_to( p ).translation ) for p in streams.values() ) / 2
     if not ( offset < limit and abs( ratio - 1 ) < 0.01 ):
         base = os.path.join( getattr( request.config, '_test_logdir', os.getcwd() ),
                              f"xyzrgb-geometry-{device.get_info( rs.camera_info.serial_number )}" )
@@ -361,6 +366,69 @@ def test_xyzrgb_geometry(device, request):
         log.error( f"Saved the clouds: {base}-xyz.ply, {base}-xyzrgb.ply" )
     assert offset < limit, f"median XYZRGB - XYZ offset {offset * 1000:.1f} mm over {valid.sum()} points, limit {limit * 1000:.1f} mm"
     assert abs( ratio - 1 ) < 0.01, f"median XYZRGB / XYZ depth {ratio:.4f}"
+
+
+def xyzrgb_color(dev):
+    """(sensor, profile) of the Color XYZRGB is colored from, at the FW's 640x360 and the XYZRGB rate: the RGB camera
+    in 3C, Color 1 in 2C (it shares the depth origin)."""
+    sensor = dev.first_depth_sensor() if is_2c( dev ) else sensor_named( dev, 'RGB Camera' )
+    vps = ( p.as_video_stream_profile() for p in sensor.get_stream_profiles() )
+    return sensor, next( p for p in vps if p.stream_type() == rs.stream.color and p.format() == rs.format.rgb8 and p.fps() == 15
+                         and ( p.width(), p.height() ) == ( 640, 360 ) and p.stream_index() in ( 0, 1 ) )
+
+
+@pytest.mark.device_exclude( "D555" )
+@pytest.mark.parametrize( 'width', [640, 1280] )
+def test_xyzrgb_color_mapping(device, request, width):
+    """Colored XYZRGB points carry the color of their projection, within one pixel, into the Color frame captured
+    color_sync_delta before the cloud. Xfails while the camera can't stream Color next to XYZRGB; on failure the cloud
+    and its Color frame are saved in the test log directory."""
+    pcl_sensor, pcl_profile = perception( device, rs.stream.point_cloud, rs.format.xyzrgb32f, width )
+    color_sensor, color = xyzrgb_color( device )
+    images, clouds = [], []
+    try:
+        start( color_sensor, color, lambda f: images.append( ( f.get_timestamp(), f.get_frame_metadata( MD.frame_counter ),
+                                                               np.asanyarray( f.get_data() ).copy() ) ) )
+        start( pcl_sensor, pcl_profile, lambda f: clouds.append( f ) if len( clouds ) < XYZRGB_FRAMES else None )
+    except RuntimeError as e:
+        pytest.xfail( f"Color and XYZRGB don't stream together: {e}" )
+    deadline = time.monotonic() + FRAME_TIMEOUT_S
+    while len( clouds ) < XYZRGB_FRAMES and time.monotonic() < deadline:
+        time.sleep( 0.05 )
+    stop( pcl_sensor )
+    stop( color_sensor )
+    if not images or not clouds:
+        pytest.xfail( f"Color and XYZRGB don't stream together: {len( images )} Color frames, {len( clouds )} clouds" )
+
+    # Find the Color frame by timestamp, not by color_frame_counter: the FW reports it one lower than the Color frame_counter
+    def color_of(cloud):   # the host timestamps of one capture differ by under 0.5 ms
+        stamp = cloud.get_timestamp() - cloud.get_frame_metadata( MD.color_sync_delta ) / 1000
+        return next( ( i for i in images if abs( i[0] - stamp ) < 5 ), None )
+    paired = [( c, color_of( c ) ) for c in clouds if c.supports_frame_metadata( MD.color_sync_delta )]
+    paired = [p for p in paired if p[1]]   # the host may miss a frame
+    assert paired, f"no Color frame a cloud was colored from arrived: clouds at {clouds[0].get_timestamp():.1f}.." \
+                   f"{clouds[-1].get_timestamp():.1f} ms, Color frames at {images[0][0]:.1f}..{images[-1][0]:.1f} ms"
+    intr, ext = color.get_intrinsics(), pcl_profile.get_extrinsics_to( color )
+    rotation, translation = np.array( ext.rotation ).reshape( 3, 3 ).T, np.array( ext.translation )   # column-major
+    for cloud, ( _, counter, image ) in paired:
+        v = np.asanyarray( cloud.as_colored_points().get_colored_vertices() ).view( XYZRGB )
+        v = v[v['a'] == 255]
+        p = np.stack( [v['x'], v['y'], v['z']], axis=1 ) @ rotation.T + translation
+        u = np.round( p[:, 0] / p[:, 2] * intr.fx + intr.ppx ).astype( int )   # the lens distortion is under 0.1 px
+        w = np.round( p[:, 1] / p[:, 2] * intr.fy + intr.ppy ).astype( int )
+        inside = np.mean( ( u >= -1 ) & ( u <= intr.width ) & ( w >= -1 ) & ( w <= intr.height ) )
+        rgb = np.stack( [v['r'], v['g'], v['b']], axis=1 ).astype( int )
+        diff = np.min( [np.abs( image[np.clip( w + dy, 0, intr.height - 1 ), np.clip( u + dx, 0, intr.width - 1 )] - rgb ).max( axis=1 )
+                        for dy in ( -1, 0, 1 ) for dx in ( -1, 0, 1 )], axis=0 )   # the best match within one pixel
+        matched = np.mean( diff <= COLOR_LEVELS )
+        if not ( inside > 0.99 and matched > 0.98 ):
+            base = os.path.join( getattr( request.config, '_test_logdir', os.getcwd() ),
+                                 f"xyzrgb-color-{device.get_info( rs.camera_info.serial_number )}-{width}" )
+            cloud.as_colored_points().export_to_ply( base + ".ply" )
+            cv2.imwrite( f"{base}-color-{counter}.png", cv2.cvtColor( image, cv2.COLOR_RGB2BGR ) )
+            log.error( f"Saved the cloud and its Color frame: {base}.ply, {base}-color-{counter}.png" )
+        assert inside > 0.99, f"{( 1 - inside ) * 100:.1f}% of the colored points project outside the Color frame"
+        assert matched > 0.98, f"{matched * 100:.1f}% of {len( v )} colored points match the Color frame within one pixel"
 
 
 @pytest.fixture
