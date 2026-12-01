@@ -104,6 +104,12 @@ namespace librealsense
         auto const & uvc_devices = dev_info->get_group().uvc_devices;
         if( _is_mipi_device || uvc_devices.empty() )
             return;
+        // In dual RGB mode the tracker accepts tracker mode but sends no pose
+        if( ds::is_dual_rgb_pid( uvc_devices.front().pid ) )
+        {
+            LOG_DEBUG( "Dual RGB mode has no tracker pose - pose sensor not created" );
+            return;
+        }
 
         auto hid = platform::create_hid_raw_device( uvc_devices.front(), POSE_HID_USAGE_PAGE );
         if( ! hid )
