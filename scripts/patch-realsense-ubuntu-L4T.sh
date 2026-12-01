@@ -214,8 +214,6 @@ else
 	[[ -f ${sdk_dir}/scripts/makefile-${UBUNTU_CODENAME}-${PATCHES_REV}.patch ]] \
 		&& patch -p1 < ${sdk_dir}/scripts/makefile-${UBUNTU_CODENAME}-${PATCHES_REV}.patch
 	sed -i s'/1.1.1/1.1.1-realsense/'g ./drivers/media/usb/uvc/uvcvideo.h
-	# hid-sensor-hub creates no hidraw node before kernel 6.6 (needed for the D585 pose)
-	[[ "${PATCHES_REV}" != "6.0" ]] || patch -p1 < ${sdk_dir}/scripts/realsense-hid-sensor-hub-hidraw.patch
 fi
 
 #Building modules_prepare, which:
@@ -309,8 +307,6 @@ else
 	try_unload_module hid_sensor_accel_3d
 	try_unload_module hid_sensor_gyro_3d
 	try_unload_module hid_sensor_trigger
-	try_unload_module hid_sensor_iio_common
-	try_unload_module hid_sensor_hub
 	try_unload_module industrialio_triggered_buffer
 	try_unload_module kfifo_buf
 	try_unload_module videodev
