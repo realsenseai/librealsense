@@ -36,7 +36,7 @@ def depth_sensor(test_device):
     # On a dual-color device depth, IR and both color streams all live on the depth sensor.
     dev, _ = test_device
     if is_d585_on_gmsl( dev ):
-        require_min_fw_version( dev, rsutils.version( "7.62.0.0" ), "Passive Depth mode on GMSL" )  # older FW rejects it
+        require_min_fw_version( dev, rsutils.version( "7.62.0.0" ), "Passive Depth mode on GMSL" )
     sensor = dev.first_depth_sensor()
     yield sensor
     try:
