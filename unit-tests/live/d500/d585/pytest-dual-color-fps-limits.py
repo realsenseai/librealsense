@@ -11,10 +11,12 @@
 # Full Passive Depth raises the cap to 60 FPS.
 #
 # The test adapts to the device: each case skips when the device does not publish the profiles
-# it needs, rather than gating on firmware versions.
+# it needs, rather than gating on firmware versions; only D585 over GMSL needs FW 7.62.
 
 import pytest
 import pyrealsense2 as rs
+import pyrsutils as rsutils
+from rspy.pytest.device_helpers import is_d585_on_gmsl, require_min_fw_version
 import logging
 log = logging.getLogger(__name__)
 
@@ -33,6 +35,8 @@ IR_INDEX = 1
 def depth_sensor(test_device):
     # On a dual-color device depth, IR and both color streams all live on the depth sensor.
     dev, _ = test_device
+    if is_d585_on_gmsl( dev ):
+        require_min_fw_version( dev, rsutils.version( "7.62.0.0" ), "Passive Depth mode on GMSL" )
     sensor = dev.first_depth_sensor()
     yield sensor
     try:
