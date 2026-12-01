@@ -101,8 +101,6 @@ DRIVER=="hid_sensor*", ATTRS{idVendor}=="8086", ATTRS{idProduct}=="1156", RUN+="
 # nodes actually exposed by a 0x38E5 device - safe to match on VID alone, no per-PID list.
 KERNEL=="iio*", ATTRS{idVendor}=="38e5", MODE:="0777", GROUP:="plugdev", RUN+="/bin/sh -c 'chmod -R 0777 /sys/%p'"
 DRIVER=="hid_sensor*", ATTRS{idVendor}=="38e5", RUN+="/bin/sh -c ' chmod -R 0777 /sys/%p && chmod 0777 /dev/%k'"
-# D585 tracker pose: a vendor HID collection, read and written by the SDK through hidraw
-KERNEL=="hidraw*", ATTRS{idVendor}=="38e5", MODE:="0666", GROUP:="plugdev"
 
 # IMUs are managed by the SDK: clear the desktop sensor classification set by 80-iio-sensor-proxy.rules (this file must sort after it), otherwise the proxy rewrites the sampling frequency and enables the buffer.
 SUBSYSTEM=="iio", ATTRS{idVendor}=="8086", ATTRS{idProduct}=="0ad5|0af2|0afe|0aff|0b00|0b01|0b3a|0b3d|0b4b|0b4d|0b56|0b5b|0b5c|0b64|0b68|0b6a|0b6b|1156", ENV{IIO_SENSOR_PROXY_TYPE}=""
