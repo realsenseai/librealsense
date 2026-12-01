@@ -400,6 +400,8 @@ namespace rs2
         std::vector< rs2_vector > _pose_trajectory;
         unsigned long long _last_pose_number = 0;
         rs2_metadata_type _last_reset_count = 0;
+        rs2_pose _last_tracker_pose = {};
+        bool _tracker_running = false;
     public:
         std::shared_ptr<colorizer> colorize;
         std::shared_ptr<yuy_decoder> yuy2rgb;
@@ -1083,6 +1085,8 @@ namespace rs2
 
             rs2_pose const p = pose.get_pose_data();
             bool const running = state == RS2_TRACKER_STATE_RUNNING;
+            _last_tracker_pose = p;
+            _tracker_running = running;
             if( running
                 && ( _pose_trajectory.empty() || std::hypot( p.translation.x - _pose_trajectory.back().x,
                                                              p.translation.z - _pose_trajectory.back().z ) > 0.005f ) )
@@ -1111,7 +1115,7 @@ namespace rs2
             view.to_column_major( model );
             glMatrixMode( GL_MODELVIEW );
             glLoadMatrixf( model );
-            draw_axes( 0.3f, 2.f );
+            draw_axes( 0.3f, 1.f );  // origin: thin
 
             glLineWidth( 2 );
             glColor3f( 1.f, 1.f, 0.f );
@@ -1124,13 +1128,37 @@ namespace rs2
             {
                 ( view * matrix4( p.translation ) * matrix4( p.rotation ) ).to_column_major( model );
                 glLoadMatrixf( model );
-                draw_axes( 0.3f, 2.f );
+                draw_axes( 0.3f, 6.f );  // current position: thick
             }
 
             glCopyTexImage2D( GL_TEXTURE_2D, 0, GL_RGBA, 0, 0, 1024, 1024, 0 );
             glMatrixMode( GL_MODELVIEW );
             glPopMatrix();
             glMatrixMode( GL_PROJECTION );
+            glPopMatrix();
+        }
+
+        // Tracker trajectory and current pose in the 3D view; the modelview matrix already holds the view
+        void draw_tracker_pose_3d() const
+        {
+            glDisable( GL_TEXTURE_2D );
+            glPushMatrix();
+            // The 3D view's eye is 1 m behind the sensor origin: put the pose origin ahead of it so the axes are in sight
+            glTranslatef( 0.f, 0.f, 1.f );
+            draw_axes( 0.5f, 1.f );  // origin: thin
+            glLineWidth( 2 );
+            glColor3f( 1.f, 1.f, 0.f );
+            glBegin( GL_LINE_STRIP );
+            for( auto const & t : _pose_trajectory )
+                glVertex3f( t.x, t.y, t.z );
+            glEnd();
+            if( _tracker_running )
+            {
+                float current[16];
+                ( matrix4( _last_tracker_pose.translation ) * matrix4( _last_tracker_pose.rotation ) ).to_column_major( current );
+                glMultMatrixf( current );
+                draw_axes( 0.5f, 6.f );  // current position: thick
+            }
             glPopMatrix();
         }
 

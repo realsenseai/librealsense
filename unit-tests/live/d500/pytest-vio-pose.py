@@ -1,7 +1,8 @@
-# License: Apache 2.0. See LICENSE file in root directory.
+﻿# License: Apache 2.0. See LICENSE file in root directory.
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
-# Pose of the D585 on-device tracker over USB: start/stop, rate, decoding, and the stream rules of tracker mode.
+# Pose of the D585 on-device tracker over USB, a stream of the Perception sensor: start/stop, rate, decoding, adding and
+# closing it with the other Perception streams, and the stream rules of tracker mode.
 # Keep the camera still: the tracker reaches RUNNING only after its initialization.
 
 import math
@@ -32,14 +33,18 @@ def sensor_named(dev, name):
 @pytest.fixture
 def pose_sensor(test_device):
     dev, ctx = test_device
-    s = sensor_named(dev, "Pose")
-    if not s:
-        pytest.skip("No pose sensor: the device FW has no tracker")
+    s = sensor_named(dev, "Perception")
+    if not s or not any(p.stream_type() == rs.stream.pose for p in s.get_stream_profiles()):
+        pytest.skip("No pose stream: the device FW has no tracker")
     return s
 
 
 def pose_profile(sensor):
     return next(p for p in sensor.get_stream_profiles() if p.stream_type() == rs.stream.pose)
+
+
+def streams(sensor):
+    return sorted(int(p.stream_type()) for p in sensor.get_active_streams())
 
 
 def video_profile(sensor, stream, w, h, fps, fmt=None):
@@ -101,6 +106,33 @@ def test_restart_starts_a_new_session(pose_sensor):
     assert frames
     # The FW restarts the sequence at 0 per session; the first ~100 ms may arrive before start()
     check.less(frames[0][0], 100)
+
+
+def test_pose_added_and_closed_live(pose_sensor):
+    occupancy = next((p for p in pose_sensor.get_stream_profiles() if p.stream_type() == rs.stream.occupancy), None)
+    if not occupancy:
+        pytest.skip("No Occupancy stream to join the pose")
+    poses, grids = [], []
+    pose = pose_profile(pose_sensor)
+    pose_sensor.open(pose)
+    pose_sensor.start(lambda f: (poses if f.is_pose_frame() else grids).append(f.get_frame_number()))
+    try:
+        time.sleep(1)
+        pose_sensor.open(occupancy)
+        time.sleep(2)
+        check.equal(streams(pose_sensor), sorted([int(rs.stream.pose), int(rs.stream.occupancy)]))
+        check.greater(len(grids), 0, "Occupancy frames while the pose runs")
+        pose_sensor.close([occupancy])
+        check.equal(streams(pose_sensor), [int(rs.stream.pose)])
+        before = len(poses)
+        time.sleep(1)
+        check.greater(len(poses) - before, POSE_FPS * 0.9, "the pose keeps streaming after Occupancy closes")
+        pose_sensor.close([pose])
+        check.equal(streams(pose_sensor), [])
+    finally:
+        if pose_sensor.get_active_streams():
+            pose_sensor.stop()
+            pose_sensor.close()
 
 
 def test_pose_and_imu_exclusive(test_device, pose_sensor):

@@ -15,7 +15,7 @@ namespace librealsense
 {
     class d500_pose_sensor;
 
-    // Pose of the on-device VIO tracker over USB: a pose sensor on the vendor HID collection, and the stream rules of
+    // Pose of the on-device VIO tracker over USB: a pose reader on the vendor HID collection, and the stream rules of
     // the firmware's tracker mode. No sensor is created when the device has no such collection or no tracker.
     // Inherit it after the bases that create the other sensors, so their opens can be checked.
     class d500_vio : public virtual d500_device
@@ -27,6 +27,9 @@ namespace librealsense
         void add_pose_stream_if_present( std::vector< std::shared_ptr< stream_interface > > & streams ) const;
 
     protected:
+        // Null when the device has no pose. The sensor is not added to the device; the Perception sensor serves it.
+        std::shared_ptr< d500_pose_sensor > const & get_pose_sensor() const { return _pose_sensor; }
+
         std::shared_ptr< stream_interface > _pose_stream;
 
     private:

@@ -132,7 +132,6 @@ namespace librealsense
         }
 
         _pose_sensor = sensor;
-        add_sensor( sensor );
         // The pose origin is the depth origin, in the same axes after the parser's conversion
         register_stream_to_extrinsic_group( *_pose_stream, 0 );
 
@@ -369,7 +368,7 @@ namespace librealsense
         if( ! _is_opened )
             throw wrong_api_call_sequence_exception( "start(...) failed: pose sensor was not opened" );
         _source.init( _metadata_parsers );
-        _source.set_sensor( shared_from_this() );
+        _source.set_sensor( _source_owner ? _source_owner->shared_from_this() : shared_from_this() );
         _source.set_callback( callback );
         raise_on_before_streaming_changes( true );
         _is_streaming = true;

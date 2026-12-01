@@ -2860,7 +2860,12 @@ namespace rs2
 
         check_gl_error();
 
-        if (!_pc_selected)
+        // A pose draws its own origin, so the sensor-origin axes would be a third set
+        auto const shows_pose = [&]( const std::pair< const int, stream_model > & s )
+        { return s.second.is_stream_visible() && s.second.profile.stream_type() == RS2_STREAM_POSE && s.second.texture; };
+        bool const pose_shown = std::any_of( streams.begin(), streams.end(), shows_pose );
+
+        if (!_pc_selected && !pose_shown)
         {
             glMatrixMode(GL_MODELVIEW);
             glPushMatrix();
@@ -2868,6 +2873,14 @@ namespace rs2
             texture_buffer::draw_axes(0.4f, 1);
             glPopMatrix();
         }
+
+        glMatrixMode( GL_MODELVIEW );
+        glPushMatrix();
+        glLoadMatrixf( r1 * view_mat );
+        for( auto && s : streams )
+            if( shows_pose( s ) )
+                s.second.texture->draw_tracker_pose_3d();
+        glPopMatrix();
 
         check_gl_error();
 

@@ -4,13 +4,15 @@
 #pragma once
 
 #include "d500-depth-mapping.h"
+#include "d500-vio.h"
 #include <src/perception-sensor.h>
 #include "core/video.h"
 
 namespace librealsense
 {
-    // Object Detection and the Mapping streams on one sensor; a stream the device lacks is left out (D585 legacy: OD only)
-    class d500_perception : public d500_depth_mapping
+    // Object Detection, the Mapping streams and the VIO pose on one sensor; a stream the device lacks is left out
+    // (D585 legacy: OD only)
+    class d500_perception : public d500_depth_mapping, public d500_vio
     {
     public:
         d500_perception( std::shared_ptr< const d500_info > const & );
@@ -37,8 +39,14 @@ namespace librealsense
         explicit d500_perception_sensor( d500_perception * owner, std::shared_ptr< uvc_sensor > uvc_sensor,
                                          std::shared_ptr< stream_interface > object_detection_stream );
 
+        // The pose reader stays hidden: its profile is offered here and its open, start, stop and close are routed to it
+        void attach_pose( std::shared_ptr< d500_pose_sensor > pose );
+
         stream_profiles init_stream_profiles() override;
+        stream_profiles get_active_streams() const override;
         void open( const stream_profiles & requests ) override;
+        void close() override;
+        void close_streams( const stream_profiles & profiles ) override;
         void start( rs2_frame_callback_sptr callback ) override;
         void stop() override;
 
@@ -47,5 +55,12 @@ namespace librealsense
 
     protected:
         std::shared_ptr< stream_interface > _object_detection_stream;
+
+    private:
+        void open_perception_streams( const stream_profiles & requests );
+
+        std::shared_ptr< d500_pose_sensor > _pose;
+        rs2_frame_callback_sptr _callback;
+        bool _started = false;  // start() was called and no stop() or close of everything since
     };
 }

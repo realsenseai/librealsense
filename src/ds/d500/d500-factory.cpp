@@ -227,7 +227,6 @@ namespace librealsense
         , public d500_motion
         , public d500_perception
         , public d500_nn_loader
-        , public d500_vio
         , public ds_advanced_mode_base
         , public extended_firmware_logger_device
     {
@@ -241,7 +240,6 @@ namespace librealsense
             , d500_motion( dev_info )
             , d500_perception( dev_info )
             , d500_nn_loader( dev_info )
-            , d500_vio( dev_info )
             , ds_advanced_mode_base()
             , extended_firmware_logger_device( dev_info, d500_device::_hw_monitor, get_firmware_logs_command() )
         {

@@ -34,6 +34,7 @@ namespace librealsense
         : device( dev_info )
         , d500_device( dev_info )
         , d500_depth_mapping( dev_info )
+        , d500_vio( dev_info )
         , _object_detection_stream( new stream( RS2_STREAM_OBJECT_DETECTION ) )
     {
         std::string physical_port;
@@ -57,11 +58,18 @@ namespace librealsense
             if( ! od_dev )
                 physical_port = _mapping_port;
         }
+        auto const & pose = get_pose_sensor();
         if( devs.empty() )
+        {
+            if( pose )
+                add_sensor( pose );  // no Perception sensor to carry it
             return;
+        }
         auto pins = std::make_shared< platform::multi_pins_uvc_device >( devs, xu_owners );
 
         auto od_ep = create_object_detection_device( dev_info->get_context(), pins, physical_port, od_dev != nullptr, xu_host );
+        if( pose )
+            std::dynamic_pointer_cast< d500_perception_sensor >( od_ep )->attach_pose( pose );
         _object_detection_device_idx = add_sensor( od_ep );
         if( ! _mapping_devs.empty() )
             _depth_mapping_idx = _object_detection_device_idx;
@@ -195,7 +203,71 @@ namespace librealsense
     {
     }
 
+    void d500_perception_sensor::attach_pose( std::shared_ptr< d500_pose_sensor > pose )
+    {
+        _pose = std::move( pose );
+        _pose->set_source_owner( this );
+    }
+
+    // The pose profile is the pose reader's; the others go to the Perception sensor itself
+    static void split_pose( const stream_profiles & all, stream_profiles & pose, stream_profiles & other )
+    {
+        for( auto const & p : all )
+            ( p->get_stream_type() == RS2_STREAM_POSE ? pose : other ).push_back( p );
+    }
+
+    static bool is_pose_profile( const std::shared_ptr< stream_profile_interface > & p )
+    {
+        return p->get_stream_type() == RS2_STREAM_POSE;
+    }
+
     void d500_perception_sensor::open( const stream_profiles & requests )
+    {
+        stream_profiles pose_requests, other;
+        split_pose( requests, pose_requests, other );
+        if( ! pose_requests.empty() && ! _pose )
+            throw invalid_value_exception( "This device has no pose stream" );
+
+        std::lock_guard< std::recursive_mutex > lock( _synthetic_configure_lock );
+        // The pose opens first: the firmware refuses the other opens made before its tracker mode
+        if( ! pose_requests.empty() )
+        {
+            _pose->open( pose_requests );
+            if( _started )
+            {
+                try
+                {
+                    _pose->start( _callback );
+                }
+                catch( ... )
+                {
+                    _pose->close();
+                    throw;
+                }
+            }
+        }
+        if( other.empty() )
+            return;
+        try
+        {
+            open_perception_streams( other );
+            // Streams added to a started sensor deliver at once; the first one opened after a pose-only start has to start
+            if( _started && ! synthetic_sensor::is_streaming() )
+                synthetic_sensor::start( _callback );
+        }
+        catch( ... )
+        {
+            if( ! pose_requests.empty() )
+            {
+                if( _pose->is_streaming() )
+                    _pose->stop();
+                _pose->close();
+            }
+            throw;
+        }
+    }
+
+    void d500_perception_sensor::open_perception_streams( const stream_profiles & requests )
     {
         auto & depth_sensor = _owner->get_depth_sensor();
         if( find_stream( requests, RS2_STREAM_OBJECT_DETECTION )
@@ -205,7 +277,8 @@ namespace librealsense
 
         // The checks, the selection and the commit inside open() are one transaction, also when a Mapping stream joins live
         std::lock_guard< std::recursive_mutex > lock( _synthetic_configure_lock );
-        auto const is_mapping = []( const std::shared_ptr< stream_profile_interface > & p ) { return p->get_stream_type() != RS2_STREAM_OBJECT_DETECTION; };
+        auto const is_mapping = []( const std::shared_ptr< stream_profile_interface > & p )
+        { return p->get_stream_type() != RS2_STREAM_OBJECT_DETECTION && p->get_stream_type() != RS2_STREAM_POSE; };
         auto const active = get_active_streams();
         if( std::count_if( requests.begin(), requests.end(), is_mapping ) + std::count_if( active.begin(), active.end(), is_mapping ) > 1 )
             throw invalid_value_exception( "The Perception sensor streams one of Point Cloud, Labeled Point Cloud, or Occupancy at a time" );
@@ -216,14 +289,116 @@ namespace librealsense
         synthetic_sensor::open( requests );
     }
 
+    void d500_perception_sensor::close()
+    {
+        std::lock_guard< std::recursive_mutex > lock( _synthetic_configure_lock );
+        bool const pose_open = _pose && _pose->is_opened();
+        if( pose_open )
+        {
+            if( _pose->is_streaming() )
+                _pose->stop();
+            _pose->close();
+        }
+        if( synthetic_sensor::is_opened() || ! pose_open )  // with nothing open, the base reports it
+            synthetic_sensor::close();
+        _started = false;
+        _callback.reset();
+    }
+
+    void d500_perception_sensor::close_streams( const stream_profiles & profiles )
+    {
+        stream_profiles pose_closing, other;
+        split_pose( profiles, pose_closing, other );
+
+        std::lock_guard< std::recursive_mutex > lock( _synthetic_configure_lock );
+        if( ! pose_closing.empty() && ! ( _pose && _pose->is_opened() ) )
+            throw invalid_value_exception( rsutils::string::from() << pose_closing.front() << " is not open" );
+        if( ! other.empty() )
+        {
+            // Counted without the pose, which the base sensor does not know of: it closes itself with its last stream
+            auto remaining = d500_depth_mapping_sensor::get_active_streams();
+            remaining.erase( std::remove_if( remaining.begin(), remaining.end(), is_pose_profile ), remaining.end() );
+            for( auto const & closing : other )
+                remaining.erase( std::remove_if( remaining.begin(),
+                                                 remaining.end(),
+                                                 [&]( const std::shared_ptr< stream_profile_interface > & p )
+                                                 { return to_profile( p.get() ) == to_profile( closing.get() ); } ),
+                                 remaining.end() );
+            if( remaining.empty() )
+            {
+                if( synthetic_sensor::is_streaming() )
+                    synthetic_sensor::stop();
+                synthetic_sensor::close();
+            }
+            else
+                synthetic_sensor::close_streams( other );
+        }
+        if( ! pose_closing.empty() )
+        {
+            if( _pose->is_streaming() )
+                _pose->stop();
+            _pose->close();
+        }
+        if( ! synthetic_sensor::is_opened() && ! ( _pose && _pose->is_opened() ) )
+        {
+            _started = false;
+            _callback.reset();
+        }
+    }
+
     void d500_perception_sensor::start( rs2_frame_callback_sptr callback )
     {
-        synthetic_sensor::start( callback );
+        std::lock_guard< std::recursive_mutex > lock( _synthetic_configure_lock );
+        bool const pose_open = _pose && _pose->is_opened();
+        bool const base_open = synthetic_sensor::is_opened();
+        if( ! pose_open && ! base_open )
+            throw wrong_api_call_sequence_exception( "start(...) failed: the sensor is not open" );
+        if( _started )
+            throw wrong_api_call_sequence_exception( "start(...) failed: the sensor is already streaming" );
+        if( pose_open )
+            _pose->start( callback );
+        if( base_open )
+        {
+            try
+            {
+                synthetic_sensor::start( callback );
+            }
+            catch( ... )
+            {
+                if( pose_open )
+                    _pose->stop();
+                throw;
+            }
+        }
+        _callback = callback;
+        _started = true;
     }
 
     void d500_perception_sensor::stop()
     {
-        synthetic_sensor::stop();
+        std::lock_guard< std::recursive_mutex > lock( _synthetic_configure_lock );
+        bool const pose_streaming = _pose && _pose->is_streaming();
+        bool const base_streaming = synthetic_sensor::is_streaming();
+        if( ! pose_streaming && ! base_streaming )
+            throw wrong_api_call_sequence_exception( "stop() failed: the sensor is not streaming" );
+        if( pose_streaming )
+            _pose->stop();
+        if( base_streaming )
+            synthetic_sensor::stop();
+        _started = false;
+    }
+
+    stream_profiles d500_perception_sensor::get_active_streams() const
+    {
+        // The base sensor may hold the pose profile after a live add; the pose reader is the source of truth for it
+        auto active = d500_depth_mapping_sensor::get_active_streams();
+        active.erase( std::remove_if( active.begin(), active.end(), is_pose_profile ), active.end() );
+        if( _pose )
+        {
+            auto pose = _pose->get_active_streams();
+            active.insert( active.end(), pose.begin(), pose.end() );
+        }
+        return active;
     }
 
     std::string d500_perception_sensor::get_depth_mapping_params() const
@@ -241,6 +416,13 @@ namespace librealsense
         // No extrinsics registered for this stream: FW reports detections as color-frame pixels,
         // so it has no pose of its own and nothing transforms through it.
         auto results = d500_depth_mapping_sensor::init_stream_profiles();
+        if( _pose )
+        {
+            auto pose = _pose->get_stream_profiles( profile_tag::PROFILE_TAG_ANY );
+            for( auto const & p : pose )
+                p->set_name( perception_sensor::VIO_STREAM_NAME );
+            results.insert( results.end(), pose.begin(), pose.end() );
+        }
         for( auto p : results )
         {
             if( p->get_stream_type() == RS2_STREAM_OBJECT_DETECTION )
