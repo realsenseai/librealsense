@@ -368,37 +368,32 @@ def test_xyzrgb_geometry(device, request):
     assert abs( ratio - 1 ) < 0.01, f"median XYZRGB / XYZ depth {ratio:.4f}"
 
 
-def xyzrgb_color(dev):
-    """(sensor, profile) of the Color XYZRGB is colored from, at the FW's 640x360 and the XYZRGB rate: the RGB camera
-    in 3C, Color 1 in 2C (it shares the depth origin)."""
-    sensor = dev.first_depth_sensor() if is_2c( dev ) else sensor_named( dev, 'RGB Camera' )
-    vps = ( p.as_video_stream_profile() for p in sensor.get_stream_profiles() )
-    return sensor, next( p for p in vps if p.stream_type() == rs.stream.color and p.format() == rs.format.rgb8 and p.fps() == 15
-                         and ( p.width(), p.height() ) == ( 640, 360 ) and p.stream_index() in ( 0, 1 ) )
-
-
 @pytest.mark.device_exclude( "D555" )
+@pytest.mark.known_issue( "RSDEV-15159", device="Dual RGB", reason="2C Color and XYZRGB don't stream together" )
 @pytest.mark.parametrize( 'width', [640, 1280] )
 def test_xyzrgb_color_mapping(device, request, width):
     """Colored XYZRGB points carry the color of their projection, within one pixel, into the Color frame captured
-    color_sync_delta before the cloud. Xfails while the camera can't stream Color next to XYZRGB; on failure the cloud
-    and its Color frame are saved in the test log directory."""
+    color_sync_delta before the cloud, at the FW's 640x360 and the XYZRGB rate: the RGB camera in 3C, Color 1 in 2C
+    (it shares the depth origin). On failure the cloud and its Color frame are saved in the test log directory."""
     pcl_sensor, pcl_profile = perception( device, rs.stream.point_cloud, rs.format.xyzrgb32f, width )
-    color_sensor, color = xyzrgb_color( device )
+    if is_2c( device ):
+        color_sensor = device.first_depth_sensor()
+        color = stereo_profile( device, rs.stream.color, rs.format.rgb8, 640, 360, 15, 1 ).as_video_stream_profile()
+    else:
+        color_sensor = sensor_named( device, 'RGB Camera' )
+        vps = ( p.as_video_stream_profile() for p in color_sensor.get_stream_profiles() )
+        color = next( p for p in vps if p.stream_type() == rs.stream.color and p.format() == rs.format.rgb8 and p.fps() == 15
+                      and ( p.width(), p.height() ) == ( 640, 360 ) )
     images, clouds = [], []
-    try:
-        start( color_sensor, color, lambda f: images.append( ( f.get_timestamp(), f.get_frame_metadata( MD.frame_counter ),
-                                                               np.asanyarray( f.get_data() ).copy() ) ) )
-        start( pcl_sensor, pcl_profile, lambda f: clouds.append( f ) if len( clouds ) < XYZRGB_FRAMES else None )
-    except RuntimeError as e:
-        pytest.xfail( f"Color and XYZRGB don't stream together: {e}" )
+    start( color_sensor, color, lambda f: images.append( ( f.get_timestamp(), f.get_frame_metadata( MD.frame_counter ),
+                                                           np.asanyarray( f.get_data() ).copy() ) ) )
+    start( pcl_sensor, pcl_profile, lambda f: clouds.append( f ) if len( clouds ) < XYZRGB_FRAMES else None )
     deadline = time.monotonic() + FRAME_TIMEOUT_S
     while len( clouds ) < XYZRGB_FRAMES and time.monotonic() < deadline:
         time.sleep( 0.05 )
     stop( pcl_sensor )
     stop( color_sensor )
-    if not images or not clouds:
-        pytest.xfail( f"Color and XYZRGB don't stream together: {len( images )} Color frames, {len( clouds )} clouds" )
+    assert images and clouds, f"{len( images )} Color frames, {len( clouds )} clouds"
 
     # Find the Color frame by timestamp, not by color_frame_counter: the FW reports it one lower than the Color frame_counter
     def color_of(cloud):   # the host timestamps of one capture differ by under 0.5 ms

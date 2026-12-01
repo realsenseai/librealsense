@@ -485,10 +485,11 @@ def _test_log_banner(request):
 
 
 @pytest.fixture(autouse=True)
-def _known_issue(request, module_device_setup):
+def _known_issue(request, module_device_setup, _test_device_serial):
     """Apply the test's matching ``known_issue`` marker on its camera as a non-strict xfail."""
     markers = list(request.node.iter_markers("known_issue"))
-    sn = module_device_setup if isinstance(module_device_setup, str) else None
+    # the instance id, not module_device_setup's serial: a "Dual RGB" spec matches only "<serial>-dual-rgb"
+    sn = _test_device_serial if isinstance(_test_device_serial, str) else None
     xfail = markers and known_issue_xfail(devices.get(d585_config.real_serial(sn)) if sn else None, markers, sn)
     if xfail:
         request.applymarker(pytest.mark.xfail(**xfail))
