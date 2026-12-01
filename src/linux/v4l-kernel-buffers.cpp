@@ -117,9 +117,8 @@ namespace librealsense
             else
                 LOG_DEBUG_V4L("prepare_for_streaming fd " << std::dec << fd);
 #ifdef RS2_USE_CUDA_ZEROCOPY
-            // Map a USERPTR buffer for the GPU too, like the MMAP path does, so a zero-copy frame stays GPU-resident.
-            // Only after its first QBUF: that QBUF pins the pages long-term, which can mean moving them out of CMA,
-            // and pages CUDA has already pinned can't be moved, so the QBUF failed with EFAULT (RSDEV-17030).
+            // Map a USERPTR buffer for the GPU (as the MMAP path does) only after its first QBUF: that QBUF's long-term
+            // pin may move pages out of CMA, which fails (EFAULT) for pages CUDA has already pinned.
             if( _userptr_dma && ! _zc_registered && rs_v4l2_zc_register( _start, _alloc_length ) )
                 _zc_registered = true;
 #endif
