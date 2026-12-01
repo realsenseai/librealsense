@@ -12,9 +12,10 @@
 #include "proc/sequence-id-filter.h"
 #include "ros2_writer.h"
 #include "ros2_image_codec.h"
-#include <sensor_msgs/msg/CompressedImage.h>
-#include <sensor_msgs/msg/PointCloud2.h>
-#include <tf2_msgs/msg/TFMessage.h>
+#include <realdds/topics/ros2/sensor_msgs/msg/CompressedImage.h>
+#include <realdds/topics/ros2/sensor_msgs/msg/PointCloud2.h>
+#include <realdds/topics/ros2/tf2_msgs/msg/TFMessage.h>
+#include "sensor_msgs/PointCloud2.h"  // ROS1, filled by to_point_cloud2
 #include <zstd.h>
 #include "media/ros_factory.h"
 #include "core/motion-frame.h"
@@ -233,7 +234,7 @@ namespace librealsense
 
     void ros2_writer::write_string(std::string const& topic, const nanoseconds& ts, std::string const& payload)
     {
-        write_message(topic, "std_msgs/msg/String", ts, cdr_string{ payload });
+        write_message(topic, "std_msgs/msg/String", ts, payload);
     }
 
     void ros2_writer::write_device_description(const librealsense::device_snapshot& device_description)
@@ -356,11 +357,27 @@ namespace librealsense
         else if( Is< points >( frame.frame ) && stream_id.stream_type == RS2_STREAM_POINT_CLOUD )
         {
             // Device point cloud: a standard organized PointCloud2 carrying the payload as-is, never compressed
+            // to_point_cloud2 fills the ROS1 message (plain members); copy it into the ROS2 one
+            sensor_msgs::PointCloud2 ros1;
+            to_point_cloud2( frame.frame, is_big_endian() != 0, ros1 );
             sensor_msgs::msg::PointCloud2 cloud;
-            cloud.header.stamp().sec( stamp_sec );
-            cloud.header.stamp().nanosec( stamp_nsec );
-            cloud.header.frame_id( stream_name );
-            to_point_cloud2( frame.frame, is_big_endian() != 0, cloud );
+            cloud.header().stamp().sec( stamp_sec );
+            cloud.header().stamp().nanosec( stamp_nsec );
+            cloud.header().frame_id( stream_name );
+            cloud.height( ros1.height );
+            cloud.width( ros1.width );
+            for( auto & f : ros1.fields )
+            {
+                cloud.fields().emplace_back();
+                cloud.fields().back().name( f.name );
+                cloud.fields().back().offset( f.offset );
+                cloud.fields().back().datatype( f.datatype );
+                cloud.fields().back().count( f.count );
+            }
+            cloud.is_bigendian( ros1.is_bigendian );
+            cloud.point_step( ros1.point_step );
+            cloud.row_step( ros1.row_step );
+            cloud.data( std::move( ros1.data ) );
             write_message( ros2_topic::frame_data_topic( stream_id ), "sensor_msgs/msg/PointCloud2", timestamp, cloud );
         }
         else if (Is<labeled_points>(frame.frame))
@@ -457,8 +474,7 @@ namespace librealsense
 
     void ros2_writer::write_file_version()
     {
-        cdr_uint32 version_msg{ get_file_version() };
-        write_message(ros2_topic::file_version_topic(), "std_msgs/msg/UInt32", nanoseconds(0), version_msg);
+        write_message(ros2_topic::file_version_topic(), "std_msgs/msg/UInt32", nanoseconds(0), get_file_version());
     }
 
     void ros2_writer::write_frame_metadata(const stream_identifier& stream_id, const nanoseconds& timestamp, frame_interface* frame)

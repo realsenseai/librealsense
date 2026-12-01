@@ -110,3 +110,20 @@ def test_1w2r_one_message(remote_and_participant):
     r1 = r2 = None
 #
 #############################################################################################
+#
+# librealsense sends at most 1470-byte messages and cameras ignore fragmented discovery: a 1470-byte receive limit drops
+# any bigger discovery datagram (FastDDS may bundle announcements), so this guards their total size
+@pytest.mark.parametrize( 'message', [ 'flexible', 'image', 'imu', 'blob', 'compressed_image' ] )
+def test_discovery_fits_1470_bytes( remote_and_participant, message ):
+    remote, _ = remote_and_participant
+    participant = dds.participant()
+    participant.init( config_file.get_domain_from_config_file_or_default(), "test-1470", { 'udp': { 'max-message-size': 1470 } } )
+    name = 'rt/1470-' + message
+    remote.run( f'topic = flexible.writer( participant, dds.message.{message}.create_topic( participant, "{name}" ) )' )
+    topic = flexible.reader( participant, getattr( dds.message, message ).create_topic( participant, name ) )
+    topic.wait_for_writers()
+    remote.run( 'topic.stop()' )
+    topic.wait_for_writers( 0 )
+    topic = None
+#
+#############################################################################################

@@ -9,8 +9,8 @@
 #include <rcutils/types/uint8_array.h>
 #include "librealsense2/rs.h"
 #include "sensor_msgs/image_encodings.h"
-#include "ros2-msg-types/sensor_msgs/msg/Imu.h"
-#include "ros2-msg-types/sensor_msgs/msg/Image.h"
+#include <realdds/topics/ros2/sensor_msgs/msg/Imu.h>
+#include <realdds/topics/ros2/sensor_msgs/msg/Image.h>
 #include <fastcdr/Cdr.h>
 #include <fastcdr/FastBuffer.h>
 #include "metadata-parser.h"
@@ -25,6 +25,9 @@
 
 namespace librealsense
 {
+    // ROS2 bags hold plain (XCDR1) CDR
+    constexpr auto ros2_cdr_version = eprosima::fastcdr::XCDRv1;
+
     class ros2_topic
     {
     public:
@@ -291,23 +294,6 @@ namespace librealsense
             std::replace(name.begin(), name.end(), ' ', '_');
             return name + "_" + std::to_string(stream_id);
         }
-    };
-
-    // Lightweight CDR wrappers matching the ROS msg serialize/deserialize interface
-    struct cdr_string {
-        std::string value;
-        void serialize(eprosima::fastcdr::Cdr& cdr) const { cdr << value; }
-        void deserialize(eprosima::fastcdr::Cdr& cdr) { cdr >> value; }
-        // ROS2 uses CDR string serialization which includes a 4-byte length prefix and a null terminator at the end of the string
-        // overall 4 (length prefix) + string length + 1 (null terminator)
-        static size_t getCdrSerializedSize(const cdr_string& s, size_t = 0) { return 4 + s.value.size() + 1; }
-    };
-
-    struct cdr_uint32 {
-        uint32_t value = 0;
-        void serialize(eprosima::fastcdr::Cdr& cdr) const { cdr << value; }
-        void deserialize(eprosima::fastcdr::Cdr& cdr) { cdr >> value; }
-        static size_t getCdrSerializedSize(const cdr_uint32&, size_t = 0) { return sizeof(uint32_t); }
     };
 
     inline std::shared_ptr<rcutils_uint8_array_t> create_buffer(size_t size)
