@@ -35,9 +35,9 @@ def test_rgb_ae_metadata(test_device):
     sensor = next(s for s in dev.sensors
                   if any(p.stream_type() == rs.stream.color for p in s.profiles))
 
-    # Dual RGB colors stream from the depth sensor, whose enable_auto_exposure is the depth AE
-    ae = next(o for o in (rs.option.dual_rgb_enable_auto_exposure, rs.option.enable_auto_exposure) if sensor.supports(o))
-    if ae == rs.option.dual_rgb_enable_auto_exposure:
+    ae = rs.option.enable_auto_exposure
+    if "Dual RGB" in dev.get_info(rs.camera_info.name):  # colors stream from the depth sensor, whose enable_auto_exposure is the depth AE
+        ae = rs.option.dual_rgb_enable_auto_exposure
         require_min_fw_version(dev, rsutils.version(7, 62, 0, 0), "RGB auto-exposure state in the dual RGB color metadata")
 
     cfg = rs.config()
