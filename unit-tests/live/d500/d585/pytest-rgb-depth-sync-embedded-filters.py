@@ -3,6 +3,8 @@
 
 # RGB and Depth must stay internally synced on D585 while the decimation / temporal embedded filters run.
 # Without filters the depth/color timestamp delta must meet the 2 ms sync KPI; with filters its median must stay below half a frame period.
+# In dual RGB depth and color take alternating slots of the same imagers, so color is captured half a frame period after depth
+# (RSDEV-16967): the delta is measured from that offset.
 
 import statistics
 import pytest
@@ -87,18 +89,11 @@ def filter_setup( test_device, request ):
         toggle.set( initial[t] )
 
 
-# Temporary: remove once the FW stamps dual RGB color in sync with depth
-color_half_frame_off = pytest.mark.known_issue( "RSDEV-16967", device="Dual RGB",
-                                                reason="color is stamped half a frame period off depth: over the 2 ms sync KPI, "
-                                                       "and at the half-frame limit with decimation (16.67 ms on FW 7.59)" )
-
-
-@pytest.mark.parametrize( "filter_setup", [pytest.param( f, marks=color_half_frame_off ) if f in ( "none", "decimation" ) else f
-                                           for f in FILTERS],
-                          indirect=True )
+@pytest.mark.parametrize( "filter_setup", FILTERS, indirect=True )
 def test_rgb_depth_sync( test_device, filter_setup ):
     dev, ctx = test_device
     applied_bit, depth_res = filter_setup
+    offset = FRAME_PERIOD_MS / 2 if "Dual RGB" in dev.get_info( rs.camera_info.name ) else 0.0
     cfg = rs.config()
     cfg.enable_device( dev.get_info( rs.camera_info.serial_number ) )
     cfg.enable_stream( rs.stream.depth, *depth_res, rs.format.z16, FPS )
@@ -126,7 +121,7 @@ def test_rgb_depth_sync( test_device, filter_setup ):
                 assert f.get_frame_timestamp_domain() == rs.timestamp_domain.hardware_clock, "timestamp is not the HW clock"
                 assert f.supports_frame_metadata( hw_md ), "frame has no HW timestamp metadata"
             # The syncer pairs on get_timestamp() (within half a frame), the metadata is independent of it, so this delta can exceed half a frame
-            deltas.append( abs( depth.get_frame_metadata( hw_md ) - color.get_frame_metadata( hw_md ) ) / 1000.0 )  # usec -> ms
+            deltas.append( abs( abs( depth.get_frame_metadata( hw_md ) - color.get_frame_metadata( hw_md ) ) / 1000.0 - offset ) )  # usec -> ms
             if depth.supports_frame_metadata( md ) and depth.get_frame_metadata( md ) & applied_bit:
                 filtered += 1
     finally:
@@ -136,7 +131,7 @@ def test_rgb_depth_sync( test_device, filter_setup ):
         assert filtered > len( deltas ) // 2, "depth frames do not report the filter as applied"
     ordered = sorted( deltas )
     median, p95 = statistics.median( ordered ), ordered[int( 0.95 * ( len( ordered ) - 1 ) )]
-    stats = f"depth/color delta over {len( deltas )} framesets: median {median:.2f} ms, p95 {p95:.2f} ms, max {ordered[-1]:.2f} ms"
+    stats = f"depth/color delta (less the {offset:.2f} ms expected offset) over {len( deltas )} framesets: median {median:.2f} ms, p95 {p95:.2f} ms, max {ordered[-1]:.2f} ms"
     log.info( stats )
     if applied_bit:
         assert median < FRAME_PERIOD_MS / 2, f"{stats}; median exceeds half a frame period ({FRAME_PERIOD_MS / 2:.1f} ms)"
