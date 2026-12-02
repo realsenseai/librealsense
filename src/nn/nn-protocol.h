@@ -87,7 +87,6 @@ inline uint32_t target_param( rs2_nn_target target ) { return target == RS2_NN_T
 
 // param3: slot in bits 15:0, activate after store in bit 16
 inline uint32_t slot_param( int slot, bool activate ) { return static_cast< uint16_t >( slot ) | ( activate ? 1u << 16 : 0 ); }
-inline int slot_of( uint32_t param3 ) { return param3 & 0xFFFF; }
 
 inline size_t chunk_count( size_t table_size ) { return ( table_size + CHUNK_SIZE - 1 ) / CHUNK_SIZE; }
 

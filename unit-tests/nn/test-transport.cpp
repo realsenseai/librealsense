@@ -93,11 +93,11 @@ static std::vector< uint8_t > make_table( size_t size )
 
 // Uploads a table and returns the exception message, or empty on success
 static std::string upload( fake_transport & t, size_t size = 2501, std::vector< float > * progress = nullptr,
-                           uint32_t param3 = 0 )
+                           int slot = 0 )
 {
     try
     {
-        t.send_table( nn::PACKAGE_TABLE_ID, 1, param3, make_table( size ),
+        t.send_table( nn::PACKAGE_TABLE_ID, 1, slot, true, make_table( size ),
                       [&]( float p ) { if( progress ) progress->push_back( p ); } );
     }
     catch( librealsense_exception const & e )
@@ -141,7 +141,7 @@ TEST_CASE( "slot 2" )
     {
         fake_transport t;
         t.statuses = { make_status( nn::upload_state::idle, 7 ), make_status( nn::upload_state::done, 8, 100 ) };
-        CHECK( upload( t, 2501, nullptr, nn::slot_param( 2, true ) ) == "" );
+        CHECK( upload( t, 2501, nullptr, 2 ) == "" );
         REQUIRE( t.chunks.size() == 3 );
         for( auto const & c : t.chunks )
             CHECK( c.param3 == 0x10002 );
@@ -151,11 +151,11 @@ TEST_CASE( "slot 2" )
         fake_transport t;
         t.statuses = { make_status( nn::upload_state::idle, 7 ) };
         t.chunk_errors[0] = -1;
-        CHECK_THROWS_AS( t.send_table( nn::PACKAGE_TABLE_ID, 1, nn::slot_param( 2, true ), make_table( 2501 ), {} ),
+        CHECK_THROWS_AS( t.send_table( nn::PACKAGE_TABLE_ID, 1, 2, true, make_table( 2501 ), {} ),
                          not_implemented_exception );
         CHECK( t.chunks.size() == 1 );
         t.chunks.clear();
-        CHECK_THAT( upload( t, 2501, nullptr, nn::slot_param( 2, true ) ),
+        CHECK_THAT( upload( t, 2501, nullptr, 2 ),
                     ContainsSubstring( "Custom NN upload is not supported by this camera's firmware" ) );
     }
     SECTION( "package errors come in the commit, worded for slot 2" )
@@ -163,13 +163,13 @@ TEST_CASE( "slot 2" )
         // No earlier read of this upload showed it before the flash write: not claimed unchanged
         fake_transport t;
         t.statuses = { make_status( nn::upload_state::idle, 7 ), make_status( nn::upload_state::error, 8, 0, -65 ) };
-        CHECK_THAT( upload( t, 2501, nullptr, nn::slot_param( 2, true ) ),
+        CHECK_THAT( upload( t, 2501, nullptr, 2 ),
                     ContainsSubstring( "not signed" ) && ContainsSubstring( "(-65)" ) && ! ContainsSubstring( "unchanged" ) );
 
         fake_transport weights_only;
         weights_only.statuses = { make_status( nn::upload_state::idle, 7 ), make_status( nn::upload_state::validating, 8, 10 ),
                                   make_status( nn::upload_state::error, 8, 10, -5 ) };
-        CHECK_THAT( upload( weights_only, 2501, nullptr, nn::slot_param( 2, true ) ),
+        CHECK_THAT( upload( weights_only, 2501, nullptr, 2 ),
                     ContainsSubstring( "network library" ) && ContainsSubstring( "dense strides" )
                         && ContainsSubstring( "(-5)" ) && ContainsSubstring( "unchanged" ) );
     }
@@ -178,7 +178,7 @@ TEST_CASE( "slot 2" )
         fake_transport lost;
         lost.statuses = { make_status( nn::upload_state::idle, 7 ) };
         lost.lost_at_chunk = 2;
-        CHECK_THAT( upload( lost, 2501, nullptr, nn::slot_param( 2, true ) ),
+        CHECK_THAT( upload( lost, 2501, nullptr, 2 ),
                     ContainsSubstring( "no custom network" ) && ! ContainsSubstring( "detection model" ) );
 
         fake_transport refused;
@@ -187,7 +187,7 @@ TEST_CASE( "slot 2" )
             refused.status_error = -21;  // from the next read on
             return make_status( nn::upload_state::idle, 7 );
         };
-        CHECK_THAT( upload( refused, 2501, nullptr, nn::slot_param( 2, true ) ),
+        CHECK_THAT( upload( refused, 2501, nullptr, 2 ),
                     ContainsSubstring( "no custom network" ) && ContainsSubstring( "allocate resources" ) );
     }
     SECTION( "-1 on slot 0 keeps its message" )
@@ -195,7 +195,7 @@ TEST_CASE( "slot 2" )
         fake_transport t;
         t.statuses = { make_status( nn::upload_state::idle, 7 ) };
         t.chunk_errors[0] = -1;
-        CHECK_THAT( upload( t, 2501, nullptr, nn::slot_param( 0, true ) ), ContainsSubstring( "invalid command (-1)" ) );
+        CHECK_THAT( upload( t, 2501, nullptr, 0 ), ContainsSubstring( "invalid command (-1)" ) );
     }
 }
 
@@ -204,13 +204,13 @@ TEST_CASE( "refused before the first chunk" )
 {
     fake_transport busy;
     busy.statuses = { make_status( nn::upload_state::writing_flash, 3 ) };
-    CHECK_THROWS_AS( busy.send_table( nn::PACKAGE_TABLE_ID, 1, 0, make_table( 10 ), {} ), io_exception );
+    CHECK_THROWS_AS( busy.send_table( nn::PACKAGE_TABLE_ID, 1, 0, true, make_table( 10 ), {} ), io_exception );
     CHECK_THAT( upload( busy ), ContainsSubstring( "another upload" ) );
     CHECK( busy.chunks.empty() );
 
     fake_transport unsupported;
     unsupported.status_error = -12;
-    CHECK_THROWS_AS( unsupported.send_table( nn::PACKAGE_TABLE_ID, 1, 0, make_table( 10 ), {} ), not_implemented_exception );
+    CHECK_THROWS_AS( unsupported.send_table( nn::PACKAGE_TABLE_ID, 1, 0, true, make_table( 10 ), {} ), not_implemented_exception );
     CHECK( unsupported.chunks.empty() );
 }
 
@@ -222,7 +222,7 @@ TEST_CASE( "device errors" )
         fake_transport t;
         t.statuses = { make_status( nn::upload_state::idle, 7 ) };
         t.chunk_errors[1] = -6;
-        CHECK_THROWS_AS( t.send_table( nn::PACKAGE_TABLE_ID, 1, 0, make_table( 2501 ), {} ), invalid_value_exception );
+        CHECK_THROWS_AS( t.send_table( nn::PACKAGE_TABLE_ID, 1, 0, true, make_table( 2501 ), {} ), invalid_value_exception );
         CHECK( t.chunks.size() == 2 );
         CHECK( t.status_reads == 1 );
         t.chunks.clear();
@@ -237,7 +237,7 @@ TEST_CASE( "device errors" )
         CHECK_THAT( upload( t, 2501, &progress ),
                     ContainsSubstring( "CRC mismatch (-6)" ) && ContainsSubstring( "model on the camera is unchanged" ) );
         REQUIRE( ! progress.empty() );
-        CHECK( progress.back() < 0.9005f );
+        CHECK( progress.back() <= RS2_NN_UPLOAD_SENT_PROGRESS );
     }
     SECTION( "device lost on a chunk: the model is unchanged" )
     {

@@ -94,7 +94,7 @@ namespace librealsense
             nn::status status;
             if( is_unsupported_firmware( transport.read_status( status ) ) )
                 throw not_implemented_exception( firmware_reason() );
-            transport.send_table( nn::PACKAGE_TABLE_ID, nn::target_param( target ), nn::slot_param( slot, activate ),
+            transport.send_table( nn::PACKAGE_TABLE_ID, nn::target_param( target ), slot, activate,
                                   nn::build_table( nn::PACKAGE_TABLE_ID, file, size ),
                                   [&]( float progress ) { if( callback ) callback->on_update_progress( progress ); } );
         }

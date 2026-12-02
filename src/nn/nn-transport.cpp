@@ -13,9 +13,10 @@
 namespace librealsense {
 
 
-void nn_transport::send_table( uint16_t table_id, uint32_t param1, uint32_t param3,
+void nn_transport::send_table( uint16_t table_id, uint32_t param1, int slot, bool activate,
                                const std::vector< uint8_t > & table, const progress_callback & progress )
 {
+    uint32_t const param3 = nn::slot_param( slot, activate );
     size_t const n_chunks = nn::chunk_count( table.size() );
     if( ! n_chunks || n_chunks > nn::MAX_CHUNKS )
         throw invalid_value_exception( rsutils::string::from() << "invalid NN table size " << table.size() );
@@ -37,17 +38,17 @@ void nn_transport::send_table( uint16_t table_id, uint32_t param1, uint32_t para
         {
             // The device writes nothing before the last chunk, but it may already have that one and be committing
             throw io_exception( rsutils::string::from()
-                                << ( i + 1 < n_chunks ? nn::INTERRUPTED_MESSAGE : nn::incomplete_message( nn::slot_of( param3 ) ) ) << " ("
+                                << ( i + 1 < n_chunks ? nn::INTERRUPTED_MESSAGE : nn::incomplete_message( slot ) ) << " ("
                                 << e.what() << ")" );
         }
         if( err )
-            nn::throw_error( err, nn::slot_of( param3 ), true );
+            nn::throw_error( err, slot, true );
         if( progress )
-            progress( 0.9f * ( i + 1 ) / n_chunks );
+            progress( ( i + 1.f ) / n_chunks * RS2_NN_UPLOAD_SENT_PROGRESS );
     }
 
     // The device validates the package after the last chunk, then writes it to flash
-    wait_for_commit( before.upload_seq, nn::slot_of( param3 ), progress );
+    wait_for_commit( before.upload_seq, slot, progress );
     if( progress )
         progress( 1.f );
 }
@@ -103,7 +104,7 @@ void nn_transport::wait_for_commit( uint32_t seq_before, int slot, const progres
             before_write = status.state < nn::upload_state::writing_flash;
             // Past 0.9 only once the device writes flash, and 1.0 only once done
             if( ! before_write && progress )
-                progress( 0.901f + 0.00098f * std::min< uint8_t >( status.progress, 99 ) );
+                progress( RS2_NN_UPLOAD_SENT_PROGRESS + 0.001f + 0.00098f * std::min< uint8_t >( status.progress, 99 ) );
         }
         if( std::chrono::steady_clock::now() - start > _timing.commit_timeout )
             throw io_exception( failure.empty() ? nn::incomplete_message( slot )

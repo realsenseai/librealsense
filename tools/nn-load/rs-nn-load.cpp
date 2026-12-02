@@ -171,11 +171,11 @@ try
             std::cout << uploading << std::endl;
         started = true;
     };
-    // Progress passes 0.9 only once the camera has validated the package and writes it to flash, where it reports
+    // Progress passes RS2_NN_UPLOAD_SENT_PROGRESS only once the camera has validated the package and writes it to flash, where it reports
     // little progress: say what it is doing
     auto note_writing = [&writing]( float progress )
     {
-        if( progress > 0.9005f && ! writing )
+        if( progress > RS2_NN_UPLOAD_SENT_PROGRESS && ! writing )
         {
             writing = true;
             std::cout << std::endl << "Writing the model to the camera, this can take about 15 seconds..." << std::endl;
@@ -193,7 +193,7 @@ try
         loader.nn_upload( package, target, slot_arg.getValue(), activate, [&last, &note_start, &note_writing]( float progress )
         {
             note_start();
-            int pct = int( progress * 10 + 0.001f ) * 10;  // the last chunk's 0.9 may come as 0.8999999
+            int pct = int( progress * 10 + 0.001f ) * 10;  // a chunk's 0.6 may come as 0.5999999
             if( pct != last )
                 std::cout << "NN model upload progress: " << ( last = pct ) << "%" << std::endl;
             note_writing( progress );

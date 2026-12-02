@@ -39,8 +39,6 @@ TEST_CASE( "chunk numbering" )
     CHECK( nn::slot_param( 0, true ) == 0x10000 );
     CHECK( nn::slot_param( 2, true ) == 0x10002 );
     CHECK( nn::slot_param( 3, false ) == 3 );
-    CHECK( nn::slot_of( nn::slot_param( 2, true ) ) == 2 );
-    CHECK( nn::slot_of( nn::slot_param( 0, true ) ) == 0 );
 }
 
 

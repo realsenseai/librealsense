@@ -27,7 +27,7 @@ public:
     virtual ~nn_transport() = default;
 
     // Sends the whole table (header included) and returns once the device has committed it; throws on any device error
-    void send_table( uint16_t table_id, uint32_t param1, uint32_t param3, const std::vector< uint8_t > & table,
+    void send_table( uint16_t table_id, uint32_t param1, int slot, bool activate, const std::vector< uint8_t > & table,
                      const progress_callback & progress );
 
     // Return 0, or the device error code

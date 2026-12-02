@@ -49,8 +49,8 @@ namespace rs2
         }
 
         /**
-         * Same as above, with progress notifications in [0, 1] via the callback: 0.9 once the package is sent, above
-         * 0.9 only once the camera writes it to flash, and 1 when installed
+         * Same as above, with progress notifications in [0, 1] via the callback: RS2_NN_UPLOAD_SENT_PROGRESS once the
+         * package is sent, above it only once the camera writes it to flash, and 1 when installed
          */
         template< class T >
         void nn_upload( const std::vector< uint8_t > & file, rs2_nn_target target, int slot, bool activate,
