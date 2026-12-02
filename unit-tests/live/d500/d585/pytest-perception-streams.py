@@ -98,8 +98,7 @@ class Collector:
             info.update( magic=head[:4], payload=struct.unpack_from( '<I', head, 8 )[0], number=f.get_frame_number() )
         else:
             md = lambda m: f.get_frame_metadata( m ) if f.supports_frame_metadata( m ) else None
-            info.update( counter=md( MD.frame_counter ), depth=md( MD.depth_frame_counter ),
-                         safety=f.supports_frame_metadata( MD.safety_depth_frame_counter ) )
+            info.update( counter=md( MD.frame_counter ), depth=md( MD.depth_frame_counter ) )
             if stream_type == rs.stream.occupancy:
                 info.update( grid=( md( MD.occupancy_grid_rows ), md( MD.occupancy_grid_columns ) ) )
             elif stream_type == rs.stream.labeled_point_cloud:
@@ -134,7 +133,7 @@ def check_content(dev, profile, frames):
         assert all( i['points'] == vp.width() * vp.height() for i in frames )
     else:
         assert all( i['grid'] == ( vp.height(), vp.width() ) for i in frames ), "grids need their occupancy metadata"
-    assert all( i['depth'] is not None and not i['safety'] for i in frames ), "the safety name is D585S-only"
+    assert all( i['depth'] is not None for i in frames ), "frames need the depth frame counter"
     if is_gmsl( dev ):   # over USB the FW reports counter 0 on every grid until its fix lands
         assert all( i['counter'] is not None for i in frames )
         assert all( b['counter'] > a['counter'] for a, b in zip( frames, frames[1:] ) )
