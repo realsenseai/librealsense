@@ -4,6 +4,7 @@
 #pragma once
 
 #include <map>
+#include <set>
 #include <utility>
 
 #include "resolver.h"
@@ -62,6 +63,10 @@ namespace librealsense
             std::shared_ptr<profile> _resolved_profile;
             bool _playback_loop = false;
             std::vector<std::pair<rs2_stream, int>> _streams_to_disable;
+            // Color disabled with no index (disable_stream(color)): in the default and enable-all configurations it
+            // matches every color index, since color from the stereo imagers (D401, D405, D585 2C) has no index 0.
+            // _streams_to_disable stores it as index 0, as before. Other types keep the exact index-0 rule.
+            std::set<rs2_stream> _streams_to_disable_any_index;
         };
     }
 }

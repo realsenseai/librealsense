@@ -178,7 +178,7 @@ private:
             df = fs.get_depth_frame();
         }
 
-        if ((!fs && f.get_profile().stream_name() != "Color") || (fs && !cf))
+        if ((!fs && f.get_profile().stream_type() != RS2_STREAM_COLOR) || (fs && !cf))
         {
             _objects->clear();
             return;

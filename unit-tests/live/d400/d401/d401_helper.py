@@ -2,7 +2,7 @@
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
 # Shared helpers for the D401 GMSL dual-RGB tests. On D401 GMSL depth, IR and both color streams
-# live on the depth sensor; Color 1 exists only on FW with the raw (CSI pass-through) path.
+# live on the depth sensor; Color 2 exists only on FW with the raw (CSI pass-through) path.
 
 import time
 import pytest
@@ -14,8 +14,8 @@ FPS = 30
 DURATION_S = 4
 MIN_RATIO = 0.75   # frames received / frames expected
 
-COLOR0 = (rs.stream.color, 0)
-COLOR1 = (rs.stream.color, 1)
+COLOR1 = (rs.stream.color, 1)   # left imager
+COLOR2 = (rs.stream.color, 2)   # right imager
 DEPTH = (rs.stream.depth, 0)
 IR1 = (rs.stream.infrared, 1)
 IR2 = (rs.stream.infrared, 2)
@@ -46,18 +46,18 @@ def require_profile( sensor, key, fmt, w, h, fps=FPS ):
     return p
 
 
-def has_color1( sensor ):
-    return any( (p.stream_type(), p.stream_index()) == COLOR1 for p in sensor.get_stream_profiles() )
+def has_color2( sensor ):
+    return any( (p.stream_type(), p.stream_index()) == COLOR2 for p in sensor.get_stream_profiles() )
 
 
-def skip_without_color1( dev ):
-    """Skip unless the device publishes Color 1. That needs both FW 5.17.4.13+ (the SDK's gate) and a MIPI
+def skip_without_color2( dev ):
+    """Skip unless the device publishes Color 2. That needs both FW 5.17.4.13+ (the SDK's gate) and a MIPI
     driver exposing the raw format, so checking the result covers both, whichever driver version added it."""
-    if has_color1( dev.first_depth_sensor() ):
+    if has_color2( dev.first_depth_sensor() ):
         return
     def info( i ):
         return dev.get_info( i ) if dev.supports( i ) else "unknown"
-    pytest.skip( f"No Color 1 profile on FW {info( rs.camera_info.firmware_version )}, MIPI driver "
+    pytest.skip( f"No Color 2 profile on FW {info( rs.camera_info.firmware_version )}, MIPI driver "
                  f"{info( rs.camera_info.mipi_driver_version )}: raw dual-RGB needs FW 5.17.4.13+ and a MIPI "
                  f"driver with the raw format" )
 

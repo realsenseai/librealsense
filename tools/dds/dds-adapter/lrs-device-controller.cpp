@@ -501,6 +501,8 @@ rs2_stream stream_name_to_type( std::string const & type_string )
     static const std::map< std::string, rs2_stream > type_to_rs2 = {
         { "Depth", RS2_STREAM_DEPTH },
         { "Color", RS2_STREAM_COLOR },
+        { "Color_1", RS2_STREAM_COLOR },  // D401/D405: color from the stereo imagers, numbered like IR
+        { "Color_2", RS2_STREAM_COLOR },
         { "Infrared", RS2_STREAM_INFRARED },
         { "Infrared_1", RS2_STREAM_INFRARED },
         { "Infrared_2", RS2_STREAM_INFRARED },
@@ -524,6 +526,8 @@ int stream_name_to_index( std::string const & type_string )
     static const std::map< std::string, int > type_to_index = {
         { "Infrared_1", 1 },
         { "Infrared_2", 2 },
+        { "Color_1", 1 },
+        { "Color_2", 2 },
     };
     auto it = type_to_index.find( type_string );
     if( it != type_to_index.end() )
@@ -1284,7 +1288,9 @@ void lrs_device_controller::override_default_profiles( const std::map< std::stri
             width = 848;
             height = 480;
         }
-        stream_name_to_default_profile["Color"] = get_index_of_profile( stream_name_to_profiles.at( "Color" ),
+        // D401/D405 color comes from the stereo imagers and is named like IR: Color_1 is the left imager
+        std::string const color = stream_name_to_profiles.count( "Color" ) ? "Color" : "Color_1";
+        stream_name_to_default_profile[color] = get_index_of_profile( stream_name_to_profiles.at( color ),
             realdds::dds_video_stream_profile( fps, realdds::dds_video_encoding::from_rs2( RS2_FORMAT_YUYV ), width, height ) );
     }
 }
