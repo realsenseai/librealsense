@@ -1,4 +1,4 @@
-# Custom NN frames for `test-custom-nn-frame.cpp`
+# Custom NN frames for `test-protocol.cpp`
 
 CMake downloads these from the unit-test data (`${TEST_DATA_BASE_URL}/custom-nn-frames`, see `nn/CMakeLists.txt`) into `<build>/unit-tests/nn`, and checks each one's SHA-1. Every other frame the test needs is built in the test.
 
