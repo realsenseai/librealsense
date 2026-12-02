@@ -11,8 +11,8 @@ USB_FIRST = 1
 pytestmark = [
     pytest.mark.device_each("D585"),
     pytest.mark.device_exclude("D585S"),
-    pytest.mark.device_type("USB"),
-    pytest.mark.device_type("GMSL"),
+    pytest.mark.device_exclude("Dual RGB"),
+    pytest.mark.device_type_exclude("DDS"),
     pytest.mark.requires(option=BOOT_PRIORITY),
 ]
 
