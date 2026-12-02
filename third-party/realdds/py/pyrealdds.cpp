@@ -1161,7 +1161,7 @@ PYBIND11_MODULE(NAME, m) {
     using realdds::dds_device_server;
     py::class_< dds_device_server, std::shared_ptr< dds_device_server > >( m, "device_server" )
         .def( py::init< std::shared_ptr< dds_participant > const&, std::string const& >() )
-        .def( "init", &dds_device_server::init )
+        .def( "init", &dds_device_server::init, py::call_guard< py::gil_scoped_release >() )
         .def( "guid", &dds_device_server::guid )
         .def( "streams",
               []( dds_device_server const & self )
@@ -1176,7 +1176,7 @@ PYBIND11_MODULE(NAME, m) {
             []( dds_device_server & self, json const & j ) { self.publish_notification( j ); },
             py::call_guard< py::gil_scoped_release >() )
         .def( "publish_metadata", &dds_device_server::publish_metadata, py::call_guard< py::gil_scoped_release >() )
-        .def( "broadcast", &dds_device_server::broadcast )
+        .def( "broadcast", &dds_device_server::broadcast, py::call_guard< py::gil_scoped_release >() )
         .def( "broadcast_disconnect", &dds_device_server::broadcast_disconnect, py::arg( "ack-timeout" ) = dds_time() )
         .def( FN_FWD( dds_device_server, on_set_option,
                       (dds_device_server *, std::shared_ptr< realdds::dds_option > const &, json_ref &&),
