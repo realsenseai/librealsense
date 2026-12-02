@@ -397,6 +397,8 @@ namespace rs2
         bool subdevice_has_stream_enabled( const subdevice_model & sub, rs2_stream type ) const;
         bool is_stream_active( rs2_stream type ) const;  // enabled on a streaming subdevice
         void stop_perception_if_video_stopped( viewer_model & viewer, std::string & error_message );
+        void select_tracker_profiles_on_pose_start();
+        bool _pose_was_active = false;
 
         void draw_info_icon(ux_window& window, ImFont* font, const ImVec2& size);
         int draw_seek_bar(float extra_width);
