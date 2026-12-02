@@ -72,7 +72,6 @@ namespace librealsense
         _color_extrinsic = std::make_shared< rsutils::lazy< rs2_extrinsics > >(
             [this]() { return from_pose( get_d400_color_stream_extrinsic( *_color_calib_table_raw ) ); } );
         auto & ext_graph = environment::get_instance().get_extrinsics_graph();
-        // D401/D405: color comes from the stereo imagers and is numbered like IR (Color 1 = left, Color 2 = right)
         if( color_from_stereo_imagers() )
             _color_stream->set_stream_index( STEREO_COLOR_LEFT );
         if (_pid == RS401_GMSL_PID)
@@ -369,8 +368,7 @@ namespace librealsense
         // attributes of md_rgb_control
         auto raw_color_ep = get_raw_color_sensor();
 
-        // The color targets must carry the index the raw color pins were given: Color 1 on D401/D405
-        // (see resolve_stereo_color_stream), Color 0 on cameras with a dedicated RGB sensor.
+        // The color targets must carry the index the raw color pins were given (see resolve_stereo_color_stream)
         int const color_index = color_from_stereo_imagers() ? STEREO_COLOR_LEFT : 0;
         auto color_targets = [color_index]( std::vector< rs2_format > const & formats )
         {

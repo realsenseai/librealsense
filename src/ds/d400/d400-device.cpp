@@ -90,9 +90,7 @@ namespace librealsense
         {fourcc('p','R','A','A'), RS2_STREAM_COLOR}    // D401/D405 USB dual-RGB: RW10 GUID, same packed BGGR data
     };
 
-    // D401/D405 stream-id resolver: their color comes from the stereo imagers, so it is numbered like IR -
-    // Color 1 is the left imager and Color 2 the right one (index 0 is kept for a dedicated RGB sensor).
-    // A single color pin (ISP / YUYV) is the left imager. In raw dual-RGB the two imagers arrive on separate
+    // D401/D405 stream-id resolver (see color_from_stereo_imagers()). A single color pin (ISP / YUYV) is the left imager. In raw dual-RGB the two imagers arrive on separate
     // backend pins with the same raw Bayer fourcc (GMSL: SBGGR8/BA81 on older drivers, SBGGR10P/pBAA on
     // 1.0.6.10+; USB: pRAA). The FW sends the left imager on the IR node and the right one on the color node,
     // while pin order differs per transport, so rank by node role: the raw pin that also carries IR is left.
@@ -830,7 +828,6 @@ namespace librealsense
 
             }
 
-            // D401/D405: number the color pins Color 1 (left imager) / Color 2 (right), like IR 1 / IR 2.
             if( color_from_stereo_imagers() )
                 raw_depth_sensor->set_stream_id_resolver( resolve_stereo_color_stream );
             // D401 dual-RGB (GMSL and USB): the same is_d401_raw_dual_rgb() gate registers the raw blocks in
