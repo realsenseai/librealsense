@@ -4,7 +4,7 @@
 # Run with python protobuf (tested with 3.12): python golden-pose-reports.py > golden.inc
 # Replace these with the reports of the firmware encoder test once it sends format version 1.
 # Generates golden tracker pose reports with the standard protobuf runtime (independent of the SDK decoder).
-# The schema is tracker_pose.proto v1 plus "future" fields/enum values to check the compatibility rules.
+# The schema is tracker-pose.proto v1 plus "future" fields/enum values to check the compatibility rules.
 import struct, zlib, sys
 from google.protobuf import descriptor_pb2, descriptor_pool, message_factory
 

@@ -1117,12 +1117,7 @@ namespace rs2
             glLoadMatrixf( model );
             draw_axes( 0.3f, 1.f );  // origin: thin
 
-            glLineWidth( 2 );
-            glColor3f( 1.f, 1.f, 0.f );
-            glBegin( GL_LINE_STRIP );
-            for( auto const & t : _pose_trajectory )
-                glVertex3f( t.x, t.y, t.z );
-            glEnd();
+            draw_pose_trajectory();
 
             if( running )
             {
@@ -1138,6 +1133,16 @@ namespace rs2
             glPopMatrix();
         }
 
+        void draw_pose_trajectory() const
+        {
+            glLineWidth( 2 );
+            glColor3f( 1.f, 1.f, 0.f );
+            glBegin( GL_LINE_STRIP );
+            for( auto const & t : _pose_trajectory )
+                glVertex3f( t.x, t.y, t.z );
+            glEnd();
+        }
+
         // Tracker trajectory and current pose in the 3D view; the modelview matrix already holds the view
         void draw_tracker_pose_3d() const
         {
@@ -1146,12 +1151,7 @@ namespace rs2
             // The 3D view's eye is 1 m behind the sensor origin: put the pose origin ahead of it so the axes are in sight
             glTranslatef( 0.f, 0.f, 1.f );
             draw_axes( 0.5f, 1.f );  // origin: thin
-            glLineWidth( 2 );
-            glColor3f( 1.f, 1.f, 0.f );
-            glBegin( GL_LINE_STRIP );
-            for( auto const & t : _pose_trajectory )
-                glVertex3f( t.x, t.y, t.z );
-            glEnd();
+            draw_pose_trajectory();
             if( _tracker_running )
             {
                 float current[16];

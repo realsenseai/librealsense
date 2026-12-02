@@ -2,6 +2,7 @@
 // Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
 #include <src/platform/hid-raw-device.h>
+#include <src/mf/mf-backend.h>
 #include <src/librealsense-exception.h>
 #include "win-helpers.h"
 #include <rsutils/easylogging/easyloggingpp.h>
@@ -96,8 +97,9 @@ public:
         {
             close();
         }
-        catch( ... )
+        catch( std::exception const & e )
         {
+            LOG_WARNING( "HID raw device close failed: " << e.what() );
         }
     }
 
@@ -240,7 +242,7 @@ private:
 }  // namespace
 
 
-std::shared_ptr< hid_raw_device > create_hid_raw_device( const uvc_device_info & uvc, uint16_t usage_page )
+std::shared_ptr< hid_raw_device > wmf_backend::create_hid_raw_device( const uvc_device_info & uvc, uint16_t usage_page ) const
 {
     // The UVC interface (USB\VID_x&PID_y&MI_nn) is under the USB device of the camera
     std::wstring const uvc_path( uvc.device_path.begin(), uvc.device_path.end() );

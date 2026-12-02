@@ -3,16 +3,17 @@
 #pragma once
 
 #include <src/float3.h>
+#include <include/librealsense2/h/rs_types.h>
 
 #include <cstddef>
 #include <cstdint>
 
 
 namespace librealsense {
-namespace vio {
+namespace pose_tracker {
 
 
-// Report layout of the D585 tracker pose (HID input report ID 4); see tracker_pose.proto
+// Report layout of the D585 tracker pose (HID input report ID 4); see tracker-pose.proto
 constexpr uint8_t POSE_REPORT_ID = 4;
 constexpr uint8_t POSE_FORMAT_VERSION = 1;
 constexpr size_t POSE_HEADER_SIZE = 12;
@@ -20,10 +21,8 @@ constexpr uint16_t POSE_LENGTH_MASK = 0x7FFF;
 constexpr uint16_t POSE_CRC_VALID = 0x8000;
 constexpr size_t POSE_COVARIANCE_SIZE = 21;
 
-// Values follow tracker_pose.proto; 0 is UNSPECIFIED (for the error: no error)
-enum class tracker_state : uint8_t { unspecified, inactive, dynamic_initialization, running, inertial_only, count };
+// Values follow tracker-pose.proto; 0 is UNSPECIFIED. rs2_tracker_state and rs2_tracker_error have the proto's values.
 enum class tracker_confidence : uint8_t { unspecified, none, low, medium, high, count };
-enum class tracker_error : uint8_t { none, vision, speed, other, count };
 
 
 // One decoded pose, already in librealsense camera axes (x right, y down, z forward)
@@ -31,9 +30,9 @@ struct tracker_pose
 {
     uint32_t sequence = 0;
     uint64_t timestamp_us = 0;
-    tracker_state state = tracker_state::unspecified;
+    rs2_tracker_state state = RS2_TRACKER_STATE_UNSPECIFIED;
     tracker_confidence confidence = tracker_confidence::unspecified;
-    tracker_error error = tracker_error::none;
+    rs2_tracker_error error = RS2_TRACKER_ERROR_NONE;
     bool covariance_valid = false;
     uint32_t reset_count = 0;
     float3 translation = { 0, 0, 0 };
@@ -87,5 +86,5 @@ private:
 };
 
 
-}  // namespace vio
+}  // namespace pose_tracker
 }  // namespace librealsense

@@ -130,6 +130,24 @@ namespace librealsense
         std::weak_ptr< sensor_base > _sensor;
     };
     
+    // Debug: the pose tracker draws its features on the color frames
+    class tracker_overlay_option : public option_base
+    {
+    public:
+        explicit tracker_overlay_option( std::shared_ptr< hw_monitor > hwm );
+
+        void set( float value ) override;
+        float query() const override;
+        bool is_enabled() const override { return true; }
+        const char * get_description() const override
+        {
+            return "Debug: the pose tracker draws its features on the color frames. 0 - off, 1 - on, 2 - test pattern";
+        }
+
+    private:
+        std::weak_ptr< hw_monitor > _hwm;
+    };
+
     class d500_thermal_compensation_option : public bool_option
     {
     public:

@@ -190,6 +190,7 @@ namespace librealsense
             GET_HKR_CONFIG_TABLE     = 0xA7, // HKR Get Internal sub calibration table
             CALIBRESTOREEPROM        = 0xA8, // HKR Store EEPROM Calibration
             RGB_TNR                  = 0xAA, // RGB Temporal Noise Reduction
+            TRACKER_OVERLAY          = 0xAB, // Pose tracker features drawn on the color frames; provisional in the FW design
             GET_FW_LOGS              = 0xB4, // Get FW logs extended format
             SET_CALIB_MODE           = 0xB8, // Set Calibration Mode
             GET_CALIB_STATUS         = 0xB9, // Get Calibration Status

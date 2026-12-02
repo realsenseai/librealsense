@@ -1,7 +1,7 @@
 // License: Apache 2.0. See LICENSE file in root directory.
 // Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
-// Host copy of the D585 on-device VIO tracker pose message (FW design v0.26, section 5.4).
+// Host copy of the D585 on-device tracker pose message (FW design v0.26, section 5.4).
 // The firmware's copy is the contract; tracker-pose-parser.cpp decodes this by hand (no protobuf runtime).
 // Any change here must match the firmware and its golden reports.
 //

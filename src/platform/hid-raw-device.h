@@ -2,8 +2,6 @@
 // Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 #pragma once
 
-#include "uvc-device-info.h"
-
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -39,11 +37,6 @@ public:
 
     virtual std::string get_path() const = 0;
 };
-
-
-// The collection with this usage page on the same USB device as `uvc`, or null when there is none or this
-// backend does not support it
-std::shared_ptr< hid_raw_device > create_hid_raw_device( const uvc_device_info & uvc, uint16_t usage_page );
 
 
 }  // namespace platform

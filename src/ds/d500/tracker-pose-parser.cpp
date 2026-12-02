@@ -11,7 +11,7 @@
 
 
 namespace librealsense {
-namespace vio {
+namespace pose_tracker {
 
 
 namespace {
@@ -19,7 +19,7 @@ namespace {
 
 enum wire_type : uint32_t { WT_VARINT = 0, WT_I64 = 1, WT_LEN = 2, WT_I32 = 5 };
 
-// Field numbers of TrackerPose in tracker_pose.proto
+// Field numbers of TrackerPose in tracker-pose.proto
 enum pose_field : uint32_t
 {
     F_TIMESTAMP_US = 1,
@@ -176,9 +176,9 @@ bool decode_pose_message( const uint8_t * data, size_t size, tracker_pose & out 
 {
     // Protobuf defaults: every field 0 when not sent, including the quaternion
     out.timestamp_us = 0;
-    out.state = tracker_state::unspecified;
+    out.state = RS2_TRACKER_STATE_UNSPECIFIED;
     out.confidence = tracker_confidence::unspecified;
-    out.error = tracker_error::none;
+    out.error = RS2_TRACKER_ERROR_NONE;
     out.covariance_valid = false;
     out.reset_count = 0;
     out.translation = out.velocity = out.angular_velocity = { 0, 0, 0 };
@@ -210,14 +210,14 @@ bool decode_pose_message( const uint8_t * data, size_t size, tracker_pose & out 
             {
             case F_TIMESTAMP_US: out.timestamp_us = v; break;
             case F_STATE:
-                out.state = e > 0 && e < int32_t( tracker_state::count ) ? tracker_state( e ) : tracker_state::unspecified;
+                out.state = e > 0 && e < RS2_TRACKER_STATE_COUNT ? rs2_tracker_state( e ) : RS2_TRACKER_STATE_UNSPECIFIED;
                 break;
             case F_CONFIDENCE:
                 out.confidence = e > 0 && e < int32_t( tracker_confidence::count ) ? tracker_confidence( e )
                                                                                     : tracker_confidence::unspecified;
                 break;
             case F_ERROR:
-                out.error = e >= 0 && e < int32_t( tracker_error::count ) ? tracker_error( e ) : tracker_error::other;
+                out.error = e >= 0 && e < RS2_TRACKER_ERROR_COUNT ? rs2_tracker_error( e ) : RS2_TRACKER_ERROR_OTHER;
                 break;
             case F_COVARIANCE_VALID: out.covariance_valid = v != 0; break;
             case F_RESET_COUNT: out.reset_count = uint32_t( v ); break;
@@ -356,5 +356,5 @@ uint32_t sequence_tracker::update( uint32_t sequence )
 }
 
 
-}  // namespace vio
+}  // namespace pose_tracker
 }  // namespace librealsense

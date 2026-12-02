@@ -34,7 +34,7 @@ namespace librealsense
         : device( dev_info )
         , d500_device( dev_info )
         , d500_depth_mapping( dev_info )
-        , d500_vio( dev_info )
+        , d500_pose( dev_info )
         , _object_detection_stream( new stream( RS2_STREAM_OBJECT_DETECTION ) )
     {
         std::string physical_port;
@@ -209,16 +209,22 @@ namespace librealsense
         _pose->set_source_owner( this );
     }
 
+    static bool is_pose_profile( const std::shared_ptr< stream_profile_interface > & p )
+    {
+        return p->get_stream_type() == RS2_STREAM_POSE;
+    }
+
     // The pose profile is the pose reader's; the others go to the Perception sensor itself
     static void split_pose( const stream_profiles & all, stream_profiles & pose, stream_profiles & other )
     {
         for( auto const & p : all )
-            ( p->get_stream_type() == RS2_STREAM_POSE ? pose : other ).push_back( p );
+            ( is_pose_profile( p ) ? pose : other ).push_back( p );
     }
 
-    static bool is_pose_profile( const std::shared_ptr< stream_profile_interface > & p )
+    static stream_profiles without_pose( stream_profiles profiles )
     {
-        return p->get_stream_type() == RS2_STREAM_POSE;
+        profiles.erase( std::remove_if( profiles.begin(), profiles.end(), is_pose_profile ), profiles.end() );
+        return profiles;
     }
 
     void d500_perception_sensor::open( const stream_profiles & requests )
@@ -316,8 +322,7 @@ namespace librealsense
         if( ! other.empty() )
         {
             // Counted without the pose, which the base sensor does not know of: it closes itself with its last stream
-            auto remaining = d500_depth_mapping_sensor::get_active_streams();
-            remaining.erase( std::remove_if( remaining.begin(), remaining.end(), is_pose_profile ), remaining.end() );
+            auto remaining = without_pose( d500_depth_mapping_sensor::get_active_streams() );
             for( auto const & closing : other )
                 remaining.erase( std::remove_if( remaining.begin(),
                                                  remaining.end(),
@@ -391,8 +396,7 @@ namespace librealsense
     stream_profiles d500_perception_sensor::get_active_streams() const
     {
         // The base sensor may hold the pose profile after a live add; the pose reader is the source of truth for it
-        auto active = d500_depth_mapping_sensor::get_active_streams();
-        active.erase( std::remove_if( active.begin(), active.end(), is_pose_profile ), active.end() );
+        auto active = without_pose( d500_depth_mapping_sensor::get_active_streams() );
         if( _pose )
         {
             auto pose = _pose->get_active_streams();

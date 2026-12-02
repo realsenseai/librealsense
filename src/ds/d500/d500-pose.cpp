@@ -1,16 +1,15 @@
 // License: Apache 2.0. See LICENSE file in root directory.
 // Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
-#include "d500-vio.h"
+#include "d500-pose.h"
 
 #include "d500-info.h"
 #include "d500-private.h"
+#include <src/backend.h>
 #include <src/core/pose-frame.h>
 #include <src/core/time-service.h>
 #include <src/metadata-parser.h>
 #include <src/stream.h>
-#include <src/hw-monitor.h>
-#include <src/option.h>
 
 #include <rsutils/string/from.h>
 
@@ -36,9 +35,6 @@ namespace librealsense
         // The only profiles tracker mode streams to the host besides the pose
         constexpr uint32_t TRACKER_WIDTH = 848, TRACKER_HEIGHT = 480, TRACKER_FPS = 30;
 
-        // Hardware-monitor command of the tracker feature overlay; opcode provisional in the firmware design
-        constexpr uint32_t TRACKER_OVERLAY_CTRL = 0xAB;
-
         // Pose timestamps are microseconds on the device clock. Whether they share the clock of the color and depth
         // UVC timestamps (and global time) is still open, so they go out as hardware-clock milliseconds.
         void set_pose_timestamp( frame_additional_data & data, uint64_t timestamp_us )
@@ -54,48 +50,10 @@ namespace librealsense
             return s == RS2_STREAM_OBJECT_DETECTION || s == RS2_STREAM_OCCUPANCY || s == RS2_STREAM_LABELED_POINT_CLOUD
                 || s == RS2_STREAM_POINT_CLOUD;
         }
-
-
-        class tracker_overlay_option : public option_base
-        {
-        public:
-            explicit tracker_overlay_option( std::shared_ptr< hw_monitor > hwm )
-                : option_base( option_range{ 0, 2, 1, 0 } )
-                , _hwm( std::move( hwm ) )
-            {
-            }
-
-            void set( float value ) override
-            {
-                if( ! is_valid( value ) )
-                    throw invalid_value_exception( rsutils::string::from() << "invalid overlay mode " << value );
-                command cmd( TRACKER_OVERLAY_CTRL, 1, int( value ) );
-                _hwm->send( cmd );
-                _recording_function( *this );
-            }
-
-            float query() const override
-            {
-                command cmd( TRACKER_OVERLAY_CTRL, 0 );
-                auto res = _hwm->send( cmd );
-                if( res.empty() )
-                    throw invalid_value_exception( "tracker overlay query returned no data" );
-                return res.front();
-            }
-
-            bool is_enabled() const override { return true; }
-            const char * get_description() const override
-            {
-                return "Debug: the pose tracker draws its features on the color frames. 0 - off, 1 - on, 2 - test pattern";
-            }
-
-        private:
-            std::shared_ptr< hw_monitor > _hwm;
-        };
     }
 
 
-    d500_vio::d500_vio( std::shared_ptr< const d500_info > const & dev_info )
+    d500_pose::d500_pose( std::shared_ptr< const d500_info > const & dev_info )
         : device( dev_info )
         , d500_device( dev_info )
         , _pose_stream( new stream( RS2_STREAM_POSE ) )
@@ -111,7 +69,7 @@ namespace librealsense
             return;
         }
 
-        auto hid = platform::create_hid_raw_device( uvc_devices.front(), POSE_HID_USAGE_PAGE );
+        auto hid = get_backend()->create_hid_raw_device( uvc_devices.front(), POSE_HID_USAGE_PAGE );
         if( ! hid )
         {
             LOG_DEBUG( "No tracker pose HID collection - pose sensor not created" );
@@ -144,42 +102,16 @@ namespace librealsense
         for( size_t i = 0; i < get_sensors_count(); ++i )
             if( auto other = dynamic_cast< synthetic_sensor * >( &get_sensor( i ) ) )
                 other->set_open_check( [this]( const stream_profiles & requests ) { check_other_open( requests ); } );
-
-        register_overlay_option();
     }
 
 
-    void d500_vio::register_overlay_option()
-    {
-        for( size_t i = 0; i < get_sensors_count(); ++i )
-        {
-            auto & s = get_sensor( i );
-            if( ! s.supports_info( RS2_CAMERA_INFO_NAME ) || s.get_info( RS2_CAMERA_INFO_NAME ) != "RGB Camera" )
-                continue;
-            auto option = std::make_shared< tracker_overlay_option >( _hw_monitor );
-            try
-            {
-                option->query();
-            }
-            catch( std::exception const & e )
-            {
-                LOG_DEBUG( "Tracker overlay control not supported: " << e.what() );
-                return;
-            }
-            if( auto color = dynamic_cast< synthetic_sensor * >( &s ) )
-                color->register_option( RS2_OPTION_TRACKER_FEATURE_OVERLAY, option );
-            return;
-        }
-    }
-
-
-    bool d500_vio::is_pose_opened() const
+    bool d500_pose::is_pose_opened() const
     {
         return _pose_sensor && _pose_sensor->is_opened();
     }
 
 
-    void d500_vio::add_pose_stream_if_present( std::vector< std::shared_ptr< stream_interface > > & streams ) const
+    void d500_pose::add_pose_stream_if_present( std::vector< std::shared_ptr< stream_interface > > & streams ) const
     {
         if( _pose_sensor )
             streams.push_back( _pose_stream );
@@ -187,7 +119,7 @@ namespace librealsense
 
 
     // The firmware refuses tracker mode while other streams run, but only by an EP0 stall; check first to give a reason
-    void d500_vio::check_pose_open() const
+    void d500_pose::check_pose_open() const
     {
         for( size_t i = 0; i < get_sensors_count(); ++i )
         {
@@ -208,7 +140,7 @@ namespace librealsense
 
 
     // In tracker mode the firmware refuses other profiles with no error, only no frames
-    void d500_vio::check_other_open( const stream_profiles & requests ) const
+    void d500_pose::check_other_open( const stream_profiles & requests ) const
     {
         if( ! is_pose_opened() )
             return;
@@ -236,7 +168,7 @@ namespace librealsense
     }
 
 
-    d500_pose_sensor::d500_pose_sensor( d500_vio * owner, std::shared_ptr< platform::hid_raw_device > hid )
+    d500_pose_sensor::d500_pose_sensor( d500_pose * owner, std::shared_ptr< platform::hid_raw_device > hid )
         : sensor_base( "Pose", owner )
         , _owner( owner )
         , _hid( std::move( hid ) )
@@ -275,7 +207,7 @@ namespace librealsense
     bool d500_pose_sensor::set_tracker_mode( bool on )
     {
         std::vector< uint8_t > report( POSE_FEATURE_REPORT_SIZE, 0 );
-        report[0] = vio::POSE_REPORT_ID;
+        report[0] = pose_tracker::POSE_REPORT_ID;
         report[POSE_FEATURE_POWER_STATE_OFFSET] = on ? POWER_STATE_D0 : POWER_STATE_D4;
         return _hid->set_feature_report( report );
     }
@@ -283,7 +215,7 @@ namespace librealsense
 
     bool d500_pose_sensor::is_tracker_mode_on()
     {
-        auto const report = _hid->get_feature_report( vio::POSE_REPORT_ID, POSE_FEATURE_REPORT_SIZE );
+        auto const report = _hid->get_feature_report( pose_tracker::POSE_REPORT_ID, POSE_FEATURE_REPORT_SIZE );
         return report.size() > POSE_FEATURE_POWER_STATE_OFFSET && report[POSE_FEATURE_POWER_STATE_OFFSET] == POWER_STATE_D0;
     }
 
@@ -394,14 +326,14 @@ namespace librealsense
 
     void d500_pose_sensor::on_report( const uint8_t * data, size_t size )
     {
-        vio::tracker_pose pose;
-        auto const status = vio::parse_pose_report( data, size, pose );
-        if( status != vio::parse_status::ok )
+        pose_tracker::tracker_pose pose;
+        auto const status = pose_tracker::parse_pose_report( data, size, pose );
+        if( status != pose_tracker::parse_status::ok )
         {
             ++_bad_reports;
             bool & logged = _logged_errors[int( status )];
             if( ! logged )
-                LOG_WARNING( "Pose report dropped: " << vio::to_string( status ) << " (logged once)" );
+                LOG_WARNING( "Pose report dropped: " << pose_tracker::to_string( status ) << " (logged once)" );
             logged = true;
             return;
         }
@@ -417,14 +349,14 @@ namespace librealsense
     }
 
 
-    void d500_pose_sensor::publish( const vio::tracker_pose & pose )
+    void d500_pose_sensor::publish( const pose_tracker::tracker_pose & pose )
     {
         metadata_array md = {};
         auto set = [&]( rs2_frame_metadata_value key, rs2_metadata_type value ) { md[key] = { true, value }; };
         set( RS2_FRAME_METADATA_FRAME_COUNTER, pose.sequence );
         set( RS2_FRAME_METADATA_FRAME_TIMESTAMP, rs2_metadata_type( pose.timestamp_us ) );
-        set( RS2_FRAME_METADATA_TRACKER_STATE, rs2_metadata_type( pose.state ) );
-        set( RS2_FRAME_METADATA_TRACKER_ERROR, rs2_metadata_type( pose.error ) );
+        set( RS2_FRAME_METADATA_TRACKER_STATE, pose.state );
+        set( RS2_FRAME_METADATA_TRACKER_ERROR, pose.error );
         set( RS2_FRAME_METADATA_TRACKER_RESET_COUNT, pose.reset_count );
 
         frame_additional_data data( md );
@@ -448,7 +380,7 @@ namespace librealsense
         info.velocity = pose.velocity;
         info.rotation = pose.rotation;
         info.angular_velocity = pose.angular_velocity;
-        info.tracker_confidence = vio::to_rs2_confidence( pose.confidence );
+        info.tracker_confidence = pose_tracker::to_rs2_confidence( pose.confidence );
         pose_frame::pose_covariance cov = {};
         cov.valid = pose.covariance_valid;
         static_assert( sizeof( cov.pose ) == sizeof( pose.pose_covariance ), "covariance size mismatch" );

@@ -13,11 +13,11 @@
 #include <vector>
 
 using namespace librealsense;
-using namespace librealsense::vio;
+using namespace librealsense::pose_tracker;
 using Catch::Approx;
 
 
-// Golden reports encoded by the standard protobuf runtime from tracker_pose.proto v1 (plus future fields and
+// Golden reports encoded by the standard protobuf runtime from tracker-pose.proto v1 (plus future fields and
 // enum values 99, unknown to v1), see golden-pose-reports.py. ROS axes on the wire.
 // full
 static const std::vector< uint8_t > GOLDEN_FULL = {
@@ -97,9 +97,9 @@ TEST_CASE( "full pose" )
     REQUIRE( parse( report, pose ) == parse_status::ok );
     CHECK( pose.sequence == 7 );
     CHECK( pose.timestamp_us == 123456789012ull );
-    CHECK( pose.state == tracker_state::running );
+    CHECK( pose.state == RS2_TRACKER_STATE_RUNNING );
     CHECK( pose.confidence == tracker_confidence::high );
-    CHECK( pose.error == tracker_error::none );
+    CHECK( pose.error == RS2_TRACKER_ERROR_NONE );
     CHECK( pose.covariance_valid );
     CHECK( pose.reset_count == 2 );
     CHECK( to_rs2_confidence( pose.confidence ) == 3 );
@@ -161,10 +161,10 @@ TEST_CASE( "state-only report" )
     REQUIRE( parse( padded( GOLDEN_STATE_ONLY, GOLDEN_STATE_ONLY_SIZE ), pose ) == parse_status::ok );
     CHECK( pose.sequence == 0 );
     CHECK( pose.timestamp_us == 1000 );
-    CHECK( pose.state == tracker_state::dynamic_initialization );
+    CHECK( pose.state == RS2_TRACKER_STATE_DYNAMIC_INITIALIZATION );
     CHECK( pose.confidence == tracker_confidence::none );
     CHECK( to_rs2_confidence( pose.confidence ) == 0 );
-    CHECK( pose.error == tracker_error::none );
+    CHECK( pose.error == RS2_TRACKER_ERROR_NONE );
     CHECK_FALSE( pose.covariance_valid );
     CHECK( pose.translation.x == 0.f );
     CHECK( pose.rotation.w == 1.f );
@@ -181,9 +181,9 @@ TEST_CASE( "field limits and omitted zero fields" )
     CHECK( pose.sequence == 0xFFFFFFFFu );
     CHECK( pose.timestamp_us == ~uint64_t( 0 ) );
     CHECK( pose.reset_count == 0xFFFFFFFFu );
-    CHECK( pose.state == tracker_state::inertial_only );
+    CHECK( pose.state == RS2_TRACKER_STATE_INERTIAL_ONLY );
     CHECK( pose.confidence == tracker_confidence::low );
-    CHECK( pose.error == tracker_error::speed );
+    CHECK( pose.error == RS2_TRACKER_ERROR_SPEED );
     CHECK( pose.translation.y == -4.f );  // ROS z = 4
     CHECK( pose.translation.z == 0.f );
 }
@@ -206,9 +206,9 @@ TEST_CASE( "future fields and enum values" )
     tracker_pose pose;
     REQUIRE( parse( padded( GOLDEN_FUTURE_FIELDS, GOLDEN_FUTURE_FIELDS_SIZE ), pose ) == parse_status::ok );
     CHECK( pose.timestamp_us == 42 );
-    CHECK( pose.state == tracker_state::unspecified );
+    CHECK( pose.state == RS2_TRACKER_STATE_UNSPECIFIED );
     CHECK( pose.confidence == tracker_confidence::unspecified );
-    CHECK( pose.error == tracker_error::other );
+    CHECK( pose.error == RS2_TRACKER_ERROR_OTHER );
     CHECK( pose.translation.z == 1.f );  // ROS x = 1
     CHECK( pose.translation.x == 0.f );
 }
@@ -221,7 +221,7 @@ TEST_CASE( "longer report and no CRC flag" )
     report[8] = 0xAA;  // not a CRC when bit 15 is clear
     REQUIRE( parse( report, pose ) == parse_status::ok );
     CHECK( pose.sequence == 3 );
-    CHECK( pose.state == tracker_state::inactive );
+    CHECK( pose.state == RS2_TRACKER_STATE_INACTIVE );
 }
 
 

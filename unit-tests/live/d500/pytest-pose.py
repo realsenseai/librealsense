@@ -1,4 +1,4 @@
-﻿# License: Apache 2.0. See LICENSE file in root directory.
+# License: Apache 2.0. See LICENSE file in root directory.
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
 # Pose of the D585 on-device tracker over USB, a stream of the Perception sensor: start/stop, rate, decoding, adding and

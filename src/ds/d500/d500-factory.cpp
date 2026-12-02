@@ -21,7 +21,7 @@
 #include "d500-safety.h"
 #include "d500-depth-mapping.h"
 #include "d500-perception.h"
-#include "d500-vio.h"
+#include "d500-pose.h"
 #include "d500-nn-loader.h"
 #include "sync.h"
 #include <src/ds/ds-thermal-monitor.h>

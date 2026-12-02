@@ -2,6 +2,7 @@
 // Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
 #include <src/platform/hid-raw-device.h>
+#include "backend-v4l2.h"
 #include <src/librealsense-exception.h>
 #include <rsutils/easylogging/easyloggingpp.h>
 #include <rsutils/string/from.h>
@@ -78,8 +79,9 @@ public:
         {
             close();
         }
-        catch( ... )
+        catch( std::exception const & e )
         {
+            LOG_WARNING( "HID raw device close failed: " << e.what() );
         }
     }
 
@@ -220,7 +222,7 @@ private:
 }  // namespace
 
 
-std::shared_ptr< hid_raw_device > create_hid_raw_device( const uvc_device_info & uvc, uint16_t usage_page )
+std::shared_ptr< hid_raw_device > v4l_backend::create_hid_raw_device( const uvc_device_info & uvc, uint16_t usage_page ) const
 {
     // From /sys/devices/.../M-N/M-N:1.0/video4linux/videoX up to the USB device /sys/devices/.../M-N
     std::string const usb_dir = real_path( uvc.device_path + "/../../.." );

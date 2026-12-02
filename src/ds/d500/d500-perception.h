@@ -4,15 +4,15 @@
 #pragma once
 
 #include "d500-depth-mapping.h"
-#include "d500-vio.h"
+#include "d500-pose.h"
 #include <src/perception-sensor.h>
 #include "core/video.h"
 
 namespace librealsense
 {
-    // Object Detection, the Mapping streams and the VIO pose on one sensor; a stream the device lacks is left out
+    // Object Detection, the Mapping streams and the pose on one sensor; a stream the device lacks is left out
     // (D585 legacy: OD only)
-    class d500_perception : public d500_depth_mapping, public d500_vio
+    class d500_perception : public d500_depth_mapping, public d500_pose
     {
     public:
         d500_perception( std::shared_ptr< const d500_info > const & );

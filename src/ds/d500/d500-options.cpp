@@ -197,6 +197,32 @@ namespace librealsense
         readonly_option::set(value);
     }
 
+    tracker_overlay_option::tracker_overlay_option( std::shared_ptr< hw_monitor > hwm )
+        : option_base( option_range{ 0, 2, 1, 0 } )
+        , _hwm( hwm )
+    {
+    }
+
+    void tracker_overlay_option::set( float value )
+    {
+        auto hwm = _hwm.lock();
+        if( ! hwm )
+            throw camera_disconnected_exception( "Cannot set the tracker overlay: the device is gone" );
+        hwm->send( command( ds::d500_fw_cmd::TRACKER_OVERLAY, 1, int( value ) ) );
+        _recording_function( *this );
+    }
+
+    float tracker_overlay_option::query() const
+    {
+        auto hwm = _hwm.lock();
+        if( ! hwm )
+            throw camera_disconnected_exception( "Cannot query the tracker overlay: the device is gone" );
+        auto res = hwm->send( command( ds::d500_fw_cmd::TRACKER_OVERLAY, 0 ) );
+        if( res.empty() )
+            throw invalid_value_exception( "tracker overlay query returned no data" );
+        return res.front();
+    }
+
     d500_thermal_compensation_option::d500_thermal_compensation_option( std::shared_ptr< hw_monitor > hwm )
         : _hwm( hwm )
     {
