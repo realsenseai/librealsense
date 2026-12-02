@@ -87,7 +87,6 @@ def filter_setup( test_device, request ):
         toggle.set( initial[t] )
 
 
-# Temporary: not run in dual RGB until the FW answer on the depth/color offset
 @pytest.mark.known_issue( "RSDEV-16967", device="Dual RGB", run=False,
                           reason="color is captured half a frame period off depth in dual RGB" )
 @pytest.mark.parametrize( "filter_setup", FILTERS, indirect=True )
