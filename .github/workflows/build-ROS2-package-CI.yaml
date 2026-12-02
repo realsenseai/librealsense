@@ -29,27 +29,34 @@ jobs:
           # Humble Hawksbill
           - ubuntu: jammy
             ros_distribution: humble
+            image_digest: sha256:251494e3d26b32e3965a9528b06bb3bb6fafb461fc71bb35720dd63a13328763
 
           # Kilted Kaiju
           - ubuntu: noble
             ros_distribution: kilted
+            image_digest: sha256:b1ba0f97ff64e36b775cd00450a30016b63a123103c2eb30e4d2d7f041762386
 
           # Jazzy Jalisco
           - ubuntu: noble
             ros_distribution: jazzy
+            image_digest: sha256:36d6a442ada7e61665e9f659a4a90fb1ee0e89d9cb2c43b00abbb4956de80dec
 
           # Lyrical Luth
           - ubuntu: resolute
             ros_distribution: lyrical
+            image_digest: sha256:8ddcc71548b2f752f8f7ffc496aa016ee91cb39fa8bdb341e16f2c30e6c3ecb2
 
-          # Rolling Ridley
+          # Rolling Ridley (its resolute image installs from ros2-testing until
+          # ros-rolling-desktop reaches the stable resolute apt index)
           - ubuntu: resolute
             ros_distribution: rolling
+            image_digest: sha256:3ada7474618e71dbc288e74d11b3997c4cba08dd3629c7a24c2775948b2f55ab
 
     container:
       # Prebuilt by the setup-ros maintainers (rebuilt daily) with the ROS desktop
       # variant installed, so the job does not download it from the apt mirrors.
-      image: rostooling/setup-ros-docker:ubuntu-${{ matrix.ubuntu }}-ros-${{ matrix.ros_distribution }}-desktop-latest
+      # Pinned by digest like the actions; to bump, take the new digest of each tag.
+      image: rostooling/setup-ros-docker:ubuntu-${{ matrix.ubuntu }}-ros-${{ matrix.ros_distribution }}-desktop-latest@${{ matrix.image_digest }}
     steps:
 
       - name: use the Azure Ubuntu apt mirror
