@@ -658,6 +658,7 @@ std::string const & get_string_( rs2_option value )
         CASE( ACCEL_SENSITIVITY )
         CASE( OCCUPANCY_GRID_SEGMENTATION )
         arr[RS2_OPTION_LPCL_SEGMENTATION] = "LPCL Segmentation";
+        CASE( BOOT_PRIORITY )
 #undef CASE
         return arr;
     }();
