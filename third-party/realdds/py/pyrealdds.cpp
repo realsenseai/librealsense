@@ -299,11 +299,17 @@ PYBIND11_MODULE(NAME, m) {
     participant.def( py::init<>() )
         .def( "init",
               []( dds_participant & self, json const & local_settings, realdds::dds_domain_id domain_id )
-                    { self.init( domain_id, script_name(), local_settings ); },
+                    {
+                        auto const name = script_name();  // needs the GIL
+                        py::gil_scoped_release release;
+                        self.init( domain_id, name, local_settings );
+                    },
               "local-settings"_a = json::object(), "domain-id"_a = -1 )
         .def( "init",
               py::overload_cast< realdds::dds_domain_id, std::string const &, json const & >( &dds_participant::init ),
-              "domain-id"_a, "participant-name"_a, "local-settings"_a = json::object() )
+              "domain-id"_a, "participant-name"_a, "local-settings"_a = json::object(),
+              // GIL release needed: FastDDS callbacks that take the GIL can hold FastDDS locks we wait for
+              py::call_guard< py::gil_scoped_release >() )
         .def( "is_valid", &dds_participant::is_valid )
         .def( "guid", &dds_participant::guid )
         .def( "create_guid", &dds_participant::create_guid )
@@ -479,8 +485,8 @@ PYBIND11_MODULE(NAME, m) {
                       (eprosima::fastdds::dds::SampleLostStatus const & status),
                       callback( self, status.total_count, status.total_count_change ); ) )
         .def( "topic", &dds_topic_reader::topic )
-        .def( "run", &dds_topic_reader::run )
-        .def( "wait_for_writers", &dds_topic_reader::wait_for_writers )
+        .def( "run", &dds_topic_reader::run, py::call_guard< py::gil_scoped_release >() )
+        .def( "wait_for_writers", &dds_topic_reader::wait_for_writers, py::call_guard< py::gil_scoped_release >() )
         .def( "stop", &dds_topic_reader::stop, 
               // GIL release needed: stop will wait and cause a hang if we're inside a callback
               py::call_guard< py::gil_scoped_release >() )
@@ -519,10 +525,10 @@ PYBIND11_MODULE(NAME, m) {
                       callback( self, status.current_count_change ); ) )
         .def( "topic", &dds_topic_writer::topic )
         .def( "override_qos_from_json", &dds_topic_writer::override_qos_from_json )
-        .def( "run", &dds_topic_writer::run )
+        .def( "run", &dds_topic_writer::run, py::call_guard< py::gil_scoped_release >() )
         .def( "has_readers", &dds_topic_writer::has_readers )
-        .def( "wait_for_readers", &dds_topic_writer::wait_for_readers )
-        .def( "wait_for_acks", &dds_topic_writer::wait_for_acks )
+        .def( "wait_for_readers", &dds_topic_writer::wait_for_readers, py::call_guard< py::gil_scoped_release >() )
+        .def( "wait_for_acks", &dds_topic_writer::wait_for_acks, py::call_guard< py::gil_scoped_release >() )
         .def_static( "qos", []() { return writer_qos(); } )
         .def_static( "qos", []( reliability r, durability d ) { return writer_qos( r, d ); } );
 
@@ -537,7 +543,7 @@ PYBIND11_MODULE(NAME, m) {
 
     py::class_< device_info >( message, "device_info" )
         .def( py::init<>() )
-        .def_static( "create_topic", static_cast< flexible_msg_create_topic * >( &flexible_msg::create_topic ) )
+        .def_static( "create_topic", static_cast< flexible_msg_create_topic * >( &flexible_msg::create_topic ), py::call_guard< py::gil_scoped_release >() )
         .def_property( "name", &device_info::name, &device_info::set_name )
         .def_property( "topic_root", &device_info::topic_root, &device_info::set_topic_root )
         .def_property( "serial", &device_info::serial_number, &device_info::set_serial_number )
@@ -597,7 +603,7 @@ PYBIND11_MODULE(NAME, m) {
         .def( py::init( []( std::string const & json_string ) {
             return flexible_msg( flexible_msg::data_format::JSON, json::parse( json_string ) );
         } ) )
-        .def_static( "create_topic", static_cast< flexible_msg_create_topic * >( &flexible_msg::create_topic ) )
+        .def_static( "create_topic", static_cast< flexible_msg_create_topic * >( &flexible_msg::create_topic ), py::call_guard< py::gil_scoped_release >() )
         .def_readwrite( "data_format", &flexible_msg::_data_format )
         .def_readwrite( "version", &flexible_msg::_version )
         .def_readwrite( "data", &flexible_msg::_data )
@@ -666,7 +672,7 @@ PYBIND11_MODULE(NAME, m) {
     using image_msg = realdds::topics::image_msg;
     py::class_< image_msg, std::shared_ptr< image_msg > >( message, "image" )
         .def( py::init<>() )
-        .def_static( "create_topic", &image_msg::create_topic )
+        .def_static( "create_topic", &image_msg::create_topic, py::call_guard< py::gil_scoped_release >() )
         .def_property(
             "data",
             []( image_msg const & self ) { return py::memoryview::from_memory( self.raw().data().data(), self.raw().data().size() ); },
@@ -726,7 +732,7 @@ PYBIND11_MODULE(NAME, m) {
     using compressed_image_msg = realdds::topics::compressed_image_msg;
     py::class_< compressed_image_msg, std::shared_ptr< compressed_image_msg > >( message, "compressed_image" )
         .def( py::init<>() )
-        .def_static( "create_topic", &compressed_image_msg::create_topic )
+        .def_static( "create_topic", &compressed_image_msg::create_topic, py::call_guard< py::gil_scoped_release >() )
         .def_property(
             "data",
             []( compressed_image_msg const & self ) { return py::memoryview::from_memory( self.raw().data().data(), self.raw().data().size() ); },
@@ -771,7 +777,7 @@ PYBIND11_MODULE(NAME, m) {
     using participant_entities_info_msg = realdds::topics::ros2::participant_entities_info_msg;
     py::class_< participant_entities_info_msg, std::shared_ptr< participant_entities_info_msg > >( message, "participant_entities_info" )
         .def( py::init<>() )
-        .def_static( "create_topic", &participant_entities_info_msg::create_topic )
+        .def_static( "create_topic", &participant_entities_info_msg::create_topic, py::call_guard< py::gil_scoped_release >() )
         .def_property( "gid", &participant_entities_info_msg::gid, &participant_entities_info_msg::set_gid )
         .def( "__bool__", &participant_entities_info_msg::is_valid )
         .def( "__repr__",
@@ -834,7 +840,8 @@ PYBIND11_MODULE(NAME, m) {
         .def_static(
             "create_topic",
             static_cast< std::shared_ptr< dds_topic > ( * )( std::shared_ptr< dds_participant > const &,
-                                                             std::string const & ) >( &blob_msg::create_topic ) )
+                                                             std::string const & ) >( &blob_msg::create_topic ),
+            py::call_guard< py::gil_scoped_release >() )
         .def( "data", []( blob_msg const & self ) { return self.data(); } )
         .def( "size", []( blob_msg const & self ) { return self.data().size(); } )
         .def( "crc", []( blob_msg const & self ) { return rsutils::number::calc_crc32( self.data().data(), self.data().size() ); } )
@@ -886,7 +893,7 @@ PYBIND11_MODULE(NAME, m) {
     using imu_msg = realdds::topics::imu_msg;
     py::class_< imu_msg, std::shared_ptr< imu_msg > >( message, "imu" )
         .def( py::init<>() )
-        .def_static( "create_topic", &imu_msg::create_topic )
+        .def_static( "create_topic", &imu_msg::create_topic, py::call_guard< py::gil_scoped_release >() )
         .def_property(
             "gyro_data",
             []( imu_msg const & self ) { return get_vector3( self.gyro_data() ); },
