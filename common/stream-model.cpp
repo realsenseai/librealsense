@@ -58,6 +58,43 @@ namespace rs2
         }
     }
 
+    // The camera's field of view, from the depth sensor's depth profile
+    static pose_camera_shape get_pose_camera_shape( const device & dev )
+    {
+        pose_camera_shape shape;
+        try
+        {
+            for( auto && sensor : dev.query_sensors() )
+            {
+                if( ! sensor.is< depth_sensor >() )
+                    continue;
+                stream_profile depth;
+                for( auto && p : sensor.get_stream_profiles() )
+                {
+                    if( ! p.is< video_stream_profile >() )
+                        continue;
+                    auto const width = p.as< video_stream_profile >().width();
+                    if( p.stream_type() == RS2_STREAM_DEPTH && ( ! depth || width == 848 ) )
+                        depth = p;  // 848 wide while the pose is on
+                }
+                if( ! depth )
+                    break;
+                auto const intr = depth.as< video_stream_profile >().get_intrinsics();
+                if( intr.fx > 0.f && intr.fy > 0.f )
+                {
+                    shape.tan_half_w = intr.width / ( 2.f * intr.fx );
+                    shape.tan_half_h = intr.height / ( 2.f * intr.fy );
+                }
+                break;
+            }
+        }
+        catch( const std::exception & )
+        {
+            // keep the default field of view
+        }
+        return shape;
+    }
+
     std::shared_ptr<texture_buffer> stream_model::upload_frame(frame&& f)
     {
         if (dev && dev->is_paused() && !dev->dev.is<playback>()) return nullptr;
@@ -87,6 +124,8 @@ namespace rs2
                 frame_md.md_attributes[i].first = false;
         }
         create_graph(profile.stream_type());
+        if( profile.stream_type() == RS2_STREAM_POSE && dev && ! texture->has_camera_shape() )
+            texture->set_camera_shape( get_pose_camera_shape( dev->dev ) );
         texture->upload(f);
         return texture;
     }

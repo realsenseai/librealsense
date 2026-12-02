@@ -2789,6 +2789,24 @@ namespace rs2
         matrix4 view_mat;
         memcpy(&view_mat, view, sizeof(matrix4));
 
+        // The live cloud and the camera model are in the camera frame: while a pose runs, place them where the camera is
+        matrix4 cloud_view = view_mat;
+        for( auto && s : streams )
+        {
+            float pose[16];
+            if( s.second.is_stream_visible() && s.second.profile.stream_type() == RS2_STREAM_POSE && s.second.texture
+                && s.second.texture->get_tracker_pose_matrix( pose ) )
+            {
+                glMatrixMode( GL_MODELVIEW );
+                glPushMatrix();
+                glLoadMatrixf( view_mat );
+                glMultMatrixf( pose );
+                glGetFloatv( GL_MODELVIEW_MATRIX, cloud_view );
+                glPopMatrix();
+                break;
+            }
+        }
+
         glDisable(GL_TEXTURE_2D);
 
         glEnable(GL_DEPTH_TEST);
@@ -2886,7 +2904,7 @@ namespace rs2
 
         glMatrixMode(GL_MODELVIEW);
         glPushMatrix();
-        glLoadMatrixf(r1 * view_mat);
+        glLoadMatrixf(r1 * cloud_view);
         if (draw_frustrum && last_points)
         {
             glLineWidth(1.f);
@@ -2948,7 +2966,7 @@ namespace rs2
             _pc_renderer.set_option(gl::pointcloud_renderer::OPTION_FILLED, selected_shader != shader_type::points ? 1.f : 0.f);
             _pc_renderer.set_option(gl::pointcloud_renderer::OPTION_SHADED, selected_shader == shader_type::diffuse ? 1.f : 0.f);
 
-            _pc_renderer.set_matrix(RS2_GL_MATRIX_CAMERA, r2 * view_mat);
+            _pc_renderer.set_matrix(RS2_GL_MATRIX_CAMERA, r2 * cloud_view);
             _pc_renderer.set_matrix(RS2_GL_MATRIX_PROJECTION, perspective_mat);
 
             _pc_renderer.set_option(gl::pointcloud_renderer::OPTION_SELECTED, _pc_selected ? 1.f : 0.f);
@@ -2991,7 +3009,7 @@ namespace rs2
 
             glDisable(GL_TEXTURE_2D);
 
-            _cam_renderer.set_matrix(RS2_GL_MATRIX_CAMERA, r2 * view_mat);
+            _cam_renderer.set_matrix(RS2_GL_MATRIX_CAMERA, r2 * cloud_view);
             _cam_renderer.set_matrix(RS2_GL_MATRIX_PROJECTION, perspective_mat);
 
             if (streams.find(selected_depth_source_uid) != streams.end())
@@ -3043,7 +3061,7 @@ namespace rs2
             if (profile && profile.width() > 0 && tex)
                 picked |= render_hkr_cloud(_device_pc_renderer, _device_pc_host_points, *tex,
                                            std::sqrt(viewer_rect.w / profile.width()), viewer_rect, win,
-                                           r2 * view_mat, perspective_mat, !picked);
+                                           r2 * cloud_view, perspective_mat, !picked);
         }
 
         if (last_labeled_points)
@@ -3060,7 +3078,7 @@ namespace rs2
                 else if (selected_lpc_points_size == lpc_points_size::lpc_large)
                     point_size *= 5.f;
                 picked |= render_hkr_cloud(_lpcl_renderer, _lpcl_host_points, *lpcl_tex, point_size, viewer_rect, win,
-                                           r2 * view_mat, perspective_mat, !picked);
+                                           r2 * cloud_view, perspective_mat, !picked);
             }
 
             glPushMatrix();

@@ -390,6 +390,13 @@ namespace rs2
     // current OpenGL context. Owners must ensure a valid GL context is current
     // at the point of destruction. See ux-window.cpp for the canonical pattern:
     // an owned texture_buffer must be released *before* glfwDestroyWindow().
+    // What the pose view draws of the camera: its field of view
+    struct pose_camera_shape
+    {
+        float tan_half_w = 0.6f;  // tangent of the half horizontal and vertical field of view
+        float tan_half_h = 0.4f;
+    };
+
     class texture_buffer
     {
         GLuint texture;
@@ -402,6 +409,8 @@ namespace rs2
         rs2_metadata_type _last_reset_count = 0;
         rs2_pose _last_tracker_pose = {};
         bool _tracker_running = false;
+        pose_camera_shape _camera_shape;
+        bool _has_camera_shape = false;
     public:
         std::shared_ptr<colorizer> colorize;
         std::shared_ptr<yuy_decoder> yuy2rgb;
@@ -1124,6 +1133,7 @@ namespace rs2
                 ( view * matrix4( p.translation ) * matrix4( p.rotation ) ).to_column_major( model );
                 glLoadMatrixf( model );
                 draw_axes( 0.3f, 6.f );  // current position: thick
+                draw_camera_frustum( 0.15f );
             }
 
             glCopyTexImage2D( GL_TEXTURE_2D, 0, GL_RGBA, 0, 0, 1024, 1024, 0 );
@@ -1131,6 +1141,44 @@ namespace rs2
             glPopMatrix();
             glMatrixMode( GL_PROJECTION );
             glPopMatrix();
+        }
+
+        // The camera's pose in the pose world as a column-major matrix; false until the tracker runs
+        bool get_tracker_pose_matrix( float ( &out )[16] ) const
+        {
+            if( ! _tracker_running )
+                return false;
+            matrix4 pose = matrix4( _last_tracker_pose.translation ) * matrix4( _last_tracker_pose.rotation );
+            pose.to_column_major( out );
+            return true;
+        }
+
+        bool has_camera_shape() const { return _has_camera_shape; }
+        void set_camera_shape( pose_camera_shape shape )
+        {
+            _camera_shape = std::move( shape );
+            _has_camera_shape = true;
+        }
+
+        // A wireframe camera: the apex is the camera, the rectangle is ahead of it along +z at the camera's field of
+        // view, so the view direction shows.
+        void draw_camera_frustum( float depth ) const
+        {
+            float const w = depth * _camera_shape.tan_half_w, h = depth * _camera_shape.tan_half_h;
+            float const corners[4][2] = { { -w, -h }, { w, -h }, { w, h }, { -w, h } };
+            glLineWidth( 2 );
+            glColor3f( 0.85f, 0.85f, 0.85f );
+            glBegin( GL_LINES );
+            for( int i = 0; i < 4; ++i )
+            {
+                auto const & a = corners[i];
+                auto const & b = corners[( i + 1 ) % 4];
+                glVertex3f( 0.f, 0.f, 0.f );
+                glVertex3f( a[0], a[1], depth );
+                glVertex3f( a[0], a[1], depth );
+                glVertex3f( b[0], b[1], depth );
+            }
+            glEnd();
         }
 
         void draw_pose_trajectory() const
@@ -1157,6 +1205,7 @@ namespace rs2
                 ( matrix4( _last_tracker_pose.translation ) * matrix4( _last_tracker_pose.rotation ) ).to_column_major( current );
                 glMultMatrixf( current );
                 draw_axes( 0.5f, 6.f );  // current position: thick
+                draw_camera_frustum( 0.25f );
             }
             glPopMatrix();
         }
