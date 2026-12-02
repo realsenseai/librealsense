@@ -1749,6 +1749,7 @@ void rs2_set_options_changed_callback_cpp( rs2_options * options,
             {
                 cb->on_value_changed( updated_options_list );
             }
+            // Not catch( ... ): it would swallow the unwind of a thread Python ends at its exit, which aborts
             catch( std::exception const & e )
             {
                 LOG_ERROR( "Caught exception from options-changed callback: " << e.what() );
@@ -1812,6 +1813,7 @@ void rs2_set_composite_options_changed_callback_cpp( rs2_options * options,
             {
                 cb->on_value_changed( make_composite_options_list( updated ) );
             }
+            // Not catch( ... ): it would swallow the unwind of a thread Python ends at its exit, which aborts
             catch( std::exception const & e )
             {
                 LOG_ERROR( "Caught exception from composite-options-changed callback: " << e.what() );
