@@ -89,13 +89,8 @@ def test_ts_eof():
     from rspy import repo
     rs_convert = repo.find_built_exe( 'tools/convert', 'rs-convert' )
     if rs_convert:
-        import subprocess
-        subprocess.run( [rs_convert, '-i', filename, '-T'],
-                        stdout=None,
-                        stderr=subprocess.STDOUT,
-                        universal_newlines=True,
-                        timeout=10,
-                        check=False )  # don't fail on errors
+        from rspy.pytest.tool_runner import run_tool
+        run_tool( [rs_convert, '-i', filename, '-T'], timeout=10 )  # don't fail on errors
     else:
         log.warning( 'no rs-convert was found!' )
         import sys

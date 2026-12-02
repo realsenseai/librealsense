@@ -30,7 +30,8 @@ FPS_TOLERANCE = 0.10
 
 fps_helper.TIME_FOR_STEADY_STATE = 1.2  # t2ff KPI is 1 second + some extra
 
-exposure_modes = pytest.mark.parametrize("exposure", ["manual", pytest.param("auto", marks=pytest.mark.context("nightly"))])
+auto_nightly = pytest.param("auto", marks=pytest.mark.context("nightly"))
+exposure_modes = pytest.mark.parametrize("exposure", ["manual", auto_nightly])
 
 
 def set_exposure_half_frame_time(sensor, requested_fps):
@@ -101,7 +102,11 @@ def test_depth_fps(test_device, exposure):
     assert not failures, "Depth FPS out of tolerance:\n" + "\n".join(failures)
 
 
-@exposure_modes
+color_manual_fails = pytest.mark.known_issue("RSDEV-17160", device="D585S", fw="8.62.47636",
+                                             reason="Color 5 fps with manual exposure streams at 4 Hz")
+
+
+@pytest.mark.parametrize("exposure", [pytest.param("manual", marks=color_manual_fails), auto_nightly])
 def test_color_fps(test_device, exposure):
     dev, ctx = test_device
     product_line = dev.get_info(rs.camera_info.product_line)

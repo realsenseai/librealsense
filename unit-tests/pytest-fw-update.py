@@ -1,7 +1,6 @@
 # License: Apache 2.0. See LICENSE file in root directory.
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
-import sys
 import os
 import subprocess
 import tempfile
@@ -13,6 +12,7 @@ import pyrealsense2 as rs
 import pyrsutils as rsutils
 from rspy import devices, repo, fw_compat, config_file, libci, tests_wrapper
 from rspy.timer import Timer
+from rspy.pytest.tool_runner import run_tool
 import time
 import logging
 
@@ -52,11 +52,9 @@ def run_fw_tool( cmd, timeout = FW_TOOL_TIMEOUT ):
     repo so a surviving process cannot pin the workspace. On timeout the child is killed and a
     non-zero result is returned, so callers keep their normal reboot-wait and failure flow.
     """
-    log.debug( f'running: {cmd}' )
-    sys.stdout.flush()
     tool_cwd = tempfile.mkdtemp()
     try:
-        return subprocess.run( cmd, cwd=tool_cwd, timeout=timeout )
+        return run_tool( cmd, timeout, cwd=tool_cwd )
     except subprocess.TimeoutExpired:
         log.error( f'{cmd[0]} did not exit within {timeout} seconds; killed it' )
         return subprocess.CompletedProcess( cmd, returncode=-1 )
