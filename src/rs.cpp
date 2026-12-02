@@ -1781,6 +1781,10 @@ void rs2_set_composite_options_changed_callback( rs2_options * options,
             {
                 callback( make_composite_options_list( updated ) );
             }
+            catch( std::exception const & e )
+            {
+                LOG_ERROR( "Caught exception from composite-options-changed callback: " << e.what() );
+            }
             catch( ... )
             {
                 LOG_ERROR( "Caught exception from composite-options-changed callback" );
@@ -1808,9 +1812,9 @@ void rs2_set_composite_options_changed_callback_cpp( rs2_options * options,
             {
                 cb->on_value_changed( make_composite_options_list( updated ) );
             }
-            catch( ... )
+            catch( std::exception const & e )
             {
-                LOG_ERROR( "Caught exception from composite-options-changed callback" );
+                LOG_ERROR( "Caught exception from composite-options-changed callback: " << e.what() );
             }
         } );
 }
