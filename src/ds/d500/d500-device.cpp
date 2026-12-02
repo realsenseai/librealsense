@@ -581,6 +581,20 @@ namespace librealsense
             depth_sensor.register_option(RS2_OPTION_STEREO_BASELINE, std::make_shared<const_value_option>("Distance in mm between the stereo imagers",
                     rsutils::lazy< float >( [this]() { return get_stereo_baseline_mm(); } ) ) );
 
+            // Proto HW does not support boot priority
+            if( ds::d5x5_family_pids.count( _pid ) && _pid != ds::D585_2C_PROTO_PID && _pid != ds::D585_3C_PROTO_PID
+                && is_xu_published( raw_depth_sensor, depth_xu, d500_xu_id::BOOT_PRIORITY,
+                                    sizeof( uint8_t ), RS2_OPTION_BOOT_PRIORITY ) )
+                depth_sensor.register_option(
+                    RS2_OPTION_BOOT_PRIORITY,
+                    std::make_shared< uvc_xu_option< uint8_t > >(
+                        raw_depth_sensor,
+                        depth_xu,
+                        d500_xu_id::BOOT_PRIORITY,
+                        "Select the preferred link for the next boot",
+                        std::map< float, std::string >{ { 0.f, "GMSL First" }, { 1.f, "USB First" } },
+                        false /* not settable while streaming */ ) );
+
             {
                 auto depth_scale = std::make_shared<depth_scale_option>(*_hw_monitor);
                 auto depth_sensor = As<d500_depth_sensor, synthetic_sensor>(&get_depth_sensor());
