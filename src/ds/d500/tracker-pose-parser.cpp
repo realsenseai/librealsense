@@ -301,7 +301,7 @@ void ros_to_camera_axes( tracker_pose & pose )
 
 parse_status parse_pose_report( const uint8_t * data, size_t size, tracker_pose & out )
 {
-    if( size < POSE_HEADER_SIZE )
+    if( ! data || size < POSE_HEADER_SIZE )
         return parse_status::too_short;
     if( data[0] != POSE_REPORT_ID )
         return parse_status::bad_report_id;

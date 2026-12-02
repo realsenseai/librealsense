@@ -232,6 +232,7 @@ TEST_CASE( "header checks" )
 
     CHECK( parse_pose_report( good.data(), POSE_HEADER_SIZE - 1, pose ) == parse_status::too_short );
     CHECK( parse_pose_report( good.data(), GOLDEN_FULL.size() - 1, pose ) == parse_status::too_short );
+    CHECK( parse_pose_report( nullptr, GOLDEN_FULL.size(), pose ) == parse_status::too_short );
     CHECK( parse_pose_report( good.data(), GOLDEN_FULL.size(), pose ) == parse_status::ok );  // no padding
 
     auto r = good;
