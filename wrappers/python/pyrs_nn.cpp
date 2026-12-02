@@ -40,7 +40,8 @@ void init_nn( py::module & m )
               "minute before resetting or reconnecting the camera: it may still be writing the model. Currently only "
               "target=flash and activate=True are supported, to slot=0 (Object Detection weights) or slot=2 (a custom "
               "network: a code + weights package). A full firmware update replaces slot 2 with the image's content: "
-              "upload the custom network again after one. The callback receives the progress in [0, 1].",
+              "upload the custom network again after one. The callback receives the progress in [0, 1]: 0.9 once the "
+              "package is sent, above 0.9 only once the camera writes it to flash, and 1 when installed.",
               "data"_a, "target"_a = RS2_NN_TARGET_FLASH, "slot"_a = 0, "activate"_a = true, "callback"_a = nullptr )
         .def( "nn_upload",
               []( const rs2::nn_loader & self, py::object path, rs2_nn_target target, int slot, bool activate,

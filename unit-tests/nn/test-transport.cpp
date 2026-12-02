@@ -160,17 +160,35 @@ TEST_CASE( "slot 2" )
     }
     SECTION( "package errors come in the commit, worded for slot 2" )
     {
+        // No earlier read of this upload showed it before the flash write: not claimed unchanged
         fake_transport t;
         t.statuses = { make_status( nn::upload_state::idle, 7 ), make_status( nn::upload_state::error, 8, 0, -65 ) };
         CHECK_THAT( upload( t, 2501, nullptr, nn::slot_param( 2, true ) ),
-                    ContainsSubstring( "not signed" ) && ContainsSubstring( "(-65)" ) );
+                    ContainsSubstring( "not signed" ) && ContainsSubstring( "(-65)" ) && ! ContainsSubstring( "unchanged" ) );
 
         fake_transport weights_only;
-        weights_only.statuses = { make_status( nn::upload_state::idle, 7 ),
-                                  make_status( nn::upload_state::error, 8, 0, -5 ) };
+        weights_only.statuses = { make_status( nn::upload_state::idle, 7 ), make_status( nn::upload_state::validating, 8, 10 ),
+                                  make_status( nn::upload_state::error, 8, 10, -5 ) };
         CHECK_THAT( upload( weights_only, 2501, nullptr, nn::slot_param( 2, true ) ),
                     ContainsSubstring( "network library" ) && ContainsSubstring( "dense strides" )
                         && ContainsSubstring( "(-5)" ) && ContainsSubstring( "unchanged" ) );
+    }
+    SECTION( "an incomplete upload names the custom network" )
+    {
+        fake_transport lost;
+        lost.statuses = { make_status( nn::upload_state::idle, 7 ) };
+        lost.lost_at_chunk = 2;
+        CHECK_THAT( upload( lost, 2501, nullptr, nn::slot_param( 2, true ) ),
+                    ContainsSubstring( "no custom network" ) && ! ContainsSubstring( "detection model" ) );
+
+        fake_transport refused;
+        refused.next_status = [&]
+        {
+            refused.status_error = -21;  // from the next read on
+            return make_status( nn::upload_state::idle, 7 );
+        };
+        CHECK_THAT( upload( refused, 2501, nullptr, nn::slot_param( 2, true ) ),
+                    ContainsSubstring( "no custom network" ) && ContainsSubstring( "allocate resources" ) );
     }
     SECTION( "-1 on slot 0 keeps its message" )
     {
@@ -237,6 +255,19 @@ TEST_CASE( "device errors" )
         t.lost_at_chunk = 2;
         CHECK_THAT( upload( t ), ContainsSubstring( "did not complete" ) && ContainsSubstring( "device disconnected" ) );
         CHECK( t.chunks.size() == 3 );
+    }
+    SECTION( "a failed read since the last pre-write state: not claimed unchanged" )
+    {
+        fake_transport t;
+        t.next_status = [&]
+        {
+            if( t.status_reads == 3 )
+                throw io_exception( "timed out" );  // e.g. queued behind a calibration write for the whole flash write
+            return t.status_reads == 1 ? make_status( nn::upload_state::idle, 7 )
+                 : t.status_reads == 2 ? make_status( nn::upload_state::validating, 8, 10 )
+                                       : make_status( nn::upload_state::error, 8, 0, -5 );
+        };
+        CHECK_THAT( upload( t ), ContainsSubstring( "(-5)" ) && ! ContainsSubstring( "unchanged" ) );
     }
     SECTION( "in the commit" )
     {

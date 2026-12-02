@@ -37,7 +37,7 @@ void nn_transport::send_table( uint16_t table_id, uint32_t param1, uint32_t para
         {
             // The device writes nothing before the last chunk, but it may already have that one and be committing
             throw io_exception( rsutils::string::from()
-                                << ( i + 1 < n_chunks ? nn::INTERRUPTED_MESSAGE : nn::INCOMPLETE_MESSAGE ) << " ("
+                                << ( i + 1 < n_chunks ? nn::INTERRUPTED_MESSAGE : nn::incomplete_message( nn::slot_of( param3 ) ) ) << " ("
                                 << e.what() << ")" );
         }
         if( err )
@@ -71,7 +71,9 @@ void nn_transport::wait_for_commit( uint32_t seq_before, int slot, const progres
 {
     auto const start = std::chrono::steady_clock::now();
     std::string failure;
-    bool writing = false;
+    // The stored model is known to be kept only while the last good read of this upload showed a state before the flash
+    // write and no read failed since: reads can fail for the whole write. The write itself failing is -15.
+    bool before_write = false;
     while( true )
     {
         nn::status status;
@@ -86,24 +88,26 @@ void nn_transport::wait_for_commit( uint32_t seq_before, int slot, const progres
         catch( std::exception const & e )
         {
             failure = e.what();
+            before_write = false;
         }
         // An error code is the device answering, not a timeout
         if( err )
-            throw io_exception( rsutils::string::from() << nn::INCOMPLETE_MESSAGE << " (" << nn::error_message( err ) << ")" );
+            throw io_exception( rsutils::string::from() << nn::incomplete_message( slot ) << " (" << nn::error_message( err )
+                                                        << ")" );
         if( read && status.upload_seq == seq_before + 1 )
         {
             if( status.state == nn::upload_state::done )
                 return;
-            // Refused before the flash write (-15 is the write failing): the stored model is kept
             if( status.state == nn::upload_state::error )
-                nn::throw_error( status.error, slot, ! writing && status.error != -15 );
+                nn::throw_error( status.error, slot, before_write && status.error != -15 );
+            before_write = status.state < nn::upload_state::writing_flash;
             // Past 0.9 only once the device writes flash, and 1.0 only once done
-            writing = writing || status.state >= nn::upload_state::writing_flash;
-            if( writing && progress )
+            if( ! before_write && progress )
                 progress( 0.901f + 0.00098f * std::min< uint8_t >( status.progress, 99 ) );
         }
         if( std::chrono::steady_clock::now() - start > _timing.commit_timeout )
-            throw io_exception( failure.empty() ? nn::INCOMPLETE_MESSAGE : nn::INCOMPLETE_MESSAGE + ( " (" + failure + ")" ) );
+            throw io_exception( failure.empty() ? nn::incomplete_message( slot )
+                                                : nn::incomplete_message( slot ) + " (" + failure + ")" );
         std::this_thread::sleep_for( _timing.poll_interval );
     }
 }

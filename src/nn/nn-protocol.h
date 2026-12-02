@@ -45,8 +45,13 @@ enum class upload_state : uint8_t
 };
 
 constexpr const char * BUSY_MESSAGE = "another upload is in progress on the device";
-constexpr const char * INCOMPLETE_MESSAGE = "NN upload did not complete. The camera has no detection model until an upload "
-                                            "succeeds. Wait a minute, then reconnect the camera and upload the model again";
+// The device may have been writing flash, so the slot's model may be gone
+inline std::string incomplete_message( int slot )
+{
+    return std::string( "NN upload did not complete. The camera has no " )
+         + ( slot == CUSTOM_SLOT ? "custom network" : "detection model" )
+         + " until an upload succeeds. Wait a minute, then reconnect the camera and upload the model again";
+}
 constexpr const char * INTERRUPTED_MESSAGE = "NN upload failed: the transfer to the camera was interrupted. Its model is "
                                              "unchanged; upload the model again";
 constexpr const char * INSTALLING_MESSAGE = "NN model install in progress";

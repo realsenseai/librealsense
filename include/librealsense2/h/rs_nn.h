@@ -40,7 +40,8 @@ const char * rs2_nn_target_to_string( rs2_nn_target target );
  * \param[in]  target       Where to store the model
  * \param[in]  slot         Model slot
  * \param[in]  activate     Non-zero to make the model the active one
- * \param[in]  callback     Optional progress callback, receives values in [0, 1]
+ * \param[in]  callback     Optional progress callback, receives values in [0, 1]: 0.9 once the package is sent, above
+ *                          0.9 only once the camera writes it to flash, and 1 when installed
  * \param[in]  client_data  Passed to the callback
  * \param[out] error        If non-null, receives any error that occurs during this call, otherwise, errors are ignored
  */
