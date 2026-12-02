@@ -87,3 +87,73 @@ def test_set_unknown_key_is_rejected(depth_mapping_sensor):
 def test_set_out_of_range_is_rejected(depth_mapping_sensor):
     with pytest.raises(RuntimeError, match="OUT_OF_RANGE"):
         depth_mapping_sensor.set_depth_mapping_params(as_str({"occupancy_grid_params": {"grid_cell_size": -1}}))
+
+
+planefit_defaults = {"enable": False, "hold_frames": 15, "fit_interval": 1, "search_angle": 60.0, "search_below": 0.4,
+                     "search_above": 0.4, "guard_height": 0.1, "guard_angle": 10.0, "fallback_widen": 0.5}
+
+
+def get_planefit(sensor):
+    return json.loads(sensor.get_depth_mapping_params())["planefit_params"]
+
+
+def set_planefit(sensor, planefit):
+    sensor.set_depth_mapping_params(as_str({"planefit_params": planefit}))
+
+
+def assert_planefit_rejected(sensor, planefit, code):
+    before = json.loads(sensor.get_depth_mapping_params())
+    with pytest.raises(RuntimeError, match=code):
+        set_planefit(sensor, planefit)
+    # A rejected set leaves the params as they were
+    assert check_equal_jsons(json.loads(sensor.get_depth_mapping_params()), before)
+
+
+@pytest.fixture
+def planefit_sensor(depth_mapping_sensor):
+    """depth_mapping_sensor with the plane-fit params at their defaults, which keep every guard within its search."""
+    # TODO: require_min_fw_version for the first FW with the plane-fit params, once it is released
+    if "planefit_params" not in json.loads(depth_mapping_sensor.get_depth_mapping_params()):
+        pytest.skip("FW does not serve the plane-fit params")
+    set_planefit(depth_mapping_sensor, planefit_defaults)
+    return depth_mapping_sensor
+
+
+def test_get_planefit_params(planefit_sensor):
+    assert set(get_planefit(planefit_sensor)) == set(planefit_defaults)
+
+
+def test_set_planefit_params(planefit_sensor):
+    # Guards within their search on any mounting height: guard_height off, guard_angle below search_angle
+    sent = {"enable": True, "hold_frames": 30, "fit_interval": 2, "search_angle": 15.0, "search_below": 0.3,
+            "search_above": 0.5, "guard_height": 0.0, "guard_angle": 5.0, "fallback_widen": 1.0}
+    set_planefit(planefit_sensor, sent)
+    assert check_equal_jsons(get_planefit(planefit_sensor), sent)
+
+
+@pytest.mark.parametrize("planefit, code", [
+    ({"hold_frames": 256}, "OUT_OF_RANGE"),
+    ({"fit_interval": 0}, "OUT_OF_RANGE"),
+    ({"search_angle": 90.0}, "OUT_OF_RANGE"),
+    ({"search_below": 0.04}, "OUT_OF_RANGE"),
+    ({"search_above": 2.1}, "OUT_OF_RANGE"),
+    ({"guard_height": 1.1}, "OUT_OF_RANGE"),
+    ({"guard_angle": 46.0}, "OUT_OF_RANGE"),
+    ({"fallback_widen": 5.5}, "OUT_OF_RANGE"),
+    ({"enable": "yes"}, "WRONG_TYPE"),
+    ({"hold_frames": 1.5}, "WRONG_TYPE"),
+    ({"max_angle": 30.0}, "UNKNOWN_KEY"),
+    # A guard wider than its search, while plane fit is on
+    ({"enable": True, "search_below": 0.2, "search_above": 0.2, "guard_height": 0.5}, "OUT_OF_RANGE"),
+    ({"enable": True, "search_angle": 15.0, "guard_angle": 30.0}, "OUT_OF_RANGE"),
+])
+def test_set_planefit_is_rejected(planefit_sensor, planefit, code):
+    assert_planefit_rejected(planefit_sensor, planefit, code)
+
+
+def test_planefit_guards_are_checked_when_enabled(planefit_sensor):
+    wide_guard = {"search_below": 0.2, "search_above": 0.2, "guard_height": 0.5}
+    set_planefit(planefit_sensor, {"enable": False, **wide_guard})  # not checked while plane fit is off
+    assert_planefit_rejected(planefit_sensor, {"enable": True}, "OUT_OF_RANGE")  # turning it on checks the stored guard
+    set_planefit(planefit_sensor, {"enable": True, "guard_height": 0.1})
+    assert get_planefit(planefit_sensor)["enable"]
