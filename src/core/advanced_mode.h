@@ -106,6 +106,11 @@ namespace librealsense
     class ds_advanced_mode_base : public ds_advanced_mode_interface
     {
     public:
+        explicit ds_advanced_mode_base( rs2_rs400_visual_preset initial_preset = RS2_RS400_VISUAL_PRESET_CUSTOM )
+            : _initial_preset( initial_preset )
+        {
+        }
+
         virtual ~ds_advanced_mode_base() = default;
         virtual void initialize_advanced_mode( device_interface * dev );
 
@@ -229,6 +234,7 @@ namespace librealsense
         // No color sensor: the RGB exposure / gain / AE are depth sensor options under the DUAL_RGB IDs
         bool _dual_rgb = false;
         bool _enabled = false;
+        rs2_rs400_visual_preset const _initial_preset;
         std::shared_ptr<advanced_mode_preset_option> _preset_opt;
         bool _amplitude_factor_support = false;
         bool _blocked = false;
