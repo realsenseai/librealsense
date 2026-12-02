@@ -1,14 +1,10 @@
 # License: Apache 2.0. See LICENSE file in root directory.
 # Copyright(c) 2024 RealSense, Inc. All Rights Reserved.
 
-import logging
 import pytest
 from rspy import repo
 from rspy.pytest.tool_runner import run_tool
 from rspy.snippets import is_dds_dev
-from rspy.stopwatch import Stopwatch
-
-log = logging.getLogger(__name__)
 
 pytestmark = [
     pytest.mark.extras_type_exclude("GMSL"),   # the USB dual RGB and GMSL dedicated sensor runs cover it
@@ -28,10 +24,7 @@ def test_rs_enumerate_devices(test_device):
     cmd = [rs_enumerate_devices]
     if not is_dds:
         cmd.append("--no-eth")
-    run_time_stopwatch = Stopwatch()
     p = run_tool(cmd, timeout=10)
-    run_time_seconds = run_time_stopwatch.get_elapsed()
     assert p.returncode == 0
-    log.debug("rs-enumerate-devices completed in: %s seconds", run_time_seconds)
-    assert run_time_seconds < run_time_threshold, \
-        f"Time elapsed too high! {run_time_seconds} > {run_time_threshold}"
+    assert p.duration < run_time_threshold, \
+        f"Time elapsed too high! {p.duration} > {run_time_threshold}"

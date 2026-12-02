@@ -53,7 +53,7 @@ def test_smcu_version_consistent_across_methods(test_device):
     log.debug("rs-fw-update path in the directory : %s", rs_fw_update_tool_path)
 
     p = run_tool([rs_fw_update_tool_path], timeout=60)
-    assert p.returncode == 0
+    assert p.returncode == 0, f"rs-fw-update failed (rc={p.returncode})"
     version = p.stdout
 
     rs_fw_update_smcu_version = re.search(r'SMCU firmware version: ([\d.]+)', version)

@@ -4,29 +4,53 @@
 """Tests for rspy.pytest.tool_runner.run_tool: tool output reaches the test log."""
 
 import logging
+import subprocess
 import sys
+
+import pytest
 
 from rspy.pytest.tool_runner import run_tool
 
+LOGGER = 'rspy.pytest.tool_runner'
 
-def _py( code ):
-    return [sys.executable, '-c', code]
+
+def _py( out, code='' ):
+    """A child that writes `out` as raw bytes (no Windows newline translation), then runs `code`"""
+    return [sys.executable, '-c', f"import sys, time; sys.stdout.buffer.write({out!r}); sys.stdout.flush(); {code}"]
+
+
+def _messages( caplog ):
+    return [r.getMessage().strip() for r in caplog.records]
 
 
 def test_output_logged_and_returned( caplog ):
-    caplog.set_level( logging.DEBUG, logger='rspy.pytest.tool_runner' )
-    code = "import sys; sys.stdout.write('out\\r\\nprogress: 1%\\rprogress: 100%\\n'); sys.stderr.write('err\\n'); sys.exit(3)"
-    p = run_tool( _py( code ), timeout=30 )
+    caplog.set_level( logging.DEBUG, logger=LOGGER )
+    # rs-convert style progress: 'N%\r', then a '\r    \r' eraser
+    p = run_tool( _py( b'out\r\n10%\r100%\r\r    \rdone\nlast', 'sys.exit(3)' ), timeout=30 )
     assert p.returncode == 3
-    assert 'out\n' in p.stdout and 'err' in p.stdout
-    logged = [r.getMessage().strip() for r in caplog.records]
-    assert 'out' in logged and 'err' in logged
-    assert 'progress: 100%' in logged and 'progress: 1%' not in logged
+    assert p.stdout == 'out\ndone\nlast\n'
+    logged = _messages( caplog )
+    assert 'out' in logged and 'done' in logged and 'last' in logged and '10%' not in logged
+    assert any( 'exited 3 after' in m for m in logged )
+    assert p.duration >= 0
 
 
-def test_timeout_kills_and_logs_partial_output( caplog ):
-    caplog.set_level( logging.DEBUG, logger='rspy.pytest.tool_runner' )
-    code = "import sys, time; print('started'); sys.stdout.flush(); time.sleep(30)"
-    p = run_tool( _py( code ), timeout=2 )
-    assert p.returncode == -1
-    assert 'started' in [r.getMessage().strip() for r in caplog.records]
+def test_progress_kept_in_last_state( caplog ):
+    caplog.set_level( logging.DEBUG, logger=LOGGER )
+    p = run_tool( _py( b'10%\r50%\r100%\r\n' ), timeout=30 )
+    assert p.stdout == '100%\n'
+
+
+def test_failure_output_logged_without_debug( caplog ):
+    caplog.set_level( logging.INFO, logger=LOGGER )
+    run_tool( _py( b'boom\n', 'sys.exit(1)' ), timeout=30 )
+    assert any( m.endswith( 'output:\nboom' ) for m in _messages( caplog ) )
+
+
+def test_timeout_raises_after_logging_partial_output( caplog ):
+    caplog.set_level( logging.DEBUG, logger=LOGGER )
+    with pytest.raises( subprocess.TimeoutExpired ):
+        run_tool( _py( b'started\n', 'time.sleep(30)' ), timeout=2 )
+    logged = _messages( caplog )
+    assert 'started' in logged
+    assert any( 'was killed after' in m for m in logged )

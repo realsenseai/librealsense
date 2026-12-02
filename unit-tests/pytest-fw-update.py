@@ -2,6 +2,7 @@
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
 import os
+import subprocess
 import tempfile
 import shutil
 import re
@@ -54,6 +55,9 @@ def run_fw_tool( cmd, timeout = FW_TOOL_TIMEOUT ):
     tool_cwd = tempfile.mkdtemp()
     try:
         return run_tool( cmd, timeout, cwd=tool_cwd )
+    except subprocess.TimeoutExpired:
+        log.error( f'{cmd[0]} did not exit within {timeout} seconds; killed it' )
+        return subprocess.CompletedProcess( cmd, returncode=-1 )
     finally:
         shutil.rmtree( tool_cwd, ignore_errors=True )
 
