@@ -156,13 +156,59 @@ def test_pose_and_imu_exclusive(test_device, pose_sensor):
         motion.close()
 
 
-def test_pose_must_start_first(test_device, pose_sensor):
+def count_frames(counts, seconds):
+    before = dict(counts)
+    time.sleep(seconds)
+    return {k: counts[k] - before.get(k, 0) for k in counts}
+
+
+def test_pose_added_to_running_color_and_depth(test_device, pose_sensor):
+    # Tracker mode starts only with no other stream: the SDK restarts color and depth around it, both ways
     dev, ctx = test_device
     depth = sensor_named(dev, "Stereo Module")
+    color = sensor_named(dev, "RGB Camera")
+    counts = {"depth": 0, "color": 0, "pose": 0}
+
+    def counter(name):
+        def cb(f):
+            counts[name] += 1
+        return cb
+
     depth.open(video_profile(depth, rs.stream.depth, 848, 480, 30, rs.format.z16))
+    depth.start(counter("depth"))
+    color.open(video_profile(color, rs.stream.color, 848, 480, 30))
+    color.start(counter("color"))
     try:
-        with pytest.raises(RuntimeError, match="Start pose before"):
+        log.info(f"before the pose: {count_frames(counts, 2)}")
+        pose_sensor.open(pose_profile(pose_sensor))
+        pose_sensor.start(counter("pose"))
+        try:
+            n = count_frames(counts, 3)
+            log.info(f"with the pose: {n}")
+            check.greater(n["pose"], 2 * POSE_FPS)
+            check.greater(n["depth"], 30)
+            check.greater(n["color"], 30)
+        finally:
+            pose_sensor.stop()
+            pose_sensor.close()
+        n = count_frames(counts, 3)
+        log.info(f"after the pose: {n}")
+        check.greater(n["depth"], 30)
+        check.greater(n["color"], 30)
+    finally:
+        for s in (color, depth):
+            s.stop()
+            s.close()
+
+
+def test_pose_refused_with_other_profiles(test_device, pose_sensor):
+    dev, ctx = test_device
+    depth = sensor_named(dev, "Stereo Module")
+    depth.open(video_profile(depth, rs.stream.depth, 1280, 720, 30, rs.format.z16))
+    try:
+        with pytest.raises(RuntimeError, match="848x480@30"):
             pose_sensor.open(pose_profile(pose_sensor))
+        check.is_true(depth.get_active_streams())   # left open
     finally:
         depth.close()
 

@@ -13,6 +13,7 @@
 
 #include <rsutils/string/from.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstring>
 
@@ -112,33 +113,82 @@ namespace librealsense
     }
 
 
-    // The firmware refuses tracker mode while other streams run, but only by an EP0 stall; check first to give a reason
-    void d500_pose::check_pose_open() const
+    // The firmware starts tracker mode only while no other stream runs, and color and depth started in tracker mode stop
+    // sending when it ends, until the host restarts them: close them here, to reopen and restart once the mode changed
+    std::vector< d500_pose::paused_sensor > d500_pose::pause_other_streams( bool pose_starting )
     {
+        std::vector< paused_sensor > paused;
         for( size_t i = 0; i < get_sensors_count(); ++i )
         {
             auto & s = get_sensor( i );
-            auto base = dynamic_cast< const sensor_base * >( &s );
+            auto base = dynamic_cast< sensor_base * >( &s );
             if( &s == _pose_sensor.get() || ! base || ! base->is_opened() )
                 continue;
-            for( auto const & p : s.get_active_streams() )
+            auto const active = s.get_active_streams();
+            auto const has = [&]( bool ( *match )( rs2_stream ) )
+            { return std::any_of( active.begin(), active.end(), [&]( std::shared_ptr< stream_profile_interface > const & p )
+                                  { return match( p->get_stream_type() ); } ); };
+            if( has( []( rs2_stream t ) { return t == RS2_STREAM_POSE; } ) )
+                continue;  // the Perception sensor, opening or closing the pose
+            auto synthetic = dynamic_cast< synthetic_sensor * >( &s );
+            bool const derived = has( is_derived_stream );
+            if( ! synthetic || derived )
             {
-                if( is_motion( p->get_stream_type() ) )
-                    throw wrong_api_call_sequence_exception( "Pose and IMU streams can't run together" );
+                if( pose_starting )
+                    throw wrong_api_call_sequence_exception( rsutils::string::from()
+                                                             << "Start pose before " << s.get_info( RS2_CAMERA_INFO_NAME )
+                                                             << " streams" );
+                LOG_WARNING( s.get_info( RS2_CAMERA_INFO_NAME ) << " sends nothing after the pose stops, until restarted" );
+                continue;
             }
-            throw wrong_api_call_sequence_exception(
-                rsutils::string::from() << "Start pose before other streams (" << s.get_info( RS2_CAMERA_INFO_NAME )
-                                        << " is open)" );
+            if( pose_starting )
+                check_tracker_profiles( active );
+            paused.push_back( { synthetic, active, s.is_streaming() ? s.get_frames_callback() : nullptr } );
+        }
+
+        for( size_t i = 0; i < paused.size(); ++i )
+        {
+            try
+            {
+                if( paused[i].callback )
+                    paused[i].sensor->stop();
+                paused[i].sensor->close();
+            }
+            catch( ... )
+            {
+                paused.resize( i );
+                resume( paused );
+                throw;
+            }
+        }
+        if( ! paused.empty() )
+            LOG_INFO( "Restarting " << paused.size() << " sensor(s) to turn tracker mode " << ( pose_starting ? "on" : "off" ) );
+        return paused;
+    }
+
+
+    void d500_pose::resume( std::vector< paused_sensor > const & paused )
+    {
+        for( auto const & p : paused )
+        {
+            try
+            {
+                p.sensor->open( p.profiles );
+                if( p.callback )
+                    p.sensor->start( p.callback );
+            }
+            catch( std::exception const & e )
+            {
+                LOG_ERROR( "Failed to restart " << p.sensor->get_info( RS2_CAMERA_INFO_NAME ) << ": " << e.what() );
+            }
         }
     }
 
 
     // In tracker mode the firmware refuses other profiles with no error, only no frames
-    void d500_pose::check_other_open( const stream_profiles & requests ) const
+    void d500_pose::check_tracker_profiles( const stream_profiles & profiles ) const
     {
-        if( ! is_pose_opened() )
-            return;
-        for( auto const & p : requests )
+        for( auto const & p : profiles )
         {
             auto const type = p->get_stream_type();
             if( is_motion( type ) )
@@ -155,10 +205,19 @@ namespace librealsense
                                                    << TRACKER_WIDTH << "x" << TRACKER_HEIGHT << "@" << TRACKER_FPS
                                                    << ( type == RS2_STREAM_DEPTH ? " Z16" : "" ) );
             }
-            if( is_derived_stream( type ) )
-                LOG_WARNING( "The first " << get_string( type )
-                                          << " open in a pose session restarts the tracker from the origin" );
         }
+    }
+
+
+    void d500_pose::check_other_open( const stream_profiles & requests ) const
+    {
+        if( ! is_pose_opened() )
+            return;
+        check_tracker_profiles( requests );
+        for( auto const & p : requests )
+            if( is_derived_stream( p->get_stream_type() ) )
+                LOG_WARNING( "The first " << get_string( p->get_stream_type() )
+                                          << " open in a pose session restarts the tracker from the origin" );
     }
 
 
@@ -222,13 +281,13 @@ namespace librealsense
             throw wrong_api_call_sequence_exception( "open(...) failed: pose sensor is already open" );
         if( requests.size() != 1 || requests.front()->get_stream_type() != RS2_STREAM_POSE )
             throw invalid_value_exception( "The pose sensor streams one pose profile" );
-        _owner->check_pose_open();
+        auto const paused = _owner->pause_other_streams( true );
 
         // D0 here and not at start(): the firmware refuses color and depth opens made before tracker mode, and
         // the pipeline opens every sensor before it starts any (the pose first)
-        _hid->open();
         try
         {
+            _hid->open();
             // A host that exited without D4 leaves tracker mode on, with one old report queued: restart the session
             if( is_tracker_mode_on() )
             {
@@ -248,11 +307,13 @@ namespace librealsense
         catch( ... )
         {
             close_hid();
+            d500_pose::resume( paused );
             throw;
         }
         _active_profile = requests.front();
         _is_opened = true;
         set_active_streams( requests );
+        d500_pose::resume( paused );
     }
 
 
@@ -262,9 +323,11 @@ namespace librealsense
             throw wrong_api_call_sequence_exception( "close() failed: pose sensor is streaming" );
         if( ! _is_opened )
             throw wrong_api_call_sequence_exception( "close() failed: pose sensor was not opened" );
+        auto const paused = _owner->pause_other_streams( false );
         close_hid();
         _is_opened = false;
         set_active_streams( {} );
+        d500_pose::resume( paused );
         if( _sequence.dropped() || _bad_reports )
             LOG_INFO( "Pose session: " << _sequence.dropped() << " poses dropped by the device, " << _bad_reports
                                        << " bad reports" );

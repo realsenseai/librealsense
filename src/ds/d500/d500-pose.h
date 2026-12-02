@@ -36,7 +36,17 @@ namespace librealsense
     private:
         friend class d500_pose_sensor;
 
-        void check_pose_open() const;
+        // An open color or depth sensor, closed while tracker mode turns on or off
+        struct paused_sensor
+        {
+            synthetic_sensor * sensor;
+            stream_profiles profiles;
+            rs2_frame_callback_sptr callback;  // null when it was open but not streaming
+        };
+        std::vector< paused_sensor > pause_other_streams( bool pose_starting );
+        static void resume( std::vector< paused_sensor > const & paused );
+
+        void check_tracker_profiles( const stream_profiles & profiles ) const;
         void check_other_open( const stream_profiles & requests ) const;
 
         std::shared_ptr< d500_pose_sensor > _pose_sensor;
