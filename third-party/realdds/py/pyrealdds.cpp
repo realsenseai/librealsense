@@ -666,7 +666,8 @@ PYBIND11_MODULE(NAME, m) {
               []( flexible_msg const & self )
               { return std::string( (char const *)self._data.data(), self._data.size() ); } )
         .def( "write_to",
-              []( flexible_msg & self, dds_topic_writer & writer ) { std::move( self ).write_to( writer ); } );
+              []( flexible_msg & self, dds_topic_writer & writer ) { std::move( self ).write_to( writer ); },
+              py::call_guard< py::gil_scoped_release >() );
 
 
     using image_msg = realdds::topics::image_msg;
@@ -935,7 +936,8 @@ PYBIND11_MODULE(NAME, m) {
     using realdds::dds_device_broadcaster;
     py::class_< dds_device_broadcaster, std::shared_ptr< dds_device_broadcaster > >( m, "device_broadcaster" )
         .def( py::init<>( []( std::shared_ptr< dds_publisher > const & publisher, device_info const & device_info )
-                          { return std::make_shared< dds_device_broadcaster >( publisher, device_info, nullptr ); } ) );
+                          { return std::make_shared< dds_device_broadcaster >( publisher, device_info, nullptr ); } ),
+              py::call_guard< py::gil_scoped_release >() );
 
     using realdds::dds_option;
     py::class_< dds_option, std::shared_ptr< dds_option > >( m, "option" )
