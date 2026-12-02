@@ -6,8 +6,10 @@
 import os
 import numpy as np
 import pyrealsense2 as rs
+from rspy import repo
 
-FRAME = os.path.join( os.path.dirname( __file__ ), 'custom-nn-v3-frames', 'v3_04_ok_small_unaligned_1024x1.bin' )
+# Downloaded by CMake (see custom-nn-frames.md)
+FRAME = os.path.join( repo.build, 'unit-tests', 'nn', 'v3_04_ok_small_unaligned_1024x1.bin' )
 
 
 def custom_nn_stream():
