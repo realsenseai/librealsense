@@ -1943,6 +1943,10 @@ namespace rs2
     {
         int const line_h = 18;
         float total_h = 0.f;
+        // Values and units move right when a name is longer than one letter
+        float extra = 0.f;
+        for( auto && row : rows )
+            extra = std::max( extra, ImGui::CalcTextSize( ( row.name + ":" ).c_str() ).x - ImGui::CalcTextSize( "X:" ).x );
         ImGui::SetCursorScreenPos( { pos.x + 5, pos.y + 5 } );
         if( title )
         {
@@ -1970,14 +1974,14 @@ namespace rs2
             ImGui::PushStyleColor( ImGuiCol_TextSelectedBg, row.bg );
 
             ImGui::PushItemWidth( 100 );
-            ImGui::SetCursorPos( { rc.x + 27, rc.y + 1 } );
+            ImGui::SetCursorPos( { rc.x + 27 + extra, rc.y + 1 } );
             std::string label = rsutils::string::from() << "##" << ui_key << "." << rc.y << " " << row.name;
             std::string value = rsutils::string::from() << std::fixed << std::setprecision( row.precision ) << std::showpos << row.value;
             ImGui::InputText( label.c_str(), (char *)value.c_str(), value.size() + 1,
                               ImGuiInputTextFlags_AutoSelectAll | ImGuiInputTextFlags_ReadOnly );
             ImGui::PopItemWidth();
 
-            ImGui::SetCursorPos( { rc.x + 80, rc.y + 4 } );
+            ImGui::SetCursorPos( { rc.x + 80 + extra, rc.y + 4 } );
             ImGui::PushStyleColor( ImGuiCol_Text, from_rgba( 255, 255, 255, 100, true ) );
             ImGui::Text( "(%s)", row.units.c_str() );
 
@@ -2012,9 +2016,9 @@ namespace rs2
             { { "X", pose.translation.x, "m", "Right", red, red, 3 },
               { "Y", pose.translation.y, "m", "Down", green, dark_green, 3 },
               { "Z", pose.translation.z, "m", "Forward", blue, dark_blue, 3 },
-              { "\xCF\x86", roll, "deg", "Roll (about Z): right side down is positive", blue, dark_blue, 1 },
-              { "\xCE\xB8", pitch, "deg", "Pitch (about X): nose up is positive", red, red, 1 },
-              { "\xCF\x88", yaw, "deg", "Yaw (about Y): nose right is positive", green, dark_green, 1 } } );
+              { "Roll", roll, "deg", "Roll (about Z): right side down is positive", blue, dark_blue, 1 },
+              { "Pitch", pitch, "deg", "Pitch (about X): nose up is positive", red, red, 1 },
+              { "Yaw", yaw, "deg", "Yaw (about Y): nose right is positive", green, dark_green, 1 } } );
         ImGui::PopStyleColor( 2 );
         return h;
     }
