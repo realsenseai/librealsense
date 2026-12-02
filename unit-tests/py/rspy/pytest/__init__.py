@@ -9,4 +9,5 @@ Sub-modules:
 - cli: Legacy CLI flag translation (e.g. -r/--regex → -k)
 - device_helpers: Device resolution from markers and CLI filters
 - collection: Test filtering and sorting
+- tool_runner: Run an SDK tool with its console output in the test log
 """

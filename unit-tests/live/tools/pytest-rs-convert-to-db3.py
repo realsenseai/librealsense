@@ -1,10 +1,11 @@
 # License: Apache 2.0. See LICENSE file in root directory.
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
-import subprocess, os, tempfile
+import os, tempfile
 import logging
 import pyrealsense2 as rs
 from rspy import repo
+from rspy.pytest.tool_runner import run_tool
 import pytest
 
 pytestmark = pytest.mark.infra  # reads recordings served from Artifactory: runs in LibCI (--live), not in GitHub
@@ -44,8 +45,7 @@ def test_rs_convert_bag_to_db3():
     db3_file = os.path.join( temp_dir, 'converted.db3' )
     bag_pipe = db3_pipe = None
     try:
-        p = subprocess.run( [rs_convert, '-i', bag_file, '-D', db3_file],
-                            capture_output=True, text=True, timeout=60 )
+        p = run_tool( [rs_convert, '-i', bag_file, '-D', db3_file], timeout=60 )
         assert p.returncode == 0
         log.debug( 'converted to %s', db3_file )
 

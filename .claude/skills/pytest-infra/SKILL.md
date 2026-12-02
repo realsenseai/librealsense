@@ -22,6 +22,7 @@ All Python tests run under pytest. `run-unit-tests.py` is kept only for C++ test
 | `py/rspy/pytest/logging_setup.py` | Per-test log files, terminal summary |
 | `py/rspy/pytest/cli.py` | Legacy CLI flag translation (e.g. `-r` → `-k`) |
 | `py/rspy/pytest/plugins.py` | Required pytest plugin registry |
+| `py/rspy/pytest/tool_runner.py` | `run_tool()` — run an SDK tool (rs-fw-update, rs-enumerate-devices, ...) with its output in the test log; use it instead of `subprocess.run` |
 | `py/rspy/devices.py` | Device discovery, hub port control (`enable_only()`) |
 
 ## Adding a New Test
