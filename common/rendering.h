@@ -1148,8 +1148,7 @@ namespace rs2
         {
             glDisable( GL_TEXTURE_2D );
             glPushMatrix();
-            // The 3D view's eye is 1 m behind the sensor origin: put the pose origin ahead of it so the axes are in sight
-            glTranslatef( 0.f, 0.f, 1.f );
+            // The pose origin is the depth sensor origin at the tracker start, where the point cloud is drawn from
             draw_axes( 0.5f, 1.f );  // origin: thin
             draw_pose_trajectory();
             if( _tracker_running )
