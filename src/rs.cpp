@@ -1716,6 +1716,10 @@ void rs2_set_options_changed_callback( rs2_options * options,
             {
                 callback( updated_options_list );
             }
+            catch( std::exception const & e )
+            {
+                LOG_ERROR( "Caught exception from options-changed callback: " << e.what() );
+            }
             catch( ... )
             {
                 LOG_ERROR( "Caught exception from options-changed callback" );
@@ -1745,9 +1749,9 @@ void rs2_set_options_changed_callback_cpp( rs2_options * options,
             {
                 cb->on_value_changed( updated_options_list );
             }
-            catch( ... )
+            catch( std::exception const & e )
             {
-                LOG_ERROR( "Caught exception from options-changed callback" );
+                LOG_ERROR( "Caught exception from options-changed callback: " << e.what() );
             }
         } );
 }
