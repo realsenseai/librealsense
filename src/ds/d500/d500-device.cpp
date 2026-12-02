@@ -908,7 +908,7 @@ namespace librealsense
 
     // Off is "ensure off": a stream the camera does not know, or has no request for, is left alone. The camera applies
     // a request asynchronously; routing by metadata makes waiting for `applied` unnecessary.
-    void d500_device::enable_muxed_stream( uint32_t stream_id, bool on, uint32_t width, uint32_t height, uint32_t fps )
+    void d500_device::enable_muxed_stream( uint32_t stream_id, bool on, uint32_t width, uint32_t height, uint32_t fps, uint8_t format )
     {
         using namespace ds;
         hwmon_response_type response = d500_hwmon_response::SUCCESS;
@@ -951,7 +951,7 @@ namespace librealsense
         }
         else
         {
-            const uint64_t packed = ( uint64_t( width ) << 32 ) | ( uint64_t( height ) << 16 ) | fps;
+            const uint64_t packed = ( uint64_t( format ) << 48 ) | ( uint64_t( width ) << 32 ) | ( uint64_t( height ) << 16 ) | fps;
             std::vector< uint8_t > profile( sizeof( packed ) );
             std::memcpy( profile.data(), &packed, sizeof( packed ) );
             state = send( MUX_ENABLE_WITH_PROFILE, 1, profile );
