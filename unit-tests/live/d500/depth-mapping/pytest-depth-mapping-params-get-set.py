@@ -76,17 +76,20 @@ def test_set_depth_mapping_params(depth_mapping_sensor):
     assert check_equal_jsons(sent_subset(params, depth_mapping_params), depth_mapping_params)
 
 
-def test_set_unknown_key_is_rejected(depth_mapping_sensor):
-    before = json.loads(depth_mapping_sensor.get_depth_mapping_params())
-    with pytest.raises(RuntimeError, match="UNKNOWN_KEY"):
-        depth_mapping_sensor.set_depth_mapping_params(as_str({"occupancy_grid_params": {"no_such_key": 1}}))
+def assert_rejected(sensor, params, code):
+    before = json.loads(sensor.get_depth_mapping_params())
+    with pytest.raises(RuntimeError, match=code):
+        sensor.set_depth_mapping_params(as_str(params))
     # A rejected set leaves the params as they were
-    assert check_equal_jsons(json.loads(depth_mapping_sensor.get_depth_mapping_params()), before)
+    assert check_equal_jsons(json.loads(sensor.get_depth_mapping_params()), before)
+
+
+def test_set_unknown_key_is_rejected(depth_mapping_sensor):
+    assert_rejected(depth_mapping_sensor, {"occupancy_grid_params": {"no_such_key": 1}}, "UNKNOWN_KEY")
 
 
 def test_set_out_of_range_is_rejected(depth_mapping_sensor):
-    with pytest.raises(RuntimeError, match="OUT_OF_RANGE"):
-        depth_mapping_sensor.set_depth_mapping_params(as_str({"occupancy_grid_params": {"grid_cell_size": -1}}))
+    assert_rejected(depth_mapping_sensor, {"occupancy_grid_params": {"grid_cell_size": -1}}, "OUT_OF_RANGE")
 
 
 planefit_defaults = {"enable": False, "hold_frames": 15, "fit_interval": 1, "search_angle": 60.0, "search_below": 0.4,
@@ -99,14 +102,6 @@ def get_planefit(sensor):
 
 def set_planefit(sensor, planefit):
     sensor.set_depth_mapping_params(as_str({"planefit_params": planefit}))
-
-
-def assert_planefit_rejected(sensor, planefit, code):
-    before = json.loads(sensor.get_depth_mapping_params())
-    with pytest.raises(RuntimeError, match=code):
-        set_planefit(sensor, planefit)
-    # A rejected set leaves the params as they were
-    assert check_equal_jsons(json.loads(sensor.get_depth_mapping_params()), before)
 
 
 @pytest.fixture
@@ -148,12 +143,12 @@ def test_set_planefit_params(planefit_sensor):
     ({"enable": True, "search_angle": 15.0, "guard_angle": 30.0}, "OUT_OF_RANGE"),
 ])
 def test_set_planefit_is_rejected(planefit_sensor, planefit, code):
-    assert_planefit_rejected(planefit_sensor, planefit, code)
+    assert_rejected(planefit_sensor, {"planefit_params": planefit}, code)
 
 
 def test_planefit_guards_are_checked_when_enabled(planefit_sensor):
     wide_guard = {"search_below": 0.2, "search_above": 0.2, "guard_height": 0.5}
     set_planefit(planefit_sensor, {"enable": False, **wide_guard})  # not checked while plane fit is off
-    assert_planefit_rejected(planefit_sensor, {"enable": True}, "OUT_OF_RANGE")  # turning it on checks the stored guard
+    assert_rejected(planefit_sensor, {"planefit_params": {"enable": True}}, "OUT_OF_RANGE")  # turning it on checks the stored guard
     set_planefit(planefit_sensor, {"enable": True, "guard_height": 0.1})
     assert get_planefit(planefit_sensor)["enable"]
