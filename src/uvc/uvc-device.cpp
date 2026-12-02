@@ -5,7 +5,6 @@
 #include "uvc-parser.h"
 #include "uvc-streamer.h"
 
-#include <algorithm>
 #include <rsutils/string/from.h>
 
 #define UVC_AE_MODE_D0_MANUAL   ( 1 << 0 )
@@ -229,14 +228,12 @@ namespace librealsense
 
         control_range rs_uvc_device::get_xu_range(const extension_unit& xu, uint8_t control, int len) const
         {
-            // Keep four-byte scalar ranges. Larger XUs need their full wire payload.
-            constexpr int SCALAR_SIZE = sizeof(int32_t);
-            const int size = std::max(len, SCALAR_SIZE);
-            const bool require_full_payload = len > SCALAR_SIZE;
+            // A partial composite bound cannot be interpreted as a valid range.
+            const bool require_full_payload = len > static_cast<int>(sizeof(int32_t));
             auto read_range = [&](uvc_req_code request, const char * name)
             {
-                std::vector<uint8_t> data(size);
-                if (!uvc_get_ctrl(xu.unit, control, data.data(), size, request, require_full_payload))
+                std::vector<uint8_t> data(len);
+                if (!uvc_get_ctrl(xu.unit, control, data.data(), len, request, require_full_payload))
                     throw std::runtime_error(std::string("uvc_get_ctrl(") + name + ") failed");
                 return data;
             };
