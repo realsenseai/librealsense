@@ -1177,7 +1177,7 @@ PYBIND11_MODULE(NAME, m) {
             py::call_guard< py::gil_scoped_release >() )
         .def( "publish_metadata", &dds_device_server::publish_metadata, py::call_guard< py::gil_scoped_release >() )
         .def( "broadcast", &dds_device_server::broadcast, py::call_guard< py::gil_scoped_release >() )
-        .def( "broadcast_disconnect", &dds_device_server::broadcast_disconnect, py::arg( "ack-timeout" ) = dds_time() )
+        .def( "broadcast_disconnect", &dds_device_server::broadcast_disconnect, py::arg( "ack-timeout" ) = dds_time(), py::call_guard< py::gil_scoped_release >() )
         .def( FN_FWD( dds_device_server, on_set_option,
                       (dds_device_server *, std::shared_ptr< realdds::dds_option > const &, json_ref &&),
                       ( std::shared_ptr< realdds::dds_option > const & option, json & value ),
@@ -1368,8 +1368,8 @@ PYBIND11_MODULE(NAME, m) {
     using realdds::dds_device_watcher;
     py::class_< dds_device_watcher >( m, "device_watcher" )
         .def( py::init< std::shared_ptr< dds_participant > const & >() )
-        .def( "start", &dds_device_watcher::start )
-        .def( "stop", &dds_device_watcher::stop )
+        .def( "start", &dds_device_watcher::start, py::call_guard< py::gil_scoped_release >() )
+        .def( "stop", &dds_device_watcher::stop, py::call_guard< py::gil_scoped_release >() )
         .def( "is_stopped", &dds_device_watcher::is_stopped )
         .def( FN_FWD( dds_device_watcher,
                       on_device_added,

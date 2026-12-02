@@ -125,8 +125,7 @@ def test_discovery_fits_1470_bytes( remote_and_participant, message ):
     remote.run( 'topic.wait_for_readers()' )
     remote.run( 'topic.stop()' )
     topic.wait_for_writers( 0 )
-    topic.reader.stop()
-    topic.reader = None  # breaks the reader <-> callback cycle, else the participant leaks across params and reruns
+    topic.stop()  # else the participant leaks across params and reruns
     topic = participant = None
 #
 #############################################################################################
