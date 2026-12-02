@@ -76,10 +76,23 @@ namespace rs2
                                char const * units,
                                char const * title = nullptr,
                                float y_offset = 0.f );
+        // X, Y, Z and roll, pitch, yaw of a pose, in the style of the IMU values; returns the height drawn
+        float show_pose_values( ImVec2 pos, const rs2_pose & pose );
         void show_stream_pose(ImFont* font, const rect& stream_rect, const rs2_pose& pose_data,
             rs2_stream stream_type, bool fullScreen, float y_offset, viewer_model& viewer);
 
         void snapshot_frame(const char* filename,viewer_model& viewer) const;
+
+        struct value_row
+        {
+            std::string name;
+            float value;
+            std::string units;
+            std::string tooltip;
+            ImVec4 fg, bg;
+            int precision;
+        };
+        float show_value_rows( ImVec2 pos, char const * title, const std::vector< value_row > & rows );
 
         void draw_stream_metadata( const double timestamp,
                                   const rs2_timestamp_domain timestamp_domain,

@@ -2487,17 +2487,15 @@ namespace rs2
 
                     case RS2_STREAM_POSE:
                     {
-                        if (streams[stream].show_stream_details)
+                        auto pose = streams[stream].texture->get_last_frame().as<pose_frame>();
+                        if (pose.get() && !stream_mv.show_metadata)
                         {
-                            auto pose = streams[stream].texture->get_last_frame().as<pose_frame>();
-                            if (pose.get())
-                            {
-                                auto pose_data = pose.get_pose_data();
-                                if (stream_rect.contains(win.get_mouse().cursor))
-                                    stream_mv.show_stream_pose(font1,
-                                    stream_rect, pose_data,
-                                    stream_type, (*this).fullscreen, 30.0f, *this);
-                            }
+                            auto pose_data = pose.get_pose_data();
+                            auto const values_h = stream_mv.show_pose_values({ stream_rect.x, stream_rect.y }, pose_data);
+                            if (streams[stream].show_stream_details && stream_rect.contains(win.get_mouse().cursor))
+                                stream_mv.show_stream_pose(font1,
+                                stream_rect, pose_data,
+                                stream_type, (*this).fullscreen, values_h + 30.0f, *this);
                         }
 
                         break;
@@ -4786,6 +4784,15 @@ namespace rs2
             rect new_rect = viewer_rect.normalize(window_size).unnormalize(fb_size);
 
             render_3d_view(new_rect, window, texture, points, labeled_points);
+
+            // Below the 3D header
+            for (auto&& s : streams)
+                if (s.second.is_stream_visible() && s.second.profile.stream_type() == RS2_STREAM_POSE && s.second.texture)
+                    if (auto pose = s.second.texture->get_last_frame().as<pose_frame>())
+                    {
+                        s.second.show_pose_values({ viewer_rect.x, viewer_rect.y + 60 }, pose.get_pose_data());
+                        break;
+                    }
 
             auto rect_copy = viewer_rect;
             rect_copy.y += 60;

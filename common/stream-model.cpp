@@ -1915,8 +1915,6 @@ namespace rs2
         float total_h = 0.f;
         if (stream_rect.contains(mouse.cursor) && !show_metadata)
         {
-            const auto precision = 3;
-
             ImGui::PushStyleColor(ImGuiCol_Text, light_grey);
             ImGui::PushStyleColor(ImGuiCol_TextSelectedBg, white);
 
@@ -1929,76 +1927,98 @@ namespace rs2
                 y_offset += 30;
             }
 
-            std::string label = rsutils::string::from() << "IMU Stream Info of " << ui_key;
-
-            int const line_h = 18;
-
-            ImVec2 pos{ stream_rect.x, stream_rect.y + y_offset };
-            ImGui::SetCursorScreenPos({ pos.x + 5, pos.y + 5 });
-            if( title )
-            {
-                auto rc = ImGui::GetCursorPos();
-                ImGui::SetCursorPos( { rc.x + 12, rc.y + 4 } );
-                ImGui::PushStyleColor( ImGuiCol_Text, from_rgba( 255, 255, 255, 255, true ) );
-                ImGui::Text( "%s", title );
-                ImGui::PopStyleColor( 1 );
-                ImGui::SetCursorPos( { rc.x, rc.y + line_h } );
-                total_h += line_h;
-            }
-
-            struct motion_data {
-                std::string name;
-                float coordinate;
-                std::string units;
-                std::string toolTip;
-                ImVec4 colorFg;
-                ImVec4 colorBg;
-                int nameExtraSpace;
-            };
-
             float norm = std::sqrt((axis.x*axis.x) + (axis.y*axis.y) + (axis.z*axis.z));
-
-            std::vector<motion_data> motion_vector = { { "X", axis.x, units, "Vector X", from_rgba(233, 0, 0, 255, true) , from_rgba(233, 0, 0, 255, true), 0},
-                                                    { "Y", axis.y, units, "Vector Y", from_rgba(0, 255, 0, 255, true) , from_rgba(2, 100, 2, 255, true), 0},
-                                                    { "Z", axis.z, units, "Vector Z", from_rgba(85, 89, 245, 255, true) , from_rgba(0, 0, 245, 255, true), 0},
-                                                    { "N", norm, "Norm", "||V|| = SQRT(X^2 + Y^2 + Z^2)",from_rgba(255, 255, 255, 255, true) , from_rgba(255, 255, 255, 255, true), 0} };
-
-            for (auto&& motion : motion_vector)
-            {
-                auto rc = ImGui::GetCursorPos();
-                ImGui::SetCursorPos({ rc.x + 12, rc.y + 4 });
-                ImGui::PushStyleColor(ImGuiCol_Text, motion.colorFg);
-                ImGui::Text("%s:", motion.name.c_str());
-                if (ImGui::IsItemHovered())
-                {
-                    RsImGui::CustomTooltip("%s", motion.toolTip.c_str());
-                }
-                ImGui::PopStyleColor(1);
-
-                ImGui::SameLine();
-                ImGui::PushStyleColor(ImGuiCol_FrameBg, transparent);
-                ImGui::PushStyleColor(ImGuiCol_TextSelectedBg, motion.colorBg);
-
-                ImGui::PushItemWidth(100);
-                ImGui::SetCursorPos({ rc.x + 27 + motion.nameExtraSpace, rc.y + 1 });
-                std::string label = rsutils::string::from() << "##" << ui_key << "." << rc.y << " " << motion.name.c_str();
-                std::string coordinate = rsutils::string::from() << std::fixed << std::setprecision(precision) << std::showpos << motion.coordinate;
-                ImGui::InputText(label.c_str(), (char*)coordinate.c_str(), coordinate.size() + 1, ImGuiInputTextFlags_AutoSelectAll | ImGuiInputTextFlags_ReadOnly);
-                ImGui::PopItemWidth();
-
-                ImGui::SetCursorPos({ rc.x + 80 + motion.nameExtraSpace, rc.y + 4 });
-                ImGui::PushStyleColor(ImGuiCol_Text, from_rgba(255, 255, 255, 100, true));
-                ImGui::Text("(%s)", motion.units.c_str());
-
-                ImGui::PopStyleColor(3);
-                ImGui::SetCursorPos({ rc.x, rc.y + line_h });
-                total_h += line_h;
-            }
+            total_h = show_value_rows( { stream_rect.x, stream_rect.y + y_offset }, title,
+                { { "X", axis.x, units, "Vector X", from_rgba(233, 0, 0, 255, true), from_rgba(233, 0, 0, 255, true), 3 },
+                  { "Y", axis.y, units, "Vector Y", from_rgba(0, 255, 0, 255, true), from_rgba(2, 100, 2, 255, true), 3 },
+                  { "Z", axis.z, units, "Vector Z", from_rgba(85, 89, 245, 255, true), from_rgba(0, 0, 245, 255, true), 3 },
+                  { "N", norm, "Norm", "||V|| = SQRT(X^2 + Y^2 + Z^2)", from_rgba(255, 255, 255, 255, true), from_rgba(255, 255, 255, 255, true), 3 } } );
 
             ImGui::PopStyleColor(5);
         }
         return total_h;
     }
+
+    float stream_model::show_value_rows( ImVec2 pos, char const * title, const std::vector< value_row > & rows )
+    {
+        int const line_h = 18;
+        float total_h = 0.f;
+        ImGui::SetCursorScreenPos( { pos.x + 5, pos.y + 5 } );
+        if( title )
+        {
+            auto rc = ImGui::GetCursorPos();
+            ImGui::SetCursorPos( { rc.x + 12, rc.y + 4 } );
+            ImGui::PushStyleColor( ImGuiCol_Text, from_rgba( 255, 255, 255, 255, true ) );
+            ImGui::Text( "%s", title );
+            ImGui::PopStyleColor( 1 );
+            ImGui::SetCursorPos( { rc.x, rc.y + line_h } );
+            total_h += line_h;
+        }
+
+        for( auto && row : rows )
+        {
+            auto rc = ImGui::GetCursorPos();
+            ImGui::SetCursorPos( { rc.x + 12, rc.y + 4 } );
+            ImGui::PushStyleColor( ImGuiCol_Text, row.fg );
+            ImGui::Text( "%s:", row.name.c_str() );
+            if( ImGui::IsItemHovered() )
+                RsImGui::CustomTooltip( "%s", row.tooltip.c_str() );
+            ImGui::PopStyleColor( 1 );
+
+            ImGui::SameLine();
+            ImGui::PushStyleColor( ImGuiCol_FrameBg, transparent );
+            ImGui::PushStyleColor( ImGuiCol_TextSelectedBg, row.bg );
+
+            ImGui::PushItemWidth( 100 );
+            ImGui::SetCursorPos( { rc.x + 27, rc.y + 1 } );
+            std::string label = rsutils::string::from() << "##" << ui_key << "." << rc.y << " " << row.name;
+            std::string value = rsutils::string::from() << std::fixed << std::setprecision( row.precision ) << std::showpos << row.value;
+            ImGui::InputText( label.c_str(), (char *)value.c_str(), value.size() + 1,
+                              ImGuiInputTextFlags_AutoSelectAll | ImGuiInputTextFlags_ReadOnly );
+            ImGui::PopItemWidth();
+
+            ImGui::SetCursorPos( { rc.x + 80, rc.y + 4 } );
+            ImGui::PushStyleColor( ImGuiCol_Text, from_rgba( 255, 255, 255, 100, true ) );
+            ImGui::Text( "(%s)", row.units.c_str() );
+
+            ImGui::PopStyleColor( 3 );
+            ImGui::SetCursorPos( { rc.x, rc.y + line_h } );
+            total_h += line_h;
+        }
+        return total_h;
+    }
+
+
+    float stream_model::show_pose_values( ImVec2 pos, const rs2_pose & pose )
+    {
+        // Camera axes (x right, y down, z forward), angles in the yaw-pitch-roll order of a head or a vehicle:
+        // roll about z (right side down is positive), pitch about x (nose up), yaw about y (nose right)
+        auto const & q = pose.rotation;
+        float const r02 = 2 * ( q.x * q.z + q.w * q.y );
+        float const r10 = 2 * ( q.x * q.y + q.w * q.z ), r11 = 1 - 2 * ( q.x * q.x + q.z * q.z );
+        float const r12 = 2 * ( q.y * q.z - q.w * q.x ), r22 = 1 - 2 * ( q.x * q.x + q.y * q.y );
+        float const deg = 57.2957795f;
+        float const roll = std::atan2( r10, r11 ) * deg;
+        float const pitch = std::asin( std::max( -1.f, std::min( 1.f, -r12 ) ) ) * deg;
+        float const yaw = std::atan2( r02, r22 ) * deg;
+
+        auto const red = from_rgba( 233, 0, 0, 255, true ), green = from_rgba( 0, 255, 0, 255, true ),
+                   blue = from_rgba( 85, 89, 245, 255, true );
+        auto const dark_green = from_rgba( 2, 100, 2, 255, true ), dark_blue = from_rgba( 0, 0, 245, 255, true );
+
+        ImGui::PushStyleColor( ImGuiCol_Text, light_grey );
+        ImGui::PushStyleColor( ImGuiCol_TextSelectedBg, white );
+        auto const h = show_value_rows( pos, nullptr,
+            { { "X", pose.translation.x, "m", "Right", red, red, 3 },
+              { "Y", pose.translation.y, "m", "Down", green, dark_green, 3 },
+              { "Z", pose.translation.z, "m", "Forward", blue, dark_blue, 3 },
+              { "\xCF\x86", roll, "deg", "Roll (about Z): right side down is positive", blue, dark_blue, 1 },
+              { "\xCE\xB8", pitch, "deg", "Pitch (about X): nose up is positive", red, red, 1 },
+              { "\xCF\x88", yaw, "deg", "Yaw (about Y): nose right is positive", green, dark_green, 1 } } );
+        ImGui::PopStyleColor( 2 );
+        return h;
+    }
+
 
     void stream_model::show_stream_pose(ImFont* font, const rect &stream_rect,
         const rs2_pose& pose_frame, rs2_stream stream_type, bool fullScreen, float y_offset,

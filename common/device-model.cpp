@@ -57,6 +57,7 @@ namespace rs2
         font_size = config_file::instance().get( configurations::window::font_size );
 
         static const ImWchar icons_ranges[] = { 0xf000, 0xf999, 0 }; // will not be copied by AddFont* so keep in scope.
+        static const ImWchar greek_ranges[] = { 0x0370, 0x03ff, 0 };  // pose angles; Karla has no Greek
 
         {
             ImFontConfig config_words;
@@ -72,6 +73,8 @@ namespace rs2
             config_glyphs.OversampleH = OVERSAMPLE;
             font_dynamic = io.Fonts->AddFontFromMemoryCompressedTTF(font_awesome_compressed_data,
                 font_awesome_compressed_size, 14.f, &config_glyphs, icons_ranges);
+            font_dynamic = io.Fonts->AddFontFromMemoryCompressedTTF( monospace_compressed_data, monospace_compressed_size,
+                                                                     (float)font_size, &config_glyphs, greek_ranges );
         }
 
         // Load 18px size fonts
