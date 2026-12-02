@@ -1294,7 +1294,7 @@ namespace rs2
         * \param[in] size_t index - the color stream index, or LOWEST_COLOR_INDEX (the default) for the lowest one
         * \return video_frame - found color frame.
         */
-        enum : size_t { LOWEST_COLOR_INDEX = size_t( -1 ) };   // an enum: nothing to define out of class in C++14
+        enum : size_t { LOWEST_COLOR_INDEX = size_t( -1 ) };   // an enum, so there is nothing to define out of class
         video_frame get_color_frame( const size_t index = LOWEST_COLOR_INDEX ) const
         {
             frame f;

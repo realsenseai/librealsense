@@ -27,8 +27,8 @@ namespace librealsense
             if (position != _streams_to_disable.end())
             {
                 _streams_to_disable.erase(position); //means the element was found
-                if (index == 0)
-                    _streams_to_disable_any_index.erase(stream);
+                if (stream == RS2_STREAM_COLOR && index == 0)
+                    _disable_any_color_index = false;
             }
         }
 
@@ -39,7 +39,7 @@ namespace librealsense
             _stream_requests.clear();
             _enable_all_streams = true;
             _streams_to_disable.clear();
-            _streams_to_disable_any_index.clear();
+            _disable_any_color_index = false;
         }
 
         void config::enable_device(const std::string& serial)
@@ -83,7 +83,7 @@ namespace librealsense
             std::lock_guard<std::mutex> lock(_mtx);
             _streams_to_disable.push_back({ stream, std::max(index, 0) }); // for this DB default index should be 0 not -1 because it is compared to get_stream_index() API that returns 0 as default index
             if (index < 0 && stream == RS2_STREAM_COLOR)
-                _streams_to_disable_any_index.insert(stream);
+                _disable_any_color_index = true;
 
             auto itr = std::begin(_stream_requests);
             while (itr != std::end(_stream_requests))
@@ -108,7 +108,7 @@ namespace librealsense
             _enable_all_streams = false;
             _resolved_profile.reset();
             _streams_to_disable.clear();
-            _streams_to_disable_any_index.clear();
+            _disable_any_color_index = false;
         }
 
         util::config config::filter_stream_requests(const stream_profiles& profiles) const
@@ -125,7 +125,7 @@ namespace librealsense
                     {
                         if (st.first == p->get_stream_type())
                         {
-                            bool const any_index = st.second == 0 && _streams_to_disable_any_index.count(st.first);
+                            bool const any_index = st.first == RS2_STREAM_COLOR && st.second == 0 && _disable_any_color_index;
                             if (!any_index && st.second != p->get_stream_index())
                                 break; // don't disable stream if indexes don't match
                             disable_stream = true;

@@ -73,8 +73,8 @@ namespace librealsense
         , public auto_calibrated
     {
     public:
-        // Color stream indexes on cameras whose color comes from the stereo imagers (D401/D405)
-        // (an enum, not static constexpr members: those would need an out-of-class definition when ODR-used in C++14)
+        // Color stream indexes where color comes from the stereo imagers (see color_from_stereo_imagers()). An enum,
+        // not static constexpr members, which would need an out-of-class definition when ODR-used before C++17.
         enum : int { STEREO_COLOR_LEFT = 1, STEREO_COLOR_RIGHT = 2 };
 
         std::shared_ptr<synthetic_sensor> create_depth_device(std::shared_ptr<context> ctx,
