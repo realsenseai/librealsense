@@ -1013,7 +1013,7 @@ namespace rs2
                     if (RsImGui::CustomComboBox(label.c_str(), &ui.selected_format_id[f.first], formats_chars.data(),
                         static_cast<int>(formats_chars.size())))
                     {
-                        // Setting Color 0 to an ISP format (non-RGB8) can't pair with raw Color 1; reconcile.
+                        // Setting Color 1 to an ISP format (non-RGB8) can't pair with raw Color 2; reconcile.
                         if (is_dual_color_subdevice() && stream_enabled.count(f.first) && stream_enabled.at(f.first))
                             enforce_dual_color_ir_exclusion(f.first);
                     }
@@ -1282,7 +1282,7 @@ namespace rs2
                     if (RsImGui::CustomComboBox(label.c_str(), &ui.selected_format_id[f.first], formats_chars.data(),
                         static_cast<int>(formats_chars.size())))
                     {
-                        // Setting Color 0 to an ISP format (non-RGB8) can't pair with raw Color 1; reconcile.
+                        // Setting Color 1 to an ISP format (non-RGB8) can't pair with raw Color 2; reconcile.
                         if (is_dual_color_subdevice() && stream_enabled.count(f.first) && stream_enabled.at(f.first))
                             enforce_dual_color_ir_exclusion(f.first);
                     }
@@ -1758,7 +1758,7 @@ namespace rs2
         // single color) never reach the color>=2 check anyway, but the D500 dual-RGB (separate color
         // sensors, 2 colors + stereo on one sensor) would, and it has no such imager conflict.
         // Over USB the D401 enumerates as a D405 (0B5B) and follows the same single-mode rules; a plain
-        // D405 has no Color 1, so the check below keeps it out.
+        // D405 has no Color 2, so the check below keeps it out.
         if (!dev.supports(RS2_CAMERA_INFO_PRODUCT_ID))
             return false;
         const std::string pid = dev.get_info(RS2_CAMERA_INFO_PRODUCT_ID);
@@ -1766,30 +1766,31 @@ namespace rs2
             return false;
 
         // Treat this as a dual-RGB subdevice only when it actually exposes a second color stream
-        // (Color 1) alongside the stereo streams. This mirrors exactly what the device registers:
-        // raw dual-RGB - and therefore Color 1 - is exposed only on firmware that supports it, so on
-        // older firmware there is a single color stream and this returns false (no Color 1, no raw
+        // (Color 2, the right imager) alongside the stereo streams. This mirrors exactly what the device
+        // registers: raw dual-RGB - and therefore Color 2 - is exposed only on firmware that supports it, so
+        // on older firmware there is a single color stream and this returns false (no Color 2, no raw
         // color format, no color<->IR gating). Distinct color stream indices, not profile count, are
         // what separate a real second color stream from the many format/resolution profiles of a
         // single ISP color stream.
-        bool has_color0 = false, has_second_color = false, has_stereo = false;
+        // D401/D405 number their color like IR: Color 1 is the left imager, Color 2 the right one.
+        bool has_color1 = false, has_color2 = false, has_stereo = false;
         for (auto&& p : profiles)
         {
             if (p.stream_type() == RS2_STREAM_COLOR)
             {
-                if (p.stream_index() == 0) has_color0 = true;
-                else                       has_second_color = true;
+                if (p.stream_index() == 1)      has_color1 = true;
+                else if (p.stream_index() == 2) has_color2 = true;
             }
             else if (p.stream_type() == RS2_STREAM_INFRARED || p.stream_type() == RS2_STREAM_DEPTH)
                 has_stereo = true;
         }
-        return has_color0 && has_second_color && has_stereo;
+        return has_color1 && has_color2 && has_stereo;
     }
 
     bool subdevice_model::color_uid_is_raw(int unique_id) const
     {
         // Pure format check: is this color stream currently set to RGB8. NOTE this alone does NOT mean
-        // "raw mode" - a lone Color 0 RGB8 is ISP color. Raw dual-RGB is decided by dual_rgb_active().
+        // "raw mode" - a lone Color 1 RGB8 is ISP color. Raw dual-RGB is decided by dual_rgb_active().
         bool is_color = false;
         for (auto&& p : profiles)
             if (p.unique_id() == unique_id) { is_color = ( p.stream_type() == RS2_STREAM_COLOR ); break; }
@@ -1819,9 +1820,9 @@ namespace rs2
 
     bool subdevice_model::dual_rgb_active() const
     {
-        // Raw dual-RGB is active iff Color 1 (index >= 1) is enabled; a lone Color 0 (even RGB8) is ISP.
+        // Raw dual-RGB is active iff Color 2 (the right imager) is enabled; a lone Color 1 (even RGB8) is ISP.
         for (auto&& kv : stream_enabled)
-            if (kv.second && stream_type_of(kv.first) == RS2_STREAM_COLOR && stream_index_of(kv.first) >= 1)
+            if (kv.second && stream_type_of(kv.first) == RS2_STREAM_COLOR && stream_index_of(kv.first) == 2)
                 return true;
         return false;
     }
@@ -1850,33 +1851,33 @@ namespace rs2
         const bool changed_is_color = is_color(changed_unique_id);
         const int  changed_index    = stream_index_of(changed_unique_id);
 
-        if (changed_is_color && changed_index >= 1)
+        if (changed_is_color && changed_index == 2)
         {
-            // Enabling Color 1 -> raw dual-RGB: drop IR and force Color 0 to RGB8 (both pins must be raw).
+            // Enabling Color 2 -> raw dual-RGB: drop IR and force Color 1 to RGB8 (both pins must be raw).
             for (auto& o : stream_enabled)
             {
                 if (o.first == changed_unique_id || !o.second) continue;
                 if (is_ir(o.first))                                          o.second = false;
-                else if (is_color(o.first) && stream_index_of(o.first) == 0) set_format(o.first, RS2_FORMAT_RGB8);
+                else if (is_color(o.first) && stream_index_of(o.first) == 1) set_format(o.first, RS2_FORMAT_RGB8);
             }
         }
         else if (is_ir(changed_unique_id))
         {
-            // Enabling IR -> ISP/stereo: drop the raw-only Color 1 (Color 0 stays; RGB8 there is now ISP).
+            // Enabling IR -> ISP/stereo: drop the raw-only Color 2 (Color 1 stays; RGB8 there is now ISP).
             for (auto& o : stream_enabled)
             {
                 if (o.first == changed_unique_id || !o.second) continue;
-                if (is_color(o.first) && stream_index_of(o.first) >= 1)
+                if (is_color(o.first) && stream_index_of(o.first) == 2)
                     o.second = false;
             }
         }
-        else if (changed_is_color && changed_index == 0 && !color_uid_is_raw(changed_unique_id))
+        else if (changed_is_color && changed_index == 1 && !color_uid_is_raw(changed_unique_id))
         {
-            // Color 0 on an ISP format can't pair with raw Color 1: drop Color 1.
+            // Color 1 on an ISP format can't pair with raw Color 2: drop Color 2.
             for (auto& o : stream_enabled)
             {
                 if (o.first == changed_unique_id || !o.second) continue;
-                if (is_color(o.first) && stream_index_of(o.first) >= 1)
+                if (is_color(o.first) && stream_index_of(o.first) == 2)
                     o.second = false;
             }
         }
@@ -1887,7 +1888,7 @@ namespace rs2
         if (!is_dual_color_subdevice())
             return false;
 
-        const bool raw_active = dual_rgb_active();          // Color 1 enabled => raw dual-RGB
+        const bool raw_active = dual_rgb_active();          // Color 2 enabled => raw dual-RGB
         bool ir_active = false;
         for (auto&& kv : stream_enabled)
         {
@@ -1896,10 +1897,10 @@ namespace rs2
 
         rs2_stream t = stream_type_of(unique_id);
         if (t == RS2_STREAM_INFRARED)
-            return raw_active;                              // IR unavailable while raw dual-RGB (Color 1) streams
-        if (t == RS2_STREAM_COLOR && stream_index_of(unique_id) >= 1)
-            return ir_active;                              // Color 1 (raw) unavailable while IR streams
-        return false;                                       // depth and Color 0 work in both modes - never lock
+            return raw_active;                              // IR unavailable while raw dual-RGB (Color 2) streams
+        if (t == RS2_STREAM_COLOR && stream_index_of(unique_id) == 2)
+            return ir_active;                              // Color 2 (raw) unavailable while IR streams
+        return false;                                       // depth and Color 1 work in both modes - never lock
     }
 
     bool subdevice_model::is_aligned_depth_stream_off(int unique_id) const

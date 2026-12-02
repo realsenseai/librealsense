@@ -9,7 +9,7 @@ import pyrealsense2 as rs
 import pyrsutils as rsutils
 from rspy.pytest.device_helpers import require_min_fw_version
 import d401_helper as helper
-from d401_helper import COLOR0, COLOR1, DEPTH
+from d401_helper import COLOR1, COLOR2, DEPTH
 
 pytestmark = [pytest.mark.device_each( "D401", "D405" )]
 
@@ -17,7 +17,7 @@ pytestmark = [pytest.mark.device_each( "D401", "D405" )]
 @pytest.fixture( scope="module", autouse=True )
 def require_dual_rgb( test_device ):
     dev, _ = test_device
-    helper.skip_without_color1( dev )
+    helper.skip_without_color2( dev )
 
 
 @pytest.fixture
@@ -27,7 +27,7 @@ def depth_sensor( test_device ):
 
 
 def check_depth_with_both_colors( sensor, w, h, fps=helper.FPS ):
-    streams = ((DEPTH, rs.format.z16, 2), (COLOR0, rs.format.rgb8, 3), (COLOR1, rs.format.rgb8, 3))
+    streams = ((DEPTH, rs.format.z16, 2), (COLOR1, rs.format.rgb8, 3), (COLOR2, rs.format.rgb8, 3))
     profiles = [helper.require_profile( sensor, key, fmt, w, h, fps ) for key, fmt, _ in streams]
     for _ in range( 2 ):   # the second start fails if the first stop left the streams wedged
         numbers, sizes = helper.stream( sensor, profiles )

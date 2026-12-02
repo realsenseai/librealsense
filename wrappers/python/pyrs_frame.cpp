@@ -393,8 +393,13 @@ void init_frame(py::module &m) {
         }, "Extract internal frame handles from the frameset and invoke the action function", "callable"_a)
         .def("__getitem__", &rs2::frameset::operator[])
         .def("get_depth_frame", &rs2::frameset::get_depth_frame, "Retrieve the first depth frame, if no frame is found, return an empty frame instance.")
-        .def("get_color_frame", &rs2::frameset::get_color_frame, "Retrieve the first color frame, if no frame is found, search for the color frame from IR stream. "
-             "If one still can't be found, return an empty frame instance.", "index"_a = 0)
+        .def("get_color_frame", []( const rs2::frameset & self ) { return self.get_color_frame(); },
+             "Retrieve the color frame with the lowest stream index ('Color', or 'Color 1' where color comes from the "
+             "stereo imagers), if no frame is found, search for the color frame from IR stream. If one still can't be "
+             "found, return an empty frame instance.")
+        .def("get_color_frame", []( const rs2::frameset & self, size_t index ) { return self.get_color_frame( index ); },
+             "Retrieve the color frame of the given stream index, if no frame is found, search for the color frame from "
+             "IR stream. If one still can't be found, return an empty frame instance.", "index"_a)
         .def("get_infrared_frame", &rs2::frameset::get_infrared_frame, "Retrieve the first infrared frame, if no frame is "
              "found, return an empty frame instance.", "index"_a = 0)
         .def("get_fisheye_frame", &rs2::frameset::get_fisheye_frame, "Retrieve the fisheye monochrome video frame", "index"_a = 0)

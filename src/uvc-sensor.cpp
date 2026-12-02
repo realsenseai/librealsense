@@ -416,7 +416,7 @@ void uvc_sensor::open( const stream_profiles & requests )
 
                     // D401 raw color (GMSL pBAA, USB pRAA) is packed MIPI RAW10 but sized at 16 bpp
                     // (unpacked) here; copy the packed payload verbatim, the rggb converter
-                    // unpacks it downstream. Applies to any raw color frame (e.g. Depth + Color 1,
+                    // unpacks it downstream. Applies to any raw color frame (e.g. Depth + Color 2,
                     // a single color stream), not only the multi-color path.
                     if( req_profile_base->get_format() == RS2_FORMAT_RAW10
                         && req_profile_base->get_stream_type() == RS2_STREAM_COLOR )

@@ -1287,25 +1287,37 @@ namespace rs2
             return f.as<depth_frame>();
         }
         /**
-        * Retrieve the first color frame, if no frame is found, search for the color frame from IR stream. If one still can't be found, return an empty frame instance.
-        * \return video_frame - first found color frame.
+        * Retrieve the color frame of the given stream index; by default, the color frame with the lowest stream index:
+        * "Color" on most cameras, "Color 1" where color comes from the stereo imagers (D401, D405, D585 2C).
+        * If no frame is found, search for the color frame from IR stream (index 0 by default).
+        * If one still can't be found, return an empty frame instance.
+        * \param[in] size_t index - the color stream index, or LOWEST_COLOR_INDEX (the default) for the lowest one
+        * \return video_frame - found color frame.
         */
-        video_frame get_color_frame( const size_t index = 0 ) const
+        enum : size_t { LOWEST_COLOR_INDEX = size_t( -1 ) };   // an enum: nothing to define out of class in C++14
+        video_frame get_color_frame( const size_t index = LOWEST_COLOR_INDEX ) const
         {
             frame f;
 
             foreach_rs( [&f, index]( const frame & frm ) {
-                if( !f && frm.get_profile().stream_type() == RS2_STREAM_COLOR &&
-                          frm.get_profile().stream_index() == index )
+                if( frm.get_profile().stream_type() != RS2_STREAM_COLOR )
+                    return;
+                if( index == LOWEST_COLOR_INDEX )
+                {
+                    if( ! f || frm.get_profile().stream_index() < f.get_profile().stream_index() )
+                        f = frm;
+                }
+                else if( ! f && frm.get_profile().stream_index() == index )
                     f = frm;
             } );
 
             if( ! f )
             {
                 // Color frame can also come from infrared sensor
-                foreach_rs( [&f, index]( const frame & frm ) {
+                size_t const ir_index = index == LOWEST_COLOR_INDEX ? 0 : index;
+                foreach_rs( [&f, ir_index]( const frame & frm ) {
                     if( !f && frm.get_profile().stream_type() == RS2_STREAM_INFRARED &&
-                              frm.get_profile().stream_index() == index &&
+                              frm.get_profile().stream_index() == ir_index &&
                               frm.get_profile().format() == RS2_FORMAT_RGB8 )
                         f = frm;
                 } );
