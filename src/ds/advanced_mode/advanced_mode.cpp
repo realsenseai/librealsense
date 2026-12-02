@@ -29,6 +29,8 @@ namespace librealsense
         float max_preset = static_cast< float >( RS2_RS400_VISUAL_PRESET_MEDIUM_DENSITY );
         if( synthetic_sensor * synt = dynamic_cast< synthetic_sensor * >( _depth_sensor ) )
             max_preset = synt->get_preset_max_value(); // "Remove IR Pattern" visual preset is available only for D400, D410, D415, D460
+        // Initialization requires a depth sensor, and resetting the hardware does not replace it.
+        // NOLINTNEXTLINE(clang-analyzer-core.NonNullParamChecker)
         _preset_opt = std::make_shared< advanced_mode_preset_option >(
             *this, *_depth_sensor, option_range{ 0, max_preset, 1, static_cast< float >( _initial_preset ) } );
         _depth_sensor->register_option( RS2_OPTION_VISUAL_PRESET, _preset_opt );
