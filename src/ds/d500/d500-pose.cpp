@@ -44,12 +44,6 @@ namespace librealsense
         }
 
         bool is_motion( rs2_stream s ) { return s == RS2_STREAM_ACCEL || s == RS2_STREAM_GYRO || s == RS2_STREAM_GPIO; }
-
-        bool is_tracker_branch( rs2_stream s )
-        {
-            return s == RS2_STREAM_OBJECT_DETECTION || s == RS2_STREAM_OCCUPANCY || s == RS2_STREAM_LABELED_POINT_CLOUD
-                || s == RS2_STREAM_POINT_CLOUD;
-        }
     }
 
 
@@ -161,7 +155,7 @@ namespace librealsense
                                                    << TRACKER_WIDTH << "x" << TRACKER_HEIGHT << "@" << TRACKER_FPS
                                                    << ( type == RS2_STREAM_DEPTH ? " Z16" : "" ) );
             }
-            if( is_tracker_branch( type ) )
+            if( is_derived_stream( type ) )
                 LOG_WARNING( "The first " << get_string( type )
                                           << " open in a pose session restarts the tracker from the origin" );
         }

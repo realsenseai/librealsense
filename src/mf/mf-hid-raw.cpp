@@ -2,9 +2,9 @@
 // Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
 #include <src/platform/hid-raw-device.h>
-#include <src/mf/mf-backend.h>
+#include "mf-backend.h"
 #include <src/librealsense-exception.h>
-#include "win-helpers.h"
+#include "win/win-helpers.h"
 #include <rsutils/easylogging/easyloggingpp.h>
 #include <rsutils/string/from.h>
 

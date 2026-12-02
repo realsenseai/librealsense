@@ -159,7 +159,7 @@ namespace librealsense
                 template<class T>
                 void start(T callback)
                 {
-                    // Same order as open(): producers first, derived streams last. On USB the pipe is
+                    // Same order as open(): pose first, then producers, derived streams last. On USB the pipe is
                     // established at open(); on DDS only at start() - a fixed order (rather than
                     // reversing between open() and start()) is what's actually correct for both.
                     with_rollback( [&]
@@ -236,8 +236,8 @@ namespace librealsense
                     }
                 }
 
-                // Sensor indices in open/start order: producers first (in the given direction), derived-stream sensors last
-                // A pose sensor goes first: tracker mode must be on before the camera opens the other streams
+                // Sensor indices in open/start order: a pose sensor first (tracker mode must be on before the camera opens
+                // the other streams), then producers (in the given direction), derived-stream sensors last
                 std::vector< int > ordered_sensor_indices( bool reverse ) const
                 {
                     std::vector< int > pose, producers, derived;
@@ -268,24 +268,12 @@ namespace librealsense
                     return false;
                 }
 
-                // Streams the device computes from another stream it produces: object detection
-                // runs on color; the D5xx mapping streams (occupancy, labeled point cloud) are built
-                // from depth. When the producer is requested too, it must be streaming first.
+                // When the producer of a derived stream is requested too, it must be streaming first
                 static bool has_derived_stream( stream_profiles const & profiles )
                 {
                     for( auto const & profile : profiles )
-                    {
-                        switch( profile->get_stream_type() )
-                        {
-                        case RS2_STREAM_OBJECT_DETECTION:
-                        case RS2_STREAM_OCCUPANCY:
-                        case RS2_STREAM_LABELED_POINT_CLOUD:
-                        case RS2_STREAM_POINT_CLOUD:
+                        if( is_derived_stream( profile->get_stream_type() ) )
                             return true;
-                        default:
-                            break;
-                        }
-                    }
                     return false;
                 }
 

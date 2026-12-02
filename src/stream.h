@@ -42,6 +42,14 @@ namespace librealsense
         rs2_stream _type = RS2_STREAM_ANY;
     };
 
+    // Streams the device computes from another stream it produces: object detection runs on color; the mapping
+    // streams (occupancy, labeled point cloud, point cloud) are built from depth
+    inline bool is_derived_stream( rs2_stream s )
+    {
+        return s == RS2_STREAM_OBJECT_DETECTION || s == RS2_STREAM_OCCUPANCY || s == RS2_STREAM_LABELED_POINT_CLOUD
+            || s == RS2_STREAM_POINT_CLOUD;
+    }
+
     namespace platform {
         struct stream_profile;
     }
