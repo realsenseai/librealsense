@@ -141,7 +141,17 @@ namespace librealsense
         bool is_enabled() const override { return true; }
         const char * get_description() const override
         {
-            return "Debug: the pose tracker draws its features on the color frames. 0 - off, 1 - on, 2 - test pattern";
+            return "Debug: the pose tracker draws its features on the color frames";
+        }
+        const char * get_value_description( float value ) const override
+        {
+            switch( int( value ) )
+            {
+            case 0: return "Off";
+            case 1: return "On";
+            case 2: return "Test pattern";
+            }
+            return nullptr;
         }
 
     private:
