@@ -208,6 +208,7 @@ namespace rs2
         bool draw_plane = false;
 
         bool draw_frustrum = true;
+        bool show_pose_frustum = false;  // the camera frustum of the pose in the 3D view, kept in the settings
         bool support_non_syncronized_mode = true;
         std::atomic<bool> synchronization_enable;
         std::atomic<bool> synchronization_enable_prev_state;

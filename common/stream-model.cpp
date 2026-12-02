@@ -2055,9 +2055,9 @@ namespace rs2
             { { "X", pose.translation.x, "m", "Right", red, red, 3 },
               { "Y", pose.translation.y, "m", "Down", green, dark_green, 3 },
               { "Z", pose.translation.z, "m", "Forward", blue, dark_blue, 3 },
-              { "Roll", roll, "deg", "Roll (about Z): right side down is positive", blue, dark_blue, 1 },
+              { "Yaw", yaw, "deg", "Yaw (about Y): nose right is positive", green, dark_green, 1 },
               { "Pitch", pitch, "deg", "Pitch (about X): nose up is positive", red, red, 1 },
-              { "Yaw", yaw, "deg", "Yaw (about Y): nose right is positive", green, dark_green, 1 } } );
+              { "Roll", roll, "deg", "Roll (about Z): right side down is positive", blue, dark_blue, 1 } } );
         ImGui::PopStyleColor( 2 );
         return h;
     }

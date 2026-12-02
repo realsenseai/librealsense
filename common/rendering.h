@@ -1081,8 +1081,9 @@ namespace rs2
             glPopMatrix();
         }
 
-        // On-device tracker pose (D585): camera axes (x right, y down, z forward), seen from above. State-only frames
-        // (tracker not RUNNING) carry an identity pose and are not drawn; the trajectory restarts with the tracker.
+        // On-device tracker pose (D585): keeps the pose and the trajectory that the 3D view draws; the 2D tile shows the
+        // orientation and the values. State-only frames (tracker not RUNNING) carry an identity pose; the trajectory
+        // restarts with the tracker.
         void draw_tracker_pose( const pose_frame & pose )
         {
             auto const state = pose.get_frame_metadata( RS2_FRAME_METADATA_TRACKER_STATE );
@@ -1105,10 +1106,8 @@ namespace rs2
                 _pose_trajectory.push_back( p.translation );
             }
 
-            // Camera world to the top-down view: x stays, forward (z) goes up the screen, up (-y) toward the viewer
-            float top_down[4][4] = { { 1, 0, 0, 0 }, { 0, 0, 1, 0 }, { 0, -1, 0, 0 }, { 0, 0, 0, 1 } };
-            matrix4 view( top_down );
-
+            // The 2D tile shows the orientation only (yaw, pitch, roll), drawn like the IMU tile: the reference sphere
+            // stays, the camera axes turn with the pose
             glMatrixMode( GL_PROJECTION );
             glPushMatrix();
             glMatrixMode( GL_MODELVIEW );
@@ -1116,25 +1115,24 @@ namespace rs2
             glViewport( 0, 0, 1024, 1024 );
             glClearColor( 0, 0, 0, 1 );
             glClear( GL_COLOR_BUFFER_BIT );
+
             glMatrixMode( GL_PROJECTION );
             glLoadIdentity();
+            glOrtho( -2.8, 2.8, -2.4, 2.4, -7, 7 );
+            glRotatef( 25, 1.0f, 0.0f, 0.0f );
+            glTranslatef( 0, -0.33f, -1.f );
+            glRotatef( -135, 0.0f, 1.0f, 0.0f );
 
-            draw_grid( 1.f );
-            float model[16];
-            view.to_column_major( model );
             glMatrixMode( GL_MODELVIEW );
-            glLoadMatrixf( model );
-            draw_axes( 0.3f, 1.f );  // origin: thin
-
-            draw_pose_trajectory();
-
-            if( running )
-            {
-                ( view * matrix4( p.translation ) * matrix4( p.rotation ) ).to_column_major( model );
-                glLoadMatrixf( model );
-                draw_axes( 0.3f, 6.f );  // current position: thick
-                draw_camera_frustum( 0.15f );
-            }
+            glLoadIdentity();
+            draw_circle( 1, 0, 0, 0, 1, 0 );
+            draw_circle( 0, 1, 0, 0, 0, 1 );
+            draw_circle( 1, 0, 0, 0, 0, 1 );
+            float rotation[16];
+            matrix4 turn( p.rotation );  // the identity until the tracker runs
+            turn.to_column_major( rotation );
+            glMultMatrixf( rotation );
+            draw_axes();  // the camera axes, as in the IMU tile: they turn with the pose
 
             glCopyTexImage2D( GL_TEXTURE_2D, 0, GL_RGBA, 0, 0, 1024, 1024, 0 );
             glMatrixMode( GL_MODELVIEW );
@@ -1192,7 +1190,7 @@ namespace rs2
         }
 
         // Tracker trajectory and current pose in the 3D view; the modelview matrix already holds the view
-        void draw_tracker_pose_3d() const
+        void draw_tracker_pose_3d( bool frustum ) const
         {
             glDisable( GL_TEXTURE_2D );
             glPushMatrix();
@@ -1205,7 +1203,8 @@ namespace rs2
                 ( matrix4( _last_tracker_pose.translation ) * matrix4( _last_tracker_pose.rotation ) ).to_column_major( current );
                 glMultMatrixf( current );
                 draw_axes( 0.5f, 6.f );  // current position: thick
-                draw_camera_frustum( 0.25f );
+                if( frustum )
+                    draw_camera_frustum( 0.25f );
             }
             glPopMatrix();
         }

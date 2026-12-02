@@ -719,6 +719,16 @@ namespace rs2
 
         left += button_width;
 
+        // -------------------- Pose camera ------------------
+
+        if( pose_render )
+        {
+            if( big_button( &show_pose_frustum, win, 5 + left, 0, textual_icons::video_camera, "FOV", false, true,
+                            "Show or hide the camera field of view" ) )  // the button flips the flag itself
+                config_file::instance().set( configurations::viewer::show_pose_frustum, show_pose_frustum );
+            left += button_width;
+        }
+
         //-----------------------------
         // -------------------- LPC Settings ----------------
         if (last_labeled_points)
@@ -997,6 +1007,9 @@ namespace rs2
 
         is_3d_view = config_file::instance().get_or_default(
             configurations::viewer::is_3d_view, true);
+
+        show_pose_frustum = config_file::instance().get_or_default(
+            configurations::viewer::show_pose_frustum, false);
 
         // Re-read on every settings reload too, so Restore Defaults / Import Settings apply to the pane
         _panel_width_pref = config_file::instance().get_or_default(
@@ -2895,7 +2908,7 @@ namespace rs2
         glLoadMatrixf( r1 * view_mat );
         for( auto && s : streams )
             if( shows_pose( s ) )
-                s.second.texture->draw_tracker_pose_3d();
+                s.second.texture->draw_tracker_pose_3d( show_pose_frustum );
         glPopMatrix();
 
         check_gl_error();
