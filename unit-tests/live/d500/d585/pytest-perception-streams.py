@@ -425,8 +425,6 @@ def test_xyzrgb_color_mapping(device, request, width):
 def occlusion_removal(device):
     """The XYZRGB sensor and profile, with the occlusion removal control restored after the test."""
     sensor, profile = perception( device, rs.stream.point_cloud, rs.format.xyzrgb32f, 640 )
-    if is_gmsl( device ):
-        pytest.skip( "No GMSL driver control for occlusion removal" )
     assert sensor.supports( rs.option.pcl_occlusion_removal ), "FW with XYZRGB has the occlusion removal control"
     original = sensor.get_option( rs.option.pcl_occlusion_removal )
     yield sensor, profile
@@ -435,6 +433,7 @@ def occlusion_removal(device):
 
 
 @pytest.mark.device_exclude( "D555" )
+@pytest.mark.device_type_exclude( "GMSL" )   # no GMSL driver control for occlusion removal
 def test_pcl_occlusion_removal(device, occlusion_removal):
     """The XYZRGB occlusion removal control is set before streaming, and the frames report the value set."""
     sensor, profile = occlusion_removal
