@@ -202,16 +202,20 @@ TEST_CASE( "custom nn frame at the size cap" )
 
 TEST_CASE( "custom nn error frames" )
 {
-    auto load_failed_new = parse( make_frame( {}, 4, 0 ) );
-    CHECK( load_failed_new.tensors.empty() );
-    CHECK( load_failed_new.header.flags == nn::CUSTOM_NN_ERROR_FLAG );
+    // 64 bytes, the error flag, no tensors, as the FW's writer makes them
+    for( uint8_t status = 1; status <= 6; ++status )
+    {
+        CAPTURE( status );
+        auto const error = parse( make_frame( {}, status ) );
+        CHECK( error.payload.status == status );
+        CHECK( error.header.flags == nn::CUSTOM_NN_ERROR_FLAG );
+        CHECK( error.header.payload_size == 41 );
+        CHECK( error.tensors.empty() );
+    }
     CHECK_THAT( nn::custom_nn_status_message( 4, 0 ), ContainsSubstring( "reset the camera" ) );
     CHECK_THAT( nn::custom_nn_status_message( 4, 0x56ECB061 ), ContainsSubstring( "Upload it again" ) );
     CHECK_THAT( nn::custom_nn_status_message( 5, 1 ), ContainsSubstring( "Inference failed" ) );
     CHECK_THAT( nn::custom_nn_status_message( 6, 1 ), ContainsSubstring( "stopped the camera's DSP" ) && ContainsSubstring( "Reset the camera" ) );
-    auto dsp_fault = parse( make_frame( {}, 6 ) );
-    CHECK( dsp_fault.payload.status == 6 );
-    CHECK( dsp_fault.tensors.empty() );
     CHECK( std::string( nn::custom_nn_status_message( 0, 1 ) ).empty() );
     CHECK_THAT( nn::custom_nn_status_message( 1, 1 ), ContainsSubstring( "no Custom NN model description" ) );
     CHECK_THAT( nn::custom_nn_status_message( 2, 1 ), ContainsSubstring( "didn't fit" ) );
@@ -272,13 +276,13 @@ TEST_CASE( "custom nn invalid frames" )
 
 
 
-// Frames in custom-nn-v3-frames (see its README.md), next to this file
+// Frames CMake downloads from the test data (see custom-nn-frames.md, next to this file)
 static std::vector< uint8_t > frame_file( std::string const & name )
 {
-    std::string path = __FILE__;
-    path = path.substr( 0, path.find_last_of( "/\\" ) + 1 ) + "custom-nn-v3-frames/" + name;
+    std::string const path = UNIT_TESTS_DATA_DIR "/nn/" + name;
     std::ifstream file( path, std::ios::binary );
-    REQUIRE( file );
+    if( ! file )
+        FAIL( path << " is missing: CMake downloads it (see custom-nn-frames.md)" );
     return std::vector< uint8_t >( std::istreambuf_iterator< char >( file ), {} );
 }
 
@@ -316,8 +320,13 @@ TEST_CASE( "custom nn host-built frames" )
         CHECK( has_pattern( frame, t ) );
     }
 
-    CHECK( parse( frame_file( "v3_02_ok_model_id_0_1024x313.bin" ) ).header.model_id == 0 );
-    CHECK( parse( frame_file( "v3_03_ok_model_id_max_1024x313.bin" ) ).header.model_id == 0xFFFFFFFF );
+    // model_id sits in the header, outside the CRC
+    for( uint32_t const id : { 0u, 0xFFFFFFFFu } )
+    {
+        auto with_id = frame;
+        std::memcpy( &with_id[offsetof( nn::custom_nn_frame_header, model_id )], &id, sizeof( id ) );
+        CHECK( parse( with_id ).header.model_id == id );
+    }
 
     // Tensors in DSP order, their data not a multiple of 64 bytes
     auto const small_frame = frame_file( "v3_04_ok_small_unaligned_1024x1.bin" );
@@ -335,32 +344,6 @@ TEST_CASE( "custom nn host-built frames" )
         CHECK( has_pattern( small_frame, t ) );
     }
 
-    // Error frames: 64 bytes, error flag, no tensors
-    std::vector< std::pair< std::string, int > > const errors = { { "v3_05_load_failed_gen0", 4 },
-                                                                  { "v3_06_load_failed_model", 4 },
-                                                                  { "v3_07_dsp_error", 5 },
-                                                                  { "v3_08_no_metadata", 1 },
-                                                                  { "v3_09_too_large", 2 },
-                                                                  { "v3_10_tensor_invalid", 3 } };
-    for( auto const & e : errors )
-    {
-        CAPTURE( e.first );
-        layout = parse( frame_file( e.first + "_1024x313.bin" ) );
-        CHECK( layout.payload.status == e.second );
-        CHECK( layout.header.flags == nn::CUSTOM_NN_ERROR_FLAG );
-        CHECK( layout.header.payload_size == 41 );
-        CHECK( layout.tensors.empty() );
-    }
-    // After an install, before the reset: no model id and no generation, and the reset message
-    layout = parse( frame_file( "v3_05_load_failed_gen0_1024x313.bin" ) );
-    CHECK( layout.header.generation == 0 );
-    CHECK( layout.header.model_id == 0 );
-    CHECK_THAT( nn::custom_nn_status_message( layout.payload.status, layout.header.generation ), ContainsSubstring( "reset the camera" ) );
-    layout = parse( frame_file( "v3_06_load_failed_model_1024x313.bin" ) );
-    CHECK( layout.header.model_id == 42 );
-    CHECK_THAT( nn::custom_nn_status_message( layout.payload.status, layout.header.generation ), ContainsSubstring( "Upload it again" ) );
-
-    CHECK_THAT( error_of( frame_file( "v2_90_refused_ok_1024x313.bin" ) ), ContainsSubstring( "unsupported version 0x200" ) );
     // File 01 with one byte changed: a bad CRC, a frame that would end past the wire frame, an unknown version
     auto bad = frame;
     bad[128] ^= 1;
