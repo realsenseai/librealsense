@@ -171,8 +171,8 @@ try
             std::cout << uploading << std::endl;
         started = true;
     };
-    // Progress passes RS2_NN_UPLOAD_SENT_PROGRESS only once the camera has validated the package and writes it to flash, where it reports
-    // little progress: say what it is doing
+    // Progress passes RS2_NN_UPLOAD_SENT_PROGRESS only once the camera has validated the package and writes it to
+    // flash, where it reports little progress: say what it is doing
     auto note_writing = [&writing]( float progress )
     {
         if( progress > RS2_NN_UPLOAD_SENT_PROGRESS && ! writing )
