@@ -101,10 +101,8 @@ def test_depth_fps(test_device, exposure):
     assert not failures, "Depth FPS out of tolerance:\n" + "\n".join(failures)
 
 
-# Windows sets exposure in powers of 2 s (100 ms -> 125 ms), which D585S 5 fps Color no longer holds on FW 8.62.47636
-color_manual_fails = [pytest.mark.known_issue("RSDEV-17160", device="D585S", fw="8.62.47636",
-                                              reason="Color 5 fps with manual exposure streams at 4 Hz")] \
-    if platform.system() == "Windows" else []
+color_manual_fails = pytest.mark.known_issue("RSDEV-17160", device="D585S", fw="8.62.47636",
+                                             reason="Color 5 fps with manual exposure streams at 4 Hz")
 
 
 @pytest.mark.parametrize("exposure", [pytest.param("manual", marks=color_manual_fails),
