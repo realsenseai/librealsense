@@ -752,6 +752,9 @@ void calibration_model::d500_update( ux_window & window, std::string & error_mes
 
                         cf.set( std::string( rsutils::string::from() << name << ".fx" ).c_str(), m.fx );
                         cf.set( std::string( rsutils::string::from() << name << ".fy" ).c_str(), m.fy );
+
+                        cf.set( std::string( rsutils::string::from() << name << ".width" ).c_str(), m.image_width );
+                        cf.set( std::string( rsutils::string::from() << name << ".height" ).c_str(), m.image_height );
                     };
 
                     auto save_distortion_params = [&](std::string name, float(&distortion_coeffs)[13]) {
@@ -767,6 +770,14 @@ void calibration_model::d500_update( ux_window & window, std::string & error_mes
                     save_float3x3( "right_rotation_matrix", table->right_coefficients_table.rotation_matrix );
                     save_distortion_params("left_distortion_coeffs", table->left_coefficients_table.distortion_coeffs);
                     save_distortion_params("right_distortion_coeffs", table->right_coefficients_table.distortion_coeffs);
+
+                    // read-only fields, saved for a full record but not loaded back
+                    cf.set( "baseline", table->baseline );
+                    cf.set( "left_distortion_model", int( table->left_coefficients_table.distortion_model ) );
+                    cf.set( "right_distortion_model", int( table->right_coefficients_table.distortion_model ) );
+                    save_intrinsics( "rectified_intrinsics", table->rectified_intrinsics );
+                    cf.set( "realignment_essential", int( table->realignment_essential ) );
+                    cf.set( "vertical_shift", table->vertical_shift );
                 }
             }
             catch (const std::exception& ex)
