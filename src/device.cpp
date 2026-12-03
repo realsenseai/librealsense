@@ -260,6 +260,8 @@ bool device::contradicts(const stream_profile_interface* a, const std::vector<st
     {
         for (auto request : others)
         {
+            if( request.stream == RS2_STREAM_POSE )
+                continue;  // the pose has a rate of its own
             if (a->get_framerate() != 0 && request.fps != 0 && (a->get_framerate() != request.fps))
                 return true;
             if (vid_a->get_width() != 0 && request.width != 0 && (vid_a->get_width() != request.width))

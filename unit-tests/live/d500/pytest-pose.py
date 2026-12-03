@@ -212,20 +212,6 @@ def test_imu_after_pose(test_device, pose_sensor):
     assert frames, "no gyro frames after the pose stopped"
 
 
-def test_pose_refused_while_depth_streams(test_device, pose_sensor):
-    """The FW refuses tracker mode while depth streams (RSDEV-17207)."""
-    dev, ctx = test_device
-    depth = sensor_named(dev, "Stereo Module")
-    depth.open(video_profile(depth, rs.stream.depth, 848, 480, 30, rs.format.z16))
-    depth.start(lambda f: None)
-    try:
-        with pytest.raises(RuntimeError, match="refused pose start"):
-            pose_sensor.open(pose_profile(pose_sensor))
-    finally:
-        depth.stop()
-        depth.close()
-
-
 def test_depth_while_pose_on(test_device, pose_sensor):
     dev, ctx = test_device
     depth = sensor_named(dev, "Stereo Module")
@@ -292,3 +278,18 @@ def test_pipeline_pose_only(test_device, pose_sensor):
     # Diagonal of the 6x6 upper triangle: variances are not negative
     for k in (0, 6, 11, 15, 18, 20):
         check.greater_equal(cov.pose[k], 0)
+
+
+def test_pose_refused_while_depth_streams(test_device, pose_sensor):
+    """The FW refuses tracker mode while depth streams (RSDEV-17207). Last in the file: right after depth stops, the FW
+    still refuses tracker mode for a moment."""
+    dev, ctx = test_device
+    depth = sensor_named(dev, "Stereo Module")
+    depth.open(video_profile(depth, rs.stream.depth, 848, 480, 30, rs.format.z16))
+    depth.start(lambda f: None)
+    try:
+        with pytest.raises(RuntimeError, match="refused pose start"):
+            pose_sensor.open(pose_profile(pose_sensor))
+    finally:
+        depth.stop()
+        depth.close()
