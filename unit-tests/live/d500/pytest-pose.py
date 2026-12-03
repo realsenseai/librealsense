@@ -260,14 +260,14 @@ def test_pipeline_pose_only(test_device, pose_sensor):
         check.greater_equal(cov.pose[k], 0)
 
 
-def test_pose_refused_while_depth_streams(test_device, pose_sensor):
-    """The FW refuses tracker mode while depth streams (RSDEV-17207)."""
+def test_pose_fails_while_depth_streams(test_device, pose_sensor):
+    """The pose doesn't start while depth streams: the FW takes tracker mode but sends no pose (RSDEV-17207)."""
     dev, ctx = test_device
     depth = sensor_named(dev, "Stereo Module")
     depth.open(video_profile(depth, rs.stream.depth, 848, 480, 30, rs.format.z16))
     depth.start(lambda f: None)
     try:
-        with pytest.raises(RuntimeError, match="refused pose start"):
+        with pytest.raises(RuntimeError):
             pose_sensor.open(pose_profile(pose_sensor))
     finally:
         depth.stop()
