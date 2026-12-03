@@ -278,7 +278,7 @@ namespace librealsense
     };
 
 
-    // Extended 2C USB POC: MI0 retains Depth/IR and Dual Color 1/2.
+    // Prototype 2C USB concurrency: MI0 retains Depth/IR and Dual Color 1/2.
     // Dedicated Color 0 uses EP12; PD keeps EP13 and Mapping is disabled.
     class rs5x5_rgb_concurrency_device
         : public d500_active
@@ -402,9 +402,8 @@ namespace librealsense
             {
                 auto rectification = std::make_shared< dual_rgb_rectification_option >(
                     d500_device::_hw_monitor, get_raw_depth_sensor() );
-                if( rectification )
-                    get_depth_sensor().register_option(
-                        RS2_OPTION_DUAL_RGB_RECTIFICATION, rectification );
+                get_depth_sensor().register_option(
+                    RS2_OPTION_DUAL_RGB_RECTIFICATION, rectification );
             }
         }
 

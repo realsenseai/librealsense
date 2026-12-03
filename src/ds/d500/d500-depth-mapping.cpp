@@ -257,7 +257,7 @@ namespace librealsense
 
         const auto pid = dev_info->get_group().uvc_devices.front().pid;
         const bool concurrent = is_d585_rgb_concurrency_topology( dev_info->get_group().uvc_devices );
-        // POC Dedicated RGB owns EP12; do not bind the remaining PD VC as Mapping.
+        // This USB concurrency layout uses EP12 for Dedicated RGB, so PD is not Mapping.
         if( concurrent )
             return;
         _is_safety_layout = ( pid == D585S_PID || pid == D585_LEGACY_PID );

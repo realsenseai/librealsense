@@ -1408,15 +1408,18 @@ namespace rs2
                     if( it != depth_sub->options_metadata.end() )
                     {
                         auto const & control = it->second;
-                        const char * labels[] = { "Configure 3C", "Configure 2C",
-                                                  "Configure Triple RGB (3C_3RGB)" };
-                        for( int configuration = 0; configuration <= 2; ++configuration )
+                        for( float configuration = control.range.min;
+                             configuration <= control.range.max;
+                             configuration += control.range.step > 0.f ? control.range.step : 1.f )
                         {
-                            if( configuration > control.range.max )
+                            auto const description = control.endpoint->get_option_value_description(
+                                RS2_OPTION_SENSORS_CONFIG_MODE, configuration );
+                            if( ! description )
                                 continue;
+                            std::string const label = std::string( "Configure " ) + description;
                             bool const disabled = is_streaming || control.read_only;
                             auto const flags = disabled ? ImGuiSelectableFlags_Disabled : ImGuiSelectableFlags_None;
-                            if( ImGui::Selectable( labels[configuration],
+                            if( ImGui::Selectable( label.c_str(),
                                     control.value_as_float() == configuration, flags ) )
                             {
                                 try

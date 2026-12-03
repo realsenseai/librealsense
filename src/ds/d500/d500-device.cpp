@@ -682,7 +682,7 @@ namespace librealsense
                     "Sensors configuration. Requires reset and re-enumeration.",
                     prototype
                         ? std::map< float, std::string >{ { 0.f, "3C" }, { 1.f, "2C" },
-                                                          { 2.f, "3C_3RGB" } }
+                                                          { 2.f, "Triple RGB (3C_3RGB)" } }
                         : std::map< float, std::string >{ { 0.f, "3C" }, { 1.f, "2C" } },
                     std::chrono::milliseconds( 250 ), false );
                 float const active = ds::is_trio_rgb_pid( _pid ) ? 2.f

@@ -2,7 +2,7 @@
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 """Compile the actual factory dispatch with inert constructor doubles.
 
-Proves POC discovery precedes the generic dual-PID branch after rebasing.
+Proves the Prototype concurrency layout selects its dedicated factory branch.
 This does not instantiate device hardware or validate sensor constructors.
 """
 from pathlib import Path
