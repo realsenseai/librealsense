@@ -185,9 +185,16 @@ namespace librealsense
             case ds::D535_3C_PID:
             case ds::D535F_PID:
             case ds::D585_3C_PID:
-            case ds::D585F_PID:
             case ds::D585_3C_PROTO_PID:
                 default_585S( p );
+                break;
+            case ds::D585F_PID:
+                default_585S( p );
+                // D585F reports its product-specific laser default through the control range.
+                // Preserve that default when applying the preset, including on stream reopen.
+                if( p.laser_power.was_set )
+                    p.laser_power.laser_power = _depth_sensor->get_option( RS2_OPTION_LASER_POWER )
+                                                   .get_range().def;
                 break;
             case ds::RS405U_PID:
                 default_405u( p );
