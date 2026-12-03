@@ -721,12 +721,8 @@ namespace librealsense
                     int32_t valid = 0;
                     pose_frame::pose_covariance cov{};
                     bool ok = bool( iss >> valid );
-                    std::string value;   // strtof, unlike operator>>, reads back nan, inf and denormals
                     for( int i = 0; ok && i < 21; ++i )
-                    {
-                        char * end = nullptr;
-                        ok = iss >> value && ( cov.pose[i] = std::strtof( value.c_str(), &end ), *end == 0 );
-                    }
+                        ok = bool( iss >> cov.pose[i] );
                     if( ok )
                     {
                         cov.valid = valid;

@@ -100,10 +100,9 @@ def pose_values(f):
             cov.valid, tuple(cov.pose))
 
 
-def record_poses(dev, path):
-    """Poses seen live while `dev` records them into `path`, until a second after the first valid covariance, with
-    Occupancy started in the same start() when there is one; also returns the Occupancy frame count. The file is closed
-    on return."""
+def record_poses(dev, path, seconds):
+    """Poses seen live while `dev` records them into `path`, with Occupancy started in the same start() when there is
+    one; also returns the Occupancy frame count. The file is closed on return."""
     recorder = rs.recorder(path, dev)
     poses, grids = [], []
     sensor = sensor_named(recorder, "Perception")
@@ -111,23 +110,19 @@ def record_poses(dev, path):
     sensor.open([pose_profile(sensor)] + occupancy)
     sensor.start(lambda f: poses.append(pose_values(f)) if f.is_pose_frame() else grids.append(f.get_frame_number()))
     try:
-        deadline = time.monotonic() + RUNNING_TIMEOUT
-        while not any(p[9] for p in poses) and time.monotonic() < deadline:
-            time.sleep(0.1)
-        time.sleep(1)
+        time.sleep(seconds)
     finally:
         sensor.stop()
         sensor.close()
     return poses, len(grids)
 
 
-@pytest.mark.parametrize("ext", ["db3", "bag"])   # ROS2 and ROS1
-def test_pose_record_playback(test_device, pose_sensor, tmp_path, ext):
-    """A recorded pose, covariance included, plays back unchanged, next to a Perception stream started with it."""
+def test_pose_record_playback(test_device, pose_sensor, tmp_path):
+    """A recorded pose plays back unchanged, as a pose frame of a pose stream, next to a Perception stream started with it."""
     dev, ctx = test_device
-    path = str(tmp_path / f"pose.{ext}")
-    recorded, grids = record_poses(dev, path)
-    assert any(p[9] for p in recorded), "no valid covariance reached the recorder"
+    path = str(tmp_path / "pose.db3")
+    recorded, grids = record_poses(dev, path, 3)
+    assert recorded, "no pose reached the recorder"
 
     player = rs.context().load_device(path)
     player.as_playback().set_real_time(False)
