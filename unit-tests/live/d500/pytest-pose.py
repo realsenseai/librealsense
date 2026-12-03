@@ -16,11 +16,15 @@ log = logging.getLogger(__name__)
 pytestmark = [
     pytest.mark.device_each("D585"),
     pytest.mark.device_exclude("D585S"),
+    pytest.mark.device_exclude("D585 Dual RGB"),         # the tracker sends no pose in dual RGB
+    pytest.mark.device_exclude("D585 Proto Dual RGB"),
     pytest.mark.device_type_exclude("GMSL"),   # no pose transport over GMSL yet
     pytest.mark.device_type_exclude("DDS"),
+    pytest.mark.requires(option=rs.option.tracker_feature_overlay),   # a FW with the tracker answers the overlay command
 ]
 
 POSE_FPS = 200
+RUNNING_TIMEOUT = 30   # seconds for a still camera's tracker to reach RUNNING
 
 
 def sensor_named(dev, name):
@@ -34,8 +38,8 @@ def sensor_named(dev, name):
 def pose_sensor(test_device):
     dev, ctx = test_device
     s = sensor_named(dev, "Perception")
-    if not s or not any(p.stream_type() == rs.stream.pose for p in s.get_stream_profiles()):
-        pytest.skip("No pose stream: the device FW has no tracker")
+    assert s and any(p.stream_type() == rs.stream.pose for p in s.get_stream_profiles()), \
+        "the FW has the tracker but the Perception sensor offers no pose"
     return s
 
 
@@ -96,42 +100,53 @@ def pose_values(f):
             cov.valid, tuple(cov.pose))
 
 
-def record_poses(dev, path, seconds):
-    """Poses seen live while `dev` records them into `path`; the file is closed on return."""
+def record_poses(dev, path):
+    """Poses seen live while `dev` records them into `path`, until a second after the first valid covariance, with
+    Occupancy started in the same start() when there is one; also returns the Occupancy frame count. The file is closed
+    on return."""
     recorder = rs.recorder(path, dev)
-    frames = []
+    poses, grids = [], []
     sensor = sensor_named(recorder, "Perception")
-    sensor.open(pose_profile(sensor))
-    sensor.start(lambda f: frames.append(pose_values(f)))
+    occupancy = [p for p in sensor.get_stream_profiles() if p.stream_type() == rs.stream.occupancy][:1]
+    sensor.open([pose_profile(sensor)] + occupancy)
+    sensor.start(lambda f: poses.append(pose_values(f)) if f.is_pose_frame() else grids.append(f.get_frame_number()))
     try:
-        time.sleep(seconds)
+        deadline = time.monotonic() + RUNNING_TIMEOUT
+        while not any(p[9] for p in poses) and time.monotonic() < deadline:
+            time.sleep(0.1)
+        time.sleep(1)
     finally:
         sensor.stop()
         sensor.close()
-    return frames
+    return poses, len(grids)
 
 
-def test_pose_record_playback(test_device, pose_sensor, tmp_path):
-    """A recorded pose plays back unchanged, as a pose frame of a pose stream."""
+@pytest.mark.parametrize("ext", ["db3", "bag"])   # ROS2 and ROS1
+def test_pose_record_playback(test_device, pose_sensor, tmp_path, ext):
+    """A recorded pose, covariance included, plays back unchanged, next to a Perception stream started with it."""
     dev, ctx = test_device
-    path = str(tmp_path / "pose.db3")
-    recorded = record_poses(dev, path, 3)
-    assert recorded, "no pose reached the recorder"
+    path = str(tmp_path / f"pose.{ext}")
+    recorded, grids = record_poses(dev, path)
+    assert any(p[9] for p in recorded), "no valid covariance reached the recorder"
 
     player = rs.context().load_device(path)
     player.as_playback().set_real_time(False)
     sensor = sensor_named(player, "Perception")
-    check.equal([int(p.stream_type()) for p in sensor.get_stream_profiles()], [int(rs.stream.pose)])
-    played = []
-    sensor.open(sensor.get_stream_profiles()[0])
-    sensor.start(lambda f: played.append(pose_values(f)))
+    profiles = sensor.get_stream_profiles()
+    check.equal(sorted(int(p.stream_type()) for p in profiles),
+                sorted([int(rs.stream.pose)] + ([int(rs.stream.occupancy)] if grids else [])))
+    played, played_grids = [], []
+    sensor.open(profiles)
+    sensor.start(lambda f: played.append(pose_values(f)) if f.is_pose_frame() else played_grids.append(f.get_frame_number()))
     deadline = time.monotonic() + 30
     while len(played) < len(recorded) and time.monotonic() < deadline:
         time.sleep(0.1)
     sensor.stop()
     sensor.close()
-    log.info(f"{len(recorded)} poses recorded, {len(played)} played back")
+    log.info(f"{len(recorded)} poses and {grids} grids recorded, {len(played)} and {len(played_grids)} played back")
     assert played == recorded
+    if grids:
+        check.greater(len(played_grids), 0, "Occupancy started with the pose is recorded too")
 
 
 def test_pose_reaches_running(pose_sensor):
@@ -241,13 +256,17 @@ def test_pipeline_pose_only(test_device, pose_sensor):
     pipe = rs.pipeline(ctx)
     pipe.start(cfg)
     try:
-        for _ in range(50):
+        deadline = time.monotonic() + RUNNING_TIMEOUT
+        cov = None
+        while time.monotonic() < deadline:
             pf = pipe.wait_for_frames().get_pose_frame()
             assert pf
             cov = pf.get_pose_covariance()
             if cov.valid:
-                # Diagonal of the 6x6 upper triangle: variances are not negative
-                for k in (0, 6, 11, 15, 18, 20):
-                    check.greater_equal(cov.pose[k], 0)
+                break
     finally:
         pipe.stop()
+    assert cov.valid, "no valid covariance before the timeout"
+    # Diagonal of the 6x6 upper triangle: variances are not negative
+    for k in (0, 6, 11, 15, 18, 20):
+        check.greater_equal(cov.pose[k], 0)

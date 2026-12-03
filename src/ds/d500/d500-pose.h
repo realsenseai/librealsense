@@ -75,6 +75,7 @@ namespace librealsense
         pose_tracker::sequence_tracker _sequence;
         std::mutex _first_report_mutex;
         std::condition_variable _first_report_cv;
+        std::mutex _publish_mutex;   // no frame is published once stop() has changed the streaming state
         bool _got_report = false;
         bool _logged_errors[int( pose_tracker::parse_status::bad_message ) + 1] = {};
         uint64_t _bad_reports = 0;

@@ -158,9 +158,6 @@ namespace librealsense
                                                    << TRACKER_WIDTH << "x" << TRACKER_HEIGHT << "@" << TRACKER_FPS
                                                    << ( type == RS2_STREAM_DEPTH ? " Z16" : "" ) );
             }
-            if( is_derived_stream( type ) )
-                LOG_WARNING( "The first " << get_string( type )
-                                          << " open in a pose session restarts the tracker from the origin" );
         }
     }
 
@@ -314,7 +311,10 @@ namespace librealsense
     {
         if( ! _is_streaming )
             throw wrong_api_call_sequence_exception( "stop() failed: pose sensor is not streaming" );
-        _is_streaming = false;
+        {
+            std::lock_guard< std::mutex > lock( _publish_mutex );
+            _is_streaming = false;
+        }
         raise_on_before_streaming_changes( false );
         _source.flush();
         _source.reset();
@@ -341,6 +341,7 @@ namespace librealsense
             _got_report = true;
             _first_report_cv.notify_all();
         }
+        std::lock_guard< std::mutex > lock( _publish_mutex );
         if( _is_streaming )
             publish( pose );
     }

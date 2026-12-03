@@ -255,6 +255,11 @@ namespace librealsense
         }
         if( other.empty() )
             return;
+        if( _pose && _pose->is_opened() )
+            for( auto const & p : other )
+                if( is_derived_stream( p->get_stream_type() ) )
+                    LOG_WARNING( "The first " << get_string( p->get_stream_type() )
+                                              << " open in a pose session restarts the tracker from the origin" );
         try
         {
             open_perception_streams( other );
@@ -367,7 +372,8 @@ namespace librealsense
         {
             try
             {
-                synthetic_sensor::start( callback );
+                // The pose start may have let a recorder wrap the callback; the base start sets it again, so pass that on
+                synthetic_sensor::start( pose_open ? get_frames_callback() : callback );
             }
             catch( ... )
             {
@@ -376,7 +382,7 @@ namespace librealsense
                 throw;
             }
         }
-        _callback = callback;
+        _callback = get_frames_callback();   // streams added live get the recorder's wrapper too
         _started = true;
     }
 
