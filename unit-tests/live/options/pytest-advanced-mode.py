@@ -50,6 +50,23 @@ def test_visual_preset_support(test_device_wrapped):
     _module_state['preset_ok'] = True
 
 
+def test_default_preset_matches_fw_boot_values(test_device_wrapped):
+    """The SDK Default preset must hold the values the FW boots with. Runs before any test changes a control."""
+    if not _module_state.get('preset_ok'):
+        pytest.skip("prerequisite test_visual_preset_support failed")
+    dev, ctx = test_device_wrapped
+    # Skipped at runtime: a per-test device marker lets pytest run this test after controls were changed
+    if dev.get_info(rs.camera_info.product_line) != "D500" or 'D555' in dev.get_info(rs.camera_info.name):
+        pytest.skip("checked on D5x5 only (default_585S in presets.cpp)")
+    am_dev = get_am_dev(dev)
+    fw_values = json.loads(am_dev.serialize_json())['parameters']
+    set_preset(dev, rs.rs400_visual_preset.default)
+    sdk_values = json.loads(am_dev.serialize_json())['parameters']
+    mismatches = {k: (fw_values.get(k), sdk_values.get(k)) for k in fw_values.keys() | sdk_values.keys()
+                  if fw_values.get(k) != sdk_values.get(k)}
+    assert not mismatches, f"(FW boot, SDK Default preset) mismatches: {mismatches}"
+
+
 @pytest.mark.context("nightly")
 @pytest.mark.flaky(reruns=2)  # See FW stability issue RSDSO-18908
 def test_set_presets(test_device_wrapped):
