@@ -647,7 +647,7 @@ namespace librealsense
         p.amplitude_factor.amplitude = 0.f;
     }
 
-    // D5x5 FW (except D585S) defaults laser power to 225
+    // D585 / D535 FW (except D585S) defaults laser power to 225
     void default_585( preset & p )
     {
         default_585S( p );
