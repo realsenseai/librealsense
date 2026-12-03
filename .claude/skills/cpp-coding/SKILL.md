@@ -46,6 +46,12 @@ Use this protocol to ensure all C++ code modifications align with the project's 
 *   **Cached state**: fill a cached device/option value (FW value, watcher baseline) at open/subscribe, before the first query or change event, on every backend.
 *   **FW gates**: a new feature gets its own minimum FW, even when it extends a feature that already has a gate.
 *   **Layering**: platform backends (`src/linux`, `src/mf`, `src/uvc`, MIPI) don't include device-layer headers or special-case a device option; device-specific values are set where the option is registered.
+*   **No FW rules in the SDK**: don't copy what the FW accepts (stream combinations, resolutions, open order, derived streams) into SDK or viewer code; the FW refuses what it can't run. Keep a guard only when the camera would be stuck until a reset, and open a FW ticket when the FW hangs instead of returning an error.
+*   **Reuse definitions**: before adding a constant, struct or helper, grep for an existing one (e.g. `src/hid/hid-types.h`, `rsutils::string`).
+*   **Named constants**: no bare numbers with a meaning (math constants, protocol bytes, a size used in several files).
+*   **Own file**: a feature block of ~100+ lines goes in its own file/class, not into an already large shared file (`common/rendering.h`, `viewer.cpp`).
+*   **No dead artifacts**: don't add a file nothing builds or reads (e.g. a `.proto` the code repeats by hand).
+*   **EOL products**: no new mentions of T265, L515 or SR300 in comments and docs.
 *   **Smallest design**: prefer a standard facility (e.g. `std::async`) over custom machinery, and no parameters or members for generality only one caller uses.
 
 ### 5. Modification Rules
