@@ -72,8 +72,7 @@ def run_advanced_occ_calibration_test(host_assistance, config, pipeline, calib_d
         4. Measure fill rate after modification (pre-OCC).
         5. Run OCC calibration (host assistance optional); obtain new table & health factor; validate threshold.
         6. Write returned table; read final principal points; compute and log distances to base and modified.
-        7. Measure post-OCC fill rate; assert it is within tolerance of base, higher than the modified fill rate
-           when the perturbation lowered it by more than the tolerance, and principal point reversion
+        7. Measure post-OCC fill rate; assert it is within tolerance of base and principal point reversion
            (failure handling if not satisfied).
     """
     try:
@@ -178,15 +177,11 @@ def run_advanced_occ_calibration_test(host_assistance, config, pipeline, calib_d
             log.error("Fill rate after OCC unavailable")
             pytest.fail()
 
-        # Fill rate assertions: post-OCC must stay within tolerance of base, and must beat modified
-        # only when the perturbation lowered the fill rate beyond noise (in some scenes it raises it)
+        # Fill rate assertion: post-OCC must stay within tolerance of base. It is not compared with modified,
+        # since in some scenes the perturbation raises the fill rate
         if base_fill_rate is not None and modified_fill_rate is not None and post_fill_rate is not None:
             log.info(f"Fill rates: base={base_fill_rate*100:.1f}% modified={modified_fill_rate*100:.1f}% post={post_fill_rate*100:.1f}%")
-            perturbation_degraded = modified_fill_rate < base_fill_rate - FILL_RATE_TOLERANCE
-            if perturbation_degraded and post_fill_rate <= modified_fill_rate:
-                log.error("Post-OCC fill rate did not improve over perturbed fill rate")
-                pytest.fail()
-            elif post_fill_rate < base_fill_rate - FILL_RATE_TOLERANCE:
+            if post_fill_rate < base_fill_rate - FILL_RATE_TOLERANCE:
                 log.error(f"Post-OCC fill rate ({post_fill_rate*100:.1f}%) is below base ({base_fill_rate*100:.1f}%) by more than tolerance ({FILL_RATE_TOLERANCE*100:.0f}%)")
                 pytest.fail()
             else:
