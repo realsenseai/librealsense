@@ -1183,7 +1183,7 @@ namespace rs2
             error::handle(e);
         }
         /**
-        * Retrieve the pose data from T2xx position tracking sensor
+        * Retrieve the pose data from a pose tracking sensor
         * \return rs2_pose - orientation and velocity data.
         */
         rs2_pose get_pose_data() const

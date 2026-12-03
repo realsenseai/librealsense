@@ -113,7 +113,7 @@ public:
         if( h == INVALID_HANDLE_VALUE )
             throw windows_backend_exception( rsutils::string::from() << "failed to open " << get_path() );
         _handle.reset( h );
-        // The default of 32 buffered reports is 160 ms of poses
+        // The default of 32 buffered reports overflows quickly on a high-rate input collection
         if( ! ::HidD_SetNumInputBuffers( h, 512 ) )
             LOG_DEBUG( get_path() << ": HidD_SetNumInputBuffers failed" );
         ::HidD_FlushQueue( h );

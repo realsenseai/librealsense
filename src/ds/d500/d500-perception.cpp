@@ -58,11 +58,12 @@ namespace librealsense
             if( ! od_dev )
                 physical_port = _mapping_port;
         }
+        // The Perception sensor serves the pose; the pose sensor is added to the device only when there is none
         auto const & pose = get_pose_sensor();
         if( devs.empty() )
         {
             if( pose )
-                add_sensor( pose );  // no Perception sensor to carry it
+                add_sensor( pose );
             return;
         }
         auto pins = std::make_shared< platform::multi_pins_uvc_device >( devs, xu_owners );

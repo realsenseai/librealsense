@@ -27,8 +27,7 @@ namespace librealsense
         void add_pose_stream_if_present( std::vector< std::shared_ptr< stream_interface > > & streams ) const;
 
     protected:
-        // Null when the device has no pose. The Perception sensor serves it; the sensor is added to the device only
-        // when there is no Perception sensor to carry it.
+        // Null when the device has no pose
         std::shared_ptr< d500_pose_sensor > const & get_pose_sensor() const { return _pose_sensor; }
 
         std::shared_ptr< stream_interface > _pose_stream;
