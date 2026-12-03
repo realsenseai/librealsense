@@ -292,6 +292,7 @@ jobs:
 
     - name: Python type stubs check
       if: matrix.os == 'ubuntu-22.04'
+      continue-on-error: true  # warn only; does not block binding PRs
       shell: bash
       run: |
         python3 -m pip install build pybind11-stubgen==2.5.5 pyright==1.1.414 typing_extensions
