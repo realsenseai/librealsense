@@ -50,8 +50,8 @@ def test_visual_preset_support(test_device_wrapped):
     _module_state['preset_ok'] = True
 
 
-def test_default_preset_matches_fw_boot_values(test_device_wrapped):
-    """The SDK Default preset must hold the values the FW boots with. Runs before any test changes a control."""
+def test_default_preset_matches_fw_defaults(test_device_wrapped):
+    """The SDK Default preset must hold the FW default values. Runs before any test changes a control."""
     if not _module_state.get('preset_ok'):
         pytest.skip("prerequisite test_visual_preset_support failed")
     dev, ctx = test_device_wrapped
@@ -72,7 +72,7 @@ def test_default_preset_matches_fw_boot_values(test_device_wrapped):
     sdk_values = json.loads(am_dev.serialize_json())['parameters']
     mismatches = {k: (fw_values.get(k), sdk_values.get(k)) for k in fw_values.keys() | sdk_values.keys()
                   if fw_values.get(k) != sdk_values.get(k)}
-    assert not mismatches, f"(FW boot, SDK Default preset) mismatches: {mismatches}"
+    assert not mismatches, f"(FW default, SDK Default preset) mismatches: {mismatches}"
 
 
 @pytest.mark.context("nightly")
