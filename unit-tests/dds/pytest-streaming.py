@@ -122,8 +122,10 @@ def test_discovery_fits_1470_bytes( remote_and_participant, message ):
     remote.run( f'topic = flexible.writer( participant, dds.message.{message}.create_topic( participant, "{name}" ) )' )
     topic = flexible.reader( participant, getattr( dds.message, message ).create_topic( participant, name ) )
     topic.wait_for_writers()
+    remote.run( 'topic.wait_for_readers()' )
     remote.run( 'topic.stop()' )
     topic.wait_for_writers( 0 )
-    topic = None
+    topic.stop()  # else the participant leaks across params and reruns
+    topic = participant = None
 #
 #############################################################################################
