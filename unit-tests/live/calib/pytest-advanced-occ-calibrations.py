@@ -182,8 +182,6 @@ def run_advanced_occ_calibration_test(host_assistance, config, pipeline, calib_d
         if base_fill_rate is not None and modified_fill_rate is not None and post_fill_rate is not None:
             log.info(f"Fill rates: base={base_fill_rate*100:.1f}% modified={modified_fill_rate*100:.1f}% post={post_fill_rate*100:.1f}%")
             perturbation_degraded = modified_fill_rate < base_fill_rate
-            if not perturbation_degraded:
-                log.info("Perturbation did not lower the fill rate; post-OCC is checked against base only")
             if perturbation_degraded and post_fill_rate <= modified_fill_rate:
                 log.error("Post-OCC fill rate did not improve over perturbed fill rate")
                 pytest.fail()
