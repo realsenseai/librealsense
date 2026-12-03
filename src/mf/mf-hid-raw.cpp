@@ -7,6 +7,7 @@
 #include "win/win-helpers.h"
 #include <rsutils/easylogging/easyloggingpp.h>
 #include <rsutils/string/from.h>
+#include <rsutils/string/windows.h>
 
 #include <SetupAPI.h>
 #include <hidsdi.h>
@@ -35,16 +36,6 @@ struct handle_closer
     }
 };
 using unique_handle = std::unique_ptr< void, handle_closer >;
-
-
-std::string utf8( std::wstring const & w )
-{
-    int const n = ::WideCharToMultiByte( CP_UTF8, 0, w.c_str(), int( w.size() ), nullptr, 0, nullptr, nullptr );
-    std::string s( size_t( std::max( n, 0 ) ), '\0' );
-    if( n > 0 )
-        ::WideCharToMultiByte( CP_UTF8, 0, w.c_str(), int( w.size() ), &s[0], n, nullptr, nullptr );
-    return s;
-}
 
 
 struct hid_caps
@@ -86,7 +77,7 @@ class hid_raw_win : public hid_raw_device
 public:
     hid_raw_win( std::wstring const & path, hid_caps const & caps )
         : _path( path )
-        , _name( utf8( path ) )
+        , _name( rsutils::string::windows::win_to_utf( path ) )
         , _caps( caps )
     {
     }
@@ -281,7 +272,7 @@ std::shared_ptr< hid_raw_device > wmf_backend::create_hid_raw_device( const uvc_
         if( h.get() == INVALID_HANDLE_VALUE || ! get_caps( h.get(), caps ) || caps.usage_page != usage_page )
             continue;
         LOG_DEBUG( "HID usage page 0x" << std::hex << usage_page << std::dec << " found on "
-                                       << utf8( path ) );
+                                       << rsutils::string::windows::win_to_utf( path ) );
         return std::make_shared< hid_raw_win >( path, caps );
     }
     return nullptr;

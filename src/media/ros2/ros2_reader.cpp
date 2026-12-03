@@ -389,7 +389,7 @@ namespace librealsense
         info.mapper_confidence = u32( "mapper_confidence" );
 
         pose_frame::pose_covariance cov = {};
-        bool const has_cov = floats( "covariance", cov.pose, 21 );
+        bool const has_cov = floats( "covariance", cov.pose, pose_frame::COVARIANCE_SIZE );
         cov.valid = int32_t( u32( "covariance_valid" ) );
 
         std::vector< uint8_t > data( sizeof( info ) + ( has_cov ? sizeof( cov ) : 0 ) );

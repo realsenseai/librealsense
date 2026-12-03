@@ -2804,20 +2804,16 @@ namespace rs2
 
         // The live cloud and the camera model are in the camera frame: while a pose runs, place them where the camera is
         matrix4 cloud_view = view_mat;
-        for( auto && s : streams )
+        auto const pose_stream = get_visible_pose_stream();
+        float pose[16];
+        if( pose_stream && pose_stream->texture->tracker_pose.get_pose_matrix( pose ) )
         {
-            float pose[16];
-            if( s.second.is_stream_visible() && s.second.profile.stream_type() == RS2_STREAM_POSE && s.second.texture
-                && s.second.texture->get_tracker_pose_matrix( pose ) )
-            {
-                glMatrixMode( GL_MODELVIEW );
-                glPushMatrix();
-                glLoadMatrixf( view_mat );
-                glMultMatrixf( pose );
-                glGetFloatv( GL_MODELVIEW_MATRIX, cloud_view );
-                glPopMatrix();
-                break;
-            }
+            glMatrixMode( GL_MODELVIEW );
+            glPushMatrix();
+            glLoadMatrixf( view_mat );
+            glMultMatrixf( pose );
+            glGetFloatv( GL_MODELVIEW_MATRIX, cloud_view );
+            glPopMatrix();
         }
 
         glDisable(GL_TEXTURE_2D);
@@ -2890,11 +2886,7 @@ namespace rs2
         check_gl_error();
 
         // A pose draws its own origin, so the sensor-origin axes would be a third set
-        auto const shows_pose = [&]( const std::pair< const int, stream_model > & s )
-        { return s.second.is_stream_visible() && s.second.profile.stream_type() == RS2_STREAM_POSE && s.second.texture; };
-        bool const pose_shown = std::any_of( streams.begin(), streams.end(), shows_pose );
-
-        if (!_pc_selected && !pose_shown)
+        if (!_pc_selected && !pose_stream)
         {
             glMatrixMode(GL_MODELVIEW);
             glPushMatrix();
@@ -2903,13 +2895,14 @@ namespace rs2
             glPopMatrix();
         }
 
-        glMatrixMode( GL_MODELVIEW );
-        glPushMatrix();
-        glLoadMatrixf( r1 * view_mat );
-        for( auto && s : streams )
-            if( shows_pose( s ) )
-                s.second.texture->draw_tracker_pose_3d( show_pose_frustum );
-        glPopMatrix();
+        if( pose_stream )
+        {
+            glMatrixMode( GL_MODELVIEW );
+            glPushMatrix();
+            glLoadMatrixf( r1 * view_mat );
+            pose_stream->texture->tracker_pose.draw_3d( show_pose_frustum );
+            glPopMatrix();
+        }
 
         check_gl_error();
 
@@ -3119,6 +3112,14 @@ namespace rs2
         {
             reset_camera();
         }
+    }
+
+    stream_model * viewer_model::get_visible_pose_stream()
+    {
+        for( auto && s : streams )
+            if( s.second.is_stream_visible() && s.second.profile.stream_type() == RS2_STREAM_POSE && s.second.texture )
+                return &s.second;
+        return nullptr;
     }
 
     bool viewer_model::should_render_frame(const rs2::stream_model& model) const
@@ -4817,13 +4818,9 @@ namespace rs2
             render_3d_view(new_rect, window, texture, points, labeled_points);
 
             // Below the 3D header
-            for (auto&& s : streams)
-                if (s.second.is_stream_visible() && s.second.profile.stream_type() == RS2_STREAM_POSE && s.second.texture)
-                    if (auto pose = s.second.texture->get_last_frame().as<pose_frame>())
-                    {
-                        s.second.show_pose_values({ viewer_rect.x, viewer_rect.y + 60 }, pose.get_pose_data());
-                        break;
-                    }
+            if( auto pose_stream = get_visible_pose_stream() )
+                if( auto pose = pose_stream->texture->get_last_frame().as< pose_frame >() )
+                    pose_stream->show_pose_values( { viewer_rect.x, viewer_rect.y + 60 }, pose.get_pose_data() );
 
             auto rect_copy = viewer_rect;
             rect_copy.y += 60;

@@ -721,7 +721,7 @@ namespace librealsense
                     int32_t valid = 0;
                     pose_frame::pose_covariance cov{};
                     bool ok = bool( iss >> valid );
-                    for( int i = 0; ok && i < 21; ++i )
+                    for( int i = 0; ok && i < pose_frame::COVARIANCE_SIZE; ++i )
                         ok = bool( iss >> cov.pose[i] );
                     if( ok )
                     {

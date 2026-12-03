@@ -575,8 +575,6 @@ void log_callback_end( uint32_t fps,
     {
         if( get_format_conversion() == format_conversion::raw )
             throw wrong_api_call_sequence_exception( "'raw' format-conversion is not meant for streaming" );
-        if( _open_check )
-            _open_check( requests );
 
         std::lock_guard< std::recursive_mutex > lock( _synthetic_configure_lock );
         if( is_opened() && _raw_sensor->supports_incremental_streams() )

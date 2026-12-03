@@ -2,7 +2,7 @@
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
 # Pose of the D585 on-device tracker over USB, a stream of the Perception sensor: start/stop, rate, decoding, adding and
-# closing it with the other Perception streams, and the stream rules of tracker mode.
+# closing it with the other Perception streams, the pipeline open order, and the IMU and depth around tracker mode.
 # Keep the camera still: the tracker reaches RUNNING only after its initialization.
 
 import math
@@ -192,45 +192,45 @@ def test_pose_added_and_closed_live(pose_sensor):
             pose_sensor.close()
 
 
-def test_pose_and_imu_exclusive(test_device, pose_sensor):
+def test_imu_after_pose(test_device, pose_sensor):
+    """The host IMU streams again once the pose stops."""
     dev, ctx = test_device
+    assert collect_poses(pose_sensor, 1), "no pose"
     motion = sensor_named(dev, "Motion Module")
     assert motion
     gyro = next(p for p in motion.get_stream_profiles() if p.stream_type() == rs.stream.gyro)
-
-    pose_sensor.open(pose_profile(pose_sensor))
-    try:
-        with pytest.raises(RuntimeError, match="IMU"):
-            motion.open(gyro)
-    finally:
-        pose_sensor.close()
-
+    frames = []
     motion.open(gyro)
+    motion.start(lambda f: frames.append(f.get_frame_number()))
     try:
-        with pytest.raises(RuntimeError, match="IMU"):
-            pose_sensor.open(pose_profile(pose_sensor))
+        deadline = time.monotonic() + 3   # the first IMU frames take up to ~3 s on Linux
+        while not frames and time.monotonic() < deadline:
+            time.sleep(0.1)
     finally:
+        motion.stop()
         motion.close()
+    assert frames, "no gyro frames after the pose stopped"
 
 
-def test_pose_must_start_first(test_device, pose_sensor):
+def test_pose_refused_while_depth_streams(test_device, pose_sensor):
+    """The FW refuses tracker mode while depth streams (RSDEV-17207)."""
     dev, ctx = test_device
     depth = sensor_named(dev, "Stereo Module")
     depth.open(video_profile(depth, rs.stream.depth, 848, 480, 30, rs.format.z16))
+    depth.start(lambda f: None)
     try:
-        with pytest.raises(RuntimeError, match="Start pose before"):
+        with pytest.raises(RuntimeError, match="refused pose start"):
             pose_sensor.open(pose_profile(pose_sensor))
     finally:
+        depth.stop()
         depth.close()
 
 
-def test_profiles_while_pose_on(test_device, pose_sensor):
+def test_depth_while_pose_on(test_device, pose_sensor):
     dev, ctx = test_device
     depth = sensor_named(dev, "Stereo Module")
     pose_sensor.open(pose_profile(pose_sensor))
     try:
-        with pytest.raises(RuntimeError, match="848x480@30"):
-            depth.open(video_profile(depth, rs.stream.depth, 1280, 720, 30, rs.format.z16))
         depth_frames = []
         depth.open(video_profile(depth, rs.stream.depth, 848, 480, 30, rs.format.z16))
         depth.start(lambda f: depth_frames.append(f.get_frame_number()))
@@ -241,6 +241,33 @@ def test_profiles_while_pose_on(test_device, pose_sensor):
         check.greater(len(depth_frames), 30)
     finally:
         pose_sensor.close()
+
+
+def test_pipeline_pose_depth_occupancy(test_device, pose_sensor):
+    """The pipeline opens the pose alone first, then depth, then Occupancy, which needs depth open."""
+    dev, ctx = test_device
+    if not any(p.stream_type() == rs.stream.occupancy for p in pose_sensor.get_stream_profiles()):
+        pytest.skip("No Occupancy stream")
+    cfg = rs.config()
+    cfg.enable_device(dev.get_info(rs.camera_info.serial_number))
+    cfg.enable_stream(rs.stream.pose, rs.format.six_dof, POSE_FPS)
+    cfg.enable_stream(rs.stream.depth, 848, 480, rs.format.z16, 30)
+    cfg.enable_stream(rs.stream.occupancy)
+    seen = set()
+
+    def on_frame(f):
+        for g in (f.as_frameset() if f.is_frameset() else [f]):
+            seen.add(g.get_profile().stream_type())
+
+    pipe = rs.pipeline(ctx)
+    pipe.start(cfg, on_frame)
+    try:
+        deadline = time.monotonic() + 5
+        while len(seen) < 3 and time.monotonic() < deadline:
+            time.sleep(0.1)
+    finally:
+        pipe.stop()
+    assert seen == {rs.stream.pose, rs.stream.depth, rs.stream.occupancy}
 
 
 def test_pipeline_pose_only(test_device, pose_sensor):

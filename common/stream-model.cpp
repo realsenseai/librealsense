@@ -58,43 +58,6 @@ namespace rs2
         }
     }
 
-    // The camera's field of view, from the depth sensor's depth profile
-    static pose_camera_shape get_pose_camera_shape( const device & dev )
-    {
-        pose_camera_shape shape;
-        try
-        {
-            for( auto && sensor : dev.query_sensors() )
-            {
-                if( ! sensor.is< depth_sensor >() )
-                    continue;
-                stream_profile depth;
-                for( auto && p : sensor.get_stream_profiles() )
-                {
-                    if( ! p.is< video_stream_profile >() )
-                        continue;
-                    auto const width = p.as< video_stream_profile >().width();
-                    if( p.stream_type() == RS2_STREAM_DEPTH && ( ! depth || width == 848 ) )
-                        depth = p;  // 848 wide while the pose is on
-                }
-                if( ! depth )
-                    break;
-                auto const intr = depth.as< video_stream_profile >().get_intrinsics();
-                if( intr.fx > 0.f && intr.fy > 0.f )
-                {
-                    shape.tan_half_w = intr.width / ( 2.f * intr.fx );
-                    shape.tan_half_h = intr.height / ( 2.f * intr.fy );
-                }
-                break;
-            }
-        }
-        catch( const std::exception & )
-        {
-            // keep the default field of view
-        }
-        return shape;
-    }
-
     std::shared_ptr<texture_buffer> stream_model::upload_frame(frame&& f)
     {
         if (dev && dev->is_paused() && !dev->dev.is<playback>()) return nullptr;
@@ -124,8 +87,8 @@ namespace rs2
                 frame_md.md_attributes[i].first = false;
         }
         create_graph(profile.stream_type());
-        if( profile.stream_type() == RS2_STREAM_POSE && dev && ! texture->has_camera_shape() )
-            texture->set_camera_shape( get_pose_camera_shape( dev->dev ) );
+        if( profile.stream_type() == RS2_STREAM_POSE && dev && ! texture->tracker_pose.has_camera_shape() )
+            texture->tracker_pose.set_camera_shape( pose_renderer::get_camera_shape( dev->dev ) );
         texture->upload(f);
         return texture;
     }
@@ -2034,16 +1997,7 @@ namespace rs2
 
     float stream_model::show_pose_values( ImVec2 pos, const rs2_pose & pose )
     {
-        // Camera axes (x right, y down, z forward), angles in the yaw-pitch-roll order of a head or a vehicle:
-        // roll about z (right side down is positive), pitch about x (nose up), yaw about y (nose right)
-        auto const & q = pose.rotation;
-        float const r02 = 2 * ( q.x * q.z + q.w * q.y );
-        float const r10 = 2 * ( q.x * q.y + q.w * q.z ), r11 = 1 - 2 * ( q.x * q.x + q.z * q.z );
-        float const r12 = 2 * ( q.y * q.z - q.w * q.x ), r22 = 1 - 2 * ( q.x * q.x + q.y * q.y );
-        float const deg = 57.2957795f;
-        float const roll = std::atan2( r10, r11 ) * deg;
-        float const pitch = std::asin( std::max( -1.f, std::min( 1.f, -r12 ) ) ) * deg;
-        float const yaw = std::atan2( r02, r22 ) * deg;
+        auto const ypr = pose_renderer::to_yaw_pitch_roll( pose.rotation );
 
         auto const red = from_rgba( 233, 0, 0, 255, true ), green = from_rgba( 0, 255, 0, 255, true ),
                    blue = from_rgba( 85, 89, 245, 255, true );
@@ -2055,9 +2009,9 @@ namespace rs2
             { { "X", pose.translation.x, "m", "Right", red, red, 3 },
               { "Y", pose.translation.y, "m", "Down", green, dark_green, 3 },
               { "Z", pose.translation.z, "m", "Forward", blue, dark_blue, 3 },
-              { "Yaw", yaw, "deg", "Yaw (about Y): nose right is positive", green, dark_green, 1 },
-              { "Pitch", pitch, "deg", "Pitch (about X): nose up is positive", red, red, 1 },
-              { "Roll", roll, "deg", "Roll (about Z): right side down is positive", blue, dark_blue, 1 } } );
+              { "Yaw", ypr.x, "deg", "Yaw (about Y): nose right is positive", green, dark_green, 1 },
+              { "Pitch", ypr.y, "deg", "Pitch (about X): nose up is positive", red, red, 1 },
+              { "Roll", ypr.z, "deg", "Roll (about Z): right side down is positive", blue, dark_blue, 1 } } );
         ImGui::PopStyleColor( 2 );
         return h;
     }

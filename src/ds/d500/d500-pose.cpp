@@ -9,12 +9,12 @@
 #include <src/backend.h>
 #include <src/core/pose-frame.h>
 #include <src/core/time-service.h>
+#include <src/hid/hid-types.h>
 #include <src/metadata-parser.h>
 #include <src/stream.h>
 
-#include <rsutils/string/from.h>
-
 #include <chrono>
+#include <cstddef>
 #include <cstring>
 
 
@@ -24,27 +24,11 @@ namespace librealsense
     {
         constexpr uint16_t POSE_HID_USAGE_PAGE = 0xFF00;
 
-        // Feature report of the pose (ID 4): the power-state layout of the HID sensor reports, D0 starts tracker mode
-        constexpr size_t POSE_FEATURE_REPORT_SIZE = 9;
-        constexpr size_t POSE_FEATURE_POWER_STATE_OFFSET = 3;
-        constexpr uint8_t POWER_STATE_D0 = 0x02;
-        constexpr uint8_t POWER_STATE_D4 = 0x06;
+        // The pose feature report (ID 4) has the power-state layout of the HID sensor reports; D0 starts tracker mode
+        constexpr size_t POWER_STATE_OFFSET = offsetof( platform::REALSENSE_FEATURE_REPORT, power );
 
         // The firmware sends a report per gyro sample from the start of tracker mode, state-only until RUNNING
         constexpr std::chrono::milliseconds FIRST_REPORT_TIMEOUT( 3000 );
-
-        // The only profiles tracker mode streams to the host besides the pose
-        constexpr uint32_t TRACKER_WIDTH = 848, TRACKER_HEIGHT = 480, TRACKER_FPS = 30;
-
-        // Pose timestamps are microseconds on the device clock. Whether they share the clock of the color and depth
-        // UVC timestamps (and global time) is still open, so they go out as hardware-clock milliseconds.
-        void set_pose_timestamp( frame_additional_data & data, uint64_t timestamp_us )
-        {
-            data.timestamp = timestamp_us * 1e-3;
-            data.timestamp_domain = RS2_TIMESTAMP_DOMAIN_HARDWARE_CLOCK;
-        }
-
-        bool is_motion( rs2_stream s ) { return s == RS2_STREAM_ACCEL || s == RS2_STREAM_GYRO || s == RS2_STREAM_GPIO; }
     }
 
 
@@ -95,16 +79,6 @@ namespace librealsense
         register_stream_to_extrinsic_group( *_pose_stream, 0 );
         // The group alone leaves no path in the extrinsics graph, so get_extrinsics_to() would throw
         environment::get_instance().get_extrinsics_graph().register_same_extrinsics( *_depth_stream, *_pose_stream );
-
-        for( size_t i = 0; i < get_sensors_count(); ++i )
-            if( auto other = dynamic_cast< synthetic_sensor * >( &get_sensor( i ) ) )
-                other->set_open_check( [this]( const stream_profiles & requests ) { check_other_open( requests ); } );
-    }
-
-
-    bool d500_pose::is_pose_opened() const
-    {
-        return _pose_sensor && _pose_sensor->is_opened();
     }
 
 
@@ -115,55 +89,8 @@ namespace librealsense
     }
 
 
-    // The firmware refuses tracker mode while other streams run, but only by an EP0 stall; check first to give a reason
-    void d500_pose::check_pose_open() const
-    {
-        for( size_t i = 0; i < get_sensors_count(); ++i )
-        {
-            auto & s = get_sensor( i );
-            auto base = dynamic_cast< const sensor_base * >( &s );
-            if( &s == _pose_sensor.get() || ! base || ! base->is_opened() )
-                continue;
-            for( auto const & p : s.get_active_streams() )
-            {
-                if( is_motion( p->get_stream_type() ) )
-                    throw wrong_api_call_sequence_exception( "Pose and IMU streams can't run together" );
-            }
-            throw wrong_api_call_sequence_exception(
-                rsutils::string::from() << "Start pose before other streams (" << s.get_info( RS2_CAMERA_INFO_NAME )
-                                        << " is open)" );
-        }
-    }
-
-
-    // In tracker mode the firmware refuses other profiles with no error, only no frames
-    void d500_pose::check_other_open( const stream_profiles & requests ) const
-    {
-        if( ! is_pose_opened() )
-            return;
-        for( auto const & p : requests )
-        {
-            auto const type = p->get_stream_type();
-            if( is_motion( type ) )
-                throw wrong_api_call_sequence_exception( "Pose and IMU streams can't run together" );
-            if( type == RS2_STREAM_INFRARED )
-                throw invalid_value_exception( "Infrared can't stream while the pose is on" );
-            if( type == RS2_STREAM_COLOR || type == RS2_STREAM_DEPTH )
-            {
-                auto vp = std::dynamic_pointer_cast< video_stream_profile_interface >( p );
-                if( ! vp || vp->get_width() != TRACKER_WIDTH || vp->get_height() != TRACKER_HEIGHT
-                    || p->get_framerate() != TRACKER_FPS || ( type == RS2_STREAM_DEPTH && p->get_format() != RS2_FORMAT_Z16 ) )
-                    throw invalid_value_exception( rsutils::string::from()
-                                                   << "While the pose is on, " << get_string( type ) << " streams only "
-                                                   << TRACKER_WIDTH << "x" << TRACKER_HEIGHT << "@" << TRACKER_FPS
-                                                   << ( type == RS2_STREAM_DEPTH ? " Z16" : "" ) );
-            }
-        }
-    }
-
-
     d500_pose_sensor::d500_pose_sensor( d500_pose * owner, std::shared_ptr< platform::hid_raw_device > hid )
-        : sensor_base( "Pose", owner )
+        : raw_sensor_base( "Pose", owner )
         , _owner( owner )
         , _hid( std::move( hid ) )
     {
@@ -193,24 +120,25 @@ namespace librealsense
         profile->set_stream_type( RS2_STREAM_POSE );
         profile->tag_profile( profile_tag::PROFILE_TAG_SUPERSET );
         assign_stream( _owner->_pose_stream, profile );
-        _raw_profiles = { profile };
-        return _raw_profiles;
+        return { profile };
     }
 
 
     bool d500_pose_sensor::set_tracker_mode( bool on )
     {
-        std::vector< uint8_t > report( POSE_FEATURE_REPORT_SIZE, 0 );
-        report[0] = pose_tracker::POSE_REPORT_ID;
-        report[POSE_FEATURE_POWER_STATE_OFFSET] = on ? POWER_STATE_D0 : POWER_STATE_D4;
-        return _hid->set_feature_report( report );
+        platform::REALSENSE_FEATURE_REPORT report = {};
+        report.reportId = pose_tracker::POSE_REPORT_ID;
+        report.power = on ? platform::DEVICE_POWER_D0 : platform::DEVICE_POWER_D4;
+        auto const bytes = reinterpret_cast< const uint8_t * >( &report );
+        return _hid->set_feature_report( { bytes, bytes + sizeof( report ) } );
     }
 
 
     bool d500_pose_sensor::is_tracker_mode_on()
     {
-        auto const report = _hid->get_feature_report( pose_tracker::POSE_REPORT_ID, POSE_FEATURE_REPORT_SIZE );
-        return report.size() > POSE_FEATURE_POWER_STATE_OFFSET && report[POSE_FEATURE_POWER_STATE_OFFSET] == POWER_STATE_D0;
+        auto const report
+            = _hid->get_feature_report( pose_tracker::POSE_REPORT_ID, sizeof( platform::REALSENSE_FEATURE_REPORT ) );
+        return report.size() > POWER_STATE_OFFSET && report[POWER_STATE_OFFSET] == platform::DEVICE_POWER_D0;
     }
 
 
@@ -222,7 +150,6 @@ namespace librealsense
             throw wrong_api_call_sequence_exception( "open(...) failed: pose sensor is already open" );
         if( requests.size() != 1 || requests.front()->get_stream_type() != RS2_STREAM_POSE )
             throw invalid_value_exception( "The pose sensor streams one pose profile" );
-        _owner->check_pose_open();
 
         // D0 here and not at start(): the firmware refuses color and depth opens made before tracker mode, and
         // the pipeline opens every sensor before it starts any (the pose first)
@@ -236,6 +163,7 @@ namespace librealsense
                 set_tracker_mode( false );
             }
             _sequence.reset();
+            _bad_reports = 0;
             _got_report = false;
             _hid->start_reading( [this]( const uint8_t * data, size_t size ) { on_report( data, size ); } );
             if( ! set_tracker_mode( true ) )
@@ -358,10 +286,11 @@ namespace librealsense
         set( RS2_FRAME_METADATA_TRACKER_RESET_COUNT, pose.reset_count );
 
         frame_additional_data data( md );
-        set_pose_timestamp( data, pose.timestamp_us );
+        // Device-clock microseconds; whether that clock is the one of the color and depth timestamps is still open
+        data.timestamp = pose.timestamp_us * 1e-3;
+        data.timestamp_domain = RS2_TIMESTAMP_DOMAIN_HARDWARE_CLOCK;
         data.frame_number = pose.sequence;
         data.system_time = data.backend_timestamp = time_service::get_time();
-        auto const domain = data.timestamp_domain;
 
         frame_holder frame = _source.alloc_frame( { RS2_STREAM_POSE, 0, RS2_EXTENSION_POSE_FRAME },
                                                   sizeof( pose_frame::pose_info ) + sizeof( pose_frame::pose_covariance ),
@@ -388,7 +317,165 @@ namespace librealsense
         std::memcpy( dst, &info, sizeof( info ) );
         std::memcpy( dst + sizeof( info ), &cov, sizeof( cov ) );
         frame->set_stream( _active_profile );
-        frame->set_timestamp_domain( domain );
         _source.invoke_callback( std::move( frame ) );
+    }
+
+
+    uvc_and_pose_sensor::uvc_and_pose_sensor( std::shared_ptr< uvc_sensor > uvc,
+                                              std::shared_ptr< d500_pose_sensor > pose,
+                                              device * owner )
+        : raw_sensor_base( uvc->get_info( RS2_CAMERA_INFO_NAME ), owner )
+        , _uvc( std::move( uvc ) )
+        , _pose( std::move( pose ) )
+    {
+        _incremental_streams = true;   // the pose is added to and closed apart from the UVC streams
+    }
+
+
+    stream_profiles uvc_and_pose_sensor::init_stream_profiles()
+    {
+        // The synthetic sensor gave its format and stream maps to this sensor; the UVC sensor needs them
+        _uvc->get_fourcc_to_rs2_format_map() = get_fourcc_to_rs2_format_map();
+        _uvc->get_fourcc_to_rs2_stream_map() = get_fourcc_to_rs2_stream_map();
+        auto profiles = _uvc->get_stream_profiles();
+        auto const pose = _pose->get_stream_profiles();
+        profiles.insert( profiles.end(), pose.begin(), pose.end() );
+        return profiles;
+    }
+
+
+    void uvc_and_pose_sensor::join( raw_sensor_base & part, const stream_profiles & requests )
+    {
+        bool const was_open = part.is_opened();
+        part.open( requests );
+        if( _is_streaming && ! was_open )
+        {
+            part.set_source_owner( _source_owner );
+            part.start( _callback );
+        }
+    }
+
+
+    void uvc_and_pose_sensor::open( const stream_profiles & requests )
+    {
+        stream_profiles pose, uvc;
+        for( auto const & p : requests )
+            ( p->get_stream_type() == RS2_STREAM_POSE ? pose : uvc ).push_back( p );
+        // The pose first: the camera opens the other streams in tracker mode only once it is on
+        if( ! pose.empty() )
+            join( *_pose, pose );
+        try
+        {
+            if( ! uvc.empty() )
+                join( *_uvc, uvc );
+        }
+        catch( ... )
+        {
+            if( ! pose.empty() )
+                close_streams( pose );
+            throw;
+        }
+        update_active_streams();
+    }
+
+
+    void uvc_and_pose_sensor::close()
+    {
+        if( _is_streaming )
+            throw wrong_api_call_sequence_exception( "close() failed: the sensor is streaming" );
+        if( ! _is_opened )
+            throw wrong_api_call_sequence_exception( "close() failed: the sensor is not open" );
+        if( _pose->is_opened() )
+            _pose->close();
+        if( _uvc->is_opened() )
+            _uvc->close();
+        update_active_streams();
+    }
+
+
+    void uvc_and_pose_sensor::close_streams( const stream_profiles & profiles )
+    {
+        stream_profiles pose, uvc;
+        for( auto const & p : profiles )
+            ( p->get_stream_type() == RS2_STREAM_POSE ? pose : uvc ).push_back( p );
+        auto close_part = []( raw_sensor_base & part, const stream_profiles & closing )
+        {
+            if( closing.empty() )
+                return;
+            if( closing.size() < part.get_active_streams().size() )
+                return part.close_streams( closing );
+            if( part.is_streaming() )
+                part.stop();
+            part.close();
+        };
+        close_part( *_uvc, uvc );
+        close_part( *_pose, pose );
+        update_active_streams();
+    }
+
+
+    void uvc_and_pose_sensor::update_active_streams()
+    {
+        auto active = _pose->get_active_streams();
+        auto const uvc = _uvc->get_active_streams();
+        active.insert( active.end(), uvc.begin(), uvc.end() );
+        set_active_streams( active );
+        _is_opened = _pose->is_opened() || _uvc->is_opened();
+    }
+
+
+    void uvc_and_pose_sensor::start( rs2_frame_callback_sptr callback )
+    {
+        if( _is_streaming )
+            throw wrong_api_call_sequence_exception( "start(...) failed: the sensor is already streaming" );
+        if( ! _is_opened )
+            throw wrong_api_call_sequence_exception( "start(...) failed: the sensor is not open" );
+        _callback = callback;
+        raise_on_before_streaming_changes( true );
+        _pose->set_source_owner( _source_owner );
+        _uvc->set_source_owner( _source_owner );
+        if( _pose->is_opened() )
+            _pose->start( callback );
+        try
+        {
+            if( _uvc->is_opened() )
+                _uvc->start( callback );
+        }
+        catch( ... )
+        {
+            if( _pose->is_streaming() )
+                _pose->stop();
+            raise_on_before_streaming_changes( false );
+            throw;
+        }
+        _is_streaming = true;
+    }
+
+
+    void uvc_and_pose_sensor::stop()
+    {
+        if( ! _is_streaming )
+            throw wrong_api_call_sequence_exception( "stop() failed: the sensor is not streaming" );
+        _is_streaming = false;
+        if( _pose->is_streaming() )
+            _pose->stop();
+        if( _uvc->is_streaming() )
+            _uvc->stop();
+        raise_on_before_streaming_changes( false );
+        _callback.reset();
+    }
+
+
+    void uvc_and_pose_sensor::register_metadata( rs2_frame_metadata_value metadata,
+                                                 std::shared_ptr< md_attribute_parser_base > metadata_parser ) const
+    {
+        _uvc->register_metadata( metadata, metadata_parser );
+    }
+
+
+    void uvc_and_pose_sensor::register_notifications_callback( rs2_notifications_callback_sptr callback )
+    {
+        raw_sensor_base::register_notifications_callback( callback );
+        _uvc->register_notifications_callback( callback );
     }
 }

@@ -148,10 +148,10 @@ namespace librealsense
                     _started.clear();
                     with_rollback( [&]
                     {
-                        for( int index : ordered_sensor_indices( true ) )
+                        for( auto const & step : ordered_opens( true ) )
                         {
-                            _results.at( index )->open( _dev_to_profiles.at( index ) );
-                            _opened.push_back( _results.at( index ) );
+                            _results.at( step.first )->open( step.second );
+                            _opened.push_back( _results.at( step.first ) );
                         }
                     } );
                 }
@@ -181,11 +181,13 @@ namespace librealsense
                     _started.clear();
                     with_rollback( [&]
                     {
-                        for( int index : ordered_sensor_indices( true ) )
+                        for( auto const & step : ordered_opens( true ) )
                         {
-                            auto sub = _results.at( index );
-                            sub->open( _dev_to_profiles.at( index ) );
+                            auto sub = _results.at( step.first );
+                            sub->open( step.second );
                             _opened.push_back( sub );
+                            if( std::find( _started.begin(), _started.end(), sub ) != _started.end() )
+                                continue;   // the rest of the pose's sensor joins its running streams
                             sub->start( callback );
                             _started.push_back( sub );
                         }
@@ -236,18 +238,22 @@ namespace librealsense
                     }
                 }
 
-                // Sensor indices in open/start order: a pose sensor first (tracker mode must be on before the camera opens
-                // the other streams), then producers (in the given direction), derived-stream sensors last
-                std::vector< int > ordered_sensor_indices( bool reverse ) const
+                // Opens in order: the pose alone first (the camera opens the other streams in tracker mode only once it is
+                // on), then producers (in the given direction), derived streams last with the rest of the pose's sensor
+                std::vector< std::pair< int, stream_profiles > > ordered_opens( bool reverse ) const
                 {
-                    std::vector< int > pose, producers, derived;
+                    std::vector< std::pair< int, stream_profiles > > pose, producers, derived;
                     auto add = [&]( int index )
                     {
-                        auto const & profiles = _dev_to_profiles.at( index );
-                        if( has_stream( profiles, RS2_STREAM_POSE ) )
-                            pose.push_back( index );
-                        else
-                            ( has_derived_stream( profiles ) ? derived : producers ).push_back( index );
+                        stream_profiles rest;
+                        for( auto const & p : _dev_to_profiles.at( index ) )
+                            if( p->get_stream_type() == RS2_STREAM_POSE )
+                                pose.emplace_back( index, stream_profiles{ p } );
+                            else
+                                rest.push_back( p );
+                        bool const after_pose = rest.size() < _dev_to_profiles.at( index ).size();
+                        if( ! rest.empty() )
+                            ( after_pose || has_derived_stream( rest ) ? derived : producers ).emplace_back( index, rest );
                     };
                     if( reverse )
                         for( auto it = _dev_to_profiles.rbegin(); it != _dev_to_profiles.rend(); ++it )
@@ -260,20 +266,34 @@ namespace librealsense
                     return pose;
                 }
 
-                static bool has_stream( stream_profiles const & profiles, rs2_stream stream )
+                // Sensor indices in the order of their first open
+                std::vector< int > ordered_sensor_indices( bool reverse ) const
                 {
-                    for( auto const & profile : profiles )
-                        if( profile->get_stream_type() == stream )
-                            return true;
-                    return false;
+                    std::vector< int > indices;
+                    for( auto const & step : ordered_opens( reverse ) )
+                        if( std::find( indices.begin(), indices.end(), step.first ) == indices.end() )
+                            indices.push_back( step.first );
+                    return indices;
                 }
 
-                // When the producer of a derived stream is requested too, it must be streaming first
+                // Streams the device computes from another stream it produces: object detection
+                // runs on color; the D5xx mapping streams (occupancy, labeled point cloud) are built
+                // from depth. When the producer is requested too, it must be streaming first.
                 static bool has_derived_stream( stream_profiles const & profiles )
                 {
                     for( auto const & profile : profiles )
-                        if( is_derived_stream( profile->get_stream_type() ) )
+                    {
+                        switch( profile->get_stream_type() )
+                        {
+                        case RS2_STREAM_OBJECT_DETECTION:
+                        case RS2_STREAM_OCCUPANCY:
+                        case RS2_STREAM_LABELED_POINT_CLOUD:
+                        case RS2_STREAM_POINT_CLOUD:
                             return true;
+                        default:
+                            break;
+                        }
+                    }
                     return false;
                 }
 

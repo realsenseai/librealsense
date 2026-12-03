@@ -18,6 +18,7 @@
 #include "rect.h"
 #include "animated.h"
 #include "plane.h"
+#include "pose-renderer.h"
 
 #include <vector>
 #include <algorithm>
@@ -390,13 +391,6 @@ namespace rs2
     // current OpenGL context. Owners must ensure a valid GL context is current
     // at the point of destruction. See ux-window.cpp for the canonical pattern:
     // an owned texture_buffer must be released *before* glfwDestroyWindow().
-    // What the pose view draws of the camera: its field of view
-    struct pose_camera_shape
-    {
-        float tan_half_w = 0.6f;  // tangent of the half horizontal and vertical field of view
-        float tan_half_h = 0.4f;
-    };
-
     class texture_buffer
     {
         GLuint texture;
@@ -404,14 +398,8 @@ namespace rs2
         mutable rs2::frame last[2];
         std::vector< uint8_t > raw16_preview;
         std::vector< uint8_t > blank_preview;  // never written, stays zeroed
-        std::vector< rs2_vector > _pose_trajectory;
-        unsigned long long _last_pose_number = 0;
-        rs2_metadata_type _last_reset_count = 0;
-        rs2_pose _last_tracker_pose = {};
-        bool _tracker_running = false;
-        pose_camera_shape _camera_shape;
-        bool _has_camera_shape = false;
     public:
+        pose_renderer tracker_pose;  // on-device tracker pose (D585)
         std::shared_ptr<colorizer> colorize;
         std::shared_ptr<yuy_decoder> yuy2rgb;
         std::shared_ptr<m420_decoder> m420_to_rgb;
@@ -719,7 +707,7 @@ namespace rs2
                     if (auto pose = frame.as<pose_frame>())
                     {
                         if( pose.supports_frame_metadata( RS2_FRAME_METADATA_TRACKER_STATE ) )
-                            draw_tracker_pose( pose );
+                            tracker_pose.upload( pose );
                         else
                             draw_pose_data( pose.get_pose_data(), frame.get_profile().unique_id() );
                     }
@@ -1081,134 +1069,6 @@ namespace rs2
             glPopMatrix();
         }
 
-        // On-device tracker pose (D585): keeps the pose and the trajectory that the 3D view draws; the 2D tile shows the
-        // orientation and the values. State-only frames (tracker not RUNNING) carry an identity pose; the trajectory
-        // restarts with the tracker.
-        void draw_tracker_pose( const pose_frame & pose )
-        {
-            auto const state = pose.get_frame_metadata( RS2_FRAME_METADATA_TRACKER_STATE );
-            auto const reset_count = pose.get_frame_metadata( RS2_FRAME_METADATA_TRACKER_RESET_COUNT );
-            if( pose.get_frame_number() < _last_pose_number || reset_count != _last_reset_count )
-                _pose_trajectory.clear();  // new session (the sequence restarts) or tracker reset
-            _last_pose_number = pose.get_frame_number();
-            _last_reset_count = reset_count;
-
-            rs2_pose const p = pose.get_pose_data();
-            bool const running = state == RS2_TRACKER_STATE_RUNNING;
-            _last_tracker_pose = p;
-            _tracker_running = running;
-            if( running
-                && ( _pose_trajectory.empty() || std::hypot( p.translation.x - _pose_trajectory.back().x,
-                                                             p.translation.z - _pose_trajectory.back().z ) > 0.005f ) )
-            {
-                if( _pose_trajectory.size() >= 100000 )
-                    _pose_trajectory.erase( _pose_trajectory.begin(), _pose_trajectory.begin() + 50000 );
-                _pose_trajectory.push_back( p.translation );
-            }
-
-            // The 2D tile shows the orientation only (yaw, pitch, roll), drawn like the IMU tile: the reference sphere
-            // stays, the camera axes turn with the pose
-            glMatrixMode( GL_PROJECTION );
-            glPushMatrix();
-            glMatrixMode( GL_MODELVIEW );
-            glPushMatrix();
-            glViewport( 0, 0, 1024, 1024 );
-            glClearColor( 0, 0, 0, 1 );
-            glClear( GL_COLOR_BUFFER_BIT );
-
-            glMatrixMode( GL_PROJECTION );
-            glLoadIdentity();
-            glOrtho( -2.8, 2.8, -2.4, 2.4, -7, 7 );
-            glRotatef( 25, 1.0f, 0.0f, 0.0f );
-            glTranslatef( 0, -0.33f, -1.f );
-            glRotatef( -135, 0.0f, 1.0f, 0.0f );
-
-            glMatrixMode( GL_MODELVIEW );
-            glLoadIdentity();
-            draw_circle( 1, 0, 0, 0, 1, 0 );
-            draw_circle( 0, 1, 0, 0, 0, 1 );
-            draw_circle( 1, 0, 0, 0, 0, 1 );
-            float rotation[16];
-            matrix4 turn( p.rotation );  // the identity until the tracker runs
-            turn.to_column_major( rotation );
-            glMultMatrixf( rotation );
-            draw_axes();  // the camera axes, as in the IMU tile: they turn with the pose
-
-            glCopyTexImage2D( GL_TEXTURE_2D, 0, GL_RGBA, 0, 0, 1024, 1024, 0 );
-            glMatrixMode( GL_MODELVIEW );
-            glPopMatrix();
-            glMatrixMode( GL_PROJECTION );
-            glPopMatrix();
-        }
-
-        // The camera's pose in the pose world as a column-major matrix; false until the tracker runs
-        bool get_tracker_pose_matrix( float ( &out )[16] ) const
-        {
-            if( ! _tracker_running )
-                return false;
-            matrix4 pose = matrix4( _last_tracker_pose.translation ) * matrix4( _last_tracker_pose.rotation );
-            pose.to_column_major( out );
-            return true;
-        }
-
-        bool has_camera_shape() const { return _has_camera_shape; }
-        void set_camera_shape( pose_camera_shape shape )
-        {
-            _camera_shape = std::move( shape );
-            _has_camera_shape = true;
-        }
-
-        // A wireframe camera: the apex is the camera, the rectangle is ahead of it along +z at the camera's field of
-        // view, so the view direction shows.
-        void draw_camera_frustum( float depth ) const
-        {
-            float const w = depth * _camera_shape.tan_half_w, h = depth * _camera_shape.tan_half_h;
-            float const corners[4][2] = { { -w, -h }, { w, -h }, { w, h }, { -w, h } };
-            glLineWidth( 2 );
-            glColor3f( 0.85f, 0.85f, 0.85f );
-            glBegin( GL_LINES );
-            for( int i = 0; i < 4; ++i )
-            {
-                auto const & a = corners[i];
-                auto const & b = corners[( i + 1 ) % 4];
-                glVertex3f( 0.f, 0.f, 0.f );
-                glVertex3f( a[0], a[1], depth );
-                glVertex3f( a[0], a[1], depth );
-                glVertex3f( b[0], b[1], depth );
-            }
-            glEnd();
-        }
-
-        void draw_pose_trajectory() const
-        {
-            glLineWidth( 2 );
-            glColor3f( 1.f, 1.f, 0.f );
-            glBegin( GL_LINE_STRIP );
-            for( auto const & t : _pose_trajectory )
-                glVertex3f( t.x, t.y, t.z );
-            glEnd();
-        }
-
-        // Tracker trajectory and current pose in the 3D view; the modelview matrix already holds the view
-        void draw_tracker_pose_3d( bool frustum ) const
-        {
-            glDisable( GL_TEXTURE_2D );
-            glPushMatrix();
-            // The pose origin is the depth sensor origin at the tracker start, where the point cloud is drawn from
-            draw_axes( 0.5f, 1.f );  // origin: thin
-            draw_pose_trajectory();
-            if( _tracker_running )
-            {
-                float current[16];
-                ( matrix4( _last_tracker_pose.translation ) * matrix4( _last_tracker_pose.rotation ) ).to_column_major( current );
-                glMultMatrixf( current );
-                draw_axes( 0.5f, 6.f );  // current position: thick
-                if( frustum )
-                    draw_camera_frustum( 0.25f );
-            }
-            glPopMatrix();
-        }
-
         bool try_pick(int x, int y, float* result)
         {
             auto image = get_last_frame().as<video_frame>();
@@ -1401,6 +1261,8 @@ namespace rs2
     {
         return static_cast<float>(deg * (M_PI / 180.f));
     }
+
+    constexpr float RAD_TO_DEG = 180.f / float( M_PI );
 
     // Single-Wave - helper function that smoothly goes from 0 to 1 between 0 and 0.5,
     // and then smoothly returns from 1 to 0 between 0.5 and 1.0, and stays 0 anytime after

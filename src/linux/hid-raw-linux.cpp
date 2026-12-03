@@ -37,23 +37,31 @@ std::string real_path( std::string const & path )
 }
 
 
-// True if a usage-page item of the HID report descriptor holds this page
+// Report descriptor items (HID 1.11, 6.2.2): a prefix byte of tag, type and size code, then the data
+constexpr uint8_t LONG_ITEM_PREFIX = 0xFE;   // followed by the data size, the long tag and the data
+constexpr uint8_t ITEM_SIZE_MASK = 0x03;     // size code 3 means 4 data bytes
+constexpr uint8_t ITEM_TAG_AND_TYPE_MASK = 0xFC;
+constexpr uint8_t USAGE_PAGE_ITEM = 0x04;    // global item, tag 0
+
+
+// Walks the report descriptor items looking for a Usage Page item equal to `page`
 bool descriptor_has_usage_page( std::vector< uint8_t > const & desc, uint16_t page )
 {
     for( size_t i = 0; i < desc.size(); )
     {
         uint8_t const prefix = desc[i];
-        if( prefix == 0xFE )  // long item: size, tag, data
+        if( prefix == LONG_ITEM_PREFIX )
         {
             if( i + 1 >= desc.size() )
                 break;
             i += 3 + desc[i + 1];
             continue;
         }
-        size_t const size = ( prefix & 3 ) == 3 ? 4 : ( prefix & 3 );
+        size_t const size_code = prefix & ITEM_SIZE_MASK;
+        size_t const size = size_code == 3 ? 4 : size_code;
         if( i + 1 + size > desc.size() )
             break;
-        if( ( prefix & 0xFC ) == 0x04 && size >= 2 )  // global item: usage page
+        if( ( prefix & ITEM_TAG_AND_TYPE_MASK ) == USAGE_PAGE_ITEM && size >= 2 )
         {
             uint16_t const value = uint16_t( desc[i + 1] | desc[i + 2] << 8 );
             if( value == page )
@@ -63,6 +71,34 @@ bool descriptor_has_usage_page( std::vector< uint8_t > const & desc, uint16_t pa
     }
     return false;
 }
+
+
+// Closes the file descriptor it holds
+class unique_fd
+{
+public:
+    unique_fd() = default;
+    unique_fd( unique_fd const & ) = delete;
+    unique_fd & operator=( unique_fd const & ) = delete;
+    ~unique_fd() { reset(); }
+
+    void reset( int fd = -1 )
+    {
+        if( _fd >= 0 )
+            ::close( _fd );
+        _fd = fd;
+    }
+    int get() const { return _fd; }
+    int release()
+    {
+        int const fd = _fd;
+        _fd = -1;
+        return fd;
+    }
+
+private:
+    int _fd = -1;
+};
 
 
 class hid_raw_linux : public hid_raw_device
@@ -89,39 +125,36 @@ public:
     {
         if( is_open() )
             return;
-        int const fd = ::open( _node.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC );
-        if( fd < 0 )
+        unique_fd fd;
+        fd.reset( ::open( _node.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC ) );
+        if( fd.get() < 0 )
             throw linux_backend_exception( rsutils::string::from()
                                            << "failed to open " << _node << " (check the udev rules)" );
         uint8_t buf[1024];
         int drained = 0;
-        while( ::read( fd, buf, sizeof( buf ) ) > 0 )
+        while( ::read( fd.get(), buf, sizeof( buf ) ) > 0 )
             ++drained;
         if( drained )
             LOG_DEBUG( _node << ": dropped " << drained << " queued input reports" );
         std::lock_guard< std::mutex > lock( _mutex );
-        if( _fd >= 0 )
-            ::close( fd );
-        else
-            _fd = fd;
+        if( _fd.get() < 0 )
+            _fd.reset( fd.release() );
     }
 
     void close() override
     {
         stop_reading();
         std::lock_guard< std::mutex > lock( _mutex );
-        if( _fd >= 0 )
-            ::close( _fd );
-        _fd = -1;
+        _fd.reset();
     }
 
-    bool is_open() const override { return _fd >= 0; }
+    bool is_open() const override { return _fd.get() >= 0; }
 
     bool set_feature_report( const std::vector< uint8_t > & report ) override
     {
         check_open();
         std::vector< uint8_t > buf( report );
-        if( ::ioctl( _fd, HIDIOCSFEATURE( buf.size() ), buf.data() ) >= 0 )
+        if( ::ioctl( _fd.get(), HIDIOCSFEATURE( buf.size() ), buf.data() ) >= 0 )
             return true;
         if( errno == EPIPE )  // stall
             return false;
@@ -133,7 +166,7 @@ public:
         check_open();
         std::vector< uint8_t > buf( size, 0 );
         buf[0] = report_id;
-        int const n = ::ioctl( _fd, HIDIOCGFEATURE( buf.size() ), buf.data() );
+        int const n = ::ioctl( _fd.get(), HIDIOCGFEATURE( buf.size() ), buf.data() );
         if( n < 0 )
             throw linux_backend_exception( rsutils::string::from() << _node << ": HIDIOCGFEATURE failed" );
         buf.resize( size_t( n ) );
@@ -144,8 +177,8 @@ public:
     {
         check_open();
         stop_reading();
-        _stop_fd = ::eventfd( 0, EFD_CLOEXEC );
-        if( _stop_fd < 0 )
+        _stop_fd.reset( ::eventfd( 0, EFD_CLOEXEC ) );
+        if( _stop_fd.get() < 0 )
             throw linux_backend_exception( "eventfd failed" );
         _reader = std::thread( [this, callback]() { read_loop( callback ); } );
     }
@@ -155,11 +188,10 @@ public:
         if( ! _reader.joinable() )
             return;
         uint64_t const one = 1;
-        if( ::write( _stop_fd, &one, sizeof( one ) ) < 0 )
+        if( ::write( _stop_fd.get(), &one, sizeof( one ) ) < 0 )
             LOG_WARNING( _node << ": failed to signal the reader to stop" );
         _reader.join();
-        ::close( _stop_fd );
-        _stop_fd = -1;
+        _stop_fd.reset();
     }
 
     std::string get_path() const override { return _node; }
@@ -167,14 +199,14 @@ public:
 private:
     void check_open() const
     {
-        if( _fd < 0 )
+        if( _fd.get() < 0 )
             throw wrong_api_call_sequence_exception( _node + " is not open" );
     }
 
     void read_loop( report_callback const & callback )
     {
         std::vector< uint8_t > buf( 1024 );
-        pollfd fds[2] = { { _fd, POLLIN, 0 }, { _stop_fd, POLLIN, 0 } };
+        pollfd fds[2] = { { _fd.get(), POLLIN, 0 }, { _stop_fd.get(), POLLIN, 0 } };
         while( true )
         {
             if( ::poll( fds, 2, -1 ) < 0 )
@@ -191,7 +223,7 @@ private:
                 LOG_WARNING( _node << ": device gone" );
                 return;
             }
-            auto const n = ::read( _fd, buf.data(), buf.size() );
+            auto const n = ::read( _fd.get(), buf.data(), buf.size() );
             if( n > 0 )
             {
                 try
@@ -213,8 +245,8 @@ private:
 
     std::string const _node;
     std::mutex _mutex;
-    int _fd = -1;
-    int _stop_fd = -1;
+    unique_fd _fd;
+    unique_fd _stop_fd;
     std::thread _reader;
 };
 

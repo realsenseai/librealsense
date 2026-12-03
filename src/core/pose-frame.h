@@ -29,10 +29,12 @@ public:
         uint32_t mapper_confidence;  // pose data confidence 0x0 - Failed, 0x1 - Low, 0x2 - Medium, 0x3 - High
     };
 
-    // Optional block after pose_info; frames without it (T265, software, recordings) have no covariance
+    static constexpr int COVARIANCE_SIZE = 21;  // [t, theta] 6x6 upper triangle
+
+    // Optional block after pose_info; software frames and recordings without it have no covariance
     struct pose_covariance
     {
-        float pose[21];  // [t, theta] 6x6 upper triangle, row by row
+        float pose[COVARIANCE_SIZE];  // row by row
         int32_t valid;
     };
 

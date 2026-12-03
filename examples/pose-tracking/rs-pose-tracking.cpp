@@ -6,6 +6,7 @@
 // Velocities are in the body (camera) frame; acceleration and mapper confidence are not provided.
 
 #include <librealsense2/rs.hpp>
+#include "example-utils.hpp"
 
 #include <cmath>
 #include <cstdio>
@@ -13,12 +14,19 @@
 
 int main( int argc, char * argv[] ) try
 {
+    rs2::context ctx;
+    std::string serial;
+    if( ! device_with_streams( ctx, { RS2_STREAM_POSE }, serial ) )
+        return EXIT_SUCCESS;
+
     rs2::config cfg;
+    if( ! serial.empty() )
+        cfg.enable_device( serial );
     cfg.enable_stream( RS2_STREAM_POSE, RS2_FORMAT_6DOF );
-    rs2::pipeline pipe;
+    rs2::pipeline pipe( ctx );
     pipe.start( cfg );
 
-    for( int i = 0; i < 2000; ++i )  // ~10 s at 200 Hz
+    while( true )  // until the user stops it
     {
         auto frames = pipe.wait_for_frames();
         auto pf = frames.first_or_default( RS2_STREAM_POSE ).as< rs2::pose_frame >();
@@ -26,7 +34,7 @@ int main( int argc, char * argv[] ) try
             continue;
         auto state = rs2_tracker_state( pf.get_frame_metadata( RS2_FRAME_METADATA_TRACKER_STATE ) );
         auto error = rs2_tracker_error( pf.get_frame_metadata( RS2_FRAME_METADATA_TRACKER_ERROR ) );
-        if( i % 20 )  // print at 10 Hz
+        if( pf.get_frame_number() % 20 )  // print at 10 Hz
             continue;
         if( state != RS2_TRACKER_STATE_RUNNING )
         {
@@ -44,7 +52,6 @@ int main( int argc, char * argv[] ) try
                      c.valid ? std::sqrt( c.pose[0] + c.pose[6] + c.pose[11] ) : 0.f,
                      error != RS2_TRACKER_ERROR_NONE ? rs2_tracker_error_to_string( error ) : "" );
     }
-    return EXIT_SUCCESS;
 }
 catch( const rs2::error & e )
 {

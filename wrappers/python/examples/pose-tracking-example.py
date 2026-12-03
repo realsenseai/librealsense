@@ -13,10 +13,10 @@ cfg.enable_stream(rs.stream.pose, rs.format.six_dof, 200)
 pipe = rs.pipeline()
 pipe.start(cfg)
 try:
-    for i in range(2000):  # ~10 s at 200 Hz
+    while True:  # until Ctrl+C
         frames = pipe.wait_for_frames()
         pf = frames.get_pose_frame()
-        if not pf or i % 20:
+        if not pf or pf.frame_number % 20:  # print at 10 Hz
             continue
         state = rs.tracker_state(pf.get_frame_metadata(rs.frame_metadata_value.tracker_state))
         error = rs.tracker_error(pf.get_frame_metadata(rs.frame_metadata_value.tracker_error))
@@ -30,5 +30,7 @@ try:
         t, q = p.translation, p.rotation
         print(f'#{pf.frame_number} t=({t.x:.3f}, {t.y:.3f}, {t.z:.3f}) m q=({q.x:.3f}, {q.y:.3f}, {q.z:.3f}, {q.w:.3f}) '
               f'confidence={p.tracker_confidence} sigma_t={sigma:.3f} m {error}')
+except KeyboardInterrupt:
+    pass
 finally:
     pipe.stop()

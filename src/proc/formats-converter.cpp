@@ -216,6 +216,8 @@ formats_converter::clone_profile( const std::shared_ptr< stream_profile_interfac
         if( ! cloned )
             throw librealsense::invalid_value_exception( "failed to clone profile" );
     }
+    else if( std::dynamic_pointer_cast< pose_stream_profile >( raw_profile ) )
+        cloned = std::make_shared< pose_stream_profile >();
     else
         throw librealsense::not_implemented_exception( "Unsupported profile type to clone" );
 

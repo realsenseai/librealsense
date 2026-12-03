@@ -376,7 +376,7 @@ namespace librealsense
             {
                 auto const cov = pose->get_pose_covariance();
                 o << "covariance_valid=" << cov.valid << ";covariance=";
-                for( int i = 0; i < 21; ++i )
+                for( int i = 0; i < pose_frame::COVARIANCE_SIZE; ++i )
                     o << ( i ? "," : "" ) << cov.pose[i];
                 o << ";";
             }

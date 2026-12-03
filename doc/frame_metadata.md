@@ -114,12 +114,3 @@ During streaming the chunks are arranged into ordered sets. For instance, given 
 
 During the regular operation course the firmware internal state machine decides which attributes set to generate for the current frame. For instance, the first frames will be dispatched with `configuration/calibration` payloads, while the rest will carry the `capture` attributes.  
 From the user's perspective it means that a properly registered metadata attribute may still not be available for some frames, as metadata generation is governed by firmware design.
-
-## Metadata attributes of the D585 pose
-Pose frames of the D585 on-device tracker (beta) carry the tracker status, decoded from the pose report rather than from a UVC payload:
-
-| Attribute | Meaning |
-|---|---|
-| `RS2_FRAME_METADATA_TRACKER_STATE` | Tracker state, see `rs2_tracker_state` |
-| `RS2_FRAME_METADATA_TRACKER_ERROR` | Tracker error, see `rs2_tracker_error` |
-| `RS2_FRAME_METADATA_TRACKER_RESET_COUNT` | Tracker resets in this session; the world frame starts again when it changes |
