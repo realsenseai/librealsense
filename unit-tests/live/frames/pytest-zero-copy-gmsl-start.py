@@ -22,11 +22,12 @@ pytestmark = [
     pytest.mark.device_type( "GMSL" ),          # USB and DDS don't capture into USERPTR buffers
     pytest.mark.device_exclude( "Dual RGB" ),   # the dedicated sensor run covers the D585 capture path
     pytest.mark.skipif( platform.machine() != "aarch64", reason="zero-copy needs CUDA, built on Jetson only" ),
+    pytest.mark.skipif( not hasattr( rs.frame, 'get_gpu_data_or_upload' ), reason="pyrealsense2 built without the GPU API" ),
     pytest.mark.context( "nightly" ),           # writes a file as large as RAM
     pytest.mark.timeout( 900 ),
 ]
 
-STARTS = 50              # before the fix, 33 of 50 starts failed on a 4 GB Orin Nano with a D585
+STARTS = 50              # before the fix, 12-33 of 50 starts failed on a 4 GB Orin Nano with a D585
 FPS = 30
 FREE_RAM_LEFT = 0.05     # fill page cache until this fraction of RAM is free
 MB = 1 << 20
@@ -39,7 +40,8 @@ def meminfo():
 
 
 def largest(dev, stream, fmt):
-    """The largest profile of the stream at FPS: the largest capture buffers. Index 2 (a second color) is left out."""
+    """The largest profile of the stream at FPS. Index 2 (a second color) is left out. Before the fix, the largest depth +
+    RGB8 color failed 12-33 of 50 starts, while 1280x720 depth + YUYV color passed: keep the selection."""
     found = [p.as_video_stream_profile() for s in dev.query_sensors() for p in s.get_stream_profiles()
              if p.stream_type() == stream and p.format() == fmt and p.fps() == FPS and p.stream_index() <= 1]
     return max( found, key=lambda v: v.width() * v.height(), default=None )
@@ -96,7 +98,7 @@ def test_gmsl_starts_with_full_ram(test_device, request):
     cfg.enable_device( dev.get_info( rs.camera_info.serial_number ) )
     for p in profiles:
         cfg.enable_stream( p.stream_type(), p.stream_index(), p.width(), p.height(), p.format(), p.fps() )
-    if not hasattr( rs.frame, 'get_gpu_data_or_upload' ) or not is_zero_copy( ctx, cfg ):
+    if not is_zero_copy( ctx, cfg ):
         pytest.skip( "zero-copy is not active on this build/platform" )
     request.getfixturevalue( 'full_page_cache' )   # only after the cheap skips
 
