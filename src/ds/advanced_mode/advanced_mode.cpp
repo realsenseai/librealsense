@@ -5,6 +5,7 @@
 #include "json_loader.hpp"
 #include "ds/d400/d400-color.h"
 #include "ds/d500/d500-color.h"
+#include "ds/d500/d500-private.h"
 
 #include <src/ds/features/amplitude-factor-feature.h>
 #include <src/ds/features/remove-ir-pattern-feature.h>
@@ -185,16 +186,9 @@ namespace librealsense
             case ds::D535_3C_PID:
             case ds::D535F_PID:
             case ds::D585_3C_PID:
+            case ds::D585F_PID:
             case ds::D585_3C_PROTO_PID:
                 default_585S( p );
-                break;
-            case ds::D585F_PID:
-                default_585S( p );
-                // D585F reports its product-specific laser default through the control range.
-                // Preserve that default when applying the preset, including on stream reopen.
-                if( p.laser_power.was_set )
-                    p.laser_power.laser_power = _depth_sensor->get_option( RS2_OPTION_LASER_POWER )
-                                                   .get_range().def;
                 break;
             case ds::RS405U_PID:
                 default_405u( p );
@@ -215,6 +209,11 @@ namespace librealsense
                                                << rsutils::string::hexdump( device_pid ) << ")" );
                 break;
             }
+            // D500 SKUs report product-specific laser defaults through the control range.
+            // Apply these after the preset so stream reopen uses the same device default.
+            if( p.laser_power.was_set && ds::rs500_sku_pid.count( device_pid ) )
+                p.laser_power.laser_power = _depth_sensor->get_option( RS2_OPTION_LASER_POWER )
+                                               .get_range().def;
             break;
         case RS2_RS400_VISUAL_PRESET_HAND:
             hand_gesture( p );
