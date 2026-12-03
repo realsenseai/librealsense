@@ -379,6 +379,48 @@ namespace librealsense
         _started = true;
     }
 
+    // The pose reader has its own source: streaming state and the frames callback (recording wraps it) must cover it too
+    bool d500_perception_sensor::is_streaming() const
+    {
+        return ( _pose && _pose->is_streaming() ) || synthetic_sensor::is_streaming();
+    }
+
+    rs2_frame_callback_sptr d500_perception_sensor::get_frames_callback() const
+    {
+        return _pose && _pose->is_opened() ? _pose->get_frames_callback() : synthetic_sensor::get_frames_callback();
+    }
+
+    void d500_perception_sensor::set_frames_callback( rs2_frame_callback_sptr callback )
+    {
+        bool const pose_open = _pose && _pose->is_opened();   // is_streaming() turns true only after the before-start event
+        if( pose_open )
+            _pose->set_frames_callback( callback );
+        if( ! pose_open || synthetic_sensor::is_opened() )
+            synthetic_sensor::set_frames_callback( callback );
+        if( _started )
+            _callback = std::move( callback );
+    }
+
+    int d500_perception_sensor::register_before_streaming_changes_callback( std::function< void( bool ) > callback )
+    {
+        int const token = synthetic_sensor::register_before_streaming_changes_callback( callback );
+        if( _pose )  // the pose reader raises its own changes; one while the base streams too is not a change of this sensor
+            _pose_slots[token] = _pose->register_before_streaming_changes_callback(
+                [this, callback]( bool streaming ) { if( ! synthetic_sensor::is_streaming() ) callback( streaming ); } );
+        return token;
+    }
+
+    void d500_perception_sensor::unregister_before_start_callback( int token )
+    {
+        synthetic_sensor::unregister_before_start_callback( token );
+        auto const it = _pose_slots.find( token );
+        if( it != _pose_slots.end() )
+        {
+            _pose->unregister_before_start_callback( it->second );
+            _pose_slots.erase( it );
+        }
+    }
+
     void d500_perception_sensor::stop()
     {
         std::lock_guard< std::recursive_mutex > lock( _synthetic_configure_lock );

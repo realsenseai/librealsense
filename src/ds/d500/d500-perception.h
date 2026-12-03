@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <map>
+
 #include "d500-depth-mapping.h"
 #include "d500-pose.h"
 #include <src/perception-sensor.h>
@@ -49,6 +51,11 @@ namespace librealsense
         void close_streams( const stream_profiles & profiles ) override;
         void start( rs2_frame_callback_sptr callback ) override;
         void stop() override;
+        bool is_streaming() const override;
+        rs2_frame_callback_sptr get_frames_callback() const override;
+        void set_frames_callback( rs2_frame_callback_sptr callback ) override;
+        int register_before_streaming_changes_callback( std::function< void( bool ) > callback ) override;
+        void unregister_before_start_callback( int token ) override;
 
         std::string get_depth_mapping_params() const override;
         void set_depth_mapping_params( const std::string & params_json_str ) const override;
@@ -61,6 +68,7 @@ namespace librealsense
 
         std::shared_ptr< d500_pose_sensor > _pose;
         rs2_frame_callback_sptr _callback;
+        std::map< int, int > _pose_slots;  // before-streaming-changes token -> the same callback's token on the pose reader
         bool _started = false;  // start() was called and no stop() or close of everything since
     };
 }

@@ -87,6 +87,53 @@ def test_pose_rate_and_decode(pose_sensor):
         check.almost_equal(math.sqrt(q.x ** 2 + q.y ** 2 + q.z ** 2 + q.w ** 2), 1.0, abs=1e-3)
 
 
+def pose_values(f):
+    """Everything a pose frame carries, as plain numbers."""
+    p, cov = f.as_pose_frame().get_pose_data(), f.as_pose_frame().get_pose_covariance()
+    v3 = lambda v: (v.x, v.y, v.z)
+    return (f.get_frame_number(), v3(p.translation), (p.rotation.x, p.rotation.y, p.rotation.z, p.rotation.w), v3(p.velocity),
+            v3(p.acceleration), v3(p.angular_velocity), v3(p.angular_acceleration), p.tracker_confidence, p.mapper_confidence,
+            cov.valid, tuple(cov.pose))
+
+
+def record_poses(dev, path, seconds):
+    """Poses seen live while `dev` records them into `path`; the file is closed on return."""
+    recorder = rs.recorder(path, dev)
+    frames = []
+    sensor = sensor_named(recorder, "Perception")
+    sensor.open(pose_profile(sensor))
+    sensor.start(lambda f: frames.append(pose_values(f)))
+    try:
+        time.sleep(seconds)
+    finally:
+        sensor.stop()
+        sensor.close()
+    return frames
+
+
+def test_pose_record_playback(test_device, pose_sensor, tmp_path):
+    """A recorded pose plays back unchanged, as a pose frame of a pose stream."""
+    dev, ctx = test_device
+    path = str(tmp_path / "pose.db3")
+    recorded = record_poses(dev, path, 3)
+    assert recorded, "no pose reached the recorder"
+
+    player = rs.context().load_device(path)
+    player.as_playback().set_real_time(False)
+    sensor = sensor_named(player, "Perception")
+    check.equal([int(p.stream_type()) for p in sensor.get_stream_profiles()], [int(rs.stream.pose)])
+    played = []
+    sensor.open(sensor.get_stream_profiles()[0])
+    sensor.start(lambda f: played.append(pose_values(f)))
+    deadline = time.monotonic() + 30
+    while len(played) < len(recorded) and time.monotonic() < deadline:
+        time.sleep(0.1)
+    sensor.stop()
+    sensor.close()
+    log.info(f"{len(recorded)} poses recorded, {len(played)} played back")
+    assert played == recorded
+
+
 def test_pose_reaches_running(pose_sensor):
     frames = collect_poses(pose_sensor, 20)
     running = [f for f in frames if f[2] == int(rs.tracker_state.running)]
