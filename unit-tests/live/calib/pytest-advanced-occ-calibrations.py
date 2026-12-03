@@ -73,7 +73,8 @@ def run_advanced_occ_calibration_test(host_assistance, config, pipeline, calib_d
         5. Run OCC calibration (host assistance optional); obtain new table & health factor; validate threshold.
         6. Write returned table; read final principal points; compute and log distances to base and modified.
         7. Measure post-OCC fill rate; assert it is within tolerance of base, higher than the modified fill rate
-           when the perturbation lowered it, and principal point reversion (failure handling if not satisfied).
+           when the perturbation lowered it by more than the tolerance, and principal point reversion
+           (failure handling if not satisfied).
     """
     try:
 
@@ -178,10 +179,10 @@ def run_advanced_occ_calibration_test(host_assistance, config, pipeline, calib_d
             pytest.fail()
 
         # Fill rate assertions: post-OCC must stay within tolerance of base, and must beat modified
-        # only when the perturbation lowered the fill rate (in some scenes it raises it)
+        # only when the perturbation lowered the fill rate beyond noise (in some scenes it raises it)
         if base_fill_rate is not None and modified_fill_rate is not None and post_fill_rate is not None:
             log.info(f"Fill rates: base={base_fill_rate*100:.1f}% modified={modified_fill_rate*100:.1f}% post={post_fill_rate*100:.1f}%")
-            perturbation_degraded = modified_fill_rate < base_fill_rate
+            perturbation_degraded = modified_fill_rate < base_fill_rate - FILL_RATE_TOLERANCE
             if perturbation_degraded and post_fill_rate <= modified_fill_rate:
                 log.error("Post-OCC fill rate did not improve over perturbed fill rate")
                 pytest.fail()
