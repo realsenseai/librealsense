@@ -5,6 +5,7 @@
 
 #include "d500-info.h"
 #include "d500-private.h"
+#include "environment.h"
 #include <src/backend.h>
 #include <src/core/pose-frame.h>
 #include <src/core/time-service.h>
@@ -92,6 +93,8 @@ namespace librealsense
         _pose_sensor = sensor;
         // The pose origin is the depth origin, in the same axes after the parser's conversion
         register_stream_to_extrinsic_group( *_pose_stream, 0 );
+        // The group alone leaves no path in the extrinsics graph, so get_extrinsics_to() would throw
+        environment::get_instance().get_extrinsics_graph().register_same_extrinsics( *_depth_stream, *_pose_stream );
 
         for( size_t i = 0; i < get_sensors_count(); ++i )
             if( auto other = dynamic_cast< synthetic_sensor * >( &get_sensor( i ) ) )
