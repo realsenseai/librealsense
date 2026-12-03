@@ -1,7 +1,7 @@
 # License: Apache 2.0. See LICENSE file in root directory.
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
-# GMSL stream starts in a CUDA zero-copy build must not fail when RAM is full (RSDEV-17030, RSDEV-17155, RSDEV-17172).
+# GMSL stream starts in a CUDA zero-copy build must not fail when RAM is full.
 # Zero-copy captures GMSL frames into USERPTR buffers that are also registered with CUDA. Registering a buffer before
 # its first VIDIOC_QBUF made the QBUF fail with "Bad address" or "Cannot allocate memory" whenever the kernel had to
 # move the buffer's pages out of CMA, which happens when page cache fills RAM. The test fills RAM with page cache,
@@ -20,7 +20,7 @@ log = logging.getLogger(__name__)
 pytestmark = [
     pytest.mark.device_each( "D400*", "D500*" ),
     pytest.mark.device_type( "GMSL" ),          # USB and DDS don't capture into USERPTR buffers
-    pytest.mark.extras_type_exclude( "GMSL" ),  # one run per camera is enough
+    pytest.mark.device_exclude( "Dual RGB" ),   # the dedicated sensor run covers the D585 capture path
     pytest.mark.skipif( platform.machine() != "aarch64", reason="zero-copy needs CUDA, built on Jetson only" ),
     pytest.mark.context( "nightly" ),           # writes a file as large as RAM
     pytest.mark.timeout( 900 ),
