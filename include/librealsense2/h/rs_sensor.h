@@ -393,12 +393,13 @@ void rs2_delete_embedded_filter_list(rs2_embedded_filter_list* embedded_filter_l
 rs2_stream_profile_list* rs2_get_active_streams(rs2_sensor* sensor, rs2_error** error);
 
 /**
-* check which of the sensor's streams run on the camera; on sensors whose camera reports it, this includes streams activated on behalf of another stream
+* get every stream the camera is streaming for this sensor, including streams it started internally as a dependency of another stream (e.g. Depth for Occupancy Grid), with their profiles;
+* unlike rs2_get_active_streams, which returns only the streams the user opened
 * \param[in] sensor  input RealSense subdevice
 * \param[out] error  if non-null, receives any error that occurs during this call, otherwise, errors are ignored
 * \return            list of stream profiles running on the camera for this sensor, should be released by rs2_delete_profiles_list
 */
-rs2_stream_profile_list* rs2_get_sensor_active_streams(const rs2_sensor* sensor, rs2_error** error);
+rs2_stream_profile_list* rs2_get_camera_active_streams(const rs2_sensor* sensor, rs2_error** error);
 
 /**
 * Get pointer to specific stream profile
