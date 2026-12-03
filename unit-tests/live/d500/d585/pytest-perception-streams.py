@@ -434,6 +434,7 @@ def occlusion_removal(device):
 
 
 @pytest.mark.device_exclude( "D555" )
+@pytest.mark.device_type_exclude( "GMSL" )   # no GMSL driver control for occlusion removal
 def test_pcl_occlusion_removal(device, occlusion_removal):
     """The XYZRGB occlusion removal control is set before streaming, and the frames report the value set."""
     sensor, profile = occlusion_removal
