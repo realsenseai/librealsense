@@ -626,7 +626,7 @@ namespace librealsense
         p.census.uDiameter = 9;
         p.census.vDiameter = 9;
         p.laser_state.laser_state = 1;
-        p.laser_power.laser_power = 225.f;
+        p.laser_power.laser_power = 360.f;
         p.depth_exposure.exposure = 10000.f;
         p.depth_auto_exposure.auto_exposure = 1;
         p.color_auto_exposure.auto_exposure = 1;
@@ -645,6 +645,12 @@ namespace librealsense
         p.depth_gain.gain = 16.f;
         p.hdad.ignoreSAD = 0;
         p.amplitude_factor.amplitude = 0.f;
+    }
+
+    void default_585( preset & p )
+    {
+        default_585S( p );
+        p.laser_power.laser_power = 225.f;
     }
 
     void high_accuracy(preset& p)

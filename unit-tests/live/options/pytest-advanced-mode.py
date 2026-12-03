@@ -56,9 +56,17 @@ def test_default_preset_matches_fw_boot_values(test_device_wrapped):
         pytest.skip("prerequisite test_visual_preset_support failed")
     dev, ctx = test_device_wrapped
     # Skipped at runtime: a per-test device marker lets pytest run this test after controls were changed
-    if dev.get_info(rs.camera_info.product_line) != "D500" or 'D555' in dev.get_info(rs.camera_info.name):
-        pytest.skip("checked on D5x5 only (default_585S in presets.cpp)")
+    name = dev.get_info(rs.camera_info.name)
+    if dev.get_info(rs.camera_info.product_line) != "D500" or 'D555' in name or 'D585S' in name:
+        pytest.skip("checked on D5x5 except D555 and D585S (default_585 in presets.cpp)")
     am_dev = get_am_dev(dev)
+    # FW loads its default preset on the first stream start, not at boot
+    depth_sensor = dev.first_depth_sensor()
+    depth_sensor.open(next(p for p in depth_sensor.get_stream_profiles() if p.stream_type() == rs.stream.depth))
+    depth_sensor.start(lambda f: None)
+    time.sleep(1)
+    depth_sensor.stop()
+    depth_sensor.close()
     fw_values = json.loads(am_dev.serialize_json())['parameters']
     set_preset(dev, rs.rs400_visual_preset.default)
     sdk_values = json.loads(am_dev.serialize_json())['parameters']
