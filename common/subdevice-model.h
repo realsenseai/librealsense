@@ -297,6 +297,7 @@ namespace rs2
         void update_running();  // reads the sensor's get_camera_active_streams(), at most once a second
 
     private:
+        void keep_offered_pair( int uid, bool keep_format );
         std::set< rs2_stream > _running;  // the stream types update_running() read
         std::chrono::steady_clock::time_point _running_read;
         std::vector<int> get_common_fps() const;
