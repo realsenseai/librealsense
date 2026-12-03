@@ -6,6 +6,7 @@ import pyrealsense2 as rs
 import json
 import locale
 import time
+import threading
 import logging
 from rspy.snippets import is_dds_dev, is_d585_dual_rgb
 log = logging.getLogger(__name__)
@@ -50,6 +51,7 @@ def test_visual_preset_support(test_device_wrapped):
     _module_state['preset_ok'] = True
 
 
+@pytest.mark.known_issue("RSDEV-17283", device="D585 Prototype", reason="GMSL: preset sometimes not loaded on the first stream")
 def test_default_preset_matches_fw_defaults(test_device_wrapped):
     """The SDK Default preset must hold the FW default values. Runs before any test changes a control."""
     if not _module_state.get('preset_ok'):
@@ -63,10 +65,12 @@ def test_default_preset_matches_fw_defaults(test_device_wrapped):
     # FW loads its default preset on the first stream start, not at boot
     depth_sensor = dev.first_depth_sensor()
     depth_sensor.open(next(p for p in depth_sensor.get_stream_profiles() if p.stream_type() == rs.stream.depth))
-    depth_sensor.start(lambda f: None)
-    time.sleep(1)
+    first_frame = threading.Event()
+    depth_sensor.start(lambda f: first_frame.set())
+    got_frame = first_frame.wait(5)
     depth_sensor.stop()
     depth_sensor.close()
+    assert got_frame, "no depth frame within 5s"
     fw_values = json.loads(am_dev.serialize_json())['parameters']
     set_preset(dev, rs.rs400_visual_preset.default)
     sdk_values = json.loads(am_dev.serialize_json())['parameters']
