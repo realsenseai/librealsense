@@ -194,7 +194,7 @@ def test_record_software_device(tmp_path):
 
 
 def test_stop_right_after_start(tmp_path):
-    """A sensor stopped before playback processed its start was activated afterwards and kept playing"""
+    """Stopping a playback sensor right after start leaves playback stopped"""
     filename = str(tmp_path / "recording.db3")
     record_software_device(filename)
     ctx = rs.context()
