@@ -23,7 +23,7 @@ jobs:
     env:
       SCOPE: include src common tools examples third-party/realdds third-party/rsutils
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd #v6.0.2
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 #v6.1.0
         with:
           fetch-depth: 0
 
@@ -69,7 +69,7 @@ jobs:
     name: Valgrind Memory Leak Check
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd #v6.0.2
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 #v6.1.0
       
       - name: Install Valgrind
         run: |
@@ -126,7 +126,7 @@ jobs:
     name: ASAN Memory Leak Check
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd #v6.0.2
+    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 #v6.1.0
     
     - name: Install Dependencies
       run: |
@@ -196,7 +196,7 @@ jobs:
       # The OpenCV wheel's uninstrumented worker threads race inside OpenCV itself
       OPENCV_FOR_THREADS_NUM: 1
     steps:
-    - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd #v6.0.2
+    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 #v6.1.0
 
     - uses: ./.github/actions/install-linux-deps
 
@@ -263,7 +263,7 @@ jobs:
       EXPECTED_CMAKE_SHA256: 6b5ea290042fac96023fd5387cd65cc69fdf4f48bad91177eb8697ba37e3deb3
     steps:
       - name: Checkout
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd #v6.0.2
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 #v6.1.0
 
       - name: "Install Dependencies"
         run: |
@@ -352,7 +352,7 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - name: Checkout
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd #v6.0.2
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 #v6.1.0
 
       - name: Build docs 
         run: |
