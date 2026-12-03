@@ -671,32 +671,39 @@ void calibration_model::d500_update( ux_window & window, std::string & error_mes
                 {
                     config_file cf(fn);
 
+                    auto load = [&]( std::string const & key, float & v ) {
+                        if( cf.contains( key.c_str() ) )
+                            v = cf.get( key.c_str() );
+                        else
+                            LOG_WARNING( "Calibration file has no '" << key << "', keeping current value" );
+                    };
+
                     auto load_float3x3 = [&](std::string name, librealsense::float3x3& m){
-                        m.x.x = cf.get(std::string( rsutils::string::from() << name << ".x.x").c_str());
-                        m.x.y = cf.get(std::string( rsutils::string::from() << name << ".x.y").c_str());
-                        m.x.z = cf.get(std::string( rsutils::string::from() << name << ".x.z").c_str());
+                        load( std::string( rsutils::string::from() << name << ".x.x"), m.x.x );
+                        load( std::string( rsutils::string::from() << name << ".x.y"), m.x.y );
+                        load( std::string( rsutils::string::from() << name << ".x.z"), m.x.z );
 
-                        m.y.x = cf.get(std::string( rsutils::string::from() << name << ".y.x").c_str());
-                        m.y.y = cf.get(std::string( rsutils::string::from() << name << ".y.y").c_str());
-                        m.y.z = cf.get(std::string( rsutils::string::from() << name << ".y.z").c_str());
+                        load( std::string( rsutils::string::from() << name << ".y.x"), m.y.x );
+                        load( std::string( rsutils::string::from() << name << ".y.y"), m.y.y );
+                        load( std::string( rsutils::string::from() << name << ".y.z"), m.y.z );
 
-                        m.z.x = cf.get(std::string( rsutils::string::from() << name << ".z.x").c_str());
-                        m.z.y = cf.get(std::string( rsutils::string::from() << name << ".z.y").c_str());
-                        m.z.z = cf.get(std::string( rsutils::string::from() << name << ".z.z").c_str());
+                        load( std::string( rsutils::string::from() << name << ".z.x"), m.z.x );
+                        load( std::string( rsutils::string::from() << name << ".z.y"), m.z.y );
+                        load( std::string( rsutils::string::from() << name << ".z.z"), m.z.z );
                     };
 
                     auto load_intrinsics = [&]( std::string name, mini_intrinsics & m ) {
-                        m.ppx = cf.get( std::string( rsutils::string::from() << name << ".ppx" ).c_str() );
-                        m.ppy = cf.get( std::string( rsutils::string::from() << name << ".ppy" ).c_str() );
+                        load( std::string( rsutils::string::from() << name << ".ppx" ), m.ppx );
+                        load( std::string( rsutils::string::from() << name << ".ppy" ), m.ppy );
 
-                        m.fx = cf.get( std::string( rsutils::string::from() << name << ".fx" ).c_str() );
-                        m.fy = cf.get( std::string( rsutils::string::from() << name << ".fy" ).c_str() );
+                        load( std::string( rsutils::string::from() << name << ".fx" ), m.fx );
+                        load( std::string( rsutils::string::from() << name << ".fy" ), m.fy );
                     };
 
                     auto load_distortion_params = [&](std::string name, float(&distortion_coeffs)[13]) {
                         for (int i = 0; i < 13; ++i)
                         {
-                            distortion_coeffs[i] = cf.get(std::string(rsutils::string::from() << name << "." << i ).c_str());
+                            load( std::string(rsutils::string::from() << name << "." << i ), distortion_coeffs[i] );
                         }
                     };
 
@@ -731,6 +738,7 @@ void calibration_model::d500_update( ux_window & window, std::string & error_mes
                 if (auto fn = file_dialog_open(file_dialog_mode::save_file, "Calibration JSON\0*.json\0", nullptr, nullptr))
                 {
                     config_file cf(fn);
+                    cf.reset();  // Save As overwrites, it doesn't merge into an existing file
 
                     auto save_float3x3 = [&](std::string name, librealsense::float3x3& m){
                         cf.set(std::string( rsutils::string::from() << name << ".x.x").c_str(), m.x.x);
@@ -771,7 +779,20 @@ void calibration_model::d500_update( ux_window & window, std::string & error_mes
                     save_distortion_params("left_distortion_coeffs", table->left_coefficients_table.distortion_coeffs);
                     save_distortion_params("right_distortion_coeffs", table->right_coefficients_table.distortion_coeffs);
 
-                    // read-only fields, saved for a full record but not loaded back
+                    // fields Load does not read back, saved for a full record
+                    auto save_hidden = [&]( std::string name, librealsense::ds::single_sensor_coef_table & s ) {
+                        cf.set( ( name + ".distortion_non_parametric" ).c_str(), s.distortion_non_parametric );
+                        cf.set( ( name + ".radial_distortion_lut_range_degs" ).c_str(), s.radial_distortion_lut_range_degs );
+                        cf.set( ( name + ".radial_distortion_lut_focal_length" ).c_str(), s.radial_distortion_lut_focal_length );
+                        auto & u = s.undist_config;
+                        for( auto & f : { std::make_pair( "fx", u.fx ), { "fy", u.fy }, { "x0", u.x0 }, { "y0", u.y0 },
+                                          { "x_shift_in", u.x_shift_in }, { "y_shift_in", u.y_shift_in },
+                                          { "x_scale_in", u.x_scale_in }, { "y_scale_in", u.y_scale_in } } )
+                            cf.set( ( name + ".undist_config." + f.first ).c_str(), f.second );
+                    };
+                    save_hidden( "left_coefficients_table", table->left_coefficients_table );
+                    save_hidden( "right_coefficients_table", table->right_coefficients_table );
+                    cf.set( "translation_dir", int( table->translation_dir ) );
                     cf.set( "baseline", table->baseline );
                     cf.set( "left_distortion_model", int( table->left_coefficients_table.distortion_model ) );
                     cf.set( "right_distortion_model", int( table->right_coefficients_table.distortion_model ) );
