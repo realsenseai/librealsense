@@ -347,12 +347,10 @@ namespace librealsense
     void uvc_and_pose_sensor::join( raw_sensor_base & part, const stream_profiles & requests )
     {
         bool const was_open = part.is_opened();
+        part.set_source_owner( _source_owner );   // frames go out as the synthetic sensor's
         part.open( requests );
         if( _is_streaming && ! was_open )
-        {
-            part.set_source_owner( _source_owner );
             part.start( _callback );
-        }
     }
 
 
@@ -432,8 +430,6 @@ namespace librealsense
             throw wrong_api_call_sequence_exception( "start(...) failed: the sensor is not open" );
         _callback = callback;
         raise_on_before_streaming_changes( true );
-        _pose->set_source_owner( _source_owner );
-        _uvc->set_source_owner( _source_owner );
         if( _pose->is_opened() )
             _pose->start( callback );
         try

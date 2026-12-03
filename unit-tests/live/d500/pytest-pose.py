@@ -192,26 +192,6 @@ def test_pose_added_and_closed_live(pose_sensor):
             pose_sensor.close()
 
 
-def test_imu_after_pose(test_device, pose_sensor):
-    """The host IMU streams again once the pose stops."""
-    dev, ctx = test_device
-    assert collect_poses(pose_sensor, 1), "no pose"
-    motion = sensor_named(dev, "Motion Module")
-    assert motion
-    gyro = next(p for p in motion.get_stream_profiles() if p.stream_type() == rs.stream.gyro)
-    frames = []
-    motion.open(gyro)
-    motion.start(lambda f: frames.append(f.get_frame_number()))
-    try:
-        deadline = time.monotonic() + 3   # the first IMU frames take up to ~3 s on Linux
-        while not frames and time.monotonic() < deadline:
-            time.sleep(0.1)
-    finally:
-        motion.stop()
-        motion.close()
-    assert frames, "no gyro frames after the pose stopped"
-
-
 def test_depth_while_pose_on(test_device, pose_sensor):
     dev, ctx = test_device
     depth = sensor_named(dev, "Stereo Module")
@@ -281,8 +261,7 @@ def test_pipeline_pose_only(test_device, pose_sensor):
 
 
 def test_pose_refused_while_depth_streams(test_device, pose_sensor):
-    """The FW refuses tracker mode while depth streams (RSDEV-17207). Last in the file: right after depth stops, the FW
-    still refuses tracker mode for a moment."""
+    """The FW refuses tracker mode while depth streams (RSDEV-17207)."""
     dev, ctx = test_device
     depth = sensor_named(dev, "Stereo Module")
     depth.open(video_profile(depth, rs.stream.depth, 848, 480, 30, rs.format.z16))
@@ -293,3 +272,24 @@ def test_pose_refused_while_depth_streams(test_device, pose_sensor):
     finally:
         depth.stop()
         depth.close()
+
+
+def test_imu_after_pose(test_device, pose_sensor):
+    """The host IMU streams again once the pose stops. Last in the file: on Linux the IMU stays powered for a few
+    seconds after it stops, and the FW refuses tracker mode meanwhile."""
+    dev, ctx = test_device
+    assert collect_poses(pose_sensor, 1), "no pose"
+    motion = sensor_named(dev, "Motion Module")
+    assert motion
+    gyro = next(p for p in motion.get_stream_profiles() if p.stream_type() == rs.stream.gyro)
+    frames = []
+    motion.open(gyro)
+    motion.start(lambda f: frames.append(f.get_frame_number()))
+    try:
+        deadline = time.monotonic() + 3   # the first IMU frames take up to ~3 s on Linux
+        while not frames and time.monotonic() < deadline:
+            time.sleep(0.1)
+    finally:
+        motion.stop()
+        motion.close()
+    assert frames, "no gyro frames after the pose stopped"
