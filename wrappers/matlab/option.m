@@ -97,6 +97,8 @@ classdef option < int64
         safety_preset_active_index      (95)
         safety_mode                     (96)
         rgb_tnr_enabled                 (97)
-        count                           (98)
+        pcl_occlusion_removal           (122)
+        perception_rgb_source           (123)
+        count                           (123)
     end
 end

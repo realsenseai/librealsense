@@ -1393,64 +1393,44 @@ namespace rs2
                     }
                 }
 
-                // Dual-RGB (2C) / Dedicated-RGB (3C) toggle for D5x5 SKUs whose FW exposes
-                // depth_xu 0x12 (DUAL_RGB_MODE). Backed by RS2_OPTION_SENSORS_CONFIG_MODE on
-                // the depth sensor; the option's set() writes the XU and triggers
-                // hardware_reset internally, so the device re-enumerates under the new PID.
+                // Prototype boot configurations use the existing selector. The SDK
+                // publishes it only for Prototype and locks it while any sensor is open.
                 std::shared_ptr<subdevice_model> depth_sub;
-                for (auto& sub : subdevices)
-                {
-                    if (sub->s->is<depth_sensor>())
+                for( auto & sub : subdevices )
+                    if( sub->s->is<depth_sensor>() )
                     {
                         depth_sub = sub;
                         break;
                     }
-                }
-                if (depth_sub)
+                if( depth_sub )
                 {
-                    // Read the CACHED option value populated by subdevice_model's periodic
-                    // option-value poll, not a fresh FW round-trip: the "more" popup redraws
-                    // every ImGui frame while open, and calling get_option here would spam
-                    // the FW with XU reads at the render rate.
-                    bool is_dual_rgb = false;
-                    bool can_query   = false;
-                    auto opt_it = depth_sub->options_metadata.find(RS2_OPTION_SENSORS_CONFIG_MODE);
-                    if (opt_it != depth_sub->options_metadata.end())
+                    auto it = depth_sub->options_metadata.find( RS2_OPTION_SENSORS_CONFIG_MODE );
+                    if( it != depth_sub->options_metadata.end() )
                     {
-                        is_dual_rgb = opt_it->second.value_as_float() != 0.f;
-                        can_query   = true;
-                    }
-
-                    if (can_query)
-                    {
-                        const std::string toggle_label = is_dual_rgb
-                            ? "Switch to Dedicated-RGB Mode"
-                            : "Switch to Dual-RGB Mode";
-                        const ImGuiSelectableFlags toggle_flags = is_streaming
-                            ? ImGuiSelectableFlags_Disabled : ImGuiSelectableFlags_None;
-                        if (ImGui::Selectable(toggle_label.c_str(), false, toggle_flags))
+                        auto const & control = it->second;
+                        for( float configuration = control.range.min;
+                             configuration <= control.range.max;
+                             configuration += control.range.step > 0.f ? control.range.step : 1.f )
                         {
-                            try
+                            auto const description = control.endpoint->get_option_value_description(
+                                RS2_OPTION_SENSORS_CONFIG_MODE, configuration );
+                            if( ! description )
+                                continue;
+                            std::string const label = std::string( "Configure " ) + description;
+                            bool const disabled = is_streaming || control.read_only;
+                            auto const flags = disabled ? ImGuiSelectableFlags_Disabled : ImGuiSelectableFlags_None;
+                            if( ImGui::Selectable( label.c_str(),
+                                    control.value_as_float() == configuration, flags ) )
                             {
-                                depth_sub->s->set_option(RS2_OPTION_SENSORS_CONFIG_MODE, is_dual_rgb ? 0.f : 1.f);
-                                // XU write only takes effect on the next enumeration.
-                                dev.hardware_reset();
+                                try
+                                {
+                                    depth_sub->s->set_option( RS2_OPTION_SENSORS_CONFIG_MODE,
+                                                              static_cast< float >( configuration ) );
+                                    dev.hardware_reset();
+                                }
+                                catch( const error & e ) { error_message = error_to_string( e ); }
+                                catch( const std::exception & e ) { error_message = e.what(); }
                             }
-                            catch (const error& e)
-                            {
-                                error_message = error_to_string(e);
-                            }
-                            catch (const std::exception& e)
-                            {
-                                error_message = e.what();
-                            }
-                        }
-                        if (ImGui::IsItemHovered())
-                        {
-                            std::string tooltip = rsutils::string::from()
-                                << "Switch Dual-RGB / Dedicated Color Sensor Mode"
-                                << (is_streaming ? " (Disabled while streaming)" : "");
-                            RsImGui::CustomTooltip("%s", tooltip.c_str());
                         }
                     }
                 }

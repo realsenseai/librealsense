@@ -263,7 +263,10 @@ namespace librealsense
         using namespace ds;
 
         const auto pid = dev_info->get_group().uvc_devices.front().pid;
-
+        const bool concurrent = is_d585_rgb_concurrency_topology( dev_info->get_group().uvc_devices );
+        // This USB concurrency layout uses EP12 for Dedicated RGB, so PD is not Mapping.
+        if( concurrent )
+            return;
         _is_safety_layout = ( pid == D585S_PID || pid == D585_LEGACY_PID );
         _is_d585s = ( pid == D585S_PID );
 
@@ -295,7 +298,7 @@ namespace librealsense
         }
         else
         {
-            const uint32_t mapping_stream_mi = _is_safety_layout ? 13 : 11;
+            uint32_t mapping_stream_mi = _is_safety_layout ? 13 : 11;
             auto mapping_devs_info = filter_by_mi( dev_info->get_group().uvc_devices, mapping_stream_mi);
 
             // A missing interface most commonly means older FW that predates depth mapping.
@@ -1017,6 +1020,7 @@ void d500_depth_mapping::register_processing_blocks( std::shared_ptr< d500_depth
 
     void d500_depth_mapping_sensor::open(const stream_profiles& requests)
     {
+        auto configuration_lease = acquire_configuration();
         // D585S keeps its own Mapping stream rules
         if( ! _owner->_is_safety_layout && requests.size() > 1 )
             throw invalid_value_exception(rsutils::string::from()

@@ -4,12 +4,74 @@
 #include "d500-private.h"
 #include <src/platform/uvc-device-info.h>
 
+#include <set>
+
 using namespace std;
 
 namespace librealsense
 {
     namespace ds
     {
+        int d585_rgb_concurrency_dedicated_mi(
+            const std::vector< platform::uvc_device_info > & devices )
+        {
+            if( devices.empty() || devices.front().pid != D585_2C_PROTO_PID )
+                return -1;
+
+            std::set< uint16_t > video_control_interfaces;
+            bool has_superspeed_depth = false;
+            for( auto const & device : devices )
+            {
+                if( device.is_mipi || device.pid != D585_2C_PROTO_PID )
+                    return -1;
+                video_control_interfaces.insert( device.mi );
+                if( device.mi == 0 )
+                    has_superspeed_depth =
+                        device.usb_conn_spec >= platform::usb3_type
+                        || device.usb_conn_spec == platform::usb_undefined;
+            }
+
+            if( ! has_superspeed_depth || video_control_interfaces.size() != 3
+                || ! video_control_interfaces.count( 0 ) )
+                return -1;
+
+            // Base VC0 contains Depth/IR/Dual Right/Left. PD stays on EP13;
+            // Mapping's two MIs are placeholders, then FileSrc and Dedicated EP12.
+            // Legacy 2C instead has PD and Mapping VCs separated by two MIs.
+            auto auxiliary = video_control_interfaces.begin();
+            ++auxiliary;
+            const auto pd_mi = *auxiliary++;
+            const auto dedicated_mi = *auxiliary;
+            return pd_mi >= 7 && pd_mi <= 13
+                && ( pd_mi - 7 ) % 2 == 0 && dedicated_mi == pd_mi + 5 ? dedicated_mi : -1;
+        }
+
+        std::pair< uint16_t, uint16_t > trio_rgb_control_interfaces(
+            const std::vector< platform::uvc_device_info > & devices )
+        {
+            std::set< uint16_t > interfaces;
+            for( auto const & info : devices )
+            {
+                if( info.pid != D585_3RGB_PROTO_PID || info.is_mipi
+                    || ( info.usb_conn_spec != platform::usb_undefined
+                         && info.usb_conn_spec < platform::usb3_type ) )
+                    throw invalid_value_exception( "D585 Proto Triple RGB requires its USB3 topology" );
+                interfaces.insert( info.mi );
+            }
+            // The regular 3C prefix ends at Mapping VC11. FileSrc and optional CDC
+            // precede the two appended color functions; repeated backend pins share a VC.
+            if( ! interfaces.count( 0 ) || ! interfaces.count( 3 )
+                || ! interfaces.count( 9 ) || ! interfaces.count( 11 )
+                || interfaces.size() < 6 )
+                throw invalid_value_exception( "Incomplete D585 Proto Triple RGB UVC topology" );
+            auto it = interfaces.rbegin();
+            uint16_t const right = *it++;
+            uint16_t const left = *it;
+            if( left <= 11 || right != left + 2 || left > 20 )
+                throw invalid_value_exception( "Invalid D585 Proto Triple RGB color functions" );
+            return { left, right };
+        }
+
         bool d500_try_fetch_usb_device(std::vector<platform::usb_device_info>& devices,
             const platform::uvc_device_info& info, platform::usb_device_info& result)
         {
@@ -33,6 +95,7 @@ namespace librealsense
                     case ds::D585_3C_PID:
                     case ds::D585F_PID:
                     case ds::D585_3C_PROTO_PID:
+                    case ds::D585_3RGB_PROTO_PID:
                         found = (result.mi == 6);
                         break;
                     default:

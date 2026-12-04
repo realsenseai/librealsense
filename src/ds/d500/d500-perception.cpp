@@ -19,6 +19,7 @@ using rs_fourcc = rsutils::type::fourcc;
 
 #include <map>
 #include <vector>
+#include <algorithm>
 
 namespace librealsense
 {
@@ -87,9 +88,10 @@ namespace librealsense
         }
         else
         {
-            // OD VideoControl is MI 9 on all currently supported layouts (D555/D555e,
-            // D585 0x0C08 and legacy 0x0B6A) - confirmed with the HKR firmware team.
-            constexpr uint32_t od_control_mi = 9;
+            // OD uses MI 9 by default. In Prototype 2C concurrency it precedes
+            // Dedicated Color by five interface numbers.
+            auto const dedicated_mi = ds::d585_rgb_concurrency_dedicated_mi( dev_info->get_group().uvc_devices );
+            uint32_t const od_control_mi = dedicated_mi < 0 ? 9 : dedicated_mi - 5;
             auto od_devs_info = filter_by_mi( dev_info->get_group().uvc_devices, od_control_mi );
 
             // Skip if the device does not expose the stream; the rest of the device enumerates normally.
@@ -197,8 +199,10 @@ namespace librealsense
 
     void d500_perception_sensor::open( const stream_profiles & requests )
     {
+        auto configuration_lease = acquire_configuration();
         auto & depth_sensor = _owner->get_depth_sensor();
         if( find_stream( requests, RS2_STREAM_OBJECT_DETECTION )
+            && _owner->perception_uses_dual_left()
             && depth_sensor.supports_option( RS2_OPTION_DUAL_RGB_RECTIFICATION )
             && depth_sensor.get_option( RS2_OPTION_DUAL_RGB_RECTIFICATION ).query() != 0.f )
             throw wrong_api_call_sequence_exception( "Object detection is not supported while dual RGB rectification is on" );

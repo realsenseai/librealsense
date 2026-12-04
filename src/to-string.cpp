@@ -661,6 +661,7 @@ std::string const & get_string_( rs2_option value )
         arr[RS2_OPTION_LPCL_SEGMENTATION] = "LPCL Segmentation";
         arr[RS2_OPTION_PCL_OCCLUSION_REMOVAL] = "PCL Occlusion Removal";
         CASE( BOOT_PRIORITY )
+        arr[RS2_OPTION_PERCEPTION_RGB_SOURCE] = "Perception RGB Source";
 #undef CASE
         return arr;
     }();

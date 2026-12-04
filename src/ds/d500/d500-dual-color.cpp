@@ -254,15 +254,19 @@ namespace librealsense
 
     void d500_dual_color::register_color_options( std::shared_ptr< const d500_info > const & dev_info )
     {
-        // Route RGB controls via the RGB PU: node-based routing on WMF, a dedicated raw sensor on V4L2.
-        static const platform::processing_unit rgb_pu = { 0, D585_2C_RGB_PU_UNIT_ID, D585_2C_RGB_PU_KS_NODE };
+        // Trio's dedicated Left RGB function has its own aggregate PU. The fixed KS node belongs
+        // to the combined 2C depth/RGB function; its node number does not apply to Trio on WMF.
+        // Keep the UVC entity ID for V4L2, which does not use the KS node.
+        const platform::processing_unit rgb_pu = {
+            0, D585_2C_RGB_PU_UNIT_ID,
+            ds::is_trio_rgb_pid( get_pid() ) ? platform::DEFAULT_PU_NODE : D585_2C_RGB_PU_KS_NODE };
 
         auto raw_ep = pick_rgb_pu_raw_endpoint( dev_info, rgb_pu );
         if( ! raw_ep )
             return;  // discovery failed on this backend; leave the options unregistered rather than expose broken ones
 
         auto & color_ep = get_depth_sensor();
-        auto make_rgb_option = [raw_ep](rs2_option option)
+        auto make_rgb_option = [raw_ep, rgb_pu](rs2_option option)
         {
             return std::make_shared<uvc_pu_option>(raw_ep, option, rgb_pu);
         };
@@ -325,6 +329,16 @@ namespace librealsense
         std::shared_ptr< const d500_info > const & dev_info,
         const platform::processing_unit & rgb_pu )
     {
+        if( ds::is_trio_rgb_pid( get_pid() ) )
+        {
+            auto const & group = dev_info->get_group().uvc_devices;
+            auto const left = ds::trio_rgb_control_interfaces( group ).first;
+            auto infos = filter_by_mi( group, left );
+            _raw_rgb_ep = std::make_shared< uvc_sensor >(
+                "Raw Stereo RGB PU", get_backend()->create_uvc_device( infos.front() ),
+                std::make_unique< ds_timestamp_reader >(), this );
+            return _raw_rgb_ep;
+        }
 #if defined(_WIN32)
         // WMF: any depth-function pin resolves to the same IMFMediaSource and node routing picks the PU.
         return get_raw_depth_sensor();
@@ -454,7 +468,7 @@ namespace librealsense
         if( pin_count == 1 )
             indexes = { 1, 2 };
         else
-            indexes = { pin_count - rank };
+            indexes = { ds::is_trio_rgb_pid( get_pid() ) ? rank + 1 : pin_count - rank };
     }
 
     // Configuration metadata v4 names the source of every frame on a multiplexed pin; without it such a pin

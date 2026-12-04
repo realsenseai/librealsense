@@ -25,6 +25,9 @@ The library will be compiled without the metadata support!\n")
 #define DEVICE_ID_MAX_SIZE 256
 
 #include "mf-uvc.h"
+#ifdef METADATA_SUPPORT
+#include "mf-metadata.h"
+#endif
 #include "../types.h"
 #include "uvc/uvc-types.h"
 #include <src/backend.h>  // monotonic_to_realtime
@@ -60,89 +63,7 @@ namespace librealsense
 {
     namespace platform
     {
-#ifdef METADATA_SUPPORT
 
-#pragma pack(push, 1)
-            struct ms_proprietary_md_blob
-            {
-                // These fields are identical in layout and content with the standard UVC header
-                uint32_t        timestamp;
-                uint8_t         source_clock[6];
-                // MS internal
-                uint8_t         reserved[6];
-            };
-
-            struct ms_metadata_header
-            {
-                KSCAMERA_METADATA_ITEMHEADER    ms_header;
-                ms_proprietary_md_blob          ms_blobs[2]; // The blobs content is identical
-            };
-#pragma pack(pop)
-
-            constexpr uint8_t ms_header_size = sizeof(ms_metadata_header);
-
-            bool try_read_metadata(IMFSample *pSample, uint8_t& metadata_size, uint8_t ** bytes)
-            {
-                CComPtr<IUnknown>       spUnknown;
-                CComPtr<IMFAttributes>  spSample;
-                HRESULT hr = S_OK;
-
-                CHECK_HR(hr = pSample->QueryInterface(IID_PPV_ARGS(&spSample)));
-                LOG_HR(hr = spSample->GetUnknown(MFSampleExtension_CaptureMetadata, IID_PPV_ARGS(&spUnknown)));
-
-                if (SUCCEEDED(hr))
-                {
-                    CComPtr<IMFAttributes>          spMetadata;
-                    CComPtr<IMFMediaBuffer>         spBuffer;
-                    PKSCAMERA_METADATA_ITEMHEADER   pMetadata = nullptr;
-                    DWORD                           dwMaxLength = 0;
-                    DWORD                           dwCurrentLength = 0;
-
-                    CHECK_HR(hr = spUnknown->QueryInterface(IID_PPV_ARGS(&spMetadata)));
-                    CHECK_HR(hr = spMetadata->GetUnknown(MF_CAPTURE_METADATA_FRAME_RAWSTREAM, IID_PPV_ARGS(&spBuffer)));
-                    CHECK_HR(hr = spBuffer->Lock((BYTE**)&pMetadata, &dwMaxLength, &dwCurrentLength));
-
-                    if (nullptr == pMetadata) // Bail, no data.
-                        return false;
-
-                    if (pMetadata->MetadataId != MetadataId_UsbVideoHeader) // Wrong metadata type, bail.
-                        return false;
-
-                    // Microsoft converts the standard UVC (12-byte) header into MS proprietary 40-bytes struct
-                    // Therefore we revert it to the original structure for uniform handling
-                    static const uint8_t md_lenth_max = 0xff;
-                    auto md_raw = reinterpret_cast<uint8_t *>(pMetadata);
-                    ms_metadata_header *ms_hdr = reinterpret_cast<ms_metadata_header*>(md_raw);
-                    uvc_header *uvc_hdr = reinterpret_cast<uvc_header*>(md_raw + ms_header_size - uvc_header_size);
-                    try
-                    {        // restore the original timestamp and source clock fields
-                        memcpy(&(uvc_hdr->timestamp), &ms_hdr->ms_blobs[0], 10);
-                    }
-                    catch (...)
-                    {
-                        return false;
-                    }
-
-                    // Metadata for Bulk endpoints is limited to 255 bytes by design
-                    auto payload_length = ms_hdr->ms_header.Size - ms_header_size;
-                    if ((int)payload_length > (md_lenth_max - uvc_header_size))
-                    {
-                        LOG_WARNING("Invalid metadata payload, length"
-                            << payload_length << ", expected [0-" << int(md_lenth_max - uvc_header_size) << "]");
-                        return false;
-                    }
-                    uvc_hdr->length = static_cast<uint8_t>(payload_length);
-                    uvc_hdr->info = 0x0; // TODO - currently not available
-                    metadata_size = static_cast<uint8_t>(uvc_hdr->length + uvc_header_size);
-
-                    *bytes = (uint8_t *)uvc_hdr;
-
-                    return true;
-                }
-                else
-                    return false;
-            }
-#endif // METADATA_SUPPORT
 
         STDMETHODIMP source_reader_callback::QueryInterface(REFIID iid, void** ppv)
         {
@@ -212,7 +133,9 @@ namespace librealsense
                             uint8_t * metadata = nullptr;
                             uint8_t metadata_size = 0;
 #ifdef METADATA_SUPPORT
-                            try_read_metadata(sample, metadata_size, &metadata);
+                            wmf_metadata_buffer metadata_storage{};
+                            if( try_read_metadata( sample, metadata_storage, metadata_size ) )
+                                metadata = metadata_storage.data();
 #endif
                             try
                             {
@@ -1086,8 +1009,9 @@ namespace librealsense
                     const bool d585s_layout = ( this->_info.pid == 0x0b6b || this->_info.pid == 0x0b6a )
                                            && width == 2880
                                            && ( height == 1040 || height == 260 || height == 32 );
+                    // This range includes D585 Prototype Triple RGB (0x0c09).
                     const bool d5xx_mapping_layout = ( this->_info.pid == 0x0b56
-                                                     || ( this->_info.pid >= 0x0c01 && this->_info.pid <= 0x0c08 ) )
+                                                     || ( this->_info.pid >= 0x0c01 && this->_info.pid <= 0x0c09 ) )
                                                   && ( this->_info.mi == 11 )
                                                   && width == 640 && height == 360;
                     if (d585s_layout || d5xx_mapping_layout)

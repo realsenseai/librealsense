@@ -9,6 +9,7 @@
 #include <common/cli.h>
 
 #include "realsense-viewer.h"
+#include "usb-path.h"
 
 #include <cstdarg>
 #include <functional>
@@ -141,7 +142,9 @@ void refresh_devices(std::mutex& m,
     std::vector<std::pair<std::string, std::string>>& device_names,
     device_models_list& device_models,
     viewer_model& viewer_model,
-    std::string& error_message)
+    std::string& error_message,
+    std::string const & preferred_serial,
+    std::string const & preferred_usb_path)
 {
     
     event_information info({}, {});
@@ -196,11 +199,22 @@ void refresh_devices(std::mutex& m,
         {
             for (auto dev : info.get_new_devices())
             {
+                if( ! preferred_usb_path.empty()
+                    && ( ! dev.supports( RS2_CAMERA_INFO_PHYSICAL_PORT )
+                         || ! matches_viewer_usb_path( dev.get_info( RS2_CAMERA_INFO_PHYSICAL_PORT ),
+                                                      preferred_usb_path )
+                         || ( ! preferred_serial.empty()
+                              && ( ! dev.supports( RS2_CAMERA_INFO_SERIAL_NUMBER )
+                                   || preferred_serial != dev.get_info( RS2_CAMERA_INFO_SERIAL_NUMBER ) ) ) ) )
+                    continue;
                 auto dev_descriptor = get_device_name(dev);
                 device_names.push_back(dev_descriptor);
 
                 bool added = false;
-                if (device_models.size() == 0 &&
+                bool const preferred = preferred_serial.empty()
+                    || (dev.supports(RS2_CAMERA_INFO_SERIAL_NUMBER)
+                        && preferred_serial == dev.get_info(RS2_CAMERA_INFO_SERIAL_NUMBER));
+                if (device_models.size() == 0 && preferred &&
                     dev.supports(RS2_CAMERA_INFO_NAME) && std::string(dev.get_info(RS2_CAMERA_INFO_NAME)) != "Platform Camera" && std::string(dev.get_info(RS2_CAMERA_INFO_NAME)).find("IP Device") == std::string::npos)
                 {
                     try
@@ -298,6 +312,12 @@ int run_viewer( int argc, const char ** argv,
                 std::function< void() >                                                  on_teardown )
 {
     rs2::cli cmd( "realsense-viewer" );
+    rs2::cli::value< std::string > serial_arg( "serial", "serial", "",
+        "Automatically open the device with this serial number" );
+    cmd.arg( serial_arg );
+    rs2::cli::value< std::string > usb_path_arg( "usb-path", "usb-path", "",
+        "Restrict devices to a physical USB path (Windows location path or Linux port, e.g. 2-4)" );
+    cmd.arg( usb_path_arg );
     auto settings = cmd.process( argc, argv );
 
     std::shared_ptr<device_models_list> device_models = std::make_shared<device_models_list>();
@@ -384,7 +404,8 @@ int run_viewer( int argc, const char ** argv,
     window.on_load = [&]()
     {
         refresh_devices(m, ctx, devices_connection_changes, connected_devs,
-            device_names, *device_models, viewer_model, error_message);
+            device_names, *device_models, viewer_model, error_message,
+            serial_arg.getValue(), usb_path_arg.getValue());
         return true;
     };
 
@@ -399,7 +420,8 @@ int run_viewer( int argc, const char ** argv,
     while (window)
     {
         refresh_devices(m, ctx, devices_connection_changes, connected_devs,
-            device_names, *device_models, viewer_model, error_message);
+            device_names, *device_models, viewer_model, error_message,
+            serial_arg.getValue(), usb_path_arg.getValue());
 
         // Before anything below lays out from panel_width or reads the mouse
         viewer_model.handle_panel_resize(window);

@@ -285,6 +285,10 @@ namespace Intel.RealSense
         vertical_binning = 89,
 
         /// <summary>Control the receiver sensitivity to incoming light, both projected and ambient</summary>
-        receiver_sensitivity = 90
+        receiver_sensitivity = 90,
+
+        /// <summary>Perception RGB input: Middle (0) or Dual Left (1), before any sensor open</summary>
+        pcl_occlusion_removal = 122,
+        perception_rgb_source = 123
     }
 }
