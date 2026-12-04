@@ -213,6 +213,24 @@ namespace librealsense
 
             if (v4l_mipi_logic::is_auto_exposure_control(control))
                 return {0, 1, 1, 1};
+
+            // Menu bounds can include skipped leading entries, such as a reserved Auto=0.
+            if( xctrl_query.type == V4L2_CTRL_TYPE_MENU || xctrl_query.type == V4L2_CTRL_TYPE_INTEGER_MENU )
+            {
+                v4l2_querymenu menu{};
+                menu.id = xctrl_query.id;
+                for( ; xctrl_query.minimum <= xctrl_query.maximum; ++xctrl_query.minimum )
+                {
+                    menu.index = static_cast< uint32_t >( xctrl_query.minimum );
+                    if( xioctl( _fd, VIDIOC_QUERYMENU, &menu ) == 0 )
+                        break;
+                    if( errno != EINVAL )
+                        throw linux_backend_exception( rsutils::string::from()
+                            << "xioctl(VIDIOC_QUERYMENU) failed, errno=" << errno );
+                }
+                if( xctrl_query.minimum > xctrl_query.maximum )
+                    throw linux_backend_exception( "MIPI control menu has no valid entries" );
+            }
             return { static_cast<int32_t>(xctrl_query.minimum), static_cast<int32_t>(xctrl_query.maximum),
                      static_cast<int32_t>(xctrl_query.step), static_cast<int32_t>(xctrl_query.default_value)};
         }
