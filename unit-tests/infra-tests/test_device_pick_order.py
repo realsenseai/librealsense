@@ -35,10 +35,10 @@ def test_by_spec_order_is_sorted(monkeypatch, order, spec):
 
 def test_first_pick_survives_hash_seed():
     """The first D400* serial is the same under different PYTHONHASHSEED values (a set alone would vary)."""
+    sns = [d.serial_number for d in CAMERAS if d.product_line == 'D400']
     code = ("import types; from rspy import devices; "
             "devices._device_by_sn = {sn: types.SimpleNamespace(serial_number=sn, name='D435', product_line='D400') "
-            "for sn in ['934222071330', '207322251068', '123622270477', '727212070191']}; "
-            "print(next(devices.by_spec('D400*', [])))")
+            "for sn in %r}; print(next(devices.by_spec('D400*', [])))" % sns)
     picks = {subprocess.run([sys.executable, '-c', code], env=dict(os.environ, PYTHONHASHSEED=seed, PYTHONPATH=os.pathsep.join(sys.path)),
-                            capture_output=True, text=True, check=True).stdout.split()[-1] for seed in ('1', '2', '3', '4')}
-    assert picks == {'123622270477'}
+                            capture_output=True, text=True, check=True).stdout.split()[-1] for seed in '12345678'}
+    assert picks == {min(sns)}
