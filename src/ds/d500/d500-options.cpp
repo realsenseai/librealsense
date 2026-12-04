@@ -5,6 +5,7 @@
 #include "d500-options.h"
 #include "d500-private.h"
 #include <src/hid-sensor.h>
+#include <algorithm>
 
 namespace librealsense
 {
@@ -364,6 +365,8 @@ namespace librealsense
     option_range colored_ir_ae_policy_option::get_range() const
     {
         auto range = uvc_xu_option< uint8_t >::get_range();
+        if( ! _description_per_value.empty() )
+            range.min = std::max( range.min, _description_per_value.begin()->first );
         if( in_full_passive_depth( _passive_depth_mode ) )
             range.max = RS2_COLORED_IR_AUTO_EXPOSURE_COLOR_PRIORITY;
         return range;
