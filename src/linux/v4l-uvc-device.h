@@ -72,7 +72,6 @@ namespace librealsense
             bool set_xu(const extension_unit& xu, uint8_t control, const uint8_t* data, int size) override;
             bool get_xu(const extension_unit& xu, uint8_t control, uint8_t* data, int size) const override;
             control_range get_xu_range(const extension_unit& xu, uint8_t control, int len) const override;
-            bool get_xu_control_info( const extension_unit &, uint8_t, xu_control_info & ) const override;
 
             bool get_pu(rs2_option opt, int32_t& value) const override;
 

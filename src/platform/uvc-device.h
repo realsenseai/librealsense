@@ -97,14 +97,6 @@ constexpr uint8_t uvc_header_mipi_size = sizeof( uvc_header_mipi );
 typedef std::function< void( stream_profile, frame_object, std::function< void() > ) > frame_callback;
 
 
-// Optional control discovery. Flags use the UVC GET_INFO GET/SET bits.
-// Backends without an equivalent leave the capability unavailable.
-struct xu_control_info
-{
-    uint16_t length = 0;
-    uint8_t flags = 0;
-};
-
 struct control_range
 {
     control_range() {}
@@ -187,10 +179,6 @@ public:
     virtual bool set_xu( const extension_unit & xu, uint8_t ctrl, const uint8_t * data, int len ) = 0;
     virtual bool get_xu( const extension_unit & xu, uint8_t ctrl, uint8_t * data, int len ) const = 0;
     virtual control_range get_xu_range( const extension_unit & xu, uint8_t ctrl, int len ) const = 0;
-    virtual bool get_xu_control_info( const extension_unit &, uint8_t, xu_control_info & ) const
-    {
-        return false;
-    }
 
 
     virtual bool get_pu( rs2_option opt, int32_t & value ) const = 0;
@@ -296,10 +284,6 @@ public:
         return _dev->get_xu_range( xu, ctrl, len );
     }
 
-    bool get_xu_control_info( const extension_unit & xu, uint8_t ctrl, xu_control_info & info ) const override
-    {
-        return _dev->get_xu_control_info( xu, ctrl, info );
-    }
 
     bool get_pu( rs2_option opt, int32_t & value ) const override
     {
@@ -475,10 +459,6 @@ public:
         return on_xu_owner( xu, [&]( uvc_device & dev ) { return dev.get_xu_range( xu, ctrl, len ); } );
     }
 
-    bool get_xu_control_info( const extension_unit & xu, uint8_t ctrl, xu_control_info & info ) const override
-    {
-        return _dev.front()->get_xu_control_info( xu, ctrl, info );
-    }
 
     bool get_pu( rs2_option opt, int32_t & value ) const override { return _dev.front()->get_pu( opt, value ); }
 

@@ -3,16 +3,17 @@ name: d585-config-mode
 description: Switch a connected D585 between dedicated color sensor (3C) and dual RGB (2C) configuration. Use when a D585 is in 3C and a check needs 2C, or the other way around.
 ---
 
-# Switching a D585 between 3C and 2C
+# Switching a D585 Prototype between RGB configurations
 
 ## Background
 
-A D585 runs in one of two sensor configurations, selected by `RS2_OPTION_SENSORS_CONFIG_MODE` on the depth sensor:
+A D585 Prototype selects its RGB configuration with `RS2_OPTION_SENSORS_CONFIG_MODE` on the depth sensor:
 
 | Value | Configuration | Product name (e.g.) |
 |---|---|---|
-| 0 | Dedicated color sensor (3C) | `RealSense D585` / `RealSense D585 Prototype` |
-| 1 | Dual RGB (2C) | `RealSense D585 Dual RGB` / `RealSense D585 Proto Dual RGB` |
+| 0 | 3C | `RealSense D585 Proto` |
+| 1 | 2C | `RealSense D585 Proto Dual RGB` |
+| 2 | Triple RGB | `RealSense D585 Proto Triple RGB` |
 
 - The new value takes effect only after a `hardware_reset()`; the camera then re-enumerates under a different PID and name, same serial.
 - The option exists only on FW 7.58.40897.13078 or newer (see `src/ds/d500/d500-device.cpp`); it cannot be set while streaming.
@@ -64,8 +65,9 @@ PYTHONPATH=<path> python3 .claude/skills/d585-config-mode/toggle-d585-config-mod
 It prints the current mode, sets the option, resets, waits up to ~33 s for the camera to come back, and prints the new
 name and mode. With no serial it picks the first camera that can switch. It exits non-zero if none can (giving the reason, e.g. an F SKU), the camera does not come back, or it comes back in the wrong mode.
 
-Other ways to switch: the realsense-viewer device "more" menu (`Switch to Dual-RGB Mode` / `Switch to Dedicated-RGB Mode`,
-disabled while streaming), or `rspy.d585_config.ensure( serial, 'dual_rgb' )` inside the test infra.
+Other ways to switch: the realsense-viewer depth sensor's `Sensors configuration` option
+(`3C`, `2C`, or `Triple RGB`, disabled while sensors are open), or
+`rspy.d585_config.ensure( serial, 'dual_rgb' )` inside the test infra.
 
 ## Pytest
 

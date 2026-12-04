@@ -736,29 +736,6 @@ namespace librealsense
 
             return true;
         }
-        bool v4l_uvc_device::get_xu_control_info( const extension_unit & xu, uint8_t control,
-                                                xu_control_info & info ) const
-        {
-            uint8_t length[2] = {};
-            uint8_t flags = 0;
-            uvc_xu_control_query query{};
-            query.unit = xu.unit;
-            query.selector = control;
-            query.query = UVC_GET_LEN;
-            query.size = sizeof( length );
-            query.data = length;
-            if( ioctl( _fd, UVCIOC_CTRL_QUERY, &query ) < 0 )
-                return false;
-            query.query = UVC_GET_INFO;
-            query.size = sizeof( flags );
-            query.data = &flags;
-            if( ioctl( _fd, UVCIOC_CTRL_QUERY, &query ) < 0 )
-                return false;
-            info.length = uint16_t( length[0] ) | ( uint16_t( length[1] ) << 8 );
-            info.flags = flags;
-            return true;
-        }
-
         control_range v4l_uvc_device::get_xu_range(const extension_unit& xu, uint8_t control, int len) const
         {
             control_range result{};

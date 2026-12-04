@@ -9,7 +9,8 @@ namespace librealsense
     class sensor_base;
 
     // Optional device-wide admission around a sensor configuration transaction.
-    // The lease spans the entire open/start/close, including failure cleanup.
+    // Checking is_opened() alone leaves a race while another sensor is opening;
+    // the lease spans open/start/close and their failure cleanup.
     class sensor_configuration_guard
     {
     public:

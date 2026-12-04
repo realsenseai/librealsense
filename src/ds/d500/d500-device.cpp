@@ -675,6 +675,8 @@ namespace librealsense
             if( d5x5_dual_rgb_mode_pids.count( _pid )
                 && _fw_version >= firmware_version( "7.58.40897.13078" ) )
             {
+                // The camera rejects a reset sent right after the write, so wait
+                // up to 250 ms for the new mode to read back before resetting.
                 bool const prototype = _pid == D585_2C_PROTO_PID || _pid == D585_3C_PROTO_PID
                     || _pid == D585_3RGB_PROTO_PID;
                 auto mode = std::make_shared< ensure_set_xu_option< uint8_t > >(
@@ -682,7 +684,7 @@ namespace librealsense
                     "Sensors configuration. Requires reset and re-enumeration.",
                     prototype
                         ? std::map< float, std::string >{ { 0.f, "3C" }, { 1.f, "2C" },
-                                                          { 2.f, "Triple RGB (3C_3RGB)" } }
+                                                          { 2.f, "Triple RGB" } }
                         : std::map< float, std::string >{ { 0.f, "3C" }, { 1.f, "2C" } },
                     std::chrono::milliseconds( 250 ), false );
                 float const active = ds::is_trio_rgb_pid( _pid ) ? 2.f
@@ -692,25 +694,7 @@ namespace librealsense
                         mode, _rgb_session, true, true, active ) );
             }
 
-            platform::xu_control_info source_info{};
-            bool source_published = false;
-            if( ! _is_mipi_device && ds::d5x5_family_pids.count( _pid ) )
-            {
-                try
-                {
-                    source_published = raw_depth_sensor->invoke_powered(
-                        [&]( platform::uvc_device & dev )
-                        {
-                            return dev.get_xu_control_info( depth_xu,
-                                d500_xu_id::PERCEPTION_RGB_SOURCE, source_info );
-                        } );
-                }
-                catch( std::exception const & e )
-                {
-                    LOG_DEBUG( "Perception RGB Source discovery unavailable: " << e.what() );
-                }
-            }
-            if( source_published && source_info.length == sizeof( uint8_t ) && ( source_info.flags & 1 )
+            if( ! _is_mipi_device && ds::d5x5_family_pids.count( _pid )
                 && is_xu_published( raw_depth_sensor, depth_xu, d500_xu_id::PERCEPTION_RGB_SOURCE,
                                     sizeof( uint8_t ), RS2_OPTION_PERCEPTION_RGB_SOURCE ) )
             {
@@ -721,7 +705,7 @@ namespace librealsense
                 // Keep the raw option for read-only session checks; no construction-time SET.
                 _rgb_session->set_source( source );
                 _perception_source_option = std::make_shared< d500_preconfiguration_option >(
-                    source, _rgb_session, ds::is_trio_rgb_pid( _pid ) && ( source_info.flags & 2 ), false );
+                    source, _rgb_session, ds::is_trio_rgb_pid( _pid ), false );
                 depth_sensor.register_option( RS2_OPTION_PERCEPTION_RGB_SOURCE, _perception_source_option );
             }
 

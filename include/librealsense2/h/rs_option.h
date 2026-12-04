@@ -140,7 +140,7 @@ extern "C" {
         RS2_OPTION_DOWNSCALE_RATIO, /**< Embedded filter: secondary-frame downscale ratio (pre-stream only) */
         RS2_OPTION_READOUT_SHAPING, /**< IR/depth sensor readout shaping [0-100%]; higher slows readout to avoid dropped frames */
         RS2_OPTION_DETECTION_DISTANCE, /**< Enable firmware calculation of per-detection distance (meters) on the object-detection stream */
-        RS2_OPTION_SENSORS_CONFIG_MODE, /**< D5x5: 0 = 3C, 1 = 2C; D585 Prototype also supports 2 = 3C_3RGB. Requires a hardware_reset after setting; the device then re-enumerates under the new PID. */
+        RS2_OPTION_SENSORS_CONFIG_MODE, /**< D5x5: 0 = 3C, 1 = 2C; D585 Prototype also supports 2 = Triple RGB (D585 Prototype only). Requires a hardware_reset after setting; the device then re-enumerates under the new PID. */
         RS2_OPTION_DUAL_RGB_RECTIFICATION, /**< D585 2C: enable/disable firmware rectification of the dual-RGB pair (pre-stream only) */
         RS2_OPTION_EMITTER_MODE, /**< Emitter mode, mutually exclusive values: Off, On, Always On (constant laser), On Off (alternating per frame) */
         RS2_OPTION_ENABLE_ALIGNED_DEPTH, /**< Device-side depth-to-color alignment: the depth stream returns Z16 aligned to the color viewport. */

@@ -1,4 +1,5 @@
 # License: Apache 2.0. See LICENSE file in root directory.
+# Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 """Exercise the actual capture timestamp transaction under concurrent pin callbacks."""
 from pathlib import Path
 import subprocess
