@@ -108,6 +108,80 @@ namespace rs2
             || type == RS2_STREAM_OBJECT_DETECTION;
     }
 
+    bool subdevice_model::stream_running( rs2_stream type ) const
+    {
+        return _running.count( type ) != 0;
+    }
+
+    void subdevice_model::update_running()
+    {
+        auto const now = std::chrono::steady_clock::now();
+        if( now - _running_read < std::chrono::seconds( 1 ) )
+            return;
+        _running_read = now;
+        _running.clear();
+        try
+        {
+            for( auto const & p : s->get_camera_active_streams() )
+                _running.insert( p.stream_type() );
+        }
+        catch( const std::exception & e )
+        {
+            LOG_DEBUG( "Reading the running streams of " << s->get_info( RS2_CAMERA_INFO_NAME ) << " failed: " << e.what() );
+        }
+    }
+
+    static void draw_dot( ImVec2 center, bool hovered, const std::string & tooltip )
+    {
+        ImGui::GetWindowDrawList()->AddCircleFilled( center, 3.5f, ImColor( 0.3f, 0.8f, 0.45f, 0.6f ) );
+        if( hovered )
+            RsImGui::CustomTooltip( "%s", tooltip.c_str() );
+    }
+
+    void subdevice_model::draw_module_dot( ImVec2 center ) const
+    {
+        std::string text;
+        for( int type = 0; type < RS2_STREAM_COUNT; ++type )
+            if( stream_running( rs2_stream( type ) ) )
+                text += ( text.empty() ? "Active: " : ", " ) + std::string( rs2_stream_to_string( rs2_stream( type ) ) );
+        if( text.empty() )
+            return;
+        draw_dot( center, ImGui::IsMouseHoveringRect( { center.x - 8, center.y - 8 }, { center.x + 8, center.y + 8 } ), text );
+    }
+
+    // A Perception stream is one profile: when its format and rate don't meet in a profile, the one the user just
+    // changed stays and the other moves (at startup the format moves)
+    void subdevice_model::keep_offered_pair( int uid, bool keep_format )
+    {
+        auto const & fpses = fps_values_per_stream[uid];
+        auto const & formats_of = format_values[uid];
+        if( fpses.empty() || formats_of.empty() )
+            return;
+        int & format_id = ui.selected_format_id[uid];
+        int & fps_id = ui.selected_fps_id[uid];
+        auto const offered = [&]( int i, int j )
+        {
+            return std::any_of( profiles.begin(), profiles.end(), [&]( const stream_profile & p )
+                                { return p.unique_id() == uid && p.format() == formats_of[i] && p.fps() == fpses[j]; } );
+        };
+        if( offered( format_id, fps_id ) )
+            return;
+        for( int k = 0; k < (int)( keep_format ? fpses.size() : formats_of.size() ); ++k )
+            if( keep_format ? offered( format_id, k ) : offered( k, fps_id ) )
+            {
+                ( keep_format ? fps_id : format_id ) = k;
+                return;
+            }
+        for( int j = 0; j < (int)fpses.size(); ++j )
+            for( int i = 0; i < (int)formats_of.size(); ++i )
+                if( offered( i, j ) )
+                {
+                    format_id = i;
+                    fps_id = j;
+                    return;
+                }
+    }
+
     static void draw_beta_badge()
     {
         ImGui::SameLine();
@@ -610,7 +684,7 @@ namespace rs2
 
             // Compute common FPS once and reuse it for mode decision and shared default (video streams)
             auto common_fps = get_common_fps();
-            show_single_fps_list = !common_fps.empty() && !res_values.empty();
+            show_single_fps_list = !common_fps.empty() && !res_values.empty() && !perception;  // each Perception stream has its own FPS
 
             int selection_index{};
 
@@ -648,6 +722,10 @@ namespace rs2
                     ui.selected_format_id[format_array.first] = selection_index;
                 }
             }
+
+            if (perception)
+                for (auto const & f : formats)
+                    keep_offered_pair(f.first, false);
 
             if (is_multiple_resolutions_supported())
             {
