@@ -5,6 +5,7 @@ import pytest
 import pyrealsense2 as rs
 from pytest_check import check
 from rspy.snippets import is_dds_dev
+from rspy.pytest.device_helpers import is_d585_on_gmsl
 import time
 import logging
 log = logging.getLogger(__name__)
@@ -42,6 +43,8 @@ def test_emitter_on_off_set_get(test_device):
         pipe.wait_for_frames()
 
         # ON: the emitter alternates on/off per frame
+        if is_d585_on_gmsl(dev):  # D585 GMSL FW drops the first emitter_on_off after a reset unless the emitter is set again
+            depth_sensor.set_option(rs.option.emitter_enabled, 1)
         depth_sensor.set_option(rs.option.emitter_on_off, 1)
         time.sleep(0.1)  # laser/emitter is physical: let it settle before the next read/set
         check.equal(depth_sensor.get_option(rs.option.emitter_on_off), 1.0)
