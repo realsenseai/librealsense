@@ -1589,6 +1589,11 @@ covered_on_weekly = pytest.mark.skipif("resolve_coverage_tier(config) == TIER_FU
 # Test Functions
 # ============================================================================
 
+# FW: a D405 stereo stream opened after a 90 fps stream can start seconds late or get no frames; not run until fixed
+d405_no_frames = pytest.mark.known_issue("RSDEV-17317", device="D405", run=False, reason="no frames after a 90 fps stream")
+
+
+@d405_no_frames
 @pytest.mark.timeout(14400)
 def test_depth_configurations(settled_device, coverage_tier):
     """Test depth FPS accuracy for all supported configurations"""
@@ -1633,6 +1638,7 @@ def test_color_configurations(settled_device, coverage_tier):
             assert False, "Color sensor expected but no configurations found"
 
 
+@d405_no_frames
 @pytest.mark.timeout(14400)
 def test_ir_configurations(settled_device, coverage_tier):
     """Test IR FPS accuracy for all supported configurations"""
@@ -1737,6 +1743,7 @@ def test_multistream_configurations(settled_device, coverage_tier):
 
 
 @covered_on_weekly
+@d405_no_frames
 @pytest.mark.timeout(14400)
 def test_depth_fps_rates(settled_device, coverage_tier):
     """Test depth FPS accuracy for all supported frame rates"""
@@ -1778,6 +1785,7 @@ def test_color_fps_rates(settled_device, coverage_tier):
 
 
 @covered_on_weekly
+@d405_no_frames
 @pytest.mark.timeout(14400)
 def test_ir_fps_rates(settled_device, coverage_tier):
     """Test IR FPS accuracy for all supported frame rates"""
