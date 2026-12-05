@@ -14,14 +14,25 @@
 
 namespace librealsense
 {
+    static uint16_t get_device_pid( const sensor_base & sensor )
+    {
+        auto str_pid = sensor.get_info( RS2_CAMERA_INFO_PRODUCT_ID );
+        uint16_t device_pid{};
+        std::stringstream ss;
+        ss << std::hex << str_pid;
+        ss >> device_pid;
+        return device_pid;
+    }
+
     void ds_advanced_mode_base::register_to_visual_preset_option()
     {
         float max_preset = static_cast< float >( RS2_RS400_VISUAL_PRESET_MEDIUM_DENSITY );
         if( synthetic_sensor * synt = dynamic_cast< synthetic_sensor * >( _depth_sensor ) )
             max_preset = synt->get_preset_max_value(); // "Remove IR Pattern" visual preset is available only for D400, D410, D415, D460
-        _preset_opt = std::make_shared< advanced_mode_preset_option >( *this,
-                                                                        *_depth_sensor,
-                                                                        option_range{ 0, max_preset, 1, RS2_RS400_VISUAL_PRESET_CUSTOM } );
+        // Initialization requires a depth sensor, and resetting the hardware does not replace it.
+        // NOLINTNEXTLINE(clang-analyzer-core.NonNullParamChecker)
+        _preset_opt = std::make_shared< advanced_mode_preset_option >(
+            *this, *_depth_sensor, option_range{ 0, max_preset, 1, static_cast< float >( _initial_preset ) } );
         _depth_sensor->register_option( RS2_OPTION_VISUAL_PRESET, _preset_opt );
     }
 
@@ -1169,13 +1180,13 @@ namespace librealsense
         : option_base( opt_range )
         , _ep( ep )
         , _advanced( advanced )
-        , _last_preset( RS2_RS400_VISUAL_PRESET_CUSTOM )
     {
         _ep.register_on_open( [this]( std::vector< platform::stream_profile > configurations ) {
-            _sensor_profiles = configurations;
             std::lock_guard< std::mutex > lock( _mtx );
-            if( _last_preset != RS2_RS400_VISUAL_PRESET_CUSTOM )
-                _advanced.apply_preset( _sensor_profiles, _last_preset, get_device_pid( _ep ) );
+            _sensor_profiles = std::move( configurations );
+            auto const preset = _selected_preset.load();
+            if( preset != RS2_RS400_VISUAL_PRESET_COUNT && preset != RS2_RS400_VISUAL_PRESET_CUSTOM )
+                _advanced.apply_preset( _sensor_profiles, preset, get_device_pid( _ep ) );
         } );
     }
 
@@ -1204,18 +1215,30 @@ namespace librealsense
 
         if( preset == RS2_RS400_VISUAL_PRESET_CUSTOM )
         {
-            _last_preset = preset;
+            _selected_preset = preset;
             return;
         }
 
         _advanced.apply_preset( _sensor_profiles, preset, get_device_pid( _ep ) );
-        _last_preset = preset;
+        _selected_preset = preset;
         _recording_function( *this );
     }
 
     float advanced_mode_preset_option::query() const
     {
-        return static_cast< float >( _last_preset );
+        auto const preset = _selected_preset.load();
+        return preset == RS2_RS400_VISUAL_PRESET_COUNT ? get_range().def : static_cast< float >( preset );
+    }
+
+    bool advanced_mode_preset_option::has_selected_preset() const
+    {
+        return _selected_preset != RS2_RS400_VISUAL_PRESET_COUNT;
+    }
+
+    void advanced_mode_preset_option::clear_preset_selection()
+    {
+        std::lock_guard< std::mutex > lock( _mtx );
+        _selected_preset = RS2_RS400_VISUAL_PRESET_COUNT;
     }
 
     bool advanced_mode_preset_option::is_enabled() const
@@ -1245,14 +1268,4 @@ namespace librealsense
                 << " is not found." );
         }
     }
-
-    uint16_t advanced_mode_preset_option::get_device_pid( const sensor_base & sensor ) const
-    {
-        auto str_pid = sensor.get_info( RS2_CAMERA_INFO_PRODUCT_ID );
-        uint16_t device_pid{};
-        std::stringstream ss;
-        ss << std::hex << str_pid;
-        ss >> device_pid;
-        return device_pid;
-    }
-    }
+}

@@ -1042,28 +1042,33 @@ namespace librealsense
                     throw invalid_value_exception( "Unsupported option type" );
             }
 
-            // Custom preset cannot be re-applied by name, save the current controls to restore them later
-            bool const is_custom = old_preset == custom;
+            auto * host_preset = dynamic_cast< advanced_mode_preset_option * >( &opt );
+            bool const restore_initial_preset = host_preset && ! host_preset->has_selected_preset();
+            // Preserve the actual controls if the SDK has not applied a named preset.
+            bool const restore_controls = restore_initial_preset || old_preset == custom;
             auto advanced_mode = dynamic_cast< ds_advanced_mode_base * >( _debug_dev );
             preset old_preset_values{};
-            if( is_custom )
+            if( restore_controls )
             {
                 if( ! advanced_mode )
-                    throw not_implemented_exception( "Calibration with custom visual preset requires advanced mode support" );
+                    throw not_implemented_exception( "Restoring visual preset controls requires advanced mode support" );
                 old_preset_values = advanced_mode->get_all();
             }
             opt.set_value( high_accuracy );
 
-            return rsutils::deferred( [&opt, old_preset, is_custom, advanced_mode, old_preset_values]
+            return rsutils::deferred( [&opt, old_preset, restore_controls, advanced_mode, old_preset_values,
+                                      host_preset, restore_initial_preset]
             {
                 // Runs from a non-throwing destructor, an escaping exception would terminate the process
                 try
                 {
-                    // Controls first: a host-side preset then changes only once they are restored (a FW-side one turns
-                    // Custom on the first write anyway, so setting it here is redundant but harmless)
-                    if( is_custom )
+                    // A firmware-side preset switches to Custom on the first restored control.
+                    if( restore_controls )
                         advanced_mode->set_all( old_preset_values );
-                    opt.set_value( old_preset );
+                    if( restore_initial_preset )
+                        host_preset->clear_preset_selection();
+                    else
+                        opt.set_value( old_preset );
                 }
                 catch( const std::exception & e )
                 {

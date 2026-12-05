@@ -11,6 +11,8 @@
 #include <platform/stream-profile.h>
 #include <librealsense2/h/rs_advanced_mode_command.h>
 
+#include <atomic>
+
 
 typedef enum
 {
@@ -104,6 +106,11 @@ namespace librealsense
     class ds_advanced_mode_base : public ds_advanced_mode_interface
     {
     public:
+        explicit ds_advanced_mode_base( rs2_rs400_visual_preset initial_preset = RS2_RS400_VISUAL_PRESET_CUSTOM )
+            : _initial_preset( initial_preset )
+        {
+        }
+
         virtual ~ds_advanced_mode_base() = default;
         virtual void initialize_advanced_mode( device_interface * dev );
 
@@ -227,6 +234,7 @@ namespace librealsense
         // No color sensor: the RGB exposure / gain / AE are depth sensor options under the DUAL_RGB IDs
         bool _dual_rgb = false;
         bool _enabled = false;
+        rs2_rs400_visual_preset const _initial_preset;
         std::shared_ptr<advanced_mode_preset_option> _preset_opt;
         bool _amplitude_factor_support = false;
         bool _blocked = false;
@@ -316,13 +324,15 @@ namespace librealsense
         const char* get_description() const override;
         const char* get_value_description(float val) const override;
 
-    private:
-        uint16_t get_device_pid(const sensor_base& sensor) const;
+        bool has_selected_preset() const;
+        void clear_preset_selection();
 
+    private:
         std::mutex _mtx;
         sensor_base & _ep;
         ds_advanced_mode_base& _advanced;
-        rs2_rs400_visual_preset _last_preset;
+        // COUNT represents the initial state before the SDK has selected a preset.
+        std::atomic< rs2_rs400_visual_preset > _selected_preset{ RS2_RS400_VISUAL_PRESET_COUNT };
         std::vector< platform::stream_profile > _sensor_profiles;
     };
 }
