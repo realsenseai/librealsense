@@ -4,7 +4,7 @@
 """
 Tests for the ``requires(fw=, option=, sensor=)`` marker: FW version parsing, the per-camera evaluation done by
 module_device_setup before it powers the camera (unmet_requirement), and the collection-time marker check.
-Also the ``known_issue(ticket, device=, fw=, reason=, run=)`` marker, which shares the FW parsing and camera specs.
+Also the ``known_issue(ticket, device=, fw=, transport=, reason=, run=)`` marker, which shares the FW parsing and camera specs.
 """
 
 import sys
@@ -56,11 +56,11 @@ class FakeHandle:
         return [FakeSensor(n, o) for n, o in self._sensors.items()]
 
 
-def camera(name='D555', fw='7.60.47006.17770', recovery=False):
+def camera(name='D555', fw='7.60.47006.17770', recovery=False, connection_type='USB'):
     """A camera added to the rspy.devices inventory"""
     sensors = {'Stereo Module': {'emitter'}, 'Motion Module': {'gyro'}}
     dev = types.SimpleNamespace(name=name, serial_number=f"sn-{name}", product_line=name[:2] + "00",
-                                handle=FakeHandle(fw, sensors, recovery))
+                                connection_type=connection_type, handle=FakeHandle(fw, sensors, recovery))
     devices._device_by_sn[dev.serial_number] = dev
     return dev
 
@@ -192,6 +192,14 @@ class TestKnownIssue:
     def test_device_spec_without_camera(self):
         assert known_issue(None, "RSDEV-1", device="D585S") is None
 
+    @pytest.mark.parametrize("connection_type, hit", [("GMSL", True), ("USB", False), (None, False)])
+    def test_transport(self, connection_type, hit):
+        assert bool(known_issue(camera('D585', connection_type=connection_type), "RSDEV-1", device="D585",
+                                transport="GMSL")) == hit
+
+    def test_transport_without_camera(self):
+        assert known_issue(None, "RSDEV-1", transport="GMSL") is None
+
     @pytest.mark.parametrize("fw, hit", [("8.62.47519.0", False), ("8.62.47520.0", True), ("8.63.0.0", True)])
     def test_fw_from(self, fw, hit):
         assert bool(known_issue(camera('D585S', fw=fw), "RSDEV-1", device="D585S", fw="8.62.47520")) == hit
@@ -211,7 +219,7 @@ class TestKnownIssueMarkerValidation:
 
     @pytest.mark.parametrize("marker", [
         pytest.mark.known_issue("RSDEV-1"),
-        pytest.mark.known_issue("RSDEV-1", device="D585S", fw="8.62.47520", reason="x", run=False),
+        pytest.mark.known_issue("RSDEV-1", device="D585S", fw="8.62.47520", transport="GMSL", reason="x", run=False),
     ])
     def test_valid(self, marker):
         assert_known_issue_markers_valid([item_with(marker, module_level=False)])

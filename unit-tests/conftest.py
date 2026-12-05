@@ -370,8 +370,9 @@ def pytest_configure(config):
                    "lacks the FW / option / sensor before powering it"
     )
     config.addinivalue_line(
-        "markers", "known_issue(ticket, device=, fw=, reason=, run=True): a failing or unstable test with an open "
-                   "ticket runs as non-strict xfail on matching cameras (device_each-style spec) from FW fw= up"
+        "markers", "known_issue(ticket, device=, fw=, transport=, reason=, run=True): a failing or unstable test with an "
+                   "open ticket runs as non-strict xfail on matching cameras (device_each-style spec) from FW fw= up, "
+                   "on connection type transport= (USB / GMSL / DDS) only"
     )
     config.addinivalue_line(
         "markers", "dds: test requires a DDS-enabled build (selected by --tag dds / -m dds)"
