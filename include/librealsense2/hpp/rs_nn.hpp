@@ -29,11 +29,14 @@ namespace rs2
         }
 
         /**
-         * Upload an NN model package, sent to the device as is. Stop the Perception sensor first. When the install
-         * is done the SDK resets the camera: the device disconnects and must be opened again, as after a firmware
-         * update. Firmware update on the device is refused while it installs a model, uploaded by any process. If
-         * the upload does not complete, wait a minute before resetting or reconnecting the camera: it may still be
-         * writing the model. Currently only RS2_NN_TARGET_FLASH, slot 0 and activate = true are supported.
+         * Upload an NN model package, sent to the device as is. Stop any NN stream (Object Detection) first; other
+         * streams, e.g. Occupancy, may run. When the install is done the SDK resets the camera: the device
+         * disconnects and must be opened again, as after a firmware update. Firmware update on the device is refused
+         * while it installs a model, uploaded by any process. If the upload does not complete, wait a minute before
+         * resetting or reconnecting the camera: it may still be writing the model. Currently only
+         * RS2_NN_TARGET_FLASH and activate = true are supported, to slot 0 (Object Detection weights) or slot 2 (a
+         * custom network: a code + weights package). A full firmware update replaces slot 2 with the image's
+         * content: upload the custom network again after one.
          */
         void nn_upload( const std::vector< uint8_t > & file,
                         rs2_nn_target target = RS2_NN_TARGET_FLASH,
@@ -46,7 +49,8 @@ namespace rs2
         }
 
         /**
-         * Same as above, with progress notifications in [0, 1] via the callback
+         * Same as above, with progress notifications in [0, 1] via the callback: RS2_NN_UPLOAD_SENT_PROGRESS once the
+         * package is sent, above it only once the camera writes it to flash, and 1 when installed
          */
         template< class T >
         void nn_upload( const std::vector< uint8_t > & file, rs2_nn_target target, int slot, bool activate,
