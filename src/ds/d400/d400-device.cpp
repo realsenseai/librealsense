@@ -90,20 +90,26 @@ namespace librealsense
         {fourcc('p','R','A','A'), RS2_STREAM_COLOR}    // D401/D405 USB dual-RGB: RW10 GUID, same packed BGGR data
     };
 
-    // D401 dual-RGB stream-id resolver: the two imagers arrive on separate backend pins with the same
-    // raw Bayer fourcc (GMSL: SBGGR8/BA81 on older drivers, SBGGR10P/pBAA on 1.0.6.10+; USB: pRAA).
-    // The FW sends the left imager on the IR node and the right one on the color node, while pin order
-    // differs per transport, so rank by node role: the raw pin that also carries IR is Color 0 (left).
-    static void resolve_d401_color_stream( const std::vector< platform::stream_profile > & all,
-                                           const platform::stream_profile & p, rs2_stream & type,
-                                           std::vector< int > & indexes )
+    // D401/D405 stream-id resolver (see color_from_stereo_imagers()). A single color pin (ISP / YUYV) is the left imager. In raw dual-RGB the two imagers arrive on separate
+    // backend pins with the same raw Bayer fourcc (GMSL: SBGGR8/BA81 on older drivers, SBGGR10P/pBAA on
+    // 1.0.6.10+; USB: pRAA). The FW sends the left imager on the IR node and the right one on the color node,
+    // while pin order differs per transport, so rank by node role: the raw pin that also carries IR is left.
+    static void resolve_stereo_color_stream( const std::vector< platform::stream_profile > & all,
+                                             const platform::stream_profile & p, rs2_stream & type,
+                                             std::vector< int > & indexes )
     {
+        if( type != RS2_STREAM_COLOR )
+            return;  // depth / IR keep the indexes resolved by the fourcc map
+
         const auto ba81 = fourcc( 'B', 'A', '8', '1' );   // SBGGR8  (older MIPI driver)
         const auto pbaa = fourcc( 'p', 'B', 'A', 'A' );   // SBGGR10P (MIPI driver 1.0.6.10+)
         const auto praa = fourcc( 'p', 'R', 'A', 'A' );   // USB RW10: uvcvideo names it RGGB, the data is BGGR
         auto is_raw_color = [&]( uint32_t f ) { return f == ba81 || f == pbaa || f == praa; };
         if( ! is_raw_color( p.format ) )
-            return;  // not a D401 color pin - leave type/index as resolved by the fourcc map
+        {
+            indexes = { d400_device::STEREO_COLOR_LEFT };
+            return;
+        }
 
         auto is_ir = []( uint32_t f )
         {
@@ -129,8 +135,7 @@ namespace librealsense
             ++rank;
         }
 
-        type = RS2_STREAM_COLOR;
-        indexes = { rank };   // Color 0 (left imager), Color 1 (right)
+        indexes = { d400_device::STEREO_COLOR_LEFT + rank };   // Color 1 (left imager), Color 2 (right)
     }
 
     std::vector<uint8_t> d400_device::send_receive_raw_data(const std::vector<uint8_t>& input)
@@ -222,20 +227,21 @@ namespace librealsense
         auto res = get_ds_depth_recommended_proccesing_blocks();
         // D401 dual-RGB: rectify the two color streams (default-on, toggleable in the viewer's
         // Post-Processing). The filter self-configures from the color profiles' SDK calibration.
-        if( _owner->_pid == ds::RS401_GMSL_PID || has_color1() )
+        if( _owner->_pid == ds::RS401_GMSL_PID || has_color2() )
             res.push_back( std::make_shared< dual_rgb_rectify_filter >() );
         return res;
     }
 
     // Checked on the profiles rather than cached, so it holds whenever it is called (the Viewer asks for
-    // filters before it lists profiles). Only a D405 PID can publish Color 1 over USB.
-    bool d400_depth_sensor::has_color1() const
+    // filters before it lists profiles). Only a D405 PID can publish Color 2 (the right imager) over USB.
+    bool d400_depth_sensor::has_color2() const
     {
         if( _owner->_pid != ds::RS405_PID )
             return false;
         auto profiles = get_stream_profiles();
         return std::any_of( profiles.begin(), profiles.end(), []( std::shared_ptr< stream_profile_interface > const & p ) {
-            return p->get_stream_type() == RS2_STREAM_COLOR && p->get_stream_index() == 1;
+            return p->get_stream_type() == RS2_STREAM_COLOR
+                && p->get_stream_index() == d400_device::STEREO_COLOR_RIGHT;
         } );
     }
 
@@ -268,16 +274,16 @@ namespace librealsense
 
     void d400_depth_sensor::open( const stream_profiles & requests )
     {
-        // D401 dual-RGB: Color 1 puts both imagers in raw Bayer mode, so IR would open but never stream
-        if( _owner->_pid == ds::RS401_GMSL_PID || has_color1() )
+        // D401 dual-RGB: Color 2 puts both imagers in raw Bayer mode, so IR would open but never stream
+        if( _owner->_pid == ds::RS401_GMSL_PID || has_color2() )
         {
             auto has = [&]( rs2_stream type, int index ) {
                 return std::any_of( requests.begin(), requests.end(), [&]( std::shared_ptr< stream_profile_interface > const & p ) {
                     return p->get_stream_type() == type && ( index < 0 || p->get_stream_index() == index );
                 } );
             };
-            if( has( RS2_STREAM_COLOR, 1 ) && has( RS2_STREAM_INFRARED, -1 ) )
-                throw invalid_value_exception( "Color 1 and Infrared cannot stream together: "
+            if( has( RS2_STREAM_COLOR, d400_device::STEREO_COLOR_RIGHT ) && has( RS2_STREAM_INFRARED, -1 ) )
+                throw invalid_value_exception( "Color 2 and Infrared cannot stream together: "
                                                "in raw dual-RGB mode both imagers output Bayer" );
         }
 
@@ -311,7 +317,7 @@ namespace librealsense
     {
         // D401/D405 over USB with the raw dual-RGB FW use the same crop + scale model; without it a D405
         // keeps the plain per-resolution intrinsics below.
-        if( _owner->_pid == ds::RS401_GMSL_PID || has_color1() )
+        if( _owner->_pid == ds::RS401_GMSL_PID || has_color2() )
         {
             // D401 dual-RGB: every output resolution is produced by demosaicing the native 1288x808
             // image, center-cropping to the output aspect ratio, then bilinear-scaling (see
@@ -385,8 +391,8 @@ namespace librealsense
             }
             else if (p->get_stream_type() == RS2_STREAM_COLOR)
             {
-                // D401 GMSL dual-RGB: color index 0 = left imager, index 1 = right (distinct streams).
-                if (p->get_stream_index() == 1 && _owner->_color_stream2)
+                // D401/D405 dual-RGB: Color 1 = left imager, Color 2 = right (distinct streams).
+                if (p->get_stream_index() == d400_device::STEREO_COLOR_RIGHT && _owner->_color_stream2)
                 {
                     assign_stream(_owner->_color_stream2, p);
                 }
@@ -822,16 +828,16 @@ namespace librealsense
 
             }
 
-            // D401 dual-RGB (GMSL and USB): arm the raw-Bayer -> Color 0 / Color 1 routing. The same
-            // is_d401_raw_dual_rgb() gate registers the raw blocks in d400_color::register_processing_blocks().
+            if( color_from_stereo_imagers() )
+                raw_depth_sensor->set_stream_id_resolver( resolve_stereo_color_stream );
+            // D401 dual-RGB (GMSL and USB): the same is_d401_raw_dual_rgb() gate registers the raw blocks in
+            // d400_color::register_processing_blocks().
             if( is_d401_raw_dual_rgb() )
             {
-                // Route the two identical BGGR color pins to Color 0 (IR node, left) / Color 1 (right).
-                raw_depth_sensor->set_stream_id_resolver( resolve_d401_color_stream );
                 // Both imagers share one HW frame counter; without a per-stream counter FPS reads 2x.
                 raw_depth_sensor->enable_software_color_frame_numbers();
                 // The RAW8->RGB8 blocks are registered in d400_color::register_processing_blocks(),
-                // after the ISP blocks, so a lone Color 0 RGB8 stays ISP and only Color 1 forces raw.
+                // after the ISP blocks, so a lone Color 1 RGB8 stays ISP and only Color 2 forces raw.
             }
 
             
@@ -1625,5 +1631,10 @@ namespace librealsense
         if( _is_mipi_device )
             return _pid == ds::RS401_GMSL_PID && _fw_version >= firmware_version( "5.17.4.13" );
         return _pid == ds::RS405_PID;
+    }
+
+    bool d400_device::color_from_stereo_imagers() const
+    {
+        return _pid == ds::RS405_PID || _pid == ds::RS401_GMSL_PID;
     }
 }

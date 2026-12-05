@@ -72,15 +72,17 @@ namespace librealsense
         _color_extrinsic = std::make_shared< rsutils::lazy< rs2_extrinsics > >(
             [this]() { return from_pose( get_d400_color_stream_extrinsic( *_color_calib_table_raw ) ); } );
         auto & ext_graph = environment::get_instance().get_extrinsics_graph();
+        if( color_from_stereo_imagers() )
+            _color_stream->set_stream_index( STEREO_COLOR_LEFT );
         if (_pid == RS401_GMSL_PID)
         {
             // D401 GMSL dual-RGB: the two color streams ARE the two stereo imagers. Tie each color
             // stream to its imager's pose (left/right IR) so the inter-stream extrinsics carry the
-            // real stereo baseline (Color0->Color1 == IR1->IR2) and rectification has correct geometry.
-            // (Otherwise both colors share one pose and Color0->Color1 is zero.)
+            // real stereo baseline (Color1->Color2 == IR1->IR2) and rectification has correct geometry.
+            // (Otherwise both colors share one pose and Color1->Color2 is zero.)
             ext_graph.register_same_extrinsics( *_color_stream, *_left_ir_stream );
             register_stream_to_extrinsic_group(*_color_stream, 0);
-            _color_stream2 = std::make_shared< stream >( RS2_STREAM_COLOR );
+            _color_stream2 = std::make_shared< stream >( RS2_STREAM_COLOR, STEREO_COLOR_RIGHT );
             ext_graph.register_same_extrinsics( *_color_stream2, *_right_ir_stream );
             register_stream_to_extrinsic_group(*_color_stream2, 0);
         }
@@ -89,11 +91,11 @@ namespace librealsense
             ext_graph.register_extrinsics(*_color_stream, *_depth_stream, _color_extrinsic);
             register_stream_to_extrinsic_group(*_color_stream, 0);
 
-            // D401/D405 USB dual-RGB: Color 1 is the right imager, as on GMSL. Color 0 keeps its
+            // D401/D405 USB dual-RGB: Color 2 is the right imager, as on GMSL. Color 1 keeps its
             // calibrated extrinsics so a D405 without the raw FW is unchanged.
             if( _pid == RS405_PID )
             {
-                _color_stream2 = std::make_shared< stream >( RS2_STREAM_COLOR );
+                _color_stream2 = std::make_shared< stream >( RS2_STREAM_COLOR, STEREO_COLOR_RIGHT );
                 ext_graph.register_same_extrinsics( *_color_stream2, *_right_ir_stream );
                 register_stream_to_extrinsic_group( *_color_stream2, 0 );
             }
@@ -366,10 +368,20 @@ namespace librealsense
         // attributes of md_rgb_control
         auto raw_color_ep = get_raw_color_sensor();
 
+        // The color targets must carry the index the raw color pins were given (see resolve_stereo_color_stream)
+        int const color_index = color_from_stereo_imagers() ? STEREO_COLOR_LEFT : 0;
+        auto color_targets = [color_index]( std::vector< rs2_format > const & formats )
+        {
+            std::vector< stream_profile > targets;
+            for( auto format : formats )
+                targets.push_back( { format, RS2_STREAM_COLOR, color_index } );
+            return targets;
+        };
+
         if ( !_is_mipi_device || platform::get_jetson_driver_version() >= rsutils::version("1.0.4.9"))
         {
-            color_ep.register_processing_block(processing_block_factory::create_pbf_vector<yuy2_converter>(RS2_FORMAT_YUYV, map_supported_color_formats(RS2_FORMAT_YUYV), RS2_STREAM_COLOR));
-            color_ep.register_processing_block(processing_block_factory::create_id_pbf(RS2_FORMAT_RAW16, RS2_STREAM_COLOR));
+            color_ep.register_processing_block(processing_block_factory::create_pbf_vector<yuy2_converter>(RS2_FORMAT_YUYV, color_targets(map_supported_color_formats(RS2_FORMAT_YUYV))));
+            color_ep.register_processing_block(processing_block_factory::create_id_pbf(RS2_FORMAT_RAW16, RS2_STREAM_COLOR, color_index));
         }
         else
         {
@@ -379,22 +391,21 @@ namespace librealsense
                 // Work-around for discrepancy between the RGB YUYV descriptor and the parser. Use UYUV parser instead.
                 // Bytes are reveiced swapped, so YUYV format is received as UYVY.
                 color_ep.register_processing_block( processing_block_factory::create_pbf_vector< uyvy_converter >( RS2_FORMAT_YUYV,
-                                                                                                                   map_supported_color_formats( RS2_FORMAT_YUYV, false ),
-                                                                                                                   RS2_STREAM_COLOR ) );
+                                                                                                                   color_targets( map_supported_color_formats( RS2_FORMAT_YUYV, false ) ) ) );
                 color_ep.register_processing_block( { { RS2_FORMAT_YUYV } },
-                                                    { { RS2_FORMAT_YUYV, RS2_STREAM_COLOR } },
+                                                    { { RS2_FORMAT_YUYV, RS2_STREAM_COLOR, color_index } },
                                                     []() { return std::make_shared< uyvy_to_yuyv >(); } );
             }
             else
             {
                 // MIPI on x86 (ADL-P)
-                color_ep.register_processing_block(processing_block_factory::create_pbf_vector<yuy2_converter>(RS2_FORMAT_YUYV, map_supported_color_formats(RS2_FORMAT_YUYV), RS2_STREAM_COLOR));
+                color_ep.register_processing_block(processing_block_factory::create_pbf_vector<yuy2_converter>(RS2_FORMAT_YUYV, color_targets(map_supported_color_formats(RS2_FORMAT_YUYV))));
             }
         }
 
         // D401 raw dual-RGB: register the raw->RGB8 debayer AFTER the ISP blocks so ISP wins the tie
-        // for a lone Color 0 RGB8 (registration order breaks ties in find_pbf_matching_most_profiles); raw
-        // wins only when Color 1 is also requested. Per-pin routing is set in d400_device::init().
+        // for a lone Color 1 RGB8 (registration order breaks ties in find_pbf_matching_most_profiles); raw
+        // wins only when Color 2 is also requested. Per-pin routing is set in d400_device::init().
         if( is_d401_raw_dual_rgb() )
         {
             // Native color 1288x808; raw payload is packed MIPI RAW10 (SBGGR10P/pBAA on 1.0.6.10+, or the
@@ -421,8 +432,8 @@ namespace librealsense
                 {
                     color_ep.register_processing_block(
                         { { src_fmt, RS2_STREAM_COLOR } },
-                        { { RS2_FORMAT_RGB8, RS2_STREAM_COLOR, 0, 0, 0, 0, r.xf },
-                          { RS2_FORMAT_RGB8, RS2_STREAM_COLOR, 1, 0, 0, 0, r.xf } },
+                        { { RS2_FORMAT_RGB8, RS2_STREAM_COLOR, STEREO_COLOR_LEFT, 0, 0, 0, r.xf },
+                          { RS2_FORMAT_RGB8, RS2_STREAM_COLOR, STEREO_COLOR_RIGHT, 0, 0, 0, r.xf } },
                         [rw, rh]() {
                             rggb::isp_params isp;
                             isp.swap_rb = true;   // OV9782 is BGGR (driver declares SBGGR8 / SBGGR10P); base

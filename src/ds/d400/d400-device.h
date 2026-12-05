@@ -42,7 +42,7 @@ namespace librealsense
         void open( const stream_profiles & requests ) override;
         void close() override;
         rs2_intrinsics get_color_intrinsics( const stream_profile & profile ) const;
-        bool has_color1() const;   // D401 raw dual-RGB: a Color 1 profile is published
+        bool has_color2() const;   // D405 PID dual-RGB: the right-imager Color 2 profile is published
         stream_profiles init_stream_profiles() override;
         float get_depth_scale() const override;
         void set_depth_scale( float val );
@@ -73,6 +73,10 @@ namespace librealsense
         , public auto_calibrated
     {
     public:
+        // Color stream indexes where color comes from the stereo imagers (see color_from_stereo_imagers()). An enum,
+        // not static constexpr members, which would need an out-of-class definition when ODR-used before C++17.
+        enum : int { STEREO_COLOR_LEFT = 1, STEREO_COLOR_RIGHT = 2 };
+
         std::shared_ptr<synthetic_sensor> create_depth_device(std::shared_ptr<context> ctx,
                                                         const std::vector<platform::uvc_device_info>& all_device_infos);
 
@@ -140,6 +144,9 @@ namespace librealsense
                              std::string & asic_serial, std::string & fwv ) const;
         bool is_d401_usb_device( uint8_t gvd_hw_type ) const;
         bool is_d401_raw_dual_rgb() const;
+        // D401/D405: color comes from the stereo imagers themselves, so it is numbered like IR: Color 1 is the
+        // left imager and Color 2 the right one. Index 0 stays free for a dedicated RGB sensor.
+        bool color_from_stereo_imagers() const;
 
         friend class d400_depth_sensor;
         friend class ds_advanced_mode_base;
@@ -152,7 +159,7 @@ namespace librealsense
         std::shared_ptr<stream_interface> _left_ir_stream;
         std::shared_ptr<stream_interface> _right_ir_stream;
         std::shared_ptr<stream_interface> _color_stream;
-        std::shared_ptr<stream_interface> _color_stream2;   // D401 dual-RGB: 2nd color (right imager)
+        std::shared_ptr<stream_interface> _color_stream2;   // D401/D405 dual-RGB: Color 2 (right imager)
 
         uint8_t _depth_device_idx;
 
