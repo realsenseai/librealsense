@@ -409,7 +409,7 @@ def is_d585_on_gmsl(dev):
 
 
 REQUIRES_FLAGS = ('fw', 'option', 'sensor')
-KNOWN_ISSUE_FLAGS = ('device', 'fw', 'transport', 'reason', 'run')
+KNOWN_ISSUE_FLAGS = ('device', 'fw', 'device_type', 'reason', 'run')
 
 
 def parse_fw_version(text):
@@ -460,9 +460,9 @@ def unmet_requirement(device, requires_markers):
 
 
 def known_issue_xfail(device, known_issue_markers, instance=None):
-    """xfail() kwargs of the first ``known_issue(ticket, device=, fw=, transport=, reason=, run=)`` marker that matches
+    """xfail() kwargs of the first ``known_issue(ticket, device=, fw=, device_type=, reason=, run=)`` marker that matches
     the camera (a device_each-style spec), its FW (this version and up) and its connection type ("USB", "GMSL", "DDS"),
-    or None; no device= / fw= / transport= matches any camera.
+    or None; no device= / fw= / device_type= matches any camera.
     A "Dual RGB" spec matches only the dual RGB run of the camera, the test instance id passed as `instance`."""
     for marker in known_issue_markers:
         spec, min_fw = marker.kwargs.get('device'), marker.kwargs.get('fw')
@@ -472,8 +472,8 @@ def known_issue_xfail(device, known_issue_markers, instance=None):
             matches = not spec or (device and device.serial_number in devices.by_spec(spec, []))
         if not matches:
             continue
-        transport = marker.kwargs.get('transport')
-        if transport and (not device or device.connection_type != transport):
+        device_type = marker.kwargs.get('device_type')
+        if device_type and (not device or not _passes_connection_type(device.serial_number, {device_type.upper()}, set())):
             continue
         if min_fw:
             import pyrealsense2 as rs
