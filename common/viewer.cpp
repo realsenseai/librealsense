@@ -719,6 +719,16 @@ namespace rs2
 
         left += button_width;
 
+        // -------------------- Pose camera ------------------
+
+        if( pose_render )
+        {
+            if( big_button( &show_pose_frustum, win, 5 + left, 0, textual_icons::video_camera, "FOV", false, true,
+                            "Show or hide the camera field of view" ) )  // the button flips the flag itself
+                config_file::instance().set( configurations::viewer::show_pose_frustum, show_pose_frustum );
+            left += button_width;
+        }
+
         //-----------------------------
         // -------------------- LPC Settings ----------------
         if (last_labeled_points)
@@ -997,6 +1007,9 @@ namespace rs2
 
         is_3d_view = config_file::instance().get_or_default(
             configurations::viewer::is_3d_view, true);
+
+        show_pose_frustum = config_file::instance().get_or_default(
+            configurations::viewer::show_pose_frustum, false);
 
         // Re-read on every settings reload too, so Restore Defaults / Import Settings apply to the pane
         _panel_width_pref = config_file::instance().get_or_default(
@@ -2487,17 +2500,15 @@ namespace rs2
 
                     case RS2_STREAM_POSE:
                     {
-                        if (streams[stream].show_stream_details)
+                        auto pose = streams[stream].texture->get_last_frame().as<pose_frame>();
+                        if (pose.get() && !stream_mv.show_metadata)
                         {
-                            auto pose = streams[stream].texture->get_last_frame().as<pose_frame>();
-                            if (pose.get())
-                            {
-                                auto pose_data = pose.get_pose_data();
-                                if (stream_rect.contains(win.get_mouse().cursor))
-                                    stream_mv.show_stream_pose(font1,
-                                    stream_rect, pose_data,
-                                    stream_type, (*this).fullscreen, 30.0f, *this);
-                            }
+                            auto pose_data = pose.get_pose_data();
+                            auto const values_h = stream_mv.show_pose_values({ stream_rect.x, stream_rect.y }, pose_data);
+                            if (streams[stream].show_stream_details && stream_rect.contains(win.get_mouse().cursor))
+                                stream_mv.show_stream_pose(font1,
+                                stream_rect, pose_data,
+                                stream_type, (*this).fullscreen, values_h + 30.0f, *this);
                         }
 
                         break;
@@ -2791,6 +2802,20 @@ namespace rs2
         matrix4 view_mat;
         memcpy(&view_mat, view, sizeof(matrix4));
 
+        // The live cloud and the camera model are in the camera frame: while a pose runs, place them where the camera is
+        matrix4 cloud_view = view_mat;
+        auto const pose_stream = get_visible_pose_stream();
+        float pose[16];
+        if( pose_stream && pose_stream->texture->tracker_pose.get_pose_matrix( pose ) )
+        {
+            glMatrixMode( GL_MODELVIEW );
+            glPushMatrix();
+            glLoadMatrixf( view_mat );
+            glMultMatrixf( pose );
+            glGetFloatv( GL_MODELVIEW_MATRIX, cloud_view );
+            glPopMatrix();
+        }
+
         glDisable(GL_TEXTURE_2D);
 
         glEnable(GL_DEPTH_TEST);
@@ -2860,12 +2885,22 @@ namespace rs2
 
         check_gl_error();
 
-        if (!_pc_selected)
+        // A pose draws its own origin, so the sensor-origin axes would be a third set
+        if (!_pc_selected && !pose_stream)
         {
             glMatrixMode(GL_MODELVIEW);
             glPushMatrix();
             glLoadMatrixf(r1 * view_mat);
             texture_buffer::draw_axes(0.4f, 1);
+            glPopMatrix();
+        }
+
+        if( pose_stream )
+        {
+            glMatrixMode( GL_MODELVIEW );
+            glPushMatrix();
+            glLoadMatrixf( r1 * view_mat );
+            pose_stream->texture->tracker_pose.draw_3d( show_pose_frustum );
             glPopMatrix();
         }
 
@@ -2875,7 +2910,7 @@ namespace rs2
 
         glMatrixMode(GL_MODELVIEW);
         glPushMatrix();
-        glLoadMatrixf(r1 * view_mat);
+        glLoadMatrixf(r1 * cloud_view);
         if (draw_frustrum && last_points)
         {
             glLineWidth(1.f);
@@ -2937,7 +2972,7 @@ namespace rs2
             _pc_renderer.set_option(gl::pointcloud_renderer::OPTION_FILLED, selected_shader != shader_type::points ? 1.f : 0.f);
             _pc_renderer.set_option(gl::pointcloud_renderer::OPTION_SHADED, selected_shader == shader_type::diffuse ? 1.f : 0.f);
 
-            _pc_renderer.set_matrix(RS2_GL_MATRIX_CAMERA, r2 * view_mat);
+            _pc_renderer.set_matrix(RS2_GL_MATRIX_CAMERA, r2 * cloud_view);
             _pc_renderer.set_matrix(RS2_GL_MATRIX_PROJECTION, perspective_mat);
 
             _pc_renderer.set_option(gl::pointcloud_renderer::OPTION_SELECTED, _pc_selected ? 1.f : 0.f);
@@ -2980,7 +3015,7 @@ namespace rs2
 
             glDisable(GL_TEXTURE_2D);
 
-            _cam_renderer.set_matrix(RS2_GL_MATRIX_CAMERA, r2 * view_mat);
+            _cam_renderer.set_matrix(RS2_GL_MATRIX_CAMERA, r2 * cloud_view);
             _cam_renderer.set_matrix(RS2_GL_MATRIX_PROJECTION, perspective_mat);
 
             if (streams.find(selected_depth_source_uid) != streams.end())
@@ -3032,7 +3067,7 @@ namespace rs2
             if (profile && profile.width() > 0 && tex)
                 picked |= render_hkr_cloud(_device_pc_renderer, _device_pc_host_points, *tex,
                                            std::sqrt(viewer_rect.w / profile.width()), viewer_rect, win,
-                                           r2 * view_mat, perspective_mat, !picked);
+                                           r2 * cloud_view, perspective_mat, !picked);
         }
 
         if (last_labeled_points)
@@ -3049,7 +3084,7 @@ namespace rs2
                 else if (selected_lpc_points_size == lpc_points_size::lpc_large)
                     point_size *= 5.f;
                 picked |= render_hkr_cloud(_lpcl_renderer, _lpcl_host_points, *lpcl_tex, point_size, viewer_rect, win,
-                                           r2 * view_mat, perspective_mat, !picked);
+                                           r2 * cloud_view, perspective_mat, !picked);
             }
 
             glPushMatrix();
@@ -3077,6 +3112,14 @@ namespace rs2
         {
             reset_camera();
         }
+    }
+
+    stream_model * viewer_model::get_visible_pose_stream()
+    {
+        for( auto && s : streams )
+            if( s.second.is_stream_visible() && s.second.profile.stream_type() == RS2_STREAM_POSE && s.second.texture )
+                return &s.second;
+        return nullptr;
     }
 
     bool viewer_model::should_render_frame(const rs2::stream_model& model) const
@@ -4773,6 +4816,11 @@ namespace rs2
             rect new_rect = viewer_rect.normalize(window_size).unnormalize(fb_size);
 
             render_3d_view(new_rect, window, texture, points, labeled_points);
+
+            // Below the 3D header
+            if( auto pose_stream = get_visible_pose_stream() )
+                if( auto pose = pose_stream->texture->get_last_frame().as< pose_frame >() )
+                    pose_stream->show_pose_values( { viewer_rect.x, viewer_rect.y + 60 }, pose.get_pose_data() );
 
             auto rect_copy = viewer_rect;
             rect_copy.y += 60;

@@ -21,6 +21,7 @@
 #include "d500-safety.h"
 #include "d500-depth-mapping.h"
 #include "d500-perception.h"
+#include "d500-pose.h"
 #include "d500-nn-loader.h"
 #include "sync.h"
 #include <src/ds/ds-thermal-monitor.h>
@@ -254,6 +255,7 @@ namespace librealsense
                                                                            _object_detection_stream };
             d500_depth_mapping::add_streams_if_active( streams );
             add_motion_streams( _ds_motion_common, streams );
+            add_pose_stream_if_present( streams );
             return create_default_matcher( streams );
         }
 

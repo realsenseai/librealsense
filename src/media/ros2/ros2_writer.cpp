@@ -19,6 +19,7 @@
 #include <zstd.h>
 #include "media/ros_factory.h"
 #include "core/motion-frame.h"
+#include "core/pose-frame.h"
 #include <sstream>
 #include <iomanip>
 #include <limits>
@@ -353,6 +354,33 @@ namespace librealsense
             }
 
             write_message(ros2_topic::frame_data_topic(stream_id), "sensor_msgs/msg/Imu", timestamp, imu);
+        }
+        else if( Is< pose_frame >( frame.frame ) )
+        {
+            // Pose: one key=value string (full precision), like the metadata and stream info topics; the covariance
+            // is present only on frames that carry it (D585)
+            auto pose = As< pose_frame >( frame.frame );
+            std::ostringstream o;
+            o << std::setprecision( std::numeric_limits< float >::max_digits10 );
+            auto vec3 = [&]( char const * k, float3 const & v ) { o << k << "=" << v.x << "," << v.y << "," << v.z << ";"; };
+            vec3( "translation", pose->get_translation() );
+            auto const q = pose->get_rotation();
+            o << "rotation=" << q.x << "," << q.y << "," << q.z << "," << q.w << ";";
+            vec3( "velocity", pose->get_velocity() );
+            vec3( "acceleration", pose->get_acceleration() );
+            vec3( "angular_velocity", pose->get_angular_velocity() );
+            vec3( "angular_acceleration", pose->get_angular_acceleration() );
+            o << "tracker_confidence=" << pose->get_tracker_confidence() << ";"
+              << "mapper_confidence=" << pose->get_mapper_confidence() << ";";
+            if( size_t( pose->get_frame_data_size() ) >= sizeof( pose_frame::pose_info ) + sizeof( pose_frame::pose_covariance ) )
+            {
+                auto const cov = pose->get_pose_covariance();
+                o << "covariance_valid=" << cov.valid << ";covariance=";
+                for( int i = 0; i < pose_frame::COVARIANCE_SIZE; ++i )
+                    o << ( i ? "," : "" ) << cov.pose[i];
+                o << ";";
+            }
+            write_string( ros2_topic::frame_data_topic( stream_id ), timestamp, o.str() );
         }
         else if( Is< points >( frame.frame ) && stream_id.stream_type == RS2_STREAM_POINT_CLOUD )
         {
@@ -859,12 +887,13 @@ namespace librealsense
             write_streaming_info(timestamp, { device_id, sensor_id }, profile);
             break;
         }
-        /*case RS2_EXTENSION_POSE_PROFILE:
+        case RS2_EXTENSION_POSE_PROFILE:
         {
+            // Format and rate only; a pose has no intrinsics
             auto profile = SnapshotAs<RS2_EXTENSION_POSE_PROFILE>(snapshot);
-            write_streaming_info(timestamp, { device_id, sensor_id }, profile);
+            write_stream_info(timestamp, { device_id, sensor_id }, profile);
             break;
-        }*/
+        }
         case RS2_EXTENSION_PERCEPTION_PROFILE:
         {
             auto profile = SnapshotAs<RS2_EXTENSION_PERCEPTION_PROFILE>(snapshot);

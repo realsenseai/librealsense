@@ -105,7 +105,8 @@ namespace rs2
         return type == RS2_STREAM_OCCUPANCY
             || type == RS2_STREAM_LABELED_POINT_CLOUD
             || type == RS2_STREAM_POINT_CLOUD
-            || type == RS2_STREAM_OBJECT_DETECTION;
+            || type == RS2_STREAM_OBJECT_DETECTION
+            || type == RS2_STREAM_POSE;
     }
 
     static void draw_beta_badge()
@@ -2178,6 +2179,23 @@ namespace rs2
                     ui.selected_res_id = i;
             }
         }
+    }
+
+    void subdevice_model::select_resolution_and_fps( int width, int height, int fps )
+    {
+        auto const index_of = [fps]( const std::vector< int > & values, int & id )
+        {
+            auto it = std::find( values.begin(), values.end(), fps );
+            if( it != values.end() )
+                id = int( it - values.begin() );
+        };
+        for( auto const & r : resolutions_per_stream )
+            select_resolution( width, height, r.first );
+        select_resolution( width, height );
+        index_of( shared_fps_values, ui.selected_shared_fps_id );
+        for( auto const & f : fps_values_per_stream )
+            index_of( f.second, ui.selected_fps_id[f.first] );
+        last_valid_ui = ui;
     }
 
     std::vector<stream_profile> subdevice_model::get_selected_profiles(bool enforce_inter_stream_policies)

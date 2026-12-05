@@ -4,13 +4,15 @@
 #pragma once
 
 #include "d500-depth-mapping.h"
+#include "d500-pose.h"
 #include <src/perception-sensor.h>
 #include "core/video.h"
 
 namespace librealsense
 {
-    // Object Detection and the Mapping streams on one sensor; a stream the device lacks is left out (D585 legacy: OD only)
-    class d500_perception : public d500_depth_mapping
+    // Object Detection, the Mapping streams and the pose on one sensor; a stream the device lacks is left out
+    // (D585 legacy: OD only)
+    class d500_perception : public d500_depth_mapping, public d500_pose
     {
     public:
         d500_perception( std::shared_ptr< const d500_info > const & );
@@ -34,8 +36,9 @@ namespace librealsense
                                    public perception_sensor
     {
     public:
-        explicit d500_perception_sensor( d500_perception * owner, std::shared_ptr< uvc_sensor > uvc_sensor,
-                                         std::shared_ptr< stream_interface > object_detection_stream );
+        explicit d500_perception_sensor( d500_perception * owner, std::shared_ptr< raw_sensor_base > raw_sensor,
+                                         std::shared_ptr< stream_interface > object_detection_stream,
+                                         std::shared_ptr< stream_interface > pose_stream );
 
         stream_profiles init_stream_profiles() override;
         void open( const stream_profiles & requests ) override;
@@ -47,5 +50,6 @@ namespace librealsense
 
     protected:
         std::shared_ptr< stream_interface > _object_detection_stream;
+        std::shared_ptr< stream_interface > _pose_stream;
     };
 }

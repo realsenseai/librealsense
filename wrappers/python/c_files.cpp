@@ -73,6 +73,8 @@ void init_c_files(py::module &m) {
     BIND_ENUM(m, rs2_emitter_mode, RS2_EMITTER_MODE_COUNT, "Values for the emitter mode option")
     BIND_ENUM(m, rs2_passive_depth_mode, RS2_PASSIVE_DEPTH_MODE_COUNT, "Which depth frames (active / passive) are delivered, for the passive depth mode option")
     BIND_ENUM(m, rs2_accel_sensitivity, RS2_ACCEL_SENSITIVITY_COUNT, "Accelerometer full-scale range levels, for the accel sensitivity option")
+    BIND_ENUM(m, rs2_tracker_state, RS2_TRACKER_STATE_COUNT, "State of an on-device pose tracker, in the tracker_state frame metadata")
+    BIND_ENUM(m, rs2_tracker_error, RS2_TRACKER_ERROR_COUNT, "Error of an on-device pose tracker, in the tracker_error frame metadata")
 
     /** rs_types.h **/
     py::class_<rs2_intrinsics> intrinsics(m, "intrinsics", "Video stream intrinsics.");
@@ -185,6 +187,11 @@ void init_c_files(py::module &m) {
         .def_readwrite("angular_acceleration", &rs2_pose::angular_acceleration, "X, Y, Z values of angular acceleration, in radians/sec^2")
         .def_readwrite("tracker_confidence", &rs2_pose::tracker_confidence, "Pose confidence 0x0 - Failed, 0x1 - Low, 0x2 - Medium, 0x3 - High")
         .def_readwrite("mapper_confidence", &rs2_pose::mapper_confidence, "Pose map confidence 0x0 - Failed, 0x1 - Low, 0x2 - Medium, 0x3 - High");
+
+    py::class_<rs2_pose_covariance> pose_covariance(m, "pose_covariance", "Covariance of a pose: 6x6 over [translation, rotation], upper triangle row by row");
+    pose_covariance.def(py::init<>())
+        .def_property(BIND_RAW_ARRAY_PROPERTY(rs2_pose_covariance, pose, float, sizeof(rs2_pose_covariance::pose) / sizeof(float)), "21 values: (0,0) (0,1) .. (0,5) (1,1) .. (5,5)")
+        .def_readwrite("valid", &rs2_pose_covariance::valid, "0 when the device gives no covariance");
     /** end rs_types.h **/
 
     /** rs_sensor.h **/

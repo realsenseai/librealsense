@@ -1,0 +1,81 @@
+// License: Apache 2.0. See LICENSE file in root directory.
+// Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
+
+// Host copy of the D585 on-device tracker pose message (FW design v0.26, section 5.4).
+// The firmware's copy is the contract; tracker-pose-parser.cpp decodes this by hand (no protobuf runtime).
+// Not a build input: it stays a .proto so the firmware CI can compare it with its copy using protoc.
+// Any change here must match the firmware and its golden reports.
+//
+// Report (little-endian), HID input report ID 4, 224 B today (the size is not part of the contract):
+//   [0]      report ID (4)
+//   [1]      format version (1): the major version of this header and of this message
+//   [2..3]   message length in bits 0-14; bit 15 set: bytes 8-11 hold a CRC
+//   [4..7]   sequence number, restarts at 0 per session
+//   [8..11]  CRC-32 (IEEE, as zlib) of the message bytes only
+//   [12..]   TrackerPose message, then zero padding
+//
+// Axes: ROS (REP-103). Body: x forward, y left, z up, origin at the depth origin.
+// World: gravity-aligned, z up, x = start heading. The pose and covariance are in the world frame,
+// velocity and angular_velocity in the body frame. Units: m, s, rad.
+//
+// Compatibility rules: only add fields and enum values with new numbers; never reuse or change a number,
+// type, unit, axis or covariance order. A host skips unknown fields, reads an unknown enum as UNSPECIFIED,
+// and an unknown error as OTHER. Anything else is a new package (v2) and a new format version byte.
+
+syntax = "proto3";
+
+package realsense.tracker.v1;
+
+message Vec3 {
+  float x = 1;
+  float y = 2;
+  float z = 3;
+}
+
+// Unit quaternion
+message Quaternion {
+  float x = 1;
+  float y = 2;
+  float z = 3;
+  float w = 4;
+}
+
+enum TrackerState {
+  TRACKER_STATE_UNSPECIFIED = 0;
+  TRACKER_STATE_INACTIVE = 1;
+  TRACKER_STATE_DYNAMIC_INITIALIZATION = 2;
+  TRACKER_STATE_RUNNING = 3;
+  TRACKER_STATE_INERTIAL_ONLY = 4;
+}
+
+enum TrackerConfidence {
+  TRACKER_CONFIDENCE_UNSPECIFIED = 0;
+  TRACKER_CONFIDENCE_NONE = 1;
+  TRACKER_CONFIDENCE_LOW = 2;
+  TRACKER_CONFIDENCE_MEDIUM = 3;
+  TRACKER_CONFIDENCE_HIGH = 4;
+}
+
+// UNSPECIFIED (not sent) means no error
+enum TrackerError {
+  TRACKER_ERROR_UNSPECIFIED = 0;
+  TRACKER_ERROR_VISION = 1;
+  TRACKER_ERROR_SPEED = 2;
+  TRACKER_ERROR_OTHER = 3;
+}
+
+message TrackerPose {
+  uint64 timestamp_us = 1;          // device clock
+  TrackerState state = 2;
+  TrackerConfidence confidence = 3;
+  TrackerError error = 4;
+  bool covariance_valid = 5;
+  uint32 reset_count = 6;
+  Vec3 translation = 7;             // m, world frame
+  Quaternion rotation = 8;          // body to world
+  Vec3 velocity = 9;                // m/s, body frame
+  Vec3 angular_velocity = 10;       // rad/s, body frame
+  // [tx, ty, tz, rx, ry, rz] 6x6 upper triangle row by row (21 values), world frame,
+  // rotation error on the left. Empty when covariance_valid is false.
+  repeated float pose_covariance = 11;
+}

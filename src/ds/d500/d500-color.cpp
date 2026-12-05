@@ -236,6 +236,21 @@ namespace librealsense
 
         color_ep.register_pu(RS2_OPTION_HUE);
 
+        // Only a FW with the pose tracker answers the overlay command
+        if( ds::d5x5_family_pids.count( _pid ) && ! ds::is_dual_rgb_pid( _pid ) )
+        {
+            auto overlay = std::make_shared< tracker_overlay_option >( _hw_monitor );
+            try
+            {
+                overlay->query();
+                color_ep.register_option( RS2_OPTION_TRACKER_FEATURE_OVERLAY, overlay );
+            }
+            catch( std::exception const & e )
+            {
+                LOG_DEBUG( "Tracker overlay not supported: " << e.what() );
+            }
+        }
+
         if( _thermal_monitor )
             _thermal_monitor->add_observer( [&]( float ) { _color_calib_table_raw.reset(); } );
     }

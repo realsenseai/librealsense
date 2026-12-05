@@ -159,6 +159,7 @@ namespace rs2
 
             static const char* lpc_point_size{ "viewer_model.lpc_point_size" };
             static const char* show_safety_zones_3d{ "viewer_model.show_safety_zones_3d" };
+            static const char* show_pose_frustum{ "viewer_model.show_pose_frustum" };
             static const char* show_safety_zones_2d{ "viewer_model.show_safety_zones_2d" };
             static const char* show_distance_grid_2d{ "viewer_model.show_distance_grid_2d" };
             static const char* distance_grid_cell_size_cm{ "viewer_model.distance_grid_cell_size_cm" };
@@ -397,6 +398,8 @@ namespace rs2
         bool subdevice_has_stream_enabled( const subdevice_model & sub, rs2_stream type ) const;
         bool is_stream_active( rs2_stream type ) const;  // enabled on a streaming subdevice
         void stop_perception_if_video_stopped( viewer_model & viewer, std::string & error_message );
+        void select_tracker_profiles_on_pose_start();
+        bool _pose_was_active = false;
 
         void draw_info_icon(ux_window& window, ImFont* font, const ImVec2& size);
         int draw_seek_bar(float extra_width);
