@@ -211,6 +211,9 @@ namespace librealsense
                                                            { static_cast< float >( RS2_COLORED_IR_AUTO_EXPOSURE_DEPTH_PRIORITY ), "Depth Priority" },
                                                            { static_cast< float >( RS2_COLORED_IR_AUTO_EXPOSURE_COLOR_PRIORITY ), "Color Priority" },
                                                            { static_cast< float >( RS2_COLORED_IR_AUTO_EXPOSURE_HYBRID ), "Hybrid" } };
+        // The obsolete Auto policy is not supported on the MIPI path.
+        if( _is_mipi_device )
+            options_map.erase( RS2_COLORED_IR_AUTO_EXPOSURE_AUTO );
         auto ae_policy = std::make_shared< colored_ir_ae_policy_option >( get_raw_depth_sensor(),
                                                                           options_map,
                                                                           _passive_depth_mode );
