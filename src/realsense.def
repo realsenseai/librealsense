@@ -99,6 +99,7 @@ EXPORTS
     rs2_keep_frame
     rs2_frame_add_ref
     rs2_pose_frame_get_pose_data
+    rs2_pose_frame_get_pose_covariance
     rs2_extract_target_dimensions
     rs2_get_frame_object_detection_count
     rs2_get_frame_object_detection
@@ -301,6 +302,9 @@ EXPORTS
     rs2_passive_depth_mode_to_string
     rs2_gyro_sensitivity_to_string
     rs2_accel_sensitivity_to_string
+    rs2_tracker_state_to_string
+    rs2_tracker_error_to_string
+    rs2_tracker_confidence_to_string
 
     rs2_create_record_device
     rs2_create_record_device_ex

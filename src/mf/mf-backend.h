@@ -27,6 +27,7 @@ namespace librealsense
             std::vector<hid_device_info> query_hid_devices() const override;
 
             std::vector<mipi_device_info> query_mipi_devices() const override;
+            std::shared_ptr<hid_raw_device> create_hid_raw_device(const uvc_device_info & uvc, uint16_t usage_page) const override;
 
             std::shared_ptr<device_watcher> create_device_watcher() const override;
             std::string get_device_serial(uint16_t device_vid, uint16_t device_pid, const std::string& device_uid) const override;

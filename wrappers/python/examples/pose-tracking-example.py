@@ -1,0 +1,42 @@
+# License: Apache 2.0. See LICENSE file in root directory.
+# Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
+
+# Prints the pose of the on-device tracker (D585 over USB). Enabling only the pose is enough: the firmware runs color
+# and depth for the tracker itself. Pose axes: x right, y down, z forward (as the camera streams).
+# Velocities are in the body (camera) frame; acceleration and mapper confidence are not provided.
+
+import math
+import pyrealsense2 as rs
+
+ctx = rs.context()
+dev = next((d for d in ctx.query_devices()
+            if any(p.stream_type() == rs.stream.pose for s in d.query_sensors() for p in s.get_stream_profiles())), None)
+if not dev:
+    raise SystemExit('No device with a pose stream (D585 over USB) found')
+cfg = rs.config()
+cfg.enable_device(dev.get_info(rs.camera_info.serial_number))
+cfg.enable_stream(rs.stream.pose, rs.format.six_dof, 200)
+pipe = rs.pipeline(ctx)
+pipe.start(cfg)
+try:
+    while True:  # until Ctrl+C
+        frames = pipe.wait_for_frames()
+        pf = frames.get_pose_frame()
+        if not pf or pf.frame_number % 20:  # print at 10 Hz
+            continue
+        state = rs.tracker_state(pf.get_frame_metadata(rs.frame_metadata_value.tracker_state))
+        error = rs.tracker_error(pf.get_frame_metadata(rs.frame_metadata_value.tracker_error))
+        if state != rs.tracker_state.running:
+            # Until RUNNING, frames still arrive with an identity pose
+            print(f'#{pf.frame_number} {state} {error}')
+            continue
+        p = pf.get_pose_data()
+        c = pf.get_pose_covariance()
+        sigma = math.sqrt(c.pose[0] + c.pose[6] + c.pose[11]) if c.valid else 0
+        t, q = p.translation, p.rotation
+        print(f'#{pf.frame_number} t=({t.x:.3f}, {t.y:.3f}, {t.z:.3f}) m q=({q.x:.3f}, {q.y:.3f}, {q.z:.3f}, {q.w:.3f}) '
+              f'confidence={rs.tracker_confidence(p.tracker_confidence)} sigma_t={sigma:.3f} m {error}')
+except KeyboardInterrupt:
+    pass
+finally:
+    pipe.stop()

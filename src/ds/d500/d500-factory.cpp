@@ -21,6 +21,7 @@
 #include "d500-safety.h"
 #include "d500-depth-mapping.h"
 #include "d500-perception.h"
+#include "d500-pose.h"
 #include "d500-nn-loader.h"
 #include "sync.h"
 #include <src/ds/ds-thermal-monitor.h>
@@ -254,7 +255,17 @@ namespace librealsense
                                                                            _object_detection_stream };
             d500_depth_mapping::add_streams_if_active( streams );
             add_motion_streams( _ds_motion_common, streams );
+            add_pose_stream_if_present( streams );
             return create_default_matcher( streams );
+        }
+
+        // The pose has a rate of its own
+        bool contradicts( const stream_profile_interface * a, const std::vector< stream_profile > & others ) const override
+        {
+            std::vector< stream_profile > no_pose;
+            std::copy_if( others.begin(), others.end(), std::back_inserter( no_pose ),
+                          []( const stream_profile & sp ) { return sp.stream != RS2_STREAM_POSE; } );
+            return device::contradicts( a, no_pose );
         }
 
         std::vector<tagged_profile> get_profiles_tags() const override

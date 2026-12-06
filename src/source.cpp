@@ -222,11 +222,13 @@ namespace librealsense
         case RS2_STREAM_OBJECT_DETECTION:
             return RS2_EXTENSION_OBJECT_DETECTION_FRAME;
 
+        case RS2_STREAM_POSE:
+            return RS2_EXTENSION_POSE_FRAME;
+
         case RS2_STREAM_COLOR:
         case RS2_STREAM_INFRARED:
         case RS2_STREAM_FISHEYE:
         case RS2_STREAM_GPIO:
-        case RS2_STREAM_POSE:
         case RS2_STREAM_CONFIDENCE:
         case RS2_STREAM_SAFETY:
         case RS2_STREAM_OCCUPANCY:
