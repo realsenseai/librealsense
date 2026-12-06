@@ -2132,7 +2132,8 @@ namespace rs2
         // Viewer-only convenience for the split-resolution UI: land the combo boxes on
         // the FW-mandated decimation pairing (see decimation_mandated_res) so streaming
         // starts cleanly. Dual-color carries color on this same sensor, so pin it too.
-        if( ! is_d585s() && ! is_decimation_enabled() )
+        // D585S depth is free (see decimation_restricts_stream), so it keeps the SDK default profile.
+        if( ! is_decimation_enabled() )
             return;
         auto force = [&]( rs2_stream stream ) {
             auto res = decimation_mandated_res( stream );
