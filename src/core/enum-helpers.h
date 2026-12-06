@@ -92,6 +92,7 @@ RS2_ENUM_HELPERS( rs2_gyro_sensitivity, GYRO_SENSITIVITY )
 RS2_ENUM_HELPERS( rs2_accel_sensitivity, ACCEL_SENSITIVITY )
 RS2_ENUM_HELPERS( rs2_tracker_state, TRACKER_STATE )
 RS2_ENUM_HELPERS( rs2_tracker_error, TRACKER_ERROR )
+RS2_ENUM_HELPERS( rs2_tracker_confidence, TRACKER_CONFIDENCE )
 // rs2_composite_option_id: a separate id space from rs2_option - deliberately uses the plain
 // enum-helpers machinery (no registry), unlike rs2_option's is_valid()/get_string() below.
 // std::string const& return type mirrors rs2_option_type, since get_composite_option_name() needs it.

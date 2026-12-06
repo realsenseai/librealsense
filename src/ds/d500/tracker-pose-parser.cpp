@@ -322,10 +322,10 @@ uint32_t to_rs2_confidence( tracker_confidence confidence )
 {
     switch( confidence )
     {
-    case tracker_confidence::low: return 1;
-    case tracker_confidence::medium: return 2;
-    case tracker_confidence::high: return 3;
-    default: return 0;  // NONE, UNSPECIFIED
+    case tracker_confidence::low: return RS2_TRACKER_CONFIDENCE_LOW;
+    case tracker_confidence::medium: return RS2_TRACKER_CONFIDENCE_MEDIUM;
+    case tracker_confidence::high: return RS2_TRACKER_CONFIDENCE_HIGH;
+    default: return RS2_TRACKER_CONFIDENCE_FAILED;  // NONE, UNSPECIFIED
     }
 }
 

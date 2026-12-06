@@ -75,6 +75,7 @@ void init_c_files(py::module &m) {
     BIND_ENUM(m, rs2_accel_sensitivity, RS2_ACCEL_SENSITIVITY_COUNT, "Accelerometer full-scale range levels, for the accel sensitivity option")
     BIND_ENUM(m, rs2_tracker_state, RS2_TRACKER_STATE_COUNT, "State of an on-device pose tracker, in the tracker_state frame metadata")
     BIND_ENUM(m, rs2_tracker_error, RS2_TRACKER_ERROR_COUNT, "Error of an on-device pose tracker, in the tracker_error frame metadata")
+    BIND_ENUM(m, rs2_tracker_confidence, RS2_TRACKER_CONFIDENCE_COUNT, "Confidence of an on-device pose tracker in a pose, the value of pose_data.tracker_confidence")
 
     /** rs_types.h **/
     py::class_<rs2_intrinsics> intrinsics(m, "intrinsics", "Video stream intrinsics.");

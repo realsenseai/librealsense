@@ -46,9 +46,9 @@ int main( int argc, char * argv[] ) try
         rs2_pose p = pf.get_pose_data();
         rs2_pose_covariance c = pf.get_pose_covariance();
         // Camera axes: x right, y down, z forward; the world starts at the first pose, gravity along +y
-        std::printf( "#%llu t=(%.3f, %.3f, %.3f) m  q=(%.3f, %.3f, %.3f, %.3f)  confidence=%u  sigma_t=%.3f m %s\n",
+        std::printf( "#%llu t=(%.3f, %.3f, %.3f) m  q=(%.3f, %.3f, %.3f, %.3f)  confidence=%s  sigma_t=%.3f m %s\n",
                      pf.get_frame_number(), p.translation.x, p.translation.y, p.translation.z, p.rotation.x,
-                     p.rotation.y, p.rotation.z, p.rotation.w, p.tracker_confidence,
+                     p.rotation.y, p.rotation.z, p.rotation.w, rs2_tracker_confidence_to_string( rs2_tracker_confidence( p.tracker_confidence ) ),
                      c.valid ? std::sqrt( c.pose[0] + c.pose[6] + c.pose[11] ) : 0.f,
                      error != RS2_TRACKER_ERROR_NONE ? rs2_tracker_error_to_string( error ) : "" );
     }

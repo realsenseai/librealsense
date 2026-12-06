@@ -304,6 +304,7 @@ EXPORTS
     rs2_accel_sensitivity_to_string
     rs2_tracker_state_to_string
     rs2_tracker_error_to_string
+    rs2_tracker_confidence_to_string
 
     rs2_create_record_device
     rs2_create_record_device_ex

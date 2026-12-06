@@ -87,7 +87,7 @@ const char * to_string( parse_status );
 // compatibility rules) and converts the ROS axes of the firmware into librealsense camera axes.
 parse_status parse_pose_report( const uint8_t * data, size_t size, tracker_pose & out );
 
-// Maps the tracker confidence to rs2_pose::tracker_confidence (0 failed .. 3 high)
+// Maps the tracker confidence to rs2_pose::tracker_confidence, a value of rs2_tracker_confidence
 uint32_t to_rs2_confidence( tracker_confidence );
 
 

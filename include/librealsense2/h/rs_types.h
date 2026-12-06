@@ -127,7 +127,7 @@ typedef struct rs2_pose
     rs2_quaternion  rotation;             /**< Qi, Qj, Qk, Qr components of rotation as represented in quaternion rotation (relative to initial position) */
     rs2_vector      angular_velocity;     /**< X, Y, Z values of angular velocity, in radians/sec                                                         */
     rs2_vector      angular_acceleration; /**< X, Y, Z values of angular acceleration, in radians/sec^2                                                   */
-    unsigned int    tracker_confidence;   /**< Pose confidence 0x0 - Failed, 0x1 - Low, 0x2 - Medium, 0x3 - High                                          */
+    unsigned int    tracker_confidence;   /**< Pose confidence 0x0 - Failed, 0x1 - Low, 0x2 - Medium, 0x3 - High, see rs2_tracker_confidence                */
     unsigned int    mapper_confidence;    /**< Pose map confidence 0x0 - Failed, 0x1 - Low, 0x2 - Medium, 0x3 - High                                      */
 } rs2_pose;
 
@@ -314,6 +314,17 @@ typedef enum rs2_tracker_error
     RS2_TRACKER_ERROR_COUNT
 } rs2_tracker_error;
 const char* rs2_tracker_error_to_string(rs2_tracker_error error);
+
+/** \brief Confidence of an on-device pose tracker in a pose, the value of rs2_pose::tracker_confidence */
+typedef enum rs2_tracker_confidence
+{
+    RS2_TRACKER_CONFIDENCE_FAILED,  /**< The pose is not valid */
+    RS2_TRACKER_CONFIDENCE_LOW,     /**< Low confidence */
+    RS2_TRACKER_CONFIDENCE_MEDIUM,  /**< Medium confidence */
+    RS2_TRACKER_CONFIDENCE_HIGH,    /**< High confidence */
+    RS2_TRACKER_CONFIDENCE_COUNT
+} rs2_tracker_confidence;
+const char* rs2_tracker_confidence_to_string(rs2_tracker_confidence confidence);
 
 typedef enum rs2_calib_location
 {

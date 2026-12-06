@@ -445,6 +445,22 @@ const char * get_string( rs2_tracker_error value )
 #undef CASE
 }
 
+const char * get_string( rs2_tracker_confidence value )
+{
+#define CASE( X ) STRCASE( TRACKER_CONFIDENCE, X )
+    switch( value )
+    {
+        CASE( FAILED )
+        CASE( LOW )
+        CASE( MEDIUM )
+        CASE( HIGH )
+    default:
+        assert( ! is_valid( value ) );
+        return UNKNOWN_VALUE;
+    }
+#undef CASE
+}
+
 const char * get_string( rs2_extension value )
 {
 #define CASE( X ) STRCASE( EXTENSION, X )
@@ -1210,6 +1226,7 @@ const char * rs2_gyro_sensitivity_to_string( rs2_gyro_sensitivity mode ){return 
 const char * rs2_accel_sensitivity_to_string( rs2_accel_sensitivity mode ){return librealsense::get_string( mode );}
 const char * rs2_tracker_state_to_string( rs2_tracker_state state ) { return librealsense::get_string( state ); }
 const char * rs2_tracker_error_to_string( rs2_tracker_error error ) { return librealsense::get_string( error ); }
+const char * rs2_tracker_confidence_to_string( rs2_tracker_confidence confidence ) { return librealsense::get_string( confidence ); }
 const char * rs2_eth_link_priority_to_string( rs2_eth_link_priority priority ){return librealsense::get_string( priority );}
 const char * rs2_nn_target_to_string( rs2_nn_target target ) { return librealsense::get_string( target ); }
 const char * rs2_composite_option_id_to_string( rs2_composite_option_id id ) { return librealsense::get_string( id ).c_str(); }

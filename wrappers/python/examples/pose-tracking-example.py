@@ -35,7 +35,7 @@ try:
         sigma = math.sqrt(c.pose[0] + c.pose[6] + c.pose[11]) if c.valid else 0
         t, q = p.translation, p.rotation
         print(f'#{pf.frame_number} t=({t.x:.3f}, {t.y:.3f}, {t.z:.3f}) m q=({q.x:.3f}, {q.y:.3f}, {q.z:.3f}, {q.w:.3f}) '
-              f'confidence={p.tracker_confidence} sigma_t={sigma:.3f} m {error}')
+              f'confidence={rs.tracker_confidence(p.tracker_confidence)} sigma_t={sigma:.3f} m {error}')
 except KeyboardInterrupt:
     pass
 finally:
