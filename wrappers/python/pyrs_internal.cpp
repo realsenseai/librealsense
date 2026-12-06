@@ -4,6 +4,7 @@ Copyright(c) 2017 RealSense, Inc. All Rights Reserved. */
 #include "pyrealsense2.h"
 #include <librealsense2/hpp/rs_internal.hpp>
 #include <cstring>
+#include <pybind11/numpy.h>
 
 void init_internal(py::module &m) {
     /** rs_internal.h **/
@@ -80,7 +81,10 @@ void init_internal(py::module &m) {
             []( rs2_software_video_frame & self, py::buffer buf ) {
                 if( self.deleter )
                     self.deleter( self.pixels );
-                auto data = buf.request();
+                auto arr = py::array::ensure( py::handle( buf ), py::array::c_style );
+                if( ! arr )
+                    throw std::runtime_error( "pixels must be a buffer convertible to a C-contiguous array" );
+                auto data = arr.request();
                 if( ! data.size || ! data.itemsize )
                 {
                     self.pixels = nullptr;
@@ -183,7 +187,7 @@ void init_internal(py::module &m) {
         .def_readwrite("description", &rs2_software_notification::description)
         .def_readwrite("serialized_data", &rs2_software_notification::serialized_data);
     /** end rs_internal.h **/
-    
+
     /** rs_internal.hpp **/
     // rs2::software_sensor
     py::class_<rs2::software_sensor, rs2::sensor, py_holder<rs2::software_sensor>> software_sensor(m, "software_sensor");
@@ -262,7 +266,7 @@ void init_internal(py::module &m) {
 
     // rs2::terminal_parser
     py::class_<rs2::terminal_parser> terminal_parser(m, "terminal_parser");
-    terminal_parser.def(py::init<const std::string&>(), "xml_content"_a) 
+    terminal_parser.def(py::init<const std::string&>(), "xml_content"_a)
         .def("parse_command", &rs2::terminal_parser::parse_command, "Parse Command ", "cmd"_a)
         .def("parse_response", &rs2::terminal_parser::parse_response, "Parse Response ", "cmd"_a, "response"_a);
 
