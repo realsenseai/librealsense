@@ -16,10 +16,11 @@ Method:
   2. Force exposure to an extreme value (max) to ensure a change is required.
   3. Enable AE and begin timing.
   4. For every frame record exposure & gain metadata.
-  5. Convergence criterion: within a sliding window of N frames the exposure spread
+  5. Settling: within a sliding window of N frames the exposure spread
      (max-min)/avg is below a variation threshold (default 2%) AND at least a
      minimum number of frames have elapsed since enabling AE.
-  6. Report convergence time (seconds & frames).
+  6. Report convergence time (seconds & frames): the first frame from which exposure stays
+     within 5% of the settled value, so small FW fine-tuning steps don't count as unconverged.
   7. If auto_exposure_mode option is supported, test both REGULAR (0) and ACCELERATED (1)
      modes, asserting accelerated convergence <= regular convergence * factor.
 
@@ -30,7 +31,7 @@ Coverage:
     profile matrix.
 
 Pass / Fail (defaults):
-  REGULAR mode must converge within 3.0s.
+  REGULAR mode must converge within 2.5s.
   ACCELERATED mode (if supported) must converge within 5.5s.
 
 These thresholds are empirical and may need tuning for specific lighting setups;
@@ -55,9 +56,10 @@ pytestmark = [
 
 # -----------------------------------------------------------------------------------------------
 # Configuration (with environment overrides)
-REGULAR_MAX = float(3.0)
+REGULAR_MAX = float(2.5)
 ACCEL_MAX = float(5.5)
 VARIATION_THRESH = float(0.02)  # 2%
+SETTLED_TOLERANCE = float(0.05)  # converged = within 5% of the settled exposure
 WINDOW_SIZE = 12
 MIN_FRAMES = 15
 SPEED_FACTOR = float(1.15)  # regular >= accelerated * 1.15 expected
@@ -216,15 +218,20 @@ def measure_convergence(sensor, profile, max_allowed=1.0, timeout=2.0):
         return 'failed', base
 
     converged_idx = state['converged_frame_index']
-    converged_time = timestamps[converged_idx] - enable_wall_time if converged_idx < len(timestamps) else None
-    frames_after_enable = converged_idx - state['enabled_frame_index']
+    # Converged from the first frame that stays within SETTLED_TOLERANCE of the settled exposure
+    settled = exposures[converged_idx]
+    first_idx = converged_idx
+    while first_idx > state['enabled_frame_index'] and abs(exposures[first_idx - 1] - settled) <= SETTLED_TOLERANCE * settled:
+        first_idx -= 1
+    converged_time = timestamps[first_idx] - enable_wall_time
+    frames_after_enable = first_idx - state['enabled_frame_index']
 
     base.update({
         'duration': converged_time,
         'measured_convergence_time': converged_time,
         'frames': frames_after_enable,
         'max_allowed': max_allowed,
-        'final_exposure': exposures[converged_idx] if converged_idx < len(exposures) else exposures[-1],
+        'final_exposure': settled,
         'initial_exposure': exposures[state['enabled_frame_index']] if state['enabled_frame_index'] < len(exposures) else exposures[0]
     })
 
