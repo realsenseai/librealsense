@@ -2,7 +2,8 @@
 ## Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
 """
-Write occupancy grid and labeled point cloud params to a D5x5 camera.
+Set camera_position, occupancy_grid_params, depth_mapping_params and planefit_params
+for the occupancy grid and labeled point cloud streams of a D5x5 camera.
 
 Usage: python d5x5_set_depth_mapping_params.py [params.json]
 Defaults to d5x5_depth_mapping_params.json next to this script. Only the keys in the
