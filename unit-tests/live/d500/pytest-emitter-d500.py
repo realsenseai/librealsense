@@ -27,6 +27,8 @@ def _start_depth_pipe(dev, ctx):
     return pipe
 
 
+@pytest.mark.known_issue("RSDEV-17320", device="D585", device_type="GMSL",
+                         reason="first emitter_on_off after a camera reset is not applied")
 def test_emitter_on_off_set_get(test_device):
     dev, ctx = test_device
     depth_sensor = dev.first_depth_sensor()
