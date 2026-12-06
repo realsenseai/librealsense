@@ -79,24 +79,25 @@ void init_internal(py::module &m) {
                                     { vp.width() * upp * size, upp * size, size } );
             },
             []( rs2_software_video_frame & self, py::buffer buf ) {
-                if( self.deleter )
-                    self.deleter( self.pixels );
                 auto arr = py::array::ensure( py::handle( buf ), py::array::c_style );
                 if( ! arr )
-                    throw std::runtime_error( "pixels must be a buffer convertible to a C-contiguous array" );
+                    throw std::runtime_error( "pixels must be a C-contiguous buffer" );
                 auto data = arr.request();
                 if( ! data.size || ! data.itemsize )
                 {
+                    if( self.deleter )
+                        self.deleter( self.pixels );
                     self.pixels = nullptr;
                     self.deleter = nullptr;
                 }
                 else
                 {
-                    self.pixels
-                        = new uint8_t[data.size
-                                      * data.itemsize];  // fwiw, might be possible to convert
-                                                         // data.format -> underlying data type
-                    std::memcpy( self.pixels, data.ptr, data.size * data.itemsize );
+                    // fwiw, might be possible to convert data.format -> underlying data type
+                    auto pixels = new uint8_t[data.size * data.itemsize];
+                    std::memcpy( pixels, data.ptr, data.size * data.itemsize );
+                    if( self.deleter )
+                        self.deleter( self.pixels );
+                    self.pixels = pixels;
                     self.deleter = []( void * ptr ) {
                         delete[]( uint8_t * ) ptr;
                     };
