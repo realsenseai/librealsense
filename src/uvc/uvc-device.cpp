@@ -7,6 +7,8 @@
 
 #include <rsutils/string/from.h>
 
+#include <algorithm>
+
 #define UVC_AE_MODE_D0_MANUAL   ( 1 << 0 )
 #define UVC_AE_MODE_D1_AUTO     ( 1 << 1 )
 #define UVC_AE_MODE_D2_SP       ( 1 << 2 )
@@ -228,12 +230,13 @@ namespace librealsense
 
         control_range rs_uvc_device::get_xu_range(const extension_unit& xu, uint8_t control, int len) const
         {
-            // A partial composite bound cannot be interpreted as a valid range.
+            // Scalar bounds keep the legacy 4-byte read; a partial composite bound is not a valid range.
+            const int width = std::max(len, static_cast<int>(sizeof(int32_t)));
             const bool require_full_payload = len > static_cast<int>(sizeof(int32_t));
             auto read_range = [&](uvc_req_code request, const char * name)
             {
-                std::vector<uint8_t> data(len);
-                if (!uvc_get_ctrl(xu.unit, control, data.data(), len, request, require_full_payload))
+                std::vector<uint8_t> data(width);
+                if (!uvc_get_ctrl(xu.unit, control, data.data(), width, request, require_full_payload))
                     throw std::runtime_error(std::string("uvc_get_ctrl(") + name + ") failed");
                 return data;
             };
