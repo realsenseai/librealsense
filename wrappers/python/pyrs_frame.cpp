@@ -422,6 +422,7 @@ void init_frame(py::module &m) {
             return flist;
         }, "slice"_a);
 
+    // Bound after every frame and profile class is registered, so the generated stubs name Python types
     stream_profile.def(BIND_DOWNCAST(stream_profile, stream_profile))
         .def(BIND_DOWNCAST(stream_profile, video_stream_profile))
         .def(BIND_DOWNCAST(stream_profile, motion_stream_profile))
