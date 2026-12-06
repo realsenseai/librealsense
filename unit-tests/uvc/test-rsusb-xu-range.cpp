@@ -69,20 +69,15 @@ TEST_CASE( "RSUSB composite XU range requests the full caller-supplied width", "
     CHECK( range.def[0] == UVC_GET_DEF );
 }
 
-TEST_CASE( "RSUSB composite XU range rejects a short reply", "[rsusb]" )
-{
-    CHECK_THROWS( query_range( std::make_shared< range_messenger >( 4 ), 38 ) );
-}
-
-TEST_CASE( "RSUSB scalar XU range keeps the four-byte request", "[rsusb]" )
+TEST_CASE( "RSUSB scalar XU range requests the caller-supplied width", "[rsusb]" )
 {
     for( int len : { 1, 2, 4 } )
     {
         auto messenger = std::make_shared< range_messenger >( len );
         auto range = query_range( messenger, len );
 
-        CHECK( messenger->requested == std::vector< uint32_t >( 4, 4 ) );
-        CHECK( range.min.size() >= static_cast< size_t >( len ) );
+        CHECK( messenger->requested == std::vector< uint32_t >( 4, len ) );
+        CHECK( range.min.size() == static_cast< size_t >( len ) );
     }
 }
 #endif

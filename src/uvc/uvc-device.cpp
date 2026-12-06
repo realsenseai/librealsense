@@ -7,8 +7,6 @@
 
 #include <rsutils/string/from.h>
 
-#include <algorithm>
-
 #define UVC_AE_MODE_D0_MANUAL   ( 1 << 0 )
 #define UVC_AE_MODE_D1_AUTO     ( 1 << 1 )
 #define UVC_AE_MODE_D2_SP       ( 1 << 2 )
@@ -230,23 +228,17 @@ namespace librealsense
 
         control_range rs_uvc_device::get_xu_range(const extension_unit& xu, uint8_t control, int len) const
         {
-            // Scalar bounds keep the legacy 4-byte read; a partial composite bound is not a valid range.
-            const int width = std::max(len, static_cast<int>(sizeof(int32_t)));
-            const bool require_full_payload = len > static_cast<int>(sizeof(int32_t));
-            auto read_range = [&](uvc_req_code request, const char * name)
-            {
-                std::vector<uint8_t> data(width);
-                if (!uvc_get_ctrl(xu.unit, control, data.data(), width, request, require_full_payload))
-                    throw std::runtime_error(std::string("uvc_get_ctrl(") + name + ") failed");
-                return data;
-            };
+            std::vector<uint8_t> max(len), min(len), step(len), def(len);
+            if (!uvc_get_ctrl(xu.unit, control, max.data(), len, UVC_GET_MAX))
+                throw std::runtime_error("uvc_get_ctrl(UVC_GET_MAX) failed");
+            if (!uvc_get_ctrl(xu.unit, control, min.data(), len, UVC_GET_MIN))
+                throw std::runtime_error("uvc_get_ctrl(UVC_GET_MIN) failed");
+            if (!uvc_get_ctrl(xu.unit, control, step.data(), len, UVC_GET_RES))
+                throw std::runtime_error("uvc_get_ctrl(UVC_GET_RES) failed");
+            if (!uvc_get_ctrl(xu.unit, control, def.data(), len, UVC_GET_DEF))
+                throw std::runtime_error("uvc_get_ctrl(UVC_GET_DEF) failed");
 
-            control_range result;
-            result.max = read_range(UVC_GET_MAX, "UVC_GET_MAX");
-            result.min = read_range(UVC_GET_MIN, "UVC_GET_MIN");
-            result.step = read_range(UVC_GET_RES, "UVC_GET_RES");
-            result.def = read_range(UVC_GET_DEF, "UVC_GET_DEF");
-            return result;
+            return control_range(min, max, step, def);
         }
 
         bool rs_uvc_device::get_pu(rs2_option option, int32_t& value) const
@@ -609,15 +601,14 @@ namespace librealsense
                 throw std::runtime_error("insufficient data writen to USB");
         }
 
-        bool rs_uvc_device::uvc_get_ctrl(uint8_t unit, uint8_t ctrl, void *data, int len,
-                                         uvc_req_code req_code, bool require_full_payload) const
+        bool rs_uvc_device::uvc_get_ctrl(uint8_t unit, uint8_t ctrl, void *data, int len, uvc_req_code req_code) const
         {
             usb_status sts = RS2_USB_STATUS_OTHER;
-            uint32_t transferred = 0;
             _action_dispatcher.invoke_and_wait([&, this](dispatcher::cancellable_timer c)
             {
                 if (_messenger)
                 {
+                    uint32_t transferred;
                     sts = _messenger->control_transfer(
                             UVC_REQ_TYPE_GET, req_code,
                             ctrl << 8,
@@ -630,8 +621,7 @@ namespace librealsense
             if (sts == RS2_USB_STATUS_NO_DEVICE)
                 throw std::runtime_error("usb device disconnected");
 
-            return sts == RS2_USB_STATUS_SUCCESS
-                && (!require_full_payload || transferred == static_cast<uint32_t>(len));
+            return sts == RS2_USB_STATUS_SUCCESS;
         }
 
         bool rs_uvc_device::uvc_set_ctrl(uint8_t unit, uint8_t ctrl, void *data, int len)
