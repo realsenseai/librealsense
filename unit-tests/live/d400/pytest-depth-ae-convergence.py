@@ -22,7 +22,8 @@ Method:
   6. Report convergence time (seconds & frames): the first frame from which exposure stays
      within 5% of the settled value, so small FW fine-tuning steps don't count as unconverged.
   7. If auto_exposure_mode option is supported, test both REGULAR (0) and ACCELERATED (1)
-     modes, asserting accelerated convergence <= regular convergence * factor.
+     modes; where REGULAR needed at least MIN_FRAMES_TO_COMPARE frames, ACCELERATED must
+     converge in no more frames than REGULAR.
 
 Coverage:
   - test_depth_ae_convergence: gating/default run, single default resolution only, so
@@ -32,7 +33,8 @@ Coverage:
 
 Pass / Fail (defaults):
   REGULAR mode must converge within 2.5s.
-  ACCELERATED mode (if supported) must converge within 5.5s.
+  ACCELERATED mode (if supported) must converge within 1.5s, and not slower than REGULAR.
+  Limits double at 15fps. Each check counts toward the 10% failure-rate threshold.
 
 These thresholds are empirical and may need tuning for specific lighting setups;
 if convergence was not required (exposure change < 5%) the test is skipped.
@@ -57,12 +59,12 @@ pytestmark = [
 # -----------------------------------------------------------------------------------------------
 # Configuration (with environment overrides)
 REGULAR_MAX = float(2.5)
-ACCEL_MAX = float(5.5)
+ACCEL_MAX = float(1.5)
 VARIATION_THRESH = float(0.02)  # 2%
 SETTLED_TOLERANCE = float(0.05)  # converged = within 5% of the settled exposure
 WINDOW_SIZE = 12
 MIN_FRAMES = 15
-SPEED_FACTOR = float(1.15)  # regular >= accelerated * 1.15 expected
+MIN_FRAMES_TO_COMPARE = 8  # below this REGULAR leaves no room for ACCELERATED to be faster (e.g. 100fps)
 TIMEOUT_REGULAR = max(REGULAR_MAX * 1.5, REGULAR_MAX + 0.5)
 TIMEOUT_ACCEL = max(ACCEL_MAX * 1.5, ACCEL_MAX + 0.5)
 
@@ -365,12 +367,12 @@ def _run_ae_convergence(sensor, supports_mode, depth_profiles):
                             else:
                                 log.info(f"ACCELERATED [{fmt}] FAILED - no convergence observed within timeout ({accel_details.get('duration', 0):.3f}s); frames collected={accel_details.get('frames')}, variation_last_window={accel_details.get('variation_last_window')}")
                         # Don't fail immediately - just log the result. Individual results are not checked; only overall threshold matters.
-                        # Compare speed-up if both passed
-                        # ACCELERATED mode is faster in certain cases (not all), so skip this test for now
-                        #if status == 'passed' and accel_status == 'passed':
-                        #    expected = details['duration'] / SPEED_FACTOR
-                        #    assert accel_details['duration'] <= expected, \
-                        #        f"Accelerated AE should be at least {SPEED_FACTOR}x faster (regular={details['duration']:.3f}s; accelerated={accel_details['duration']:.3f}s) for {fmt}"
+                        # ACCELERATED must not need more frames than REGULAR, compared in frames so it holds at any fps
+                        if measured is not None and measured_a is not None and details['frames'] >= MIN_FRAMES_TO_COMPARE:
+                            faster = accel_details['frames'] <= details['frames']
+                            test_results.append((f"ACCELERATED not slower [{fmt}]", faster))
+                            log.info(f"ACCELERATED vs REGULAR [{fmt}]: {accel_details['frames']} vs {details['frames']} frames"
+                                     + ("" if faster else " - FAILED, accelerated is slower"))
 
                         # Report accel samples
                         log.info(f"ACCELERATED [{fmt}] AE samples={accel_details.get('samples')}")
