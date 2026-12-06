@@ -17,7 +17,7 @@ using namespace librealsense::pose_tracker;
 using Catch::Approx;
 
 
-// Golden reports encoded by the standard protobuf runtime from tracker-pose.proto v1 (plus future fields and
+// Golden reports encoded by the standard protobuf runtime from the TrackerPose v1 schema (plus future fields and
 // enum values 99, unknown to v1), see golden-pose-reports.py. ROS axes on the wire.
 // full
 static const std::vector< uint8_t > GOLDEN_FULL = {

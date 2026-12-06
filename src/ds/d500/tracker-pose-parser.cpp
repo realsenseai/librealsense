@@ -19,7 +19,7 @@ namespace {
 
 enum wire_type : uint32_t { WT_VARINT = 0, WT_I64 = 1, WT_LEN = 2, WT_I32 = 5 };
 
-// Field numbers of TrackerPose in tracker-pose.proto
+// Field numbers of the firmware TrackerPose message
 enum pose_field : uint32_t
 {
     F_TIMESTAMP_US = 1,

@@ -13,7 +13,11 @@ namespace librealsense {
 namespace pose_tracker {
 
 
-// Report layout of the D585 tracker pose (HID input report ID 4); see tracker-pose.proto
+// D585 tracker pose, HID input report ID 4 (little-endian), the firmware's TrackerPose protobuf message (FW design
+// v0.26, section 5.4):
+//   [0] report ID, [1] format version, [2..3] message length in bits 0-14 (bit 15: bytes 8-11 hold a CRC-32 of
+//   the message), [4..7] sequence number (restarts per session), [8..11] CRC, [12..] message, then zero padding.
+// ROS axes (body: x forward, y left, z up); pose and covariance in the world frame, velocities in the body frame.
 constexpr uint8_t POSE_REPORT_ID = 4;
 constexpr uint8_t POSE_FORMAT_VERSION = 1;
 constexpr size_t POSE_HEADER_SIZE = 12;
@@ -21,7 +25,7 @@ constexpr uint16_t POSE_LENGTH_MASK = 0x7FFF;
 constexpr uint16_t POSE_CRC_VALID = 0x8000;
 constexpr size_t POSE_COVARIANCE_SIZE = 21;
 
-// Values follow tracker-pose.proto; 0 is UNSPECIFIED. rs2_tracker_state and rs2_tracker_error have the proto's values.
+// Values follow the firmware message; 0 is UNSPECIFIED. rs2_tracker_state and rs2_tracker_error have its values too.
 enum class tracker_confidence : uint8_t { unspecified, none, low, medium, high, count };
 
 
