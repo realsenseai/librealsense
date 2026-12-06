@@ -81,7 +81,7 @@ void init_internal(py::module &m) {
             []( rs2_software_video_frame & self, py::buffer buf ) {
                 auto arr = py::array::ensure( py::handle( buf ), py::array::c_style );
                 if( ! arr )
-                    throw std::runtime_error( "pixels must be a C-contiguous buffer" );
+                    throw std::runtime_error( "pixels must be convertible to an array" );
                 auto data = arr.request();
                 if( ! data.size || ! data.itemsize )
                 {
