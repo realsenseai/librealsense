@@ -46,16 +46,6 @@ void init_device(py::module &m) {
         .def("get_firmware_min_version", &rs2::device::get_firmware_min_version,
              "Get the minimum firmware version supported by this device's SKU (e.g. \"5.10.0.17\"). "
              "Throws if the device does not implement the FW-update protocol or has no defined minimum.")
-        .def(BIND_DOWNCAST(device, debug_protocol))
-        .def(BIND_DOWNCAST(device, playback))
-        .def(BIND_DOWNCAST(device, recorder))
-        .def(BIND_DOWNCAST(device, updatable))
-        .def(BIND_DOWNCAST(device, update_device))
-        .def(BIND_DOWNCAST(device, auto_calibrated_device))
-        .def(BIND_DOWNCAST(device, device_calibration))
-        .def(BIND_DOWNCAST(device, calibration_change_device))
-        .def(BIND_DOWNCAST(device, firmware_logger))
-        .def(BIND_DOWNCAST(device, nn_loader))
         .def("__repr__", [](const rs2::device &self) {
             std::ostringstream ss;
             auto name = self.get_info( RS2_CAMERA_INFO_NAME );

@@ -4,15 +4,17 @@ Copyright(c) 2017 RealSense, Inc. All Rights Reserved. */
 #include "pyrealsense2.h"
 #include <librealsense2/rs.h>
 #include <iomanip>
+#include <cctype>
 
 std::string make_pythonic_str(std::string str)
 {
     std::transform(begin(str), end(str), begin(str), ::tolower); //Make lower case
     std::replace(begin(str), end(str), ' ', '_'); //replace spaces with underscore
-    if (str == "6dof") //Currently this is the only enum that starts with a digit
-    {
+    // Python names can't start with a digit
+    if (str == "6dof")
         return "six_dof";
-    }
+    if (!str.empty() && isdigit(str[0]) && str.back() == 'g') // accel sensitivity ranges: 3g -> g3
+        return "g" + str.substr(0, str.size() - 1);
     return str;
 }
 
