@@ -59,6 +59,7 @@ def test_first_frame_number_on_stream_start(test_device):
         log.info(f"cycle {cycle}: first frame numbers {first}")
         check.equal(len(first), len(resolved), f"cycle {cycle}: not all streams delivered a frame: {first}")
         for stream, (number, is_motion) in first.items():
-            # The SDK counts IMU frames from 1; on Windows the FW counter's frame 0 never reaches the host
-            expected = 1 if is_motion or platform.system() == "Windows" else 0
-            check.equal(number, expected, f"cycle {cycle}: {stream} first frame number is {number}")
+            # The SDK counts IMU frames from 1; on Windows the FW counter's frame 0 never reaches the host, and on
+            # Linux the camera sometimes cuts video frame 0 short at stream start, so uvcvideo drops it
+            allowed = {1} if is_motion or platform.system() == "Windows" else {0, 1}
+            check.is_in(number, allowed, f"cycle {cycle}: {stream} first frame number is {number}")
