@@ -22,10 +22,14 @@ namespace pose_tracker {
 // unknown enum value reads as UNSPECIFIED (an unknown error as OTHER); anything else is a new format version.
 constexpr uint8_t POSE_REPORT_ID = 4;
 constexpr uint8_t POSE_FORMAT_VERSION = 1;
+constexpr size_t POSE_VERSION_OFFSET = 1;
+constexpr size_t POSE_LENGTH_OFFSET = 2;
+constexpr size_t POSE_SEQUENCE_OFFSET = 4;
+constexpr size_t POSE_CRC_OFFSET = 8;
 constexpr size_t POSE_HEADER_SIZE = 12;
 constexpr uint16_t POSE_LENGTH_MASK = 0x7FFF;
 constexpr uint16_t POSE_CRC_VALID = 0x8000;
-constexpr size_t POSE_COVARIANCE_SIZE = 21;
+constexpr size_t POSE_COVARIANCE_SIZE = sizeof( rs2_pose_covariance::pose ) / sizeof( float );
 
 // Field numbers of the TrackerPose message (package realsense.tracker.v1); the covariance is 21 floats, the 6x6
 // [t, theta] upper triangle row by row, empty when covariance_valid is false

@@ -16,8 +16,7 @@ log = logging.getLogger(__name__)
 pytestmark = [
     pytest.mark.device_each("D585"),
     pytest.mark.device_exclude("D585S"),
-    pytest.mark.device_exclude("D585 Dual RGB"),         # the tracker sends no pose in dual RGB
-    pytest.mark.device_exclude("D585 Proto Dual RGB"),
+    pytest.mark.device_exclude("Dual RGB"),   # the tracker sends no pose in dual RGB
     pytest.mark.device_type_exclude("GMSL"),   # no pose transport over GMSL yet
     pytest.mark.device_type_exclude("DDS"),
     pytest.mark.requires(option=rs.option.tracker_feature_overlay),   # a FW with the tracker answers the overlay command
@@ -28,10 +27,7 @@ RUNNING_TIMEOUT = 30   # seconds for a still camera's tracker to reach RUNNING
 
 
 def sensor_named(dev, name):
-    for s in dev.query_sensors():
-        if s.get_info(rs.camera_info.name) == name:
-            return s
-    return None
+    return next((s for s in dev.query_sensors() if s.get_info(rs.camera_info.name) == name), None)
 
 
 @pytest.fixture
@@ -260,8 +256,9 @@ def test_pipeline_pose_only(test_device, pose_sensor):
         check.greater_equal(cov.pose[k], 0)
 
 
+@pytest.mark.priority(800)
 def test_pose_fails_while_depth_streams(test_device, pose_sensor):
-    """The pose doesn't start while depth streams: the FW takes tracker mode but sends no pose (RSDEV-17207)."""
+    """The pose doesn't start while depth streams: the FW takes tracker mode but sends no pose."""
     dev, ctx = test_device
     depth = sensor_named(dev, "Stereo Module")
     depth.open(video_profile(depth, rs.stream.depth, 848, 480, 30, rs.format.z16))
@@ -274,9 +271,10 @@ def test_pose_fails_while_depth_streams(test_device, pose_sensor):
         depth.close()
 
 
+@pytest.mark.priority(900)
 def test_imu_after_pose(test_device, pose_sensor):
-    """The host IMU streams again once the pose stops. Last in the file: on Linux the IMU stays powered for a few
-    seconds after it stops, and the FW refuses tracker mode meanwhile."""
+    """The host IMU streams again once the pose stops. Runs last: on Linux the IMU stays powered for a few seconds
+    after it stops, and the FW refuses tracker mode meanwhile."""
     dev, ctx = test_device
     assert collect_poses(pose_sensor, 1), "no pose"
     motion = sensor_named(dev, "Motion Module")

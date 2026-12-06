@@ -919,6 +919,24 @@ namespace rs2
             draw_text((int)(xy.x - w / 2), (int)xy.y, text);
         }
 
+        // The projection of the motion and pose tiles: the reference sphere seen from above, at an angle
+        static void set_orientation_tile_projection()
+        {
+            glMatrixMode( GL_PROJECTION );
+            glLoadIdentity();
+            glOrtho( -2.8, 2.8, -2.4, 2.4, -7, 7 );
+            glRotatef( 25, 1.0f, 0.0f, 0.0f );
+            glTranslatef( 0, -0.33f, -1.f );
+            glRotatef( -135, 0.0f, 1.0f, 0.0f );
+        }
+
+        static void draw_reference_circles()
+        {
+            draw_circle( 1, 0, 0, 0, 1, 0 );
+            draw_circle( 0, 1, 0, 0, 0, 1 );
+            draw_circle( 1, 0, 0, 0, 0, 1 );
+        }
+
         void draw_motion_data(float x, float y, float z, bool clear=true)
         {
             glMatrixMode(GL_PROJECTION);
@@ -931,26 +949,14 @@ namespace rs2
             if( clear )
                 glClear(GL_COLOR_BUFFER_BIT);
 
-            glMatrixMode(GL_PROJECTION);
-            glLoadIdentity();
-
-            glOrtho(-2.8, 2.8, -2.4, 2.4, -7, 7);
-
-            glRotatef(25, 1.0f, 0.0f, 0.0f);
-
-            glTranslatef(0, -0.33f, -1.f);
+            set_orientation_tile_projection();
 
             float norm = std::sqrt(x*x + y*y + z*z);
-
-            glRotatef(-135, 0.0f, 1.0f, 0.0f);
 
             if( clear )
             {
                 draw_axes();
-
-                draw_circle( 1, 0, 0, 0, 1, 0 );
-                draw_circle( 0, 1, 0, 0, 0, 1 );
-                draw_circle( 1, 0, 0, 0, 0, 1 );
+                draw_reference_circles();
             }
 
             const auto canvas_size = 230;

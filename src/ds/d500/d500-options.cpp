@@ -208,7 +208,7 @@ namespace librealsense
         auto hwm = _hwm.lock();
         if( ! hwm )
             throw camera_disconnected_exception( "Cannot set the tracker overlay: the device is gone" );
-        hwm->send( command( ds::d500_fw_cmd::TRACKER_OVERLAY, 1, int( value ) ) );
+        hwm->send( command( ds::d500_fw_cmd::TRACKER_OVERLAY, SET_OVERLAY_STATE, int( value ) ) );
         _recording_function( *this );
     }
 
@@ -217,7 +217,7 @@ namespace librealsense
         auto hwm = _hwm.lock();
         if( ! hwm )
             throw camera_disconnected_exception( "Cannot query the tracker overlay: the device is gone" );
-        auto res = hwm->send( command( ds::d500_fw_cmd::TRACKER_OVERLAY, 0 ) );
+        auto res = hwm->send( command( ds::d500_fw_cmd::TRACKER_OVERLAY, GET_OVERLAY_STATE ) );
         if( res.empty() )
             throw invalid_value_exception( "tracker overlay query returned no data" );
         return res.front();

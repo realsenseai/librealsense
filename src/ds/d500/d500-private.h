@@ -229,6 +229,7 @@ namespace librealsense
                 ENUM2STR(GET_HKR_CONFIG_TABLE);
                 ENUM2STR(CALIBRESTOREEPROM);
                 ENUM2STR(RGB_TNR);
+                ENUM2STR(TRACKER_OVERLAY);
                 ENUM2STR(GET_FW_LOGS);
                 ENUM2STR(SET_CALIB_MODE);
                 ENUM2STR(GET_CALIB_STATUS);

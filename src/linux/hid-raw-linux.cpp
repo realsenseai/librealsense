@@ -30,6 +30,10 @@ namespace platform {
 namespace {
 
 
+// Larger than any input report of the device
+constexpr size_t REPORT_BUFFER_SIZE = 1024;
+
+
 std::string real_path( std::string const & path )
 {
     char buf[PATH_MAX];
@@ -130,7 +134,7 @@ public:
         if( fd.get() < 0 )
             throw linux_backend_exception( rsutils::string::from()
                                            << "failed to open " << _node << " (check the udev rules)" );
-        uint8_t buf[1024];
+        uint8_t buf[REPORT_BUFFER_SIZE];
         int drained = 0;
         while( ::read( fd.get(), buf, sizeof( buf ) ) > 0 )
             ++drained;
@@ -205,7 +209,7 @@ private:
 
     void read_loop( report_callback const & callback )
     {
-        std::vector< uint8_t > buf( 1024 );
+        std::vector< uint8_t > buf( REPORT_BUFFER_SIZE );
         pollfd fds[2] = { { _fd.get(), POLLIN, 0 }, { _stop_fd.get(), POLLIN, 0 } };
         while( true )
         {

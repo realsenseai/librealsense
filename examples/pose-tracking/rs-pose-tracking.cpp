@@ -2,7 +2,7 @@
 // Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
 // Prints the pose of the on-device tracker (D585 over USB). The firmware runs color and depth for the tracker
-// itself, so enabling only the pose is enough; other streams must be color/depth 848x480@30.
+// itself, so enabling only the pose is enough.
 // Velocities are in the body (camera) frame; acceleration and mapper confidence are not provided.
 
 #include <librealsense2/rs.hpp>

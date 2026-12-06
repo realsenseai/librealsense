@@ -3421,10 +3421,7 @@ void rs2_pose_frame_get_pose_covariance(const rs2_frame* frame, rs2_pose_covaria
     VALIDATE_NOT_NULL(covariance);
 
     auto pf = VALIDATE_INTERFACE((frame_interface*)frame, librealsense::pose_frame);
-    auto const cov = pf->get_pose_covariance();
-    static_assert( sizeof( covariance->pose ) == sizeof( cov.pose ), "covariance size mismatch" );
-    std::memcpy( covariance->pose, cov.pose, sizeof( cov.pose ) );
-    covariance->valid = cov.valid;
+    *covariance = pf->get_pose_covariance();
 }
 HANDLE_EXCEPTIONS_AND_RETURN(, frame, covariance)
 

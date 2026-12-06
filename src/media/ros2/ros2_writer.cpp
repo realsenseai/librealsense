@@ -372,7 +372,7 @@ namespace librealsense
             vec3( "angular_acceleration", pose->get_angular_acceleration() );
             o << "tracker_confidence=" << pose->get_tracker_confidence() << ";"
               << "mapper_confidence=" << pose->get_mapper_confidence() << ";";
-            if( size_t( pose->get_frame_data_size() ) >= sizeof( pose_frame::pose_info ) + sizeof( pose_frame::pose_covariance ) )
+            if( pose->has_pose_covariance() )
             {
                 auto const cov = pose->get_pose_covariance();
                 o << "covariance_valid=" << cov.valid << ";covariance=";

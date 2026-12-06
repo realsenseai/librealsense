@@ -332,7 +332,7 @@ namespace librealsense
         write_message(md_topic, timestamp, mapper_confidence_msg);
 
         // Write the pose covariance, when the frame carries one (D585)
-        if( size_t( pose->get_frame_data_size() ) >= sizeof( pose_frame::pose_info ) + sizeof( pose_frame::pose_covariance ) )
+        if( pose->has_pose_covariance() )
         {
             auto const cov = pose->get_pose_covariance();
             std::ostringstream ss;

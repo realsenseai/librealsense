@@ -259,6 +259,15 @@ namespace librealsense
             return create_default_matcher( streams );
         }
 
+        // The pose has a rate of its own
+        bool contradicts( const stream_profile_interface * a, const std::vector< stream_profile > & others ) const override
+        {
+            std::vector< stream_profile > no_pose;
+            std::copy_if( others.begin(), others.end(), std::back_inserter( no_pose ),
+                          []( const stream_profile & sp ) { return sp.stream != RS2_STREAM_POSE; } );
+            return device::contradicts( a, no_pose );
+        }
+
         std::vector<tagged_profile> get_profiles_tags() const override
         {
             std::vector<tagged_profile> tags;

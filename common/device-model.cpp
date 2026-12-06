@@ -446,17 +446,6 @@ namespace rs2
         }
     }
 
-    // While the pose streams, the camera takes depth and color only at 848x480@30: select it once the pose starts
-    void device_model::select_tracker_profiles_on_pose_start()
-    {
-        bool const pose = is_stream_active( RS2_STREAM_POSE );
-        if( pose && ! _pose_was_active )
-            for( auto & sub : subdevices )
-                if( ! sub->streaming && ! sub->perception )
-                    sub->select_resolution_and_fps( 848, 480, 30 );
-        _pose_was_active = pose;
-    }
-
     void device_model::play_defaults(viewer_model& viewer)
     {
         if (!dev_syncer)
@@ -2636,7 +2625,6 @@ namespace rs2
         ImGui::PushStyleColor(ImGuiCol_Text, light_grey);
         ImGui::PushFont(window.get_font());
 
-        select_tracker_profiles_on_pose_start();
         // Draw menu foreach subdevice with its properties
         for (auto&& sub : subdevices)
         {

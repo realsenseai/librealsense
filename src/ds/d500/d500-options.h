@@ -136,6 +136,9 @@ namespace librealsense
     public:
         explicit tracker_overlay_option( std::shared_ptr< hw_monitor > hwm );
 
+        static int const GET_OVERLAY_STATE = 0;
+        static int const SET_OVERLAY_STATE = 1;
+
         void set( float value ) override;
         float query() const override;
         bool is_enabled() const override { return true; }

@@ -29,14 +29,9 @@ public:
         uint32_t mapper_confidence;  // pose data confidence 0x0 - Failed, 0x1 - Low, 0x2 - Medium, 0x3 - High
     };
 
-    static constexpr int COVARIANCE_SIZE = 21;  // [t, theta] 6x6 upper triangle
-
     // Optional block after pose_info; software frames and recordings without it have no covariance
-    struct pose_covariance
-    {
-        float pose[COVARIANCE_SIZE];  // row by row
-        int32_t valid;
-    };
+    using pose_covariance = rs2_pose_covariance;
+    static constexpr int COVARIANCE_SIZE = sizeof( rs2_pose_covariance::pose ) / sizeof( float );
 
     pose_frame()
         : frame()
@@ -54,10 +49,15 @@ public:
     uint32_t get_tracker_confidence() const { return get_pose_frame_data()->tracker_confidence; }
     uint32_t get_mapper_confidence() const { return get_pose_frame_data()->mapper_confidence; }
 
+    bool has_pose_covariance() const
+    {
+        return size_t( get_frame_data_size() ) >= sizeof( pose_info ) + sizeof( pose_covariance );
+    }
+
     pose_covariance get_pose_covariance() const
     {
         pose_covariance cov = {};
-        if( size_t( get_frame_data_size() ) >= sizeof( pose_info ) + sizeof( pose_covariance ) )
+        if( has_pose_covariance() )
             std::memcpy( &cov, get_frame_data() + sizeof( pose_info ), sizeof( cov ) );
         return cov;
     }

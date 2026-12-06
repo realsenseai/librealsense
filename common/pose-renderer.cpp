@@ -9,6 +9,12 @@
 
 namespace rs2
 {
+    namespace
+    {
+        constexpr int TILE_SIZE = 1024;  // pixels of the 2D tile texture
+    }
+
+
     pose_renderer::camera_shape pose_renderer::get_camera_shape( const device & dev )
     {
         camera_shape shape;
@@ -87,28 +93,20 @@ namespace rs2
         glPushMatrix();
         glMatrixMode( GL_MODELVIEW );
         glPushMatrix();
-        glViewport( 0, 0, 1024, 1024 );
+        glViewport( 0, 0, TILE_SIZE, TILE_SIZE );
         glClearColor( 0, 0, 0, 1 );
         glClear( GL_COLOR_BUFFER_BIT );
 
-        glMatrixMode( GL_PROJECTION );
-        glLoadIdentity();
-        glOrtho( -2.8, 2.8, -2.4, 2.4, -7, 7 );
-        glRotatef( 25, 1.0f, 0.0f, 0.0f );
-        glTranslatef( 0, -0.33f, -1.f );
-        glRotatef( -135, 0.0f, 1.0f, 0.0f );
-
+        texture_buffer::set_orientation_tile_projection();
         glMatrixMode( GL_MODELVIEW );
         glLoadIdentity();
-        texture_buffer::draw_circle( 1, 0, 0, 0, 1, 0 );
-        texture_buffer::draw_circle( 0, 1, 0, 0, 0, 1 );
-        texture_buffer::draw_circle( 1, 0, 0, 0, 0, 1 );
+        texture_buffer::draw_reference_circles();
         float rotation[16];
         matrix4( p.rotation ).to_column_major( rotation );  // the identity until the tracker runs
         glMultMatrixf( rotation );
         texture_buffer::draw_axes();
 
-        glCopyTexImage2D( GL_TEXTURE_2D, 0, GL_RGBA, 0, 0, 1024, 1024, 0 );
+        glCopyTexImage2D( GL_TEXTURE_2D, 0, GL_RGBA, 0, 0, TILE_SIZE, TILE_SIZE, 0 );
         glMatrixMode( GL_MODELVIEW );
         glPopMatrix();
         glMatrixMode( GL_PROJECTION );

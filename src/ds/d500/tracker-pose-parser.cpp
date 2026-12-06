@@ -265,6 +265,12 @@ void ros_to_camera_axes( tracker_pose & pose )
 }
 
 
+uint32_t read_le32( const uint8_t * p )
+{
+    return uint32_t( p[0] ) | uint32_t( p[1] ) << 8 | uint32_t( p[2] ) << 16 | uint32_t( p[3] ) << 24;
+}
+
+
 }  // namespace
 
 
@@ -289,10 +295,10 @@ parse_status parse_pose_report( const uint8_t * data, size_t size, tracker_pose 
         return parse_status::too_short;
     if( data[0] != POSE_REPORT_ID )
         return parse_status::bad_report_id;
-    if( data[1] != POSE_FORMAT_VERSION )
+    if( data[POSE_VERSION_OFFSET] != POSE_FORMAT_VERSION )
         return parse_status::unknown_version;
 
-    uint16_t const length_field = uint16_t( data[2] | data[3] << 8 );
+    uint16_t const length_field = uint16_t( data[POSE_LENGTH_OFFSET] | data[POSE_LENGTH_OFFSET + 1] << 8 );
     size_t const length = length_field & POSE_LENGTH_MASK;
     if( size - POSE_HEADER_SIZE < length )
         return parse_status::too_short;
@@ -300,16 +306,13 @@ parse_status parse_pose_report( const uint8_t * data, size_t size, tracker_pose 
     const uint8_t * const message = data + POSE_HEADER_SIZE;
     if( length_field & POSE_CRC_VALID )
     {
-        uint32_t const crc = uint32_t( data[8] ) | uint32_t( data[9] ) << 8 | uint32_t( data[10] ) << 16
-                           | uint32_t( data[11] ) << 24;
-        if( crc != rsutils::number::calc_crc32( message, length ) )
+        if( read_le32( data + POSE_CRC_OFFSET ) != rsutils::number::calc_crc32( message, length ) )
             return parse_status::bad_crc;
     }
 
     if( ! decode_pose_message( message, length, out ) )
         return parse_status::bad_message;
-    out.sequence = uint32_t( data[4] ) | uint32_t( data[5] ) << 8 | uint32_t( data[6] ) << 16
-                 | uint32_t( data[7] ) << 24;
+    out.sequence = read_le32( data + POSE_SEQUENCE_OFFSET );
     ros_to_camera_axes( out );
     return parse_status::ok;
 }

@@ -8,9 +8,15 @@
 import math
 import pyrealsense2 as rs
 
+ctx = rs.context()
+dev = next((d for d in ctx.query_devices()
+            if any(p.stream_type() == rs.stream.pose for s in d.query_sensors() for p in s.get_stream_profiles())), None)
+if not dev:
+    raise SystemExit('No device with a pose stream (D585 over USB) found')
 cfg = rs.config()
+cfg.enable_device(dev.get_info(rs.camera_info.serial_number))
 cfg.enable_stream(rs.stream.pose, rs.format.six_dof, 200)
-pipe = rs.pipeline()
+pipe = rs.pipeline(ctx)
 pipe.start(cfg)
 try:
     while True:  # until Ctrl+C
