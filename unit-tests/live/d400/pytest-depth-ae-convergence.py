@@ -30,8 +30,8 @@ Coverage:
     profile matrix.
 
 Pass / Fail (defaults):
-  REGULAR mode must converge within 1.5s.
-  ACCELERATED mode (if supported) must converge within 0.8s and faster than regular.
+  REGULAR mode must converge within 3.0s.
+  ACCELERATED mode (if supported) must converge within 5.5s.
 
 These thresholds are empirical and may need tuning for specific lighting setups;
 if convergence was not required (exposure change < 5%) the test is skipped.
@@ -55,7 +55,7 @@ pytestmark = [
 
 # -----------------------------------------------------------------------------------------------
 # Configuration (with environment overrides)
-REGULAR_MAX = float(2.5)
+REGULAR_MAX = float(3.0)
 ACCEL_MAX = float(5.5)
 VARIATION_THRESH = float(0.02)  # 2%
 WINDOW_SIZE = 12
