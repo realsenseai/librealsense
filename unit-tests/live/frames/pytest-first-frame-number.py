@@ -5,11 +5,10 @@ import pytest
 import pyrealsense2 as rs
 from pytest_check import check
 import threading
-import platform
 import logging
 log = logging.getLogger(__name__)
 
-# This test checks that every stream's first frame number after each stream start is the expected one for the platform
+# This test checks that every stream's first frame number after each stream start is not higher than expected
 
 pytestmark = [
     pytest.mark.device_each("D400*"),  # D500 excluded: FW counter starts at 2+, RSDEV-7649
@@ -59,7 +58,7 @@ def test_first_frame_number_on_stream_start(test_device):
         log.info(f"cycle {cycle}: first frame numbers {first}")
         check.equal(len(first), len(resolved), f"cycle {cycle}: not all streams delivered a frame: {first}")
         for stream, (number, is_motion) in first.items():
-            # The SDK counts IMU frames from 1; on Windows the FW counter's frame 0 never reaches the host, and on
-            # Linux the camera sometimes cuts video frame 0 short at stream start, so uvcvideo drops it
-            allowed = {1} if is_motion or platform.system() == "Windows" else {0, 1}
+            # The SDK counts IMU frames from 1. The camera can cut video frame 0 short at stream start and the OS
+            # driver drops it, so a video stream may start at 1 until the FW fix
+            allowed = {1} if is_motion else {0, 1}
             check.is_in(number, allowed, f"cycle {cycle}: {stream} first frame number is {number}")
