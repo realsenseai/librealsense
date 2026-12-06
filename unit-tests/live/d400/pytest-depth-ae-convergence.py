@@ -237,7 +237,7 @@ def measure_convergence(sensor, profile, max_allowed=1.0, timeout=2.0):
         'initial_exposure': exposures[state['enabled_frame_index']] if state['enabled_frame_index'] < len(exposures) else exposures[0]
     })
 
-    return ('passed' if converged_time is not None and converged_time <= max_allowed else 'failed'), base
+    return ('passed' if converged_time <= max_allowed else 'failed'), base
 
 
 # -----------------------------------------------------------------------------------------------
