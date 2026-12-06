@@ -20,6 +20,12 @@ namespace {
 enum wire_type : uint32_t { WT_VARINT = 0, WT_I64 = 1, WT_LEN = 2, WT_I32 = 5 };
 
 
+uint32_t read_le32( const uint8_t * p )
+{
+    return uint32_t( p[0] ) | uint32_t( p[1] ) << 8 | uint32_t( p[2] ) << 16 | uint32_t( p[3] ) << 24;
+}
+
+
 // Minimal protobuf wire reader over a bounded buffer; every read fails cleanly at the end
 class wire_reader
 {
@@ -45,7 +51,7 @@ public:
     {
         if( _end - _p < 4 )
             return false;
-        value = uint32_t( _p[0] ) | uint32_t( _p[1] ) << 8 | uint32_t( _p[2] ) << 16 | uint32_t( _p[3] ) << 24;
+        value = read_le32( _p );
         _p += 4;
         return true;
     }
@@ -262,12 +268,6 @@ void ros_to_camera_axes( tracker_pose & pose )
     for( int i = 0, k = 0; i < 6; ++i )
         for( int j = i; j < 6; ++j, ++k )
             pose.pose_covariance[k] = sign( i ) * sign( j ) * full[source( i )][source( j )];
-}
-
-
-uint32_t read_le32( const uint8_t * p )
-{
-    return uint32_t( p[0] ) | uint32_t( p[1] ) << 8 | uint32_t( p[2] ) << 16 | uint32_t( p[3] ) << 24;
 }
 
 

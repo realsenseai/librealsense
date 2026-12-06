@@ -11,7 +11,10 @@ namespace rs2
 {
     namespace
     {
-        constexpr int TILE_SIZE = 1024;  // pixels of the 2D tile texture
+        constexpr int TILE_SIZE = 1024;                  // pixels of the 2D tile texture
+        constexpr float TRAJECTORY_STEP = 0.005f;        // m of 3D movement between trajectory points
+        constexpr size_t TRAJECTORY_MAX_POINTS = 100000;  // the oldest half is dropped beyond it
+        constexpr float FRUSTUM_DEPTH = 0.25f;           // m from the camera to the frustum rectangle
     }
 
 
@@ -80,10 +83,10 @@ namespace rs2
             && ( _trajectory.empty()
                  || std::sqrt( std::pow( p.translation.x - _trajectory.back().x, 2.f )
                                + std::pow( p.translation.y - _trajectory.back().y, 2.f )
-                               + std::pow( p.translation.z - _trajectory.back().z, 2.f ) ) > 0.005f ) )
+                               + std::pow( p.translation.z - _trajectory.back().z, 2.f ) ) > TRAJECTORY_STEP ) )
         {
-            if( _trajectory.size() >= 100000 )
-                _trajectory.erase( _trajectory.begin(), _trajectory.begin() + 50000 );
+            if( _trajectory.size() >= TRAJECTORY_MAX_POINTS )
+                _trajectory.erase( _trajectory.begin(), _trajectory.begin() + TRAJECTORY_MAX_POINTS / 2 );
             _trajectory.push_back( p.translation );
         }
 
@@ -176,7 +179,7 @@ namespace rs2
             glMultMatrixf( current );
             texture_buffer::draw_axes( 0.5f, 6.f );  // current position: thick
             if( frustum )
-                draw_camera_frustum( 0.25f );
+                draw_camera_frustum( FRUSTUM_DEPTH );
         }
         glPopMatrix();
     }

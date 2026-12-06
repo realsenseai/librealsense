@@ -13,8 +13,7 @@ namespace librealsense {
 namespace pose_tracker {
 
 
-// D585 tracker pose, HID input report ID 4 (little-endian), the firmware's TrackerPose protobuf message (FW design
-// v0.26, section 5.4):
+// D585 tracker pose, HID input report ID 4 (little-endian), the firmware's TrackerPose protobuf message:
 //   [0] report ID, [1] format version, [2..3] message length in bits 0-14 (bit 15: bytes 8-11 hold a CRC-32 of
 //   the message), [4..7] sequence number (restarts per session), [8..11] CRC, [12..] message, then zero padding.
 // ROS axes (body: x forward, y left, z up); pose and covariance in the world frame, velocities in the body frame.

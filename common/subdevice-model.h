@@ -103,7 +103,6 @@ namespace rs2
         bool draw_stream_selection(std::string& error_message);
         bool is_selected_combination_supported();
         void select_resolution( int width, int height, rs2_stream stream = RS2_STREAM_ANY );
-        void select_resolution_and_fps( int width, int height, int fps );  // for every stream of the sensor
         std::vector< stream_profile > get_selected_profiles( bool enforce_inter_stream_policies = true );
         std::vector<stream_profile> get_supported_profiles();
         void stop(std::shared_ptr<notifications_model> not_model);
