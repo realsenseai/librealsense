@@ -19,22 +19,6 @@ namespace {
 
 enum wire_type : uint32_t { WT_VARINT = 0, WT_I64 = 1, WT_LEN = 2, WT_I32 = 5 };
 
-// Field numbers of the firmware TrackerPose message
-enum pose_field : uint32_t
-{
-    F_TIMESTAMP_US = 1,
-    F_STATE,
-    F_CONFIDENCE,
-    F_ERROR,
-    F_COVARIANCE_VALID,
-    F_RESET_COUNT,
-    F_TRANSLATION,
-    F_ROTATION,
-    F_VELOCITY,
-    F_ANGULAR_VELOCITY,
-    F_POSE_COVARIANCE,
-};
-
 
 // Minimal protobuf wire reader over a bounded buffer; every read fails cleanly at the end
 class wire_reader
@@ -152,24 +136,6 @@ float3 ros_to_cam( float3 const & v )
 
 constexpr int M_ROW_SOURCE[3] = { 1, 2, 0 };
 constexpr float M_ROW_SIGN[3] = { -1.f, -1.f, 1.f };
-
-
-}  // namespace
-
-
-const char * to_string( parse_status status )
-{
-    switch( status )
-    {
-    case parse_status::ok: return "ok";
-    case parse_status::too_short: return "too short";
-    case parse_status::bad_report_id: return "bad report ID";
-    case parse_status::unknown_version: return "unknown format version";
-    case parse_status::bad_crc: return "bad CRC";
-    case parse_status::bad_message: return "bad message";
-    }
-    return "unknown";
-}
 
 
 bool decode_pose_message( const uint8_t * data, size_t size, tracker_pose & out )
@@ -299,6 +265,24 @@ void ros_to_camera_axes( tracker_pose & pose )
 }
 
 
+}  // namespace
+
+
+const char * to_string( parse_status status )
+{
+    switch( status )
+    {
+    case parse_status::ok: return "ok";
+    case parse_status::too_short: return "too short";
+    case parse_status::bad_report_id: return "bad report ID";
+    case parse_status::unknown_version: return "unknown format version";
+    case parse_status::bad_crc: return "bad CRC";
+    case parse_status::bad_message: return "bad message";
+    }
+    return "unknown";
+}
+
+
 parse_status parse_pose_report( const uint8_t * data, size_t size, tracker_pose & out )
 {
     if( ! data || size < POSE_HEADER_SIZE )
@@ -343,16 +327,13 @@ uint32_t to_rs2_confidence( tracker_confidence confidence )
 }
 
 
-uint32_t sequence_tracker::update( uint32_t sequence )
+void sequence_tracker::update( uint32_t sequence )
 {
-    uint32_t gap = 0;
     uint32_t const diff = sequence - _last;  // wraps
     if( _has_last && diff != 0 && diff < 0x80000000u )
-        gap = diff - 1;
+        _dropped += diff - 1;
     _has_last = true;
     _last = sequence;
-    _dropped += gap;
-    return gap;
 }
 
 
