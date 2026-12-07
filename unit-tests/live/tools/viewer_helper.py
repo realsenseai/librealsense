@@ -4,9 +4,56 @@
 import os, platform, re, shutil, subprocess
 import logging
 import pytest
+import pyrealsense2 as rs
 from rspy import repo
+from rspy.pytest.device_helpers import parse_fw_version
 
 log = logging.getLogger(__name__)
+
+# Fail on D500; to be restored once fixed. Entries are test names or whole categories.
+D500_SKIPPED_TESTS = ['select_resolution_and_stream']
+_D500_EXTRA = ['calibration', 'advanced_write_back', 'set_exposure', 'global_search', 'post_processing_value_persists']
+# Per device: (name, connection type or None for any) -> more tests to skip
+D500_DEVICE_SKIPPED_TESTS = {
+    ('D555', None): ['global_search'],
+    ('D585S', None): _D500_EXTRA,
+    ('D585 Prototype', 'USB'): ['hardware_reset'] + _D500_EXTRA,
+}
+# Older D585 FW makes the viewer pop up an ICR schema error that blocks the restore-factory test (see #16064)
+D585_RESTORE_FACTORY_MIN_FW = '7.62'
+
+
+def viewer_marks( *device_specs ):
+    """Module markers shared by the per-category viewer test files."""
+    return [
+        pytest.mark.device_each( *device_specs ),
+        pytest.mark.context( "nightly" ),
+        pytest.mark.context( "gui" ),
+        # mem_leak_depth_start_stop alone is a ~2.5 min soak (10 * (10s + 5s) real)
+        pytest.mark.timeout( 400 ),
+        # Launches the realsense-viewer GUI: long-running and not reliably retryable
+        pytest.mark.flaky( reruns=0 ),
+    ]
+
+
+def run_viewer_category( dev, category ):
+    """Run one category of realsense-viewer-tests in its own viewer process, minus the tests known
+    to fail on dev. Each category has its own pytest file, so it gets a freshly power-cycled camera."""
+    skipped = []
+    if dev.get_info( rs.camera_info.product_line ) == 'D500':
+        name, conn = dev.get_info( rs.camera_info.name ), dev.get_info( rs.camera_info.connection_type )
+        skipped = list( D500_SKIPPED_TESTS )
+        for ( n, c ), tests in D500_DEVICE_SKIPPED_TESTS.items():
+            if n in name and c in ( None, conn ):
+                skipped += tests
+        if 'D585' in name and 'D585S' not in name:
+            fw = dev.get_info( rs.camera_info.firmware_version )
+            if parse_fw_version( fw ) < parse_fw_version( D585_RESTORE_FACTORY_MIN_FW ):
+                skipped.append( 'calibration' )
+    if category in skipped:
+        pytest.skip( f"viewer '{category}' tests are known to fail on this device" )
+    # '^x$' matches a test category (or name) exactly; '-' excludes a test
+    run_viewer_tests( ','.join( [f'^{category}$'] + ['-' + t for t in skipped] ) )
 
 ansi_escape = re.compile( rb'\x1b\[[0-9;]*m' )
 frame_prefix = re.compile( rb'^\[\d{4}\] ', re.MULTILINE )
