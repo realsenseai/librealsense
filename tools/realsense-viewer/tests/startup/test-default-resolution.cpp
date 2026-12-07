@@ -5,7 +5,7 @@
 
 
 // The viewer's initial depth resolution must be the SDK default depth profile
-VIEWER_TEST( "controls", "default_depth_resolution" )
+VIEWER_TEST( "startup", "default_depth_resolution" )
 {
     auto & model = test.find_first_device_or_exit();
 

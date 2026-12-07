@@ -11,7 +11,8 @@ from rspy.pytest.device_helpers import parse_fw_version
 log = logging.getLogger(__name__)
 
 # Fail on D500; to be restored once fixed. Entries are test names or whole categories.
-D500_SKIPPED_TESTS = ['select_resolution_and_stream']
+D500_SKIPPED_TESTS = ['select_resolution_and_stream', 'stream_all_sensors',
+                      'stream_each_sensor_individually', 'mem_leak_depth_start_stop']
 _D500_EXTRA = ['calibration', 'advanced_write_back', 'set_exposure', 'global_search', 'post_processing_value_persists']
 # Per device: (name, connection type or None for any) -> more tests to skip
 D500_DEVICE_SKIPPED_TESTS = {

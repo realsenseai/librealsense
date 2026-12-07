@@ -6,8 +6,7 @@
 
 from viewer_helper import viewer_marks, run_viewer_category
 
-# Fail on D500; to be restored once fixed
-pytestmark = viewer_marks( "D400*" )
+pytestmark = viewer_marks( "D400*", "D500*" )
 
 
 def test_realsense_viewer_streaming( module_device_setup, test_device ):
