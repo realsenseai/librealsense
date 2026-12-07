@@ -13,8 +13,8 @@ std::string make_pythonic_str(std::string str)
     // Python names can't start with a digit
     if (str == "6dof")
         return "six_dof";
-    if (!str.empty() && isdigit(str[0]) && str.back() == 'g') // accel sensitivity ranges: 3g -> g3
-        return "g" + str.substr(0, str.size() - 1);
+    if (!str.empty() && isdigit(str[0]) && str.back() == 'g') // accel sensitivity ranges: 3g -> range_3g
+        return "range_" + str;
     return str;
 }
 
