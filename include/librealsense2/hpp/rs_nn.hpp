@@ -88,8 +88,9 @@ namespace rs2
         std::string get_model_info( int slot = 2 ) const
         {
             rs2_error * e = nullptr;
-            std::shared_ptr< const rs2_raw_data_buffer > info( rs2_nn_get_model_info( _dev.get(), slot, &e ), rs2_delete_raw_data );
-            error::handle( e );
+            auto buffer = rs2_nn_get_model_info( _dev.get(), slot, &e );
+            error::handle( e );  // before owning the buffer: on error it is null
+            std::shared_ptr< const rs2_raw_data_buffer > info( buffer, rs2_delete_raw_data );
             auto data = rs2_get_raw_data( info.get(), &e );
             error::handle( e );
             auto size = rs2_get_raw_data_size( info.get(), &e );
