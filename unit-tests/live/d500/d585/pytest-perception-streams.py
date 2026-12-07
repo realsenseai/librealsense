@@ -317,7 +317,7 @@ def test_xyzrgb_vertices_and_ply(device, tmp_path):
     v = np.asanyarray( cloud.get_colored_vertices() ).view( XYZRGB )
     xyz = np.asanyarray( cloud.get_vertices( 2 ) )
     assert np.shares_memory( xyz, v ), "a view, not a copy"
-    assert np.array_equal( xyz, np.stack( [v['x'], v['y'], v['z']], axis=1 ) )
+    assert np.array_equal( xyz, np.stack( [v['x'], v['y'], v['z']], axis=1 ), equal_nan=True )   # NaN invalid points compare equal
     vp = profile.as_video_stream_profile()
     assert np.asanyarray( cloud.get_vertices( 3 ) ).shape == ( vp.height(), vp.width(), 3 )
 
@@ -330,6 +330,19 @@ def test_xyzrgb_vertices_and_ply(device, tmp_path):
                          count=len( kept ) )   # y and z are flipped in the PLY; faces follow the vertices
     assert np.array_equal( ply['x'], kept['x'] ) and np.array_equal( ply['y'], -kept['y'] ) and np.array_equal( ply['z'], -kept['z'] )
     assert all( np.array_equal( ply[c], kept[c] ) for c in 'rgb' )
+
+
+@pytest.mark.device_exclude( "D555" )
+@pytest.mark.known_issue( "RSDEV-16508", reason="FW sends NaN for invalid points instead of 0,0,0" )
+@pytest.mark.parametrize( 'fmt', ['xyz32f', 'xyzrgb32f'] )
+def test_pcl_invalid_points_zero(device, fmt):
+    """Points without depth are 0,0,0 (the D400 convention), never NaN."""
+    require_min_fw_version( device, rsutils.version( MIN_FW[PCL] ), "device point cloud" )
+    sensor, profile = perception( device, rs.stream.point_cloud, getattr( rs.format, fmt ), 640 )
+    verts = lambda f: np.array( ( f.as_colored_points() if f.is_colored_points() else f.as_points() ).get_vertices( 2 ) )
+    xyz = first_frames( sensor, profile, 1, verts )[0]
+    assert not np.isnan( xyz ).any(), "invalid points are 0,0,0"
+    assert ( xyz[:, 2] == 0 ).any(), "the scene has points without depth"
 
 
 @pytest.mark.device_exclude( "D555" )
@@ -426,7 +439,9 @@ def test_xyzrgb_color_mapping(device, request, width):
 def occlusion_removal(device):
     """The XYZRGB sensor and profile, with the occlusion removal control restored after the test."""
     sensor, profile = perception( device, rs.stream.point_cloud, rs.format.xyzrgb32f, 640 )
-    assert sensor.supports( rs.option.pcl_occlusion_removal ), "FW with XYZRGB has the occlusion removal control"
+    if not sensor.supports( rs.option.pcl_occlusion_removal ):
+        assert is_gmsl( device ), "USB FW with XYZRGB has the occlusion removal control"
+        pytest.skip( "GMSL FW with XYZRGB but without the occlusion removal control" )
     original = sensor.get_option( rs.option.pcl_occlusion_removal )
     yield sensor, profile
     close_sensors( device )   # writable only before streaming, including after a failed test
@@ -434,7 +449,6 @@ def occlusion_removal(device):
 
 
 @pytest.mark.device_exclude( "D555" )
-@pytest.mark.device_type_exclude( "GMSL" )   # no GMSL driver control for occlusion removal
 def test_pcl_occlusion_removal(device, occlusion_removal):
     """The XYZRGB occlusion removal control is set before streaming, and the frames report the value set."""
     sensor, profile = occlusion_removal
@@ -445,6 +459,8 @@ def test_pcl_occlusion_removal(device, occlusion_removal):
         got = frames.wait( rs.stream.point_cloud, start( sensor, profile, frames ), XYZRGB_FRAMES )
         check_content( device, profile, got )
         assert all( i['occlusion'] == value for i in got )
+        with pytest.raises( RuntimeError, match="during streaming" ):
+            sensor.set_option( rs.option.pcl_occlusion_removal, 1 - value )
         stop( sensor )
 
 
