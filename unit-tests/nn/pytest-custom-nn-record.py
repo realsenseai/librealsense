@@ -9,7 +9,7 @@ import pytest
 import pyrealsense2 as rs
 from rspy import repo
 
-# Downloaded by CMake (see custom-nn-frames.md)
+# Downloaded by CMake (see nn/CMakeLists.txt)
 FRAME = os.path.join( repo.build, 'unit-tests', 'nn', 'v3_04_ok_small_unaligned_1024x1.bin' )
 
 
