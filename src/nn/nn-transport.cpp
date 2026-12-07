@@ -21,7 +21,7 @@ void nn_transport::send_table( uint16_t table_id, uint32_t param1, int slot, boo
     if( ! n_chunks || n_chunks > nn::MAX_CHUNKS )
         throw invalid_value_exception( rsutils::string::from() << "invalid NN table size " << table.size() );
 
-    auto const before = get_status();
+    auto const before = get_status( slot );
     if( nn::is_busy( before.state ) )
         throw io_exception( std::string( "NN upload failed: " ) + nn::BUSY_MESSAGE );
 
@@ -54,11 +54,11 @@ void nn_transport::send_table( uint16_t table_id, uint32_t param1, int slot, boo
 }
 
 
-nn::status nn_transport::get_status()
+nn::status nn_transport::get_status( int slot )
 {
     nn::status status;
     if( auto err = read_status( status ) )
-        nn::throw_error( err );
+        nn::throw_error( err, slot, false );
     return status;
 }
 
@@ -93,8 +93,7 @@ void nn_transport::wait_for_commit( uint32_t seq_before, int slot, const progres
         }
         // An error code is the device answering, not a timeout
         if( err )
-            throw io_exception( rsutils::string::from() << nn::incomplete_message( slot ) << " (" << nn::error_message( err )
-                                                        << ")" );
+            throw io_exception( nn::incomplete_message( slot ) + " (" + nn::error_message( err, slot ) + ")" );
         if( read && status.upload_seq == seq_before + 1 )
         {
             if( status.state == nn::upload_state::done )

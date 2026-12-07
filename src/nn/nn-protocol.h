@@ -94,11 +94,11 @@ inline size_t chunk_count( size_t table_size ) { return ( table_size + CHUNK_SIZ
 inline uint32_t chunk_param( size_t n_chunks, size_t i ) { return static_cast< uint32_t >( ( n_chunks - 1 ) << 16 | i ); }
 
 // Slot 2 has its own wording for -5, -10 and -15
-std::string error_message( int32_t code, int slot = DETECTION_SLOT );
+std::string error_message( int32_t code, int slot );
 
 // Throws the library exception matching a device error code. FW without slot 2 refuses a slot-2 upload with -1.
 // model_unchanged: the device refused before writing flash, so the stored model is kept.
-[[noreturn]] void throw_error( int32_t code, int slot = DETECTION_SLOT, bool model_unchanged = false );
+[[noreturn]] void throw_error( int32_t code, int slot, bool model_unchanged );
 
 }  // namespace nn
 }  // namespace librealsense

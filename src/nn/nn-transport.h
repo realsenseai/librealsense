@@ -36,7 +36,7 @@ public:
     virtual int32_t read_status( nn::status & status ) = 0;
 
 private:
-    nn::status get_status();
+    nn::status get_status( int slot );
     void wait_for_commit( uint32_t seq_before, int slot, const progress_callback & progress );
 
     nn_transport_timing _timing;

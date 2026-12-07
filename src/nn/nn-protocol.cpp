@@ -105,10 +105,6 @@ std::string error_message( int32_t code, int slot )
         return "the camera is busy: stop Object Detection streaming and wait for any firmware update or other upload "
                "to finish, then try again";
     case -65: return "this model package is not signed. Custom NN packages must be signed by RealSense";
-    case -66: return "the model package signature is not valid. Get the package again from the Perception Service";
-    case -67:
-        return "the model package is signed with a key this camera doesn't know. Update the camera firmware or get a "
-               "package for this firmware";
     default: return rsutils::string::from() << "device error " << code;
     }
 }

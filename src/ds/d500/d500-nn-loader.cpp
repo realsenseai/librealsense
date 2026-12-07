@@ -63,9 +63,10 @@ namespace librealsense
 
     std::string d500_nn_loader::locked_reason() const
     {
-        return rsutils::string::from() << nn::error_message( ds::d500_hwmon_response::UNAUTHORIZED_USER_ACTION ) << ". ("
-                                       << get_info( RS2_CAMERA_INFO_NAME ) << ", S/N "
-                                       << get_info( RS2_CAMERA_INFO_SERIAL_NUMBER ) << ", FW " << _fw_version << ")";
+        return rsutils::string::from()
+            << nn::error_message( ds::d500_hwmon_response::UNAUTHORIZED_USER_ACTION, nn::DETECTION_SLOT ) << ". ("
+            << get_info( RS2_CAMERA_INFO_NAME ) << ", S/N " << get_info( RS2_CAMERA_INFO_SERIAL_NUMBER ) << ", FW "
+            << _fw_version << ")";
     }
 
     void d500_nn_loader::nn_upload( const uint8_t * file, size_t size, rs2_nn_target target, int slot, bool activate,
@@ -148,7 +149,8 @@ namespace librealsense
             if( is_locked_now() )
                 reason = locked_reason();
             else if( auto const err = nn_transport_hwm( _hw_monitor ).read_status( status ) )
-                reason = is_unsupported_firmware( err ) ? firmware_reason() : nn::error_message( err );
+                reason = is_unsupported_firmware( err ) ? firmware_reason()
+                                                        : nn::error_message( err, nn::DETECTION_SLOT );
         }
         catch( std::exception const & e )
         {

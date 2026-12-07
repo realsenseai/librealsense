@@ -98,7 +98,7 @@ static std::string thrown_message( int32_t code, int slot = 0 )
 {
     try
     {
-        nn::throw_error( code, slot );
+        nn::throw_error( code, slot, false );
     }
     catch( librealsense_exception const & e )
     {
@@ -110,40 +110,39 @@ static std::string thrown_message( int32_t code, int slot = 0 )
 
 TEST_CASE( "error mapping" )
 {
-    CHECK_THROWS_AS( nn::throw_error( -1 ), not_implemented_exception );
-    CHECK_THROWS_AS( nn::throw_error( -4 ), not_implemented_exception );
+    CHECK_THROWS_AS( nn::throw_error( -1, 0, false ), not_implemented_exception );
+    CHECK_THROWS_AS( nn::throw_error( -4, 0, false ), not_implemented_exception );
     CHECK_THAT( thrown_message( -4 ), ContainsSubstring( "locked" ) );
-    CHECK_THROWS_AS( nn::throw_error( -12 ), not_implemented_exception );
-    CHECK_THROWS_AS( nn::throw_error( -19 ), not_implemented_exception );
-    CHECK_THROWS_AS( nn::throw_error( -10 ), invalid_value_exception );
+    CHECK_THROWS_AS( nn::throw_error( -12, 0, false ), not_implemented_exception );
+    CHECK_THROWS_AS( nn::throw_error( -19, 0, false ), not_implemented_exception );
+    CHECK_THROWS_AS( nn::throw_error( -10, 0, false ), invalid_value_exception );
     CHECK_THAT( thrown_message( -10 ), ContainsSubstring( "too large for this camera's model slot" ) && ContainsSubstring( "(-10)" ) );
-    CHECK_THROWS_AS( nn::throw_error( -34 ), not_implemented_exception );
+    CHECK_THROWS_AS( nn::throw_error( -34, 0, false ), not_implemented_exception );
     CHECK_THAT( thrown_message( -34 ), ContainsSubstring( "locked" ) );
-    CHECK_THAT( nn::error_message( -1 ), ContainsSubstring( "invalid command" ) );
-    CHECK_THAT( nn::error_message( -5 ), ContainsSubstring( "not valid for this camera" ) && ContainsSubstring( "converted for" ) );
-    CHECK_THAT( nn::error_message( -15 ), ContainsSubstring( "no detection model" ) );
-    CHECK_THAT( nn::error_message( -19 ), ContainsSubstring( "package is not supported" ) );
-    CHECK_THAT( nn::error_message( -21 ), ContainsSubstring( "allocate resources" ) );
-    CHECK_THAT( nn::error_message( -41 ), ContainsSubstring( "busy" ) );
-    CHECK( nn::error_message( -99 ) == "device error -99" );
+    CHECK_THAT( nn::error_message( -1, 0 ), ContainsSubstring( "invalid command" ) );
+    CHECK_THAT( nn::error_message( -5, 0 ),
+                ContainsSubstring( "not valid for this camera" ) && ContainsSubstring( "converted for" ) );
+    CHECK_THAT( nn::error_message( -15, 0 ), ContainsSubstring( "no detection model" ) );
+    CHECK_THAT( nn::error_message( -19, 0 ), ContainsSubstring( "package is not supported" ) );
+    CHECK_THAT( nn::error_message( -21, 0 ), ContainsSubstring( "allocate resources" ) );
+    CHECK_THAT( nn::error_message( -41, 0 ), ContainsSubstring( "busy" ) );
+    CHECK( nn::error_message( -99, 0 ) == "device error -99" );
 }
 
 
 TEST_CASE( "slot-2 error mapping" )
 {
     // FW without slot 2 answers a slot-2 upload with -1
-    CHECK_THROWS_AS( nn::throw_error( -1, 2 ), not_implemented_exception );
+    CHECK_THROWS_AS( nn::throw_error( -1, 2, false ), not_implemented_exception );
     CHECK_THAT( thrown_message( -1, 2 ), ContainsSubstring( "Custom NN upload is not supported by this camera's firmware" ) );
     CHECK_THAT( thrown_message( -1, 0 ), ContainsSubstring( "invalid command (-1)" ) );
-    // Signature codes
+    // Unsigned package
     CHECK_THAT( thrown_message( -65, 2 ), ContainsSubstring( "not signed" ) && ContainsSubstring( "signed by RealSense" )
                                               && ContainsSubstring( "(-65)" ) );
-    CHECK_THAT( thrown_message( -66, 2 ), ContainsSubstring( "signature is not valid" ) && ContainsSubstring( "(-66)" ) );
-    CHECK_THAT( thrown_message( -67, 2 ), ContainsSubstring( "key this camera doesn't know" ) );
-    for( int32_t code : { -65, -66, -67, -5, -10 } )
+    for( int32_t code : { -65, -5, -10 } )
     {
         CAPTURE( code );
-        CHECK_THROWS_AS( nn::throw_error( code, 2 ), invalid_value_exception );
+        CHECK_THROWS_AS( nn::throw_error( code, 2, false ), invalid_value_exception );
     }
     // -5 and -10 cover more causes on slot 2, and keep their weights wording on slot 0
     CHECK_THAT( thrown_message( -5, 2 ), ContainsSubstring( "network library" ) && ContainsSubstring( "s16" )
@@ -156,7 +155,8 @@ TEST_CASE( "slot-2 error mapping" )
     CHECK_THAT( thrown_message( -15, 2 ), ContainsSubstring( "no custom network" ) );
     CHECK_THAT( thrown_message( -15, 0 ), ContainsSubstring( "no detection model" ) );
     // Busy: OD streaming, a FW update or another writer
-    CHECK_THAT( nn::error_message( -41 ), ContainsSubstring( "Object Detection" ) && ContainsSubstring( "firmware update" ) );
+    CHECK_THAT( nn::error_message( -41, 0 ),
+                ContainsSubstring( "Object Detection" ) && ContainsSubstring( "firmware update" ) );
     // The rest read the same on either slot
     CHECK( thrown_message( -6, 2 ) == thrown_message( -6, 0 ) );
     CHECK( thrown_message( -41, 2 ) == thrown_message( -41, 0 ) );
