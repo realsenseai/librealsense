@@ -25,9 +25,6 @@ typedef enum rs2_nn_target
 } rs2_nn_target;
 const char * rs2_nn_target_to_string( rs2_nn_target target );
 
-/** Upload progress once the package is sent: it goes above this only once the camera writes the model to flash */
-#define RS2_NN_UPLOAD_SENT_PROGRESS 0.9f
-
 /**
  * Upload an NN model package from the Perception Service to the device.
  * No NN stream (Object Detection) may be streaming; other streams, e.g. Occupancy, may. When the install is done the
@@ -43,8 +40,7 @@ const char * rs2_nn_target_to_string( rs2_nn_target target );
  * \param[in]  target       Where to store the model
  * \param[in]  slot         Model slot
  * \param[in]  activate     Non-zero to make the model the active one
- * \param[in]  callback     Optional progress callback, receives values in [0, 1]: RS2_NN_UPLOAD_SENT_PROGRESS once the
- *                          package is sent, above it only once the camera writes it to flash, and 1 when installed
+ * \param[in]  callback     Optional progress callback, receives values in [0, 1]
  * \param[in]  client_data  Passed to the callback
  * \param[out] error        If non-null, receives any error that occurs during this call, otherwise, errors are ignored
  */

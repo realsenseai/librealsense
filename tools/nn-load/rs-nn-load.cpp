@@ -15,6 +15,7 @@
 #include <vector>
 
 static constexpr int WAIT_FOR_DEVICE_TIMEOUT = 15;  // seconds
+static constexpr float SENT_PROGRESS = 0.9f;  // nn_upload passes it only once the camera writes the model to flash
 
 #if _WIN32
 #include <io.h>
@@ -171,11 +172,10 @@ try
             std::cout << uploading << std::endl;
         started = true;
     };
-    // Progress passes RS2_NN_UPLOAD_SENT_PROGRESS only once the camera has validated the package and writes it to
-    // flash, where it reports little progress: say what it is doing
+    // The camera reports little progress while it writes flash: say what it is doing
     auto note_writing = [&writing]( float progress )
     {
-        if( progress > RS2_NN_UPLOAD_SENT_PROGRESS && ! writing )
+        if( progress > SENT_PROGRESS && ! writing )
         {
             writing = true;
             std::cout << std::endl << "Writing the model to the camera, this can take about 15 seconds..." << std::endl;

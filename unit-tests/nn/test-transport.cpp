@@ -237,7 +237,7 @@ TEST_CASE( "device errors" )
         CHECK_THAT( upload( t, 2501, &progress ),
                     ContainsSubstring( "CRC mismatch (-6)" ) && ContainsSubstring( "model on the camera is unchanged" ) );
         REQUIRE( ! progress.empty() );
-        CHECK( progress.back() <= RS2_NN_UPLOAD_SENT_PROGRESS );
+        CHECK( progress.back() <= nn::SENT_PROGRESS );
     }
     SECTION( "device lost on a chunk: the model is unchanged" )
     {

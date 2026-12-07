@@ -23,6 +23,7 @@ constexpr uint16_t TABLE_VERSION = 0x0100;
 constexpr uint32_t STATUS_REGION = 2;  // RAM
 constexpr int DETECTION_SLOT = 0;  // Object Detection weights
 constexpr int CUSTOM_SLOT = 2;     // a custom network: code (the NN OEM library) + weights + metadata
+constexpr float SENT_PROGRESS = 0.9f;  // reported once the package is sent; above it only while the device writes flash
 constexpr std::chrono::milliseconds STATUS_POLL_INTERVAL( 100 );
 constexpr std::chrono::seconds COMMIT_TIMEOUT( 60 );  // after the last chunk; measured worst case about 14 s
 

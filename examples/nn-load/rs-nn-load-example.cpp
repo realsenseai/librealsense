@@ -79,16 +79,9 @@ int main( int argc, char * argv[] ) try
 
     // The upload blocks until the model is installed; no NN stream (Object Detection) may be streaming
     std::cout << "Uploading " << argv[1] << " to " << loader.get_info( RS2_CAMERA_INFO_NAME ) << " " << serial << std::endl;
-    bool writing = false;
-    loader.nn_upload( package, [&writing]( float progress )
+    loader.nn_upload( package, []( float progress )
     {
         std::cout << "\rProgress: " << int( progress * 100 + 0.001f ) << "%" << std::flush;
-        // Past RS2_NN_UPLOAD_SENT_PROGRESS once the camera writes the model to flash, where it reports little progress
-        if( progress > RS2_NN_UPLOAD_SENT_PROGRESS && ! writing )
-        {
-            writing = true;
-            std::cout << std::endl << "Writing the model to the camera, this can take about 15 seconds" << std::endl;
-        }
     } );
     std::cout << std::endl << "Model installed, waiting for the camera to reset" << std::endl;
     {

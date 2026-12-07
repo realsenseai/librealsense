@@ -44,7 +44,7 @@ void nn_transport::send_table( uint16_t table_id, uint32_t param1, int slot, boo
         if( err )
             nn::throw_error( err, slot, true );
         if( progress )
-            progress( ( i + 1.f ) / n_chunks * RS2_NN_UPLOAD_SENT_PROGRESS );
+            progress( ( i + 1.f ) / n_chunks * nn::SENT_PROGRESS );
     }
 
     // The device validates the package after the last chunk, then writes it to flash
@@ -103,7 +103,7 @@ void nn_transport::wait_for_commit( uint32_t seq_before, int slot, const progres
             before_write = status.state < nn::upload_state::writing_flash;
             // Past 0.9 only once the device writes flash, and 1.0 only once done
             if( ! before_write && progress )
-                progress( RS2_NN_UPLOAD_SENT_PROGRESS + 0.001f + 0.00098f * std::min< uint8_t >( status.progress, 99 ) );
+                progress( nn::SENT_PROGRESS + 0.001f + 0.00098f * std::min< uint8_t >( status.progress, 99 ) );
         }
         if( std::chrono::steady_clock::now() - start > _timing.commit_timeout )
             throw io_exception( failure.empty() ? nn::incomplete_message( slot )
