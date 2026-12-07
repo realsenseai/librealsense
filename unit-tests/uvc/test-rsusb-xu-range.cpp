@@ -12,19 +12,31 @@ using namespace librealsense::platform;
 
 namespace
 {
-// Answers every UVC range request with up to reply_size bytes of the request code, recording the requested lengths.
 class range_messenger : public usb_messenger
 {
 public:
-    explicit range_messenger( uint32_t reply_size ) : _reply_size( reply_size ) {}
+    explicit range_messenger( uint16_t control_size ) : _control_size( control_size ) {}
 
     std::vector< uint32_t > requested;
+    bool short_max_reply = false;
 
     usb_status control_transfer( int, int request, int, int, uint8_t * buffer, uint32_t length, uint32_t & transferred, uint32_t ) override
     {
         requested.push_back( length );
-        transferred = std::min( length, _reply_size );
-        std::fill( buffer, buffer + transferred, static_cast< uint8_t >( request ) );
+        if( request == UVC_GET_LEN )
+        {
+            const uint8_t response[] = { static_cast< uint8_t >( _control_size ),
+                                         static_cast< uint8_t >( _control_size >> 8 ) };
+            transferred = std::min( length, 2U );
+            std::copy_n( response, transferred, buffer );
+        }
+        else
+        {
+            transferred = std::min( length, static_cast< uint32_t >( _control_size ) );
+            if( short_max_reply && request == UVC_GET_MAX )
+                --transferred;
+            std::fill( buffer, buffer + transferred, static_cast< uint8_t >( request ) );
+        }
         return RS2_USB_STATUS_SUCCESS;
     }
     usb_status bulk_transfer( const rs_usb_endpoint &, uint8_t *, uint32_t, uint32_t &, uint32_t ) override { return RS2_USB_STATUS_OTHER; }
@@ -34,7 +46,7 @@ public:
     rs_usb_request create_request( rs_usb_endpoint ) override { return nullptr; }
 
 private:
-    uint32_t _reply_size;
+    uint16_t _control_size;
 };
 
 class range_usb_device : public usb_device_mock
@@ -55,12 +67,12 @@ control_range query_range( std::shared_ptr< range_messenger > messenger, int len
 }
 }  // namespace
 
-TEST_CASE( "RSUSB composite XU range requests the full caller-supplied width", "[rsusb]" )
+TEST_CASE( "RSUSB composite XU range requests the full device-reported width", "[rsusb]" )
 {
     auto messenger = std::make_shared< range_messenger >( 38 );
     auto range = query_range( messenger, 38 );
 
-    CHECK( messenger->requested == std::vector< uint32_t >( 4, 38 ) );
+    CHECK( messenger->requested == std::vector< uint32_t >{ 2, 38, 38, 38, 38 } );
     for( auto * bound : { &range.min, &range.max, &range.step, &range.def } )
         CHECK( bound->size() == 38 );
     CHECK( range.min[0] == UVC_GET_MIN );
@@ -69,15 +81,41 @@ TEST_CASE( "RSUSB composite XU range requests the full caller-supplied width", "
     CHECK( range.def[0] == UVC_GET_DEF );
 }
 
-TEST_CASE( "RSUSB scalar XU range requests the caller-supplied width", "[rsusb]" )
+TEST_CASE( "RSUSB scalar XU range reads the reported width and keeps four-byte bounds", "[rsusb]" )
 {
-    for( int len : { 1, 2, 4 } )
+    for( uint32_t size : { 1, 2, 4 } )
     {
-        auto messenger = std::make_shared< range_messenger >( len );
-        auto range = query_range( messenger, len );
+        auto messenger = std::make_shared< range_messenger >( size );
+        auto range = query_range( messenger, 4 );
 
-        CHECK( messenger->requested == std::vector< uint32_t >( 4, len ) );
-        CHECK( range.min.size() == static_cast< size_t >( len ) );
+        CHECK( messenger->requested == std::vector< uint32_t >{ 2, size, size, size, size } );
+        REQUIRE( range.min.size() == 4 );
+        CHECK( range.min[size - 1] == UVC_GET_MIN );
+        if( size < 4 )
+            CHECK( range.min[size] == 0 );
     }
 }
+
+TEST_CASE( "RSUSB XU range rejects invalid lengths and short bounds", "[rsusb]" )
+{
+    for( uint16_t size : { 0, 256 } )
+    {
+        auto messenger = std::make_shared< range_messenger >( size );
+        CHECK_THROWS_AS( query_range( messenger, 38 ), std::runtime_error );
+        CHECK( messenger->requested == std::vector< uint32_t >{ 2 } );
+    }
+
+    auto messenger = std::make_shared< range_messenger >( 38 );
+    messenger->short_max_reply = true;
+    CHECK_THROWS_AS( query_range( messenger, 38 ), std::runtime_error );
+    CHECK( messenger->requested == std::vector< uint32_t >{ 2, 38 } );
+}
+
+#else
+
+TEST_CASE( "XU range transport tests require the RSUSB backend" )
+{
+    SUCCEED();
+}
+
 #endif
