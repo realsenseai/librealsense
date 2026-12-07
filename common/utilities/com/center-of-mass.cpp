@@ -436,9 +436,9 @@ bool center_of_mass_calculator::calculate(
     float depth_mean = 0.0f;
     vec2i center_mass_point = {0, 0};
     bool  status = calculate_com_with_depth_range(depth_8u, roi, depth_mean, center_mass_point);
+    result.is_primary = status;  // reflects this call, not a stale value from a reused result
 
     if (status) {
-        result.is_primary = true;
         result.mean_body_depth = (depth_mean <= MIN_DEPTH) ? 0.0f : depth_mean;
 
         if (intrinsics && depth_mean > MIN_DEPTH) {

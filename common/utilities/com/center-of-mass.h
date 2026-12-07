@@ -139,12 +139,13 @@ public:
     //   estimated_depth_mm — calculate()'s result.mean_body_depth
     //   check_center_hole  — pass result.is_primary; the column-sample fallback already
     //                        requires a coherent reading and deliberately searches off-center,
-    //                        so the center-hole signal only applies to a histogram result
+    //                        so the center-hole signal only applies to a histogram result.
+    //                        Defaults to true (old behavior) for callers that pass neither.
     static bool is_minz_violation(const depth_image_16&   raw_depth,
                                   const rect&              roi,
                                   const camera_intrinsics& intrinsics,
                                   float                    estimated_depth_mm,
-                                  bool                     check_center_hole);
+                                  bool                     check_center_hole = true);
 
 private:
     static int  get_depth_at_color_pixel(const depth_image_16& depth, vec2f color_pt);
