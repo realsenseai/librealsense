@@ -12,7 +12,6 @@
 #include <rsutils/lazy.h>
 
 #include <atomic>
-#include <memory>
 #include <mutex>
 
 
@@ -244,13 +243,11 @@ namespace librealsense
                                      const std::map< float, std::string > & description_per_value,
                                      const std::weak_ptr< passive_depth_mode_option > & passive_depth_mode );
 
-        void set_range( const option_range & range ) { _range = std::make_unique< option_range >( range ); }
         void set( float value ) override;
         option_range get_range() const override;
         bool is_read_only() const override;
 
     private:
-        std::unique_ptr< option_range > _range;
         std::weak_ptr< passive_depth_mode_option > _passive_depth_mode;
     };
 
