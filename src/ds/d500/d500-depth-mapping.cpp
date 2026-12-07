@@ -289,7 +289,6 @@ namespace librealsense
         std::string physical_port;
         if( ! perception_devs.empty() )
         {
-            _is_muxed = true;
             mapping_dev = std::make_shared< platform::multi_pins_uvc_device >( perception_devs );
             physical_port = mapping_dev->get_device_location();
             LOG_DEBUG( "Perception streams are multiplexed on " << physical_port );
@@ -495,9 +494,12 @@ namespace librealsense
         if( _is_d585s )
             return;
 
-        _raw_depth_mapping_ep = raw_mapping_sensor;  // the depth mapping params share the Mapping XU
-        _params_xu_host = _is_muxed ? get_raw_depth_sensor() : raw_mapping_sensor;
+        _raw_depth_mapping_ep = raw_mapping_sensor;  // stream selection goes through the Mapping interface
+        // Over GMSL the Mapping XU params are a depth node control, as Object Detection's inference XU
+        _params_xu_host = _is_mipi_device ? get_raw_depth_sensor() : raw_mapping_sensor;
         raw_mapping_sensor->register_xu( ds::mapping_xu ); // make sure the XU is initialized every time we power the camera
+        if( _params_xu_host != raw_mapping_sensor )
+            _params_xu_host->register_xu( ds::mapping_xu );
 
         _supports_stream_selection = is_xu_published( raw_mapping_sensor, ds::mapping_xu, ds::d500_mapping_xu_id::STREAM_SELECT,
                                                       sizeof( uint8_t ) );
@@ -510,14 +512,13 @@ namespace librealsense
                               && pcl_format.max[0] >= ds::MAPPING_PCL_FORMAT_XYZRGB;
         // Over MIPI the control is reached through the depth node, but it applies to the Mapping streams,
         // so it locks while the Mapping sensor streams. Over USB it is on the Mapping sensor, and only FW with XYZRGB has it.
-        auto const xu_host = _is_mipi_device ? get_raw_depth_sensor() : raw_mapping_sensor;
         std::weak_ptr< uvc_sensor > const mapping = raw_mapping_sensor;
         if( ( _is_mipi_device || _xyzrgb_format_control )
-            && is_xu_published( xu_host, ds::mapping_xu, ds::d500_mapping_xu_id::PCL_OCCLUSION_REMOVAL,
+            && is_xu_published( _params_xu_host, ds::mapping_xu, ds::d500_mapping_xu_id::PCL_OCCLUSION_REMOVAL,
                                 sizeof( uint8_t ), RS2_OPTION_PCL_OCCLUSION_REMOVAL ) )
             occupancy_ep->register_option( RS2_OPTION_PCL_OCCLUSION_REMOVAL,
                 std::make_shared< locked_option >(
-                    std::make_shared< uvc_xu_option< uint8_t > >( xu_host,
+                    std::make_shared< uvc_xu_option< uint8_t > >( _params_xu_host,
                                                                   ds::mapping_xu,
                                                                   ds::d500_mapping_xu_id::PCL_OCCLUSION_REMOVAL,
                                                                   "PCL_Occlusion_Removal: On = XYZRGB points hidden from the RGB camera get no color" ),
