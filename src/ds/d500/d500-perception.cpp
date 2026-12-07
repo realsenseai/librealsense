@@ -15,6 +15,7 @@
 #include "platform/platform-utils.h"
 #include <src/platform/uvc-option.h>
 #include <src/nn/custom-nn-frame.h>
+#include <src/nn/custom-nn-validator.h>
 
 #include <rsutils/type/fourcc.h>
 using rs_fourcc = rsutils::type::fourcc;
@@ -35,60 +36,6 @@ namespace librealsense
     // A custom network's output shares the OD pin as GREY 1024 x H, H from the installed model
     constexpr uint32_t CUSTOM_NN_WIDTH = 1024;
     constexpr const char * CUSTOM_NN_STREAM_NAME = "Custom NN";
-
-    // Passes on only the Custom NN frames that parse, so tensors can be trusted downstream. Each is stamped with the
-    // capture time of the Color frame the network ran on, converted as Color's is, so the two match by timestamp.
-    class custom_nn_validator : public processing_block
-    {
-    public:
-        custom_nn_validator( std::weak_ptr< time_diff_keeper > tf_keeper,
-                             std::shared_ptr< global_time_option > global_time,
-                             std::weak_ptr< notifications_processor > notifications )
-            : processing_block( "Custom NN validator" )
-        {
-            auto on_frame = [this, tf_keeper, global_time, notifications]( rs2::frame f, const rs2::frame_source & source )
-            {
-                auto nn = dynamic_cast< custom_nn_frame * >( (frame_interface *)f.get() );
-                if( ! nn || ! nn->is_valid() )
-                    return;  // logged by the parser
-                if( nn->get_status() == RS2_NN_STATUS_LOAD_FAILED && ! _load_failed_logged.exchange( true ) )
-                    LOG_ERROR( nn->get_status_message() );
-                // Every frame after a DSP crash says so; report it once, the application decides to stop
-                if( nn->get_status() == RS2_NN_STATUS_DSP_FAULT && ! _dsp_fault_reported.exchange( true ) )
-                {
-                    LOG_ERROR( nn->get_status_message() );
-                    if( auto n = notifications.lock() )
-                        n->raise_notification( { RS2_NOTIFICATION_CATEGORY_HARDWARE_ERROR, 0, RS2_LOG_SEVERITY_ERROR,
-                                                 nn->get_status_message() } );
-                }
-
-                // The UVC sensor stamped the frame before its payload was read
-                rs2_metadata_type hw_us = 0;
-                nn->find_metadata( RS2_FRAME_METADATA_FRAME_TIMESTAMP, &hw_us );
-                double ts = hw_us / 1000.;
-                auto domain = RS2_TIMESTAMP_DOMAIN_HARDWARE_CLOCK;
-                auto keeper = tf_keeper.lock();
-                if( keeper && global_time->is_true() )
-                {
-                    bool ready = false;
-                    auto const global = keeper->get_system_hw_time( ts, ready );
-                    if( ready )
-                    {
-                        ts = global;
-                        domain = RS2_TIMESTAMP_DOMAIN_GLOBAL_TIME;
-                    }
-                }
-                nn->set_timestamp( ts );
-                nn->set_timestamp_domain( domain );
-                source.frame_ready( f );
-            };
-            set_processing_callback( std::make_shared< rs2::frame_processor_callback< decltype( on_frame ) > >( on_frame ) );
-        }
-
-    private:
-        std::atomic_bool _load_failed_logged{ false };
-        std::atomic_bool _dsp_fault_reported{ false };
-    };
 
     d500_perception::d500_perception( std::shared_ptr< const d500_info > const & dev_info )
         : device( dev_info )
