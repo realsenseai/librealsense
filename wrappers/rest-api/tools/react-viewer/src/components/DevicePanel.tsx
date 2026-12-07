@@ -127,7 +127,6 @@ export function DevicePanel() {
     isLoadingDevices,
     fetchDevices,
     enableMetadata,
-    toggleDeviceActive,
     resetDevice,
     error,
     clearError,
@@ -312,7 +311,6 @@ startSensorStreaming,
                 key={device.device_id}
                 device={device}
                 deviceState={deviceState}
-                onToggle={() => toggleDeviceActive(device)}
                 onReset={() => resetDevice(device.device_id)}
                 onUpdateStreamConfig={(config) => updateStreamConfig(device.device_id, config)}
 onStartSensorStreaming={(sensorIndex) => startSensorStreaming(device.device_id, sensorIndex)}
@@ -347,7 +345,6 @@ onStartSensorStreaming={(sensorIndex) => startSensorStreaming(device.device_id, 
 interface DeviceCardProps {
   device: DeviceInfo
   deviceState?: DeviceState
-  onToggle: () => void
   onReset: () => void
   onUpdateStreamConfig: (config: StreamConfig) => void
   onStartSensorStreaming: (sensorIndex: number) => void
@@ -361,7 +358,6 @@ interface DeviceCardProps {
 function DeviceCard({
   device,
   deviceState,
-  onToggle,
   onReset,
   onUpdateStreamConfig,
   onStartSensorStreaming,
@@ -374,7 +370,6 @@ function DeviceCard({
   const [showMenu, setShowMenu] = useState(false)
   const fwPicker = useFilePicker(onUpdateFirmwareFromFile, '.bin')
 
-  const isActive = !!deviceState
   const isLoading = deviceState?.isLoading || false
   const streaming = !!deviceState && isStreaming(deviceState)
   const sensors = deviceState?.sensors || []
@@ -397,13 +392,8 @@ const sensorStreamingStatus = deviceState?.sensorStreamingStatus || {}
 
   return (
     <div
-      className={`device-card rounded-lg transition-all ${
-        isActive
-          ? 'bg-rs-blue/[0.07] border border-rs-blue/70 shadow-[0_0_0_1px_rgba(0,113,197,0.15)]'
-          : 'bg-rs-inset border border-rs-border hover:border-rs-dim cursor-pointer'
-      }`}
+      className="device-card rounded-lg bg-rs-blue/[0.07] border border-rs-blue/70 shadow-[0_0_0_1px_rgba(0,113,197,0.15)]"
       data-testid="device-card"
-      onClick={!isActive && !isLoading ? onToggle : undefined}
     >
       {/* Hidden file input — rendered at card root so it persists when the
           hamburger menu closes; otherwise the OS file picker resolves into
@@ -419,9 +409,6 @@ const sensorStreamingStatus = deviceState?.sensorStreamingStatus || {}
           <div className="flex items-center gap-2 ml-2">
             {streaming && (
               <span className="w-2 h-2 bg-rs-ok rounded-full animate-pulse" title="Streaming" />
-            )}
-            {isLoading && (
-              <div className="w-4 h-4 border-2 border-rs-blue border-t-transparent rounded-full animate-spin" title="Loading..." />
             )}
             
             {/* Hamburger Menu */}
@@ -541,21 +528,6 @@ const sensorStreamingStatus = deviceState?.sensorStreamingStatus || {}
               )}
             </div>
             
-            {/* Toggle switch */}
-            <button
-              onClick={(e) => { e.stopPropagation(); onToggle(); }}
-              disabled={isLoading || streaming}
-              className={`relative w-10 h-5 rounded-full transition-colors ${
-                isActive ? 'bg-rs-blue' : 'bg-rs-border'
-              } ${isLoading || streaming ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer hover:opacity-90'}`}
-              title={isActive ? 'Deactivate device' : 'Activate device'}
-            >
-              <span
-                className={`absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full transition-transform ${
-                  isActive ? 'translate-x-5' : 'translate-x-0'
-                }`}
-              />
-            </button>
           </div>
         </div>
 
@@ -568,8 +540,8 @@ const sensorStreamingStatus = deviceState?.sensorStreamingStatus || {}
         </div>
       </div>
 
-      {/* Device Controls - shown when active */}
-      {isActive && !isLoading && (
+      {/* Device Controls - shown once loaded */}
+      {deviceState && !isLoading && (
         <div className="border-t border-rs-border p-3 space-y-1.5">
           {sensors.map((sensor) => (
             <SensorPanel
