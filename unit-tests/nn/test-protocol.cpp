@@ -275,27 +275,6 @@ static std::vector< uint8_t > make_frame( std::vector< std::vector< uint8_t > > 
     return frame;
 }
 
-// A version 1 frame, as the D555E test FW sends it: every part packed right after the one before, padded to 1024 x H
-static std::vector< uint8_t > make_frame_v1( std::vector< std::vector< uint8_t > > const & tensors )
-{
-    std::vector< uint8_t > body;
-    nn::custom_nn_payload_header payload{ 1234.5, 77, 76, uint8_t( tensors.size() ), 0 };
-    body.insert( body.end(), (const uint8_t *)&payload, (const uint8_t *)&payload + sizeof( payload ) );
-    for( size_t i = 0; i < tensors.size(); ++i )
-    {
-        nn::custom_nn_tensor_header th{ uint8_t( i ), RS2_NN_DTYPE_U8, uint32_t( tensors[i].size() ) };
-        body.insert( body.end(), (const uint8_t *)&th, (const uint8_t *)&th + sizeof( th ) );
-        body.insert( body.end(), tensors[i].begin(), tensors[i].end() );
-    }
-    nn::custom_nn_frame_header_v1 header{ nn::CUSTOM_NN_MAGIC, nn::CUSTOM_NN_VERSION_PACKED, 0, uint32_t( body.size() ),
-                                          0x2472D988, rsutils::number::calc_crc32( body.data(), body.size() ) };
-    // Copied into a sized frame: GCC 11 wrongly reports an overread for vector::insert here (-Wstringop-overread)
-    std::vector< uint8_t > frame( ( sizeof( header ) + body.size() + 1023 ) / 1024 * 1024 );
-    std::copy( (const uint8_t *)&header, (const uint8_t *)&header + sizeof( header ), frame.begin() );
-    std::copy( body.begin(), body.end(), frame.begin() + sizeof( header ) );
-    return frame;
-}
-
 static std::vector< uint8_t > bytes( size_t n, uint8_t first = 1 )
 {
     std::vector< uint8_t > v( n );
@@ -339,8 +318,6 @@ TEST_CASE( "custom nn frame layout" )
     CHECK( offsetof( nn::custom_nn_frame_header, model_id ) == 11 );
     CHECK( offsetof( nn::custom_nn_frame_header, generation ) == 15 );
     CHECK( offsetof( nn::custom_nn_frame_header, crc32 ) == 19 );
-    CHECK( offsetof( nn::custom_nn_frame_header_v1, generation ) == 11 );
-    CHECK( offsetof( nn::custom_nn_frame_header_v1, crc32 ) == 15 );
     CHECK( offsetof( nn::custom_nn_payload_header, frame_id ) == 8 );
     CHECK( offsetof( nn::custom_nn_payload_header, source_frame_id ) == 16 );
     CHECK( offsetof( nn::custom_nn_payload_header, tensor_count ) == 20 );
@@ -385,31 +362,6 @@ TEST_CASE( "custom nn frame tensors" )
 
     // A package without a model id
     CHECK( parse( make_frame( tensors, 0, 1, RS2_NN_DTYPE_U8, 0 ) ).header.model_id == 0 );
-}
-
-
-TEST_CASE( "custom nn version 1 frames" )
-{
-    std::vector< std::vector< uint8_t > > tensors = { bytes( 1 ), bytes( 63, 10 ), bytes( 338, 50 ) };
-    auto frame = make_frame_v1( tensors );
-    auto layout = parse( frame );
-    CHECK( layout.header.version == nn::CUSTOM_NN_VERSION_PACKED );
-    CHECK( layout.header.model_id == 0 );
-    CHECK( layout.header.generation == 0x2472D988 );
-    CHECK( layout.payload.frame_id == 77 );
-    REQUIRE( layout.tensors.size() == tensors.size() );
-    size_t offset = 19 + 22;
-    for( size_t i = 0; i < tensors.size(); ++i )
-    {
-        offset += 6;
-        CHECK( layout.tensors[i].offset == offset );
-        CHECK( std::memcmp( frame.data() + offset, tensors[i].data(), tensors[i].size() ) == 0 );
-        offset += tensors[i].size();
-    }
-
-    // Measured on a D555E: MobileNetV2's 2,048 B output makes a 2,095 B frame
-    auto const mobilenet = parse( make_frame_v1( { bytes( 2048 ) } ) ).tensors.at( 0 );
-    CHECK( mobilenet.offset + mobilenet.size == 2095 );
 }
 
 
@@ -462,8 +414,10 @@ TEST_CASE( "custom nn invalid frames" )
     frame[0] ^= 1;
     CHECK_THAT( error_of( frame ), ContainsSubstring( "magic" ) );
 
-    // Version 2, sent only by earlier D585 test images, is refused
+    // Versions 1 (the D555E test FW) and 2 (earlier D585 test images) are refused
     frame = good;
+    frame[5] = 0x01;
+    CHECK_THAT( error_of( frame ), ContainsSubstring( "unsupported version 0x100" ) );
     frame[5] = 0x02;
     CHECK_THAT( error_of( frame ), ContainsSubstring( "unsupported version 0x200" ) );
 
