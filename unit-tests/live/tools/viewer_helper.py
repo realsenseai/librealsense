@@ -10,10 +10,10 @@ from rspy.pytest.device_helpers import parse_fw_version
 
 log = logging.getLogger(__name__)
 
-# Fail on D500; to be restored once fixed. Entries are test names or whole categories.
+# Fail on D500; to be restored once fixed
 D500_SKIPPED_TESTS = ['select_resolution_and_stream', 'stream_all_sensors',
                       'stream_each_sensor_individually', 'mem_leak_depth_start_stop']
-_D500_EXTRA = ['calibration', 'advanced_write_back', 'set_exposure', 'global_search', 'post_processing_value_persists']
+_D500_EXTRA = ['restore_factory', 'advanced_write_back', 'set_exposure', 'global_search', 'post_processing_value_persists']
 # Per device: (name, connection type or None for any) -> more tests to skip
 D500_DEVICE_SKIPPED_TESTS = {
     ('D555', None): ['global_search'],
@@ -50,9 +50,7 @@ def run_viewer_category( dev, category ):
         if 'D585' in name and 'D585S' not in name:
             fw = dev.get_info( rs.camera_info.firmware_version )
             if parse_fw_version( fw ) < parse_fw_version( D585_RESTORE_FACTORY_MIN_FW ):
-                skipped.append( 'calibration' )
-    if category in skipped:
-        pytest.skip( f"viewer '{category}' tests are known to fail on this device" )
+                skipped.append( 'restore_factory' )
     # '^x$' matches a test category (or name) exactly; '-' excludes a test
     run_viewer_tests( ','.join( [f'^{category}$'] + ['-' + t for t in skipped] ) )
 
@@ -126,6 +124,9 @@ def run_viewer_tests( test_filter=None ):
 
     emit_stdout( stdout )
     emit_stderr( stderr )
+    # Every test of the category is in the device's skip list
+    if p.returncode != 0 and b'(0/0 tests passed)' in ansi_escape.sub( b'', stdout ):
+        pytest.skip( 'no viewer tests left to run on this device' )
     if p.returncode != 0:
         log.error( 'realsense-viewer-tests exited with code %s', p.returncode )
     assert p.returncode == 0, f'realsense-viewer-tests exited with code {p.returncode}'
