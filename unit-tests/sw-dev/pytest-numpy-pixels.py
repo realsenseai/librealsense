@@ -1,6 +1,8 @@
 # License: Apache 2.0. See LICENSE file in root directory.
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
+import os
+import subprocess
 import sys
 
 import numpy as np
@@ -45,7 +47,12 @@ def test_raw_buffer_inputs_preserve_bytes( kind ):
     assert bytes( _publish( payload ).get_data() ) == raw
 
 
-def test_pixels_does_not_require_numpy( monkeypatch ):
-    monkeypatch.setitem( sys.modules, "numpy", None )
-    raw = bytes( ( i * 7 ) % 256 for i in range( sw.w * sw.h * 2 ) )
-    assert bytes( _publish( bytearray( raw ) ).get_data() ) == raw
+def test_pixels_does_not_require_numpy():
+    # In a fresh process: pybind11 caches its numpy lookup,
+    # so an earlier test here would hide a numpy dependency
+    code = (
+        "import sys; sys.modules['numpy'] = None; import pyrealsense2 as rs; "
+        "rs.software_video_frame().pixels = bytearray( 16 )"
+    )
+    env = dict( os.environ, PYTHONPATH=os.path.dirname( rs.__file__ ) )
+    subprocess.run( [ sys.executable, "-c", code ], env=env, check=True )
