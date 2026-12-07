@@ -30,6 +30,7 @@ def custom_nn_sensor( dev ):
     pytest.skip( "no Custom NN profile: slot 2 holds no model" )
 
 
+@pytest.mark.device_exclude( "Dual RGB" )   # no single Color sensor in dual RGB
 def test_late_color_refused_then_joins( test_device ):
     dev, _ = test_device
     perception = custom_nn_sensor( dev )
