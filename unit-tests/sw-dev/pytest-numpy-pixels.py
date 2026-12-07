@@ -1,6 +1,8 @@
 # License: Apache 2.0. See LICENSE file in root directory.
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
+import sys
+
 import numpy as np
 import pyrealsense2 as rs
 import pytest
@@ -41,3 +43,9 @@ def test_raw_buffer_inputs_preserve_bytes( kind ):
     raw = bytes( ( i * 7 ) % 256 for i in range( sw.w * sw.h * 2 ) )
     payload = { "bytes": raw, "bytearray": bytearray( raw ), "memoryview": memoryview( raw ) }[ kind ]
     assert bytes( _publish( payload ).get_data() ) == raw
+
+
+def test_pixels_does_not_require_numpy( monkeypatch ):
+    monkeypatch.setitem( sys.modules, "numpy", None )
+    raw = bytes( ( i * 7 ) % 256 for i in range( sw.w * sw.h * 2 ) )
+    assert bytes( _publish( bytearray( raw ) ).get_data() ) == raw
