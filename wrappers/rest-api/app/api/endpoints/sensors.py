@@ -4,106 +4,76 @@
 """
 REST API endpoints for sensor enumeration and per-sensor streaming control.
 
-The streaming endpoints use the RealSense sensor API, which provides finer-grained
-control than the pipeline-based /streams/* endpoints, allowing individual sensors
-(depth, color, IMU) to be started/stopped independently.
+Each sensor is driven as the SDK's rs2::sensor: open -> start -> stop -> close, one route each.
+Unlike the pipeline's /stream/* endpoints, each sensor (depth, color, IMU) runs on its own.
 """
 
-import functools
-from fastapi import APIRouter, Depends, HTTPException
-from typing import List
+from fastapi import APIRouter, Depends, Path
+from typing import Annotated, List
 
-from app.models.sensor import SensorInfo, SensorStartRequest
-from app.services.rs_manager import RealSenseManager
-from app.api.dependencies import get_realsense_manager
+from app.models.sensor import SensorInfo, SensorOpenRequest
+from app.api.dependencies import get_camera, get_sensor
+from app.services.camera import Camera
+from app.services.sensor import Sensor
 
 router = APIRouter()
 
 
-def _handle_rs_exception(e: Exception, default_status: int = 400) -> None:
-    if hasattr(e, 'status_code'):
-        raise HTTPException(status_code=e.status_code, detail=str(e.detail))
-    raise HTTPException(status_code=default_status, detail=str(e))
-
-
-def rs_exception_handler(default_status: int = 400):
-    """Convert any non-HTTPException raised by RealSenseManager into an HTTPException.
-
-    Eliminates the repeated `try / except Exception: _handle_rs_exception(e, ...)` shell
-    around every endpoint body. HTTPExceptions raised inside the wrapped function (e.g.,
-    explicit 400s for bad input) propagate unchanged.
-    """
-    def decorator(fn):
-        @functools.wraps(fn)
-        async def wrapper(*args, **kwargs):
-            try:
-                return await fn(*args, **kwargs)
-            except HTTPException:
-                raise
-            except Exception as e:
-                _handle_rs_exception(e, default_status=default_status)
-
-        return wrapper
-
-    return decorator
-
-
 @router.get("/", response_model=List[SensorInfo])
-@rs_exception_handler(default_status=404)
-async def get_sensors(
-    device_id: str,
-    rs_manager: RealSenseManager = Depends(get_realsense_manager),
+def get_sensors(
+    camera: Camera = Depends(get_camera),
 ):
     """
     Get a list of all sensors for a specific RealSense device.
     """
-    return rs_manager.get_sensors(device_id)
+    return [s.info() for s in camera.sensors]
 
 
-@router.get("/{sensor_id}", response_model=SensorInfo)
-@rs_exception_handler(default_status=404)
-async def get_sensor(
-    device_id: str,
-    sensor_id: str,
-    rs_manager: RealSenseManager = Depends(get_realsense_manager),
+@router.get("/{sensor_index}", response_model=SensorInfo)
+def get_sensor_info(
+    sensor: Sensor = Depends(get_sensor),
 ):
     """
     Get details of a specific sensor for a RealSense device.
     """
-    return rs_manager.get_sensor(device_id, sensor_id)
+    return sensor.info()
 
 
-@router.post("/{sensor_id}/start")
-@rs_exception_handler()
-async def start_sensor(
-    device_id: str,
-    sensor_id: str,
-    request: SensorStartRequest,
-    rs_manager: RealSenseManager = Depends(get_realsense_manager),
+@router.post("/{sensor_index}/open")
+def open_sensor(
+    sensor_index: Annotated[int, Path(ge=0)],
+    request: SensorOpenRequest,
+    camera: Camera = Depends(get_camera),
 ):
     """
-    Start streaming from a specific sensor using the sensor API.
-
-    Opens the sensor with the given profiles from its `supported_stream_profiles`
-    (several for e.g. depth + IR).
-
-    **Note:** Cannot be used simultaneously with pipeline API (/streams/start).
-    Stop all streams before switching between APIs.
+    Open a sensor with profiles from its `stream_profiles` (several for e.g. depth + IR),
+    as the SDK's sensor.open() does; start it next.
     """
-    return rs_manager.start_sensor(device_id, sensor_id, request.profiles)
+    return camera.open_sensor(sensor_index, request.profiles)
 
 
-@router.post("/{sensor_id}/stop")
-@rs_exception_handler()
-async def stop_sensor(
-    device_id: str,
-    sensor_id: str,
-    rs_manager: RealSenseManager = Depends(get_realsense_manager),
+@router.post("/{sensor_index}/start")
+def start_sensor(
+    sensor_index: Annotated[int, Path(ge=0)],
+    camera: Camera = Depends(get_camera),
 ):
-    """
-    Stop streaming from a specific sensor.
+    """Start streaming from an opened sensor, as the SDK's sensor.start() does."""
+    return camera.start_sensor(sensor_index)
 
-    The sensor will be stopped and closed, freeing its resources.
-    Other sensors on the same device will continue streaming.
-    """
-    return rs_manager.stop_sensor(device_id, sensor_id)
+
+@router.post("/{sensor_index}/stop")
+def stop_sensor(
+    sensor_index: Annotated[int, Path(ge=0)],
+    camera: Camera = Depends(get_camera),
+):
+    """Stop streaming from a sensor, as the SDK's sensor.stop() does; it stays open. Others keep streaming."""
+    return camera.stop_sensor(sensor_index)
+
+
+@router.post("/{sensor_index}/close")
+def close_sensor(
+    sensor_index: Annotated[int, Path(ge=0)],
+    camera: Camera = Depends(get_camera),
+):
+    """Close a stopped sensor, freeing it, as the SDK's sensor.close() does."""
+    return camera.close_sensor(sensor_index)

@@ -12,6 +12,7 @@ import logging
 log = logging.getLogger(__name__)
 
 pytestmark = [
+    pytest.mark.extras_type_exclude("GMSL"),   # the USB dual RGB and GMSL dedicated sensor runs cover it
     pytest.mark.device_each("D400*"),
     pytest.mark.device_each("D500*"),
 ]
@@ -146,7 +147,8 @@ def recording( test_device, tmp_path_factory, request ):
 
 @pytest.mark.device_exclude( "D401" )  # failure not yet checked
 @pytest.mark.device_exclude( "D555" )  # unstable
-@pytest.mark.device_type_exclude( "GMSL" )  # recording slows depth delivery on Jetson
+@pytest.mark.known_issue( "RSDEV-17173", device="Dual RGB",
+                          reason="toggle_emitter() mid-stream stops color and the FW sends depth at twice its fps" )
 def test_fps_while_recording( recording ):
     for _, p in recording['picks']:
         fps = recording['frames'].fps( p.stream_name() )
@@ -259,6 +261,7 @@ def test_sensor_interface_with_syncer( test_device, tmp_path ):
     recorder = None
 
     playback = ctx.load_device( file_name )
+    sync = rs.syncer()  # the recording's syncer still holds live frames, which would satisfy the wait below
     with streaming( matching_picks( playback, picks ), sync ):
         # if the record-playback worked we will get frames, otherwise the next line will timeout and throw
         sync.wait_for_frames()

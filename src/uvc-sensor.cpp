@@ -238,9 +238,6 @@ void uvc_sensor::open( const stream_profiles & requests )
     auto all_requests = get_active_streams();
     if( adding )
     {
-        // Checked here, not at opt-in: the pins are known only once the device is powered
-        if( ! std::static_pointer_cast< platform::multi_pins_uvc_device >( _device )->has_pin_per_device() )
-            throw not_implemented_exception( "Adding streams one by one needs a device with a pin per stream" );
         for( auto && req : requests )
             for( auto && cfg : _internal_config )
                 if( std::dynamic_pointer_cast< stream_profile_base >( req )->get_backend_profile().pin_index == cfg.pin_index )
@@ -268,7 +265,7 @@ void uvc_sensor::open( const stream_profiles & requests )
         {
             try
             {
-                _device->close( profile );
+                adding ? _device->close_pin( profile ) : _device->close( profile );  // the other pins keep streaming
             }
             catch( ... )
             {
@@ -728,7 +725,7 @@ void uvc_sensor::close_streams( const stream_profiles & profiles )
     {
         try  // Handle disconnect event
         {
-            _device->close( profile );
+            _device->close_pin( profile );
         }
         catch( ... )
         {

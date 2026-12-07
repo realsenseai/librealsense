@@ -22,6 +22,7 @@ All Python tests run under pytest. `run-unit-tests.py` is kept only for C++ test
 | `py/rspy/pytest/logging_setup.py` | Per-test log files, terminal summary |
 | `py/rspy/pytest/cli.py` | Legacy CLI flag translation (e.g. `-r` → `-k`) |
 | `py/rspy/pytest/plugins.py` | Required pytest plugin registry |
+| `py/rspy/pytest/tool_runner.py` | `run_tool()` — run an SDK tool (rs-fw-update, rs-enumerate-devices, ...) with its output in the test log; use it instead of `subprocess.run` |
 | `py/rspy/devices.py` | Device discovery, hub port control (`enable_only()`) |
 
 ## Adding a New Test
@@ -43,9 +44,12 @@ All Python tests run under pytest. `run-unit-tests.py` is kept only for C++ test
    | Run earlier / later (default 500) | `pytest.mark.priority(100)` |
    | Longer than the 200s default | `pytest.mark.timeout(600)` |
    | Known flaky | `pytest.mark.flaky(reruns=2)` — **`reruns=`, never `retries=`** (silently ignored, guarded by an infra test) |
+   | Fails or is unstable, with an open ticket | `pytest.mark.known_issue("RSDEV-123", device="D585S", fw="8.62.47520", reason="...")` — non-strict xfail; `device` (a `device_each`-style spec), `fw` (this FW and up) and `device_type` (connection type, as the `device_type` marker) are optional filters; `run=False` for a test that can leave the camera stuck |
 
    - Exclude unsupported SKUs/transports with markers so they are skipped at collection — don't `pytest.skip()` at runtime for that.
    - When every test of a file needs a FW version, option or sensor, use `requires`, not a check in the body: it is evaluated before the camera is powered (no power cycle for a skip) and honors FW flashed earlier in the session. It skips the whole file, so a requirement of only some tests stays in those tests (`require_min_fw_version`, `pytest.skip`).
+   - A test that fails or is unstable because of a FW / SDK / driver bug gets a ticket and `known_issue("<ticket>", ...)` until the fix lands: the run stays green, the result shows as XFAIL (XPASS once fixed), and `git grep known_issue` lists what is open. Don't skip it, relax its thresholds or hand-roll `pytest.mark.xfail` for that. Narrow it with `device=` / `fw=` / `device_type=` to where it fails, and remove the marker when the ticket is fixed.
+   - A `device` / `device_each` test on a D585 that can switch to dual RGB also runs on it in dual RGB (param `<serial>-dual-rgb`), after all the dedicated sensor runs. Add `pytest.mark.device_exclude("Dual RGB")` to keep a test dedicated sensor-only; multi-device tests stay dedicated sensor-only.
    - Don't add `pytest.mark.live`; `--live` filtering is derived from the `device` markers.
    - A new custom marker must be registered in `conftest.py:pytest_configure`.
 3. **Pick the lowest fixture you need**:

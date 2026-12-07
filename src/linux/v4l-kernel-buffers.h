@@ -50,6 +50,7 @@ namespace librealsense
             bool _zc_registered = false;  // this buffer is registered with CUDA for zero-copy GPU access
             bool _userptr_dma = false;    // USERPTR buffer the capture hardware writes into directly
             uint32_t _qbuf_length = 0;    // length passed to VIDIOC_QBUF; _length rounded up for _userptr_dma
+            size_t _alloc_length = 0;     // _userptr_dma allocation: _qbuf_length rounded up to a page
         };
 
         enum supported_kernel_buf_types : uint8_t

@@ -105,6 +105,7 @@ typedef enum rs2_format
     RS2_FORMAT_COMBINED_MOTION , /**< Combined motion data, as in the combined_motion structure */
     RS2_FORMAT_NV12            , /**< Semi-planar YUV 4:2:0: full-resolution Y plane followed by interleaved half-resolution U,V plane. 12 bits per pixel. */
     RS2_FORMAT_H264            , /**< H.264 compressed video bitstream; each frame is an access unit of variable length. */
+    RS2_FORMAT_XYZRGB32F       , /**< Device point cloud: float32 x, y, z in meters, then uint8 b, g, r, a; 16 bytes per point. */
     RS2_FORMAT_COUNT             /**< Number of enumeration values. Not a valid input: intended to be used in for-loops. */
 } rs2_format;
 const char* rs2_format_to_string(rs2_format format);
@@ -705,7 +706,7 @@ float rs2_get_max_usable_depth_range(rs2_sensor const * sensor, rs2_error** erro
 
 /**
 * Get the occupancy grid and labeled point cloud params of a depth mapping sensor
-* \param[in] sensor      depth mapping sensor
+* \param[in] sensor      depth mapping or perception sensor
 * \param[out] error      if non-null, receives any error that occurs during this call, otherwise, errors are ignored
 * \return                the params as a JSON string in a rs2_raw_data_buffer, which should be released by rs2_delete_raw_data
 */
@@ -714,7 +715,7 @@ const rs2_raw_data_buffer* rs2_get_depth_mapping_params(rs2_sensor const* sensor
 /**
 * Set occupancy grid and labeled point cloud params of a depth mapping sensor. Only the named fields change.
 * Blocks until the device has applied the params, and fails with the device's message if it rejects them.
-* \param[in] sensor                depth mapping sensor
+* \param[in] sensor                depth mapping or perception sensor
 * \param[in] params_json_str       partial params as a JSON string
 * \param[out] error                if non-null, receives any error that occurs during this call, otherwise, errors are ignored
 */

@@ -192,10 +192,11 @@ namespace rs2
         if (profile.stream_type() == RS2_STREAM_OBJECT_DETECTION)
             return false;
 
+        auto const uid = original_profile.unique_id();
         if (dev &&
             (dev->is_paused() ||
             (dev->streaming && dev->dev.is<playback>()) ||
-                (dev->streaming /*&& texture->get_last_frame()*/)))
+                (dev->streaming && (!dev->incremental_streams || (dev->stream_enabled.count(uid) && dev->stream_enabled.at(uid))) /*&& texture->get_last_frame()*/)))
         {
             return true;
         }
@@ -1307,7 +1308,7 @@ namespace rs2
                 auto val = (rs2_frame_metadata_value)i;
                 std::string name = rs2_frame_metadata_to_string(val);
                 if( use_depth_mapping_metadata_adaptations )
-                    name = adapt_depth_mapping_metadata_name( name, dev->safety_camera );  // adaptations imply dev
+                    name = adapt_depth_mapping_metadata_name( name );
                 std::string desc;
                 if( descriptions.find( val ) != descriptions.end() )
                     desc = descriptions[val];
@@ -1439,7 +1440,7 @@ namespace rs2
     void stream_model::add_depth_mapping_metadata_descriptions(std::map<rs2_frame_metadata_value, std::string>& descriptions) const
     {
         std::vector<std::string> meanings;
-        descriptions[RS2_FRAME_METADATA_SAFETY_DEPTH_FRAME_COUNTER] = "Counter of the depth frame upon which the stream was calculated";
+        descriptions[RS2_FRAME_METADATA_DEPTH_FRAME_COUNTER] = "Counter of the depth frame this frame was computed from";
         descriptions[RS2_FRAME_METADATA_SAFETY_LEVEL1] = "Designates the \"Yellow\" zone status: 1 - High, 0 - Low";
         descriptions[RS2_FRAME_METADATA_SAFETY_LEVEL1_ORIGIN] = "When l1 is low - equals to frame_counter in safety_header - For l1=0x1 : hold the Frame id on last transition to High state";
         descriptions[RS2_FRAME_METADATA_SAFETY_LEVEL2] = "Designates the \"Red\" zone status: 1 - High, 0 - Low";
@@ -1510,7 +1511,7 @@ namespace rs2
         descriptions[RS2_FRAME_METADATA_OCCUPANCY_GRID_COLUMNS] = "Number of columns in the grid. Max value is 320 (corresponding to ~6.5M depth with 2cm tile)";
         descriptions[RS2_FRAME_METADATA_OCCUPANCY_CELL_SIZE] = "Edge size of each tile, measured in cm";
         descriptions[RS2_FRAME_METADATA_NUMBER_OF_3D_VERTICES] = "W x H of the organized cloud";
-        descriptions[RS2_FRAME_METADATA_COLOR_FRAME_COUNTER] = "RGB frame matched to the cloud, or used by the segmentation";
+        descriptions[RS2_FRAME_METADATA_COLOR_FRAME_COUNTER] = "Counter of the color frame this frame was computed from";
         descriptions[RS2_FRAME_METADATA_COLOR_SYNC_DELTA] = "Signed Depth - RGB capture timestamp delta, in microseconds";
         descriptions[RS2_FRAME_METADATA_SEGMENTATION_MODE] = "0 - segmentation not applied, otherwise the mode applied";
         descriptions[RS2_FRAME_METADATA_SEGMENTATION_CLASSES] = "Bitmask of the segmentation classes applied";
@@ -1598,12 +1599,10 @@ namespace rs2
         descriptions[RS2_FRAME_METADATA_SAFETY_SMCU_SW_MONITOR_STATUS] = "SMCU SW Monitor Status:" + get_meaning(RS2_FRAME_METADATA_SAFETY_SMCU_SW_MONITOR_STATUS, meanings, "None");
     }
 
-    std::string stream_model::adapt_depth_mapping_metadata_name( const std::string & name, bool safety_camera ) const
+    std::string stream_model::adapt_depth_mapping_metadata_name( const std::string & name ) const
     {
         if( name == "Manual White Balance" )
             return "White Balance"; // D585S also outputs auto white balance values in this fields so the "manual" in the name is wrong
-        if( name == "Safety Depth Frame Counter" && ! safety_camera )
-            return "Depth Frame Counter";
 
         return name;
     }

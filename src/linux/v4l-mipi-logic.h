@@ -28,7 +28,9 @@ namespace librealsense
             // Whether an XU selector is the auto-exposure control, which the backend maps to/from V4L2 enum values.
             bool is_auto_exposure_control( uint8_t control );
 
-            // Read the device's raw GVD buffer. Validates the response opcode, retrying as needed. Throws on failure.
+            // Read the device's raw GVD buffer. Validates the response opcode, retrying as needed.
+            // Returns an empty buffer when the node never answers (EINVAL, e.g. a stale node after the link was lost),
+            // throws on any other failure.
             std::vector< uint8_t > get_gvd( const std::string & dev_name );
 
             bool is_device_depth_node( const std::string & dev_name );

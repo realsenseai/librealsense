@@ -72,7 +72,7 @@ typedef enum rs2_frame_metadata_value
     RS2_FRAME_METADATA_SUB_PRESET_INFO                      , /**< Sub-preset information */
     RS2_FRAME_METADATA_CALIB_INFO                           , /**< FW-controlled frame counter to be using in Calibration scenarios */
     RS2_FRAME_METADATA_CRC                                  , /**< CRC checksum of the Metadata */
-    RS2_FRAME_METADATA_SAFETY_DEPTH_FRAME_COUNTER           , /**< Counter of the depth frame upon which the stream was calculated*/
+    RS2_FRAME_METADATA_DEPTH_FRAME_COUNTER                  , /**< Counter of the depth frame this frame was computed from, e.g. point cloud source */
     RS2_FRAME_METADATA_SAFETY_LEVEL1                        , /**< Designates the Yellow zone status: 0x1 - High, 0x0 - Low*/
     RS2_FRAME_METADATA_SAFETY_LEVEL1_ORIGIN                 , /**< When l1 is low - equals to frame_counter in safety_header - For l1=0x1 : hold the Frame id on last transition to "High" state */
     RS2_FRAME_METADATA_SAFETY_LEVEL2                        , /**< Designates the "Red" zone status: 0x1 - High, 0x0 - Low */
@@ -162,7 +162,7 @@ typedef enum rs2_frame_metadata_value
     RS2_FRAME_METADATA_EMBEDDED_FILTERS                     , /**< Bitmask, enumerated */
     RS2_FRAME_METADATA_OCCUPANCY_GRID_ORIGIN_X              , /**< Occupancy-grid origin on the forward axis, in millimeters */
     RS2_FRAME_METADATA_OCCUPANCY_GRID_ORIGIN_Y              , /**< Occupancy-grid origin on the lateral axis, in millimeters */
-    RS2_FRAME_METADATA_COLOR_FRAME_COUNTER                  , /**< Point cloud: RGB frame matched to the cloud, or used by the segmentation (LPCL) */
+    RS2_FRAME_METADATA_COLOR_FRAME_COUNTER                  , /**< Counter of the color frame this frame was computed from, e.g. point cloud or detections source */
     RS2_FRAME_METADATA_COLOR_SYNC_DELTA                     , /**< Point cloud: signed Depth - RGB capture timestamp delta, in microseconds */
     RS2_FRAME_METADATA_SEGMENTATION_MODE                    , /**< OG / LPCL: 0 - segmentation not applied, otherwise the mode applied */
     RS2_FRAME_METADATA_SEGMENTATION_CLASSES                 , /**< OG / LPCL: bitmask of the segmentation classes applied */
@@ -424,6 +424,31 @@ unsigned int rs2_get_frame_labeled_points_height(const rs2_frame* frame, rs2_err
 * \return               bits per pixel
 */
 unsigned int rs2_get_frame_labeled_points_bits_per_pixel(const rs2_frame* frame, rs2_error** error);
+
+/**
+* When called on a Colored Points frame (RS2_FORMAT_XYZRGB32F), returns its points, each with its color
+* \param[in] frame       Colored Points frame
+* \param[out] error      If non-null, receives any error that occurs during this call, otherwise, errors are ignored
+* \return                Pointer to an array of colored vertices, lifetime is managed by the frame
+*/
+const rs2_colored_vertex* rs2_get_frame_colored_vertices(const rs2_frame* frame, rs2_error** error);
+
+/**
+* When called on a Colored Points frame, returns the number of points in the frame
+* \param[in] frame       Colored Points frame
+* \param[out] error      If non-null, receives any error that occurs during this call, otherwise, errors are ignored
+* \return                Number of points
+*/
+int rs2_get_frame_colored_points_count(const rs2_frame* frame, rs2_error** error);
+
+/**
+* When called on a Colored Points frame, creates a ply file of the model with each point's own color
+* (black for a point with no color)
+* \param[in] frame       Colored Points frame
+* \param[in] fname       The name for the ply file
+* \param[out] error      If non-null, receives any error that occurs during this call, otherwise, errors are ignored
+*/
+void rs2_export_colored_points_to_ply(const rs2_frame* frame, const char* fname, rs2_error** error);
 
 /**
 * Returns the stream profile that was used to start the stream of this frame

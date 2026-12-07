@@ -483,21 +483,6 @@ stream_profiles formats_converter::get_active_source_profiles() const
     return active_source_profiles;
 }
 
-std::vector< std::shared_ptr< processing_block > > formats_converter::get_active_converters() const
-{
-    std::lock_guard< std::mutex > lock( _active_mutex );
-    std::vector< std::shared_ptr< processing_block > > active_converters;
-
-    for( auto & source_converters : _raw_profile_to_converters )
-    {
-        active_converters.insert( active_converters.end(),
-                                  source_converters.second.converters->begin(),
-                                  source_converters.second.converters->end() );
-    }
-
-    return active_converters;
-}
-
 std::pair< std::shared_ptr< processing_block_factory >, stream_profiles >
 formats_converter::find_pbf_matching_most_profiles( const stream_profiles & from_profiles )
 {

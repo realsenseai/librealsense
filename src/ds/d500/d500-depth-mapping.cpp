@@ -64,39 +64,59 @@ namespace librealsense
         }
     };
 
+    // SDK-internal tag for GMSL MUX XYZRGB profiles, never sent to the driver or FW (the FW gets a format byte).
+    // It tells XYZRGB from XYZ (GREY) at their shared 1280x720@15; over USB both arrive as GREY
+    const uint32_t pcl_xyzrgb_mux_fourcc = rs_fourcc( 'X', 'Y', 'Z', 'C' );
+
     const std::map<uint32_t, rs2_format> mapping_fourcc_to_rs2_format = {
         {rs_fourcc('G','R','E','Y'), RS2_FORMAT_Y8},
         // point cloud - w/a done in backend in order to distinguish between occupancy
         // and labeled point cloud streams - PAL8 instead of GREY 
         // because both are received as GREY 
-        {rs_fourcc('P','A','L','8'), RS2_FORMAT_Y8}
+        {rs_fourcc('P','A','L','8'), RS2_FORMAT_Y8},
+        {pcl_xyzrgb_mux_fourcc, RS2_FORMAT_XYZRGB32F}
     };
-    // EP12 point-cloud (PCL XYZ) profiles: GREY transport selectors whose payload is the bare
-    // W x H float32 x,y,z array (12 B per point, no in-band header). Phase 1 selects the
-    // stream by the full (width, height, fps) tuple, as the FW MAPPING_EP12_PROFILES table.
+    // Device point-cloud profiles: formats may share a resolution, so format + resolution pick one.
+    // pcl_format is both the requested PCL format and the metadata point_format.
     namespace {
 
-    struct pcl_tuple { uint32_t width, height, fps; uint16_t profile_id; };
-    const pcl_tuple pcl_xyz_tuples[] = { { 640, 480, 30, 0x0001 }, { 1280, 720, 15, 0x0002 } };
+    struct pcl_profile { rs2_format format; uint32_t width, height, fps; uint16_t profile_id; uint8_t pcl_format, point_stride; };
+    const pcl_profile pcl_profiles[] = { { RS2_FORMAT_XYZ32F, 640, 480, 30, 0x0001, ds::MAPPING_PCL_FORMAT_XYZ, 12 },
+                                         { RS2_FORMAT_XYZ32F, 1280, 720, 15, 0x0002, ds::MAPPING_PCL_FORMAT_XYZ, 12 },
+                                         { RS2_FORMAT_XYZRGB32F, 640, 480, 15, 0x0003, ds::MAPPING_PCL_FORMAT_XYZRGB, 16 },
+                                         { RS2_FORMAT_XYZRGB32F, 1280, 720, 15, 0x0004, ds::MAPPING_PCL_FORMAT_XYZRGB, 16 } };
 
-    const pcl_tuple * find_pcl_xyz_tuple( uint32_t width, uint32_t height, uint32_t fps )
+    // The table entry for a requested Point Cloud profile or nullptr
+    const pcl_profile * find_pcl_profile( const stream_profile_interface & profile )
     {
-        for( auto const & t : pcl_xyz_tuples )
-            if( t.width == width && t.height == height && t.fps == fps )
-                return &t;
-        return nullptr;
+        auto const sp = to_profile( &profile );
+        if( sp.stream != RS2_STREAM_POINT_CLOUD )
+            return nullptr;
+        auto const it = std::find_if( std::begin( pcl_profiles ), std::end( pcl_profiles ), [&]( const pcl_profile & p ) {
+            return p.format == sp.format && p.width == sp.width && p.height == sp.height && p.fps == sp.fps;
+        } );
+        return it == std::end( pcl_profiles ) ? nullptr : it;
     }
 
-    bool is_pcl_xyz_tuple( uint32_t width, uint32_t height, uint32_t fps )
+    }  // namespace
+
+    // True for a device point-cloud transport profile: GREY carries no point format, so any table resolution matches
+    bool is_pcl_transport( const platform::stream_profile & p )
     {
-        return find_pcl_xyz_tuple( width, height, fps ) != nullptr;
+        return p.format == rs_fourcc( 'G', 'R', 'E', 'Y' )
+            && std::any_of( std::begin( pcl_profiles ), std::end( pcl_profiles ), [&]( const pcl_profile & t ) {
+                   return t.width == p.width && t.height == p.height && t.fps == p.fps;
+               } );
     }
 
-    // The transport profile is GREY (Y8); the payload is XYZ32F. Validate the frame against the
-    // committed profile, then relabel it to the requested XYZ32F profile without copying, so the
-    // metadata and the buffer are kept. Invalid frames are dropped.
-    class pcl_xyz_relabel_block : public stream_filter_processing_block
+    namespace {
+
+    // The transport profile is GREY (Y8); the payload is the requested point format. Validate the frame against
+    // the committed profile, then relabel it to the requested profile without copying, so the metadata and the
+    // buffer are kept. Invalid frames are dropped.
+    class pcl_relabel_block : public stream_filter_processing_block
     {
+        rs2_format _format;
         std::shared_ptr< stream_profile_interface > _source;
         std::shared_ptr< stream_profile_interface > _target;
         pcl_expected _expected;
@@ -107,8 +127,9 @@ namespace librealsense
         bool _warned_unknown_layout = false;
 
     public:
-        pcl_xyz_relabel_block()
-            : stream_filter_processing_block( "PCL XYZ passthrough" )
+        explicit pcl_relabel_block( rs2_format format )
+            : stream_filter_processing_block( "PCL passthrough" )
+            , _format( format )
         {
         }
 
@@ -121,7 +142,7 @@ namespace librealsense
             {
                 _source = source;
                 _target = source->clone();
-                _target->set_format( RS2_FORMAT_XYZ32F );
+                _target->set_format( _format );
                 _target->set_stream_type( RS2_STREAM_POINT_CLOUD );
                 _target->set_stream_index( source->get_stream_index() );  // clone() does not copy the index
 
@@ -130,8 +151,12 @@ namespace librealsense
                 {
                     _expected.width = vsp->get_width();
                     _expected.height = vsp->get_height();
-                    if( auto t = find_pcl_xyz_tuple( _expected.width, _expected.height, source->get_framerate() ) )
-                        _expected.profile_id = t->profile_id;
+                    if( auto p = find_pcl_profile( *_target ) )
+                    {
+                        _expected.profile_id = p->profile_id;
+                        _expected.point_stride = p->point_stride;
+                        _expected.point_format = p->pcl_format;
+                    }
                 }
             }
 
@@ -199,7 +224,8 @@ namespace librealsense
 
     const std::map<uint32_t, rs2_stream> mapping_fourcc_to_rs2_stream = {
         {rs_fourcc('G','R','E','Y'), RS2_STREAM_OCCUPANCY},
-        {rs_fourcc('P','A','L','8'), RS2_STREAM_LABELED_POINT_CLOUD}
+        {rs_fourcc('P','A','L','8'), RS2_STREAM_LABELED_POINT_CLOUD},
+        {pcl_xyzrgb_mux_fourcc, RS2_STREAM_POINT_CLOUD}
     };
 
     // Occupancy as the GMSL IR node multiplexes it: MUX stream id, metadata id (routing, and its own required
@@ -218,13 +244,14 @@ namespace librealsense
             { 0x80000043, uint32_t( md_type::META_DATA_INTEL_POINT_CLOUD_ID ), sizeof( md_point_cloud ), true },
             { 640, 360, rs_fourcc( 'P', 'A', 'L', '8' ), 640 * 360 * ( 3 * sizeof( float ) + 1 ), false } };
 
-    // Point cloud XYZ: one stream with a record per resolution, so one registration per PCL tuple. GREY as on USB
-    platform::muxed_stream pcl_xyz_muxed_stream( uint32_t width, uint32_t height )
+    // Point cloud: one stream with a record per profile, so one registration per PCL table entry. XYZ is GREY as on USB
+    platform::muxed_stream pcl_muxed_stream( const pcl_profile & t )
     {
+        uint32_t const format = t.format == RS2_FORMAT_XYZRGB32F ? pcl_xyzrgb_mux_fourcc : uint32_t( rs_fourcc( 'G', 'R', 'E', 'Y' ) );
         return { "Point Cloud",
                  ds::MUX_POINT_CLOUD_STREAM,
                  { uint32_t( md_type::META_DATA_INTEL_POINT_CLOUD_ID ), uint32_t( md_type::META_DATA_INTEL_POINT_CLOUD_ID ), sizeof( md_point_cloud ), true },
-                 { width, height, rs_fourcc( 'G', 'R', 'E', 'Y' ), size_t( width ) * height * 3 * sizeof( float ), false } };
+                 { t.width, t.height, format, size_t( t.width ) * t.height * t.point_stride, false } };
     }
 
     d500_depth_mapping::d500_depth_mapping( std::shared_ptr< const d500_info > const & dev_info)
@@ -247,13 +274,14 @@ namespace librealsense
             = [this, alive = _is_alive]( uint32_t stream_id, bool on, const platform::stream_profile & p )
         {
             if( *alive )  // sensors outlive the device's HW monitor
-                enable_muxed_stream( stream_id, on, p.width, p.height, p.fps );
+                enable_muxed_stream( stream_id, on, p.width, p.height, p.fps,
+                                     p.format == pcl_xyzrgb_mux_fourcc ? MAPPING_PCL_FORMAT_XYZRGB : MAPPING_PCL_FORMAT_XYZ );
         };
         std::vector< std::shared_ptr< platform::uvc_device > > perception_devs;
         std::vector< platform::muxed_stream > descs = { occupancy_muxed_stream, labeled_point_cloud_muxed_stream };
         if( ! _is_safety_layout )
-            for( auto const & t : pcl_xyz_tuples )
-                descs.push_back( pcl_xyz_muxed_stream( t.width, t.height ) );
+            for( auto const & t : pcl_profiles )
+                descs.push_back( pcl_muxed_stream( t ) );
         for( auto const & desc : descs )
             if( auto dev = depth_uvc->create_muxed_stream_device( desc, enable ) )
                 perception_devs.push_back( dev );
@@ -283,73 +311,41 @@ namespace librealsense
             physical_port = mapping_devs_info.front().device_path;
         }
 
-        auto mapping_ep = create_depth_mapping_device( dev_info->get_context(), mapping_dev, physical_port );
-        _depth_mapping_idx = add_sensor(mapping_ep);
-        _depth_mapping_active = true;
-        if( ! _is_safety_layout )
-            add_stream_combination_validator( [this]( const stream_profiles & requests )
-                                              { depth_sensor_allowed_or_throw( requests ); } );
+        if( ! _is_safety_layout )  // d500_perception puts these streams on the Perception sensor
+        {
+            _mapping_devs = perception_devs.empty() ? std::vector< std::shared_ptr< platform::uvc_device > >{ mapping_dev }
+                                                    : perception_devs;
+            _mapping_port = physical_port;
+        }
+        else
+        {
+            auto mapping_ep = create_depth_mapping_device( dev_info->get_context(), mapping_dev, physical_port );
+            _depth_mapping_idx = add_sensor(mapping_ep);
+            _depth_mapping_active = true;
+        }
+        add_stream_combination_validator( [this]( const stream_profiles & requests )
+            { colors_with_mapping_or_throw( requests, get_sensor( _depth_mapping_idx ).get_active_streams() ); } );
     }
 
-    static bool is_depth_at_rate( const stream_profile_interface & p, uint32_t fps )
-    {
-        return p.get_stream_type() == RS2_STREAM_DEPTH && p.get_framerate() == fps;
-    }
-
-    static std::shared_ptr< stream_profile_interface > find_stream( const stream_profiles & profiles, rs2_stream type )
+    std::shared_ptr< stream_profile_interface > find_stream( const stream_profiles & profiles, rs2_stream type )
     {
         auto it = std::find_if( profiles.begin(), profiles.end(),
                                 [type]( const std::shared_ptr< stream_profile_interface > & p ) { return p && p->get_stream_type() == type; } );
         return it == profiles.end() ? nullptr : *it;
     }
 
-    void d500_depth_mapping::mapping_allowed_or_throw( const stream_profiles & requests ) const
+    void d500_depth_mapping::colors_with_mapping_or_throw( const stream_profiles & depth_streams,
+                                                           const stream_profiles & mapping_streams ) const
     {
-        auto mapping = find_stream( requests, RS2_STREAM_OCCUPANCY );
-        if( ! mapping )
-            mapping = find_stream( requests, RS2_STREAM_LABELED_POINT_CLOUD );
-        if( _is_safety_layout || ! mapping )
+        // Over USB, 2C colors that streamed with Occupancy/LPCL can deliver no frames after they stop, until a hardware reset
+        if( _is_safety_layout || _is_mipi_device || ! find_stream( depth_streams, RS2_STREAM_COLOR ) )
             return;
-        auto const running = get_sensor( _depth_device_idx ).get_active_streams();
-        uint32_t const fps = mapping->get_framerate();
-        auto const name = rs2_stream_to_string( mapping->get_stream_type() );
-        if( running.empty() )
-            return;
-        // A rebuilt Mapping branch normalizes any negotiated native Depth view at the Mapping rate.
-        if( std::none_of( running.begin(), running.end(),
-                          [fps]( const std::shared_ptr< stream_profile_interface > & p ) { return p && is_depth_at_rate( *p, fps ); } ) )
-            throw wrong_api_call_sequence_exception( rsutils::string::from()
-                << name << " needs Depth at " << fps << " fps, while the depth sensor streams" );
-        // Keep the USB 2C Color restriction for both Mapping outputs: colors can be left open without frames.
-        if( ! _is_mipi_device && find_stream( running, RS2_STREAM_COLOR ) )
-            throw wrong_api_call_sequence_exception( rsutils::string::from()
-                << name << " cannot start while the depth sensor streams color" );
-    }
-
-    void d500_depth_mapping::depth_sensor_allowed_or_throw( const stream_profiles & requests ) const
-    {
-        auto const active = get_sensor( _depth_mapping_idx ).get_active_streams();
-        auto mapping = find_stream( active, RS2_STREAM_OCCUPANCY );
+        auto mapping = find_stream( mapping_streams, RS2_STREAM_OCCUPANCY );
         if( ! mapping )
-            mapping = find_stream( active, RS2_STREAM_LABELED_POINT_CLOUD );
-        if( ! mapping )
-            return;
-        uint32_t const fps = mapping->get_framerate();
-        auto const name = rs2_stream_to_string( mapping->get_stream_type() );
-        if( auto const depth = find_stream( requests, RS2_STREAM_DEPTH ) )
-        {
-            // The rebuilt Mapping branch accepts native Depth sizes, but the shared sensor must join alone.
-            if( ! is_depth_at_rate( *depth, fps ) )
-                throw wrong_api_call_sequence_exception( rsutils::string::from()
-                    << "Depth must run at " << fps << " fps while " << name
-                    << " is active. Select that frame rate or stop the " << name << " stream." );
-            if( requests.size() != 1 )
-                throw wrong_api_call_sequence_exception( rsutils::string::from()
-                    << "While " << name << " streams, Depth can start only alone at " << fps << " fps" );
-        }
-        else if( find_stream( requests, RS2_STREAM_COLOR ) )
+            mapping = find_stream( mapping_streams, RS2_STREAM_LABELED_POINT_CLOUD );
+        if( mapping )
             throw wrong_api_call_sequence_exception( rsutils::string::from()
-                << "Color cannot start while " << name << " streams" );
+                << "Color and " << rs2_stream_to_string( mapping->get_stream_type() ) << " cannot stream together over USB" );
     }
 
     std::shared_ptr<synthetic_sensor> d500_depth_mapping::create_depth_mapping_device(std::shared_ptr<context> ctx,
@@ -366,26 +362,8 @@ namespace librealsense
             mapping_device,
             std::unique_ptr<frame_timestamp_reader>(new global_timestamp_reader(std::move(ds_timestamp_reader_metadata), _tf_keeper, enable_global_time_option)),
             this);
-        // Depth mapping params share the Mapping XU with segmentation, so the same products get both;
-        // register_options() registers the XU
-        if( ! _is_d585s )
-            _raw_depth_mapping_ep = raw_mapping_ep;
 
-        // The mapping function reports every EP12 output as GREY; the PCL XYZ tuples are the
-        // device point cloud, not occupancy (D5xx layout only).
-        if( ! _is_safety_layout )
-        {
-            raw_mapping_ep->set_stream_id_resolver( []( const std::vector< platform::stream_profile > &,
-                                                        const platform::stream_profile & p,
-                                                        rs2_stream & type,
-                                                        std::vector< int > & )
-                {
-                    if( p.format == rs_fourcc( 'G', 'R', 'E', 'Y' ) && is_pcl_xyz_tuple( p.width, p.height, p.fps ) )
-                        type = RS2_STREAM_POINT_CLOUD;
-                } );
-        }
-
-        auto mapping_ep = std::make_shared<d500_depth_mapping_sensor>(this,
+        auto mapping_ep = std::make_shared<d500_depth_mapping_camera>(this,
             raw_mapping_ep,
             mapping_fourcc_to_rs2_format,
             mapping_fourcc_to_rs2_stream);
@@ -516,7 +494,33 @@ namespace librealsense
         if( _is_d585s )
             return;
 
+        _raw_depth_mapping_ep = raw_mapping_sensor;  // the depth mapping params share the Mapping XU
         raw_mapping_sensor->register_xu( ds::mapping_xu ); // make sure the XU is initialized every time we power the camera
+
+        _supports_stream_selection = is_xu_published( raw_mapping_sensor, ds::mapping_xu, ds::d500_mapping_xu_id::STREAM_SELECT,
+                                                      sizeof( uint8_t ) );
+        platform::control_range pcl_format;
+        _supports_pcl_format = _supports_stream_selection
+                            && is_xu_published( raw_mapping_sensor, ds::mapping_xu, ds::d500_mapping_xu_id::PCL_FORMAT,
+                                                sizeof( uint8_t ), RS2_OPTION_COUNT, &pcl_format );
+        // The PCL format maximum tells whether the USB FW produces XYZRGB
+        _xyzrgb_format_control = _supports_pcl_format && ! pcl_format.max.empty()
+                              && pcl_format.max[0] >= ds::MAPPING_PCL_FORMAT_XYZRGB;
+        // Over MIPI the control is reached through the depth node, but it applies to the Mapping streams,
+        // so it locks while the Mapping sensor streams. Over USB it is on the Mapping sensor, and only FW with XYZRGB has it.
+        auto const xu_host = _is_mipi_device ? get_raw_depth_sensor() : raw_mapping_sensor;
+        std::weak_ptr< uvc_sensor > const mapping = raw_mapping_sensor;
+        if( ( _is_mipi_device || _xyzrgb_format_control )
+            && is_xu_published( xu_host, ds::mapping_xu, ds::d500_mapping_xu_id::PCL_OCCLUSION_REMOVAL,
+                                sizeof( uint8_t ), RS2_OPTION_PCL_OCCLUSION_REMOVAL ) )
+            occupancy_ep->register_option( RS2_OPTION_PCL_OCCLUSION_REMOVAL,
+                std::make_shared< locked_option >(
+                    std::make_shared< uvc_xu_option< uint8_t > >( xu_host,
+                                                                  ds::mapping_xu,
+                                                                  ds::d500_mapping_xu_id::PCL_OCCLUSION_REMOVAL,
+                                                                  "PCL_Occlusion_Removal: On = XYZRGB points hidden from the RGB camera get no color" ),
+                    [mapping] { auto const s = mapping.lock(); return s && s->is_streaming(); },
+                    "setting this option during streaming is not allowed!" ) );
 
         // Not every transport exposes these controls (no GMSL driver CIDs yet)
         if( is_xu_published( raw_mapping_sensor, ds::mapping_xu, ds::d500_mapping_xu_id::OCCUPANCY_GRID_SEGMENTATION,
@@ -561,7 +565,7 @@ namespace librealsense
         auto md_prop_offset = metadata_raw_mode_offset +
             offsetof(md_mapping_mode, intel_occupancy);
 
-        raw_mapping_ep->register_metadata(RS2_FRAME_METADATA_SAFETY_DEPTH_FRAME_COUNTER,
+        raw_mapping_ep->register_metadata(RS2_FRAME_METADATA_DEPTH_FRAME_COUNTER,
             make_attribute_parser(&md_occupancy::depth_frame_counter,
                 md_occupancy_attributes::depth_frame_counter_attribute, md_prop_offset));
 
@@ -744,7 +748,7 @@ namespace librealsense
         auto md_prop_offset = metadata_raw_mode_offset +
             offsetof(md_mapping_mode, intel_point_cloud);
 
-        raw_mapping_ep->register_metadata(RS2_FRAME_METADATA_SAFETY_DEPTH_FRAME_COUNTER,
+        raw_mapping_ep->register_metadata(RS2_FRAME_METADATA_DEPTH_FRAME_COUNTER,
             make_attribute_parser(&md_point_cloud::depth_frame_counter,
                 md_point_cloud_attributes::depth_frame_counter_attribute, md_prop_offset));
 
@@ -938,9 +942,13 @@ void d500_depth_mapping::register_processing_blocks( std::shared_ptr< d500_depth
             = { { { RS2_FORMAT_Y8, RS2_STREAM_POINT_CLOUD } },
                 { { RS2_FORMAT_XYZ32F, RS2_STREAM_POINT_CLOUD } },
                 []() {
-                    return std::make_shared< pcl_xyz_relabel_block >();
+                    return std::make_shared< pcl_relabel_block >( RS2_FORMAT_XYZ32F );
                 } };
         mapping_ep->register_processing_block( pcl_pbf );
+        // Source: Y8 when the USB format control offers XYZRGB, else the GMSL tag's XYZRGB32F, which no USB profile has
+        mapping_ep->register_processing_block( { { { _xyzrgb_format_control ? RS2_FORMAT_Y8 : RS2_FORMAT_XYZRGB32F, RS2_STREAM_POINT_CLOUD } },
+                                                 { { RS2_FORMAT_XYZRGB32F, RS2_STREAM_POINT_CLOUD } },
+                                                 []() { return std::make_shared< pcl_relabel_block >( RS2_FORMAT_XYZRGB32F ); } } );
     }
 
     stream_profiles d500_depth_mapping_sensor::init_stream_profiles()
@@ -953,7 +961,7 @@ void d500_depth_mapping::register_processing_blocks( std::shared_ptr< d500_depth
             if (p->get_stream_type() == RS2_STREAM_OCCUPANCY)
             {
                 const auto&& profile = to_profile(p.get());
-                // Keep only the canvas. The PCL XYZ tuples (640x480@30, 1280x720@15) are
+                // Keep only the canvas. The PCL tuples (pcl_profiles) are
                 // remapped to RS2_STREAM_POINT_CLOUD by the raw sensor's stream-id resolver;
                 // any other GREY size on this interface is not occupancy.
                 if (_owner->_is_safety_layout ? (profile.width == 2880)
@@ -971,12 +979,17 @@ void d500_depth_mapping::register_processing_blocks( std::shared_ptr< d500_depth
             }
             else if (p->get_stream_type() == RS2_STREAM_POINT_CLOUD)
             {
-                const auto&& profile = to_profile(p.get());
-                if (_owner->_is_safety_layout || ! is_pcl_xyz_tuple(profile.width, profile.height, profile.fps))
+                if (_owner->_is_safety_layout || ! find_pcl_profile(*p))
                     continue;
                 relevant_results.push_back(std::move(p));
             }
+            else
+                relevant_results.push_back(std::move(p));  // the Perception sensor's Object Detection
         }
+        // XYZ ahead of XYZRGB: a request without a format, or code taking the first profile, keeps getting XYZ
+        std::stable_partition( relevant_results.begin(), relevant_results.end(),
+                               []( const std::shared_ptr< stream_profile_interface > & p )
+                               { return p->get_format() != RS2_FORMAT_XYZRGB32F; } );
 
         for (auto p : relevant_results)
         {
@@ -989,6 +1002,8 @@ void d500_depth_mapping::register_processing_blocks( std::shared_ptr< d500_depth
                 assign_stream(_owner->_pcl_stream, p);
 
             auto&& video = dynamic_cast<video_stream_profile_interface*>(p.get());
+            if( ! video )  // the Perception sensor's Object Detection: a perception profile, no image
+                continue;
             const auto&& profile = to_profile(p.get());
 
             std::weak_ptr<d500_depth_mapping_sensor> wp =
@@ -1014,8 +1029,37 @@ void d500_depth_mapping::register_processing_blocks( std::shared_ptr< d500_depth
                 << "The Depth Mapping Camera streams one of Point Cloud, Labeled Point Cloud, or Occupancy at a time; "
                 << requests.size() << " profiles were requested");
 
-        _owner->mapping_allowed_or_throw(requests);
+        _owner->colors_with_mapping_or_throw( _owner->get_depth_sensor().get_active_streams(), requests );
+        // The selection and the commit inside open() are one transaction; an open sensor reports its own error
+        std::lock_guard< std::recursive_mutex > lock( _synthetic_configure_lock );
+        if( ! is_opened() )
+            _owner->select_mapping_stream(requests);
         synthetic_sensor::open(requests);
+    }
+
+    void d500_depth_mapping::select_mapping_stream( const stream_profiles & requests ) const
+    {
+        static const std::map< rs2_stream, uint8_t > stream_select = { { RS2_STREAM_POINT_CLOUD, ds::MAPPING_STREAM_PCL },
+                                                                      { RS2_STREAM_LABELED_POINT_CLOUD, ds::MAPPING_STREAM_LPCL },
+                                                                      { RS2_STREAM_OCCUPANCY, ds::MAPPING_STREAM_OG } };
+        if( ! _supports_stream_selection || requests.empty() )
+            return;
+        rs2_stream const type = requests.front()->get_stream_type();
+        auto const it = stream_select.find( type );
+        if( it == stream_select.end() )
+            return;
+        auto const pcl = _supports_pcl_format ? find_pcl_profile( *requests.front() ) : nullptr;
+        LOG_DEBUG( "Mapping XU stream select " << int( it->second ) << " for " << rs2_stream_to_string( type )
+                                               << ( pcl ? ", PCL format " + std::to_string( pcl->pcl_format ) : std::string() ) );
+        // Writable copies: on Windows the KS SET buffer is in/out, and a read-only one faults
+        uint8_t select = it->second, format = pcl ? pcl->pcl_format : 0;
+        _raw_depth_mapping_ep->invoke_powered( [&]( platform::uvc_device & dev )
+        {
+            if( ! dev.set_xu( ds::mapping_xu, ds::STREAM_SELECT, &select, sizeof( select ) )
+                || ( pcl && ! dev.set_xu( ds::mapping_xu, ds::PCL_FORMAT, &format, sizeof( format ) ) ) )
+                throw io_exception( rsutils::string::from()
+                                    << "Failed to select " << rs2_stream_to_string( type ) << " on the Mapping XU" );
+        } );
     }
 
     rs2_intrinsics d500_depth_mapping_sensor::get_intrinsics(const stream_profile& profile) const

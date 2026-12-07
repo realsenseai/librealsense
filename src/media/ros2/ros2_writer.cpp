@@ -12,8 +12,10 @@
 #include "proc/sequence-id-filter.h"
 #include "ros2_writer.h"
 #include "ros2_image_codec.h"
-#include <sensor_msgs/msg/CompressedImage.h>
-#include <tf2_msgs/msg/TFMessage.h>
+#include <realdds/topics/ros2/sensor_msgs/msg/CompressedImage.h>
+#include <realdds/topics/ros2/sensor_msgs/msg/PointCloud2.h>
+#include <realdds/topics/ros2/tf2_msgs/msg/TFMessage.h>
+#include "sensor_msgs/PointCloud2.h"  // ROS1, filled by to_point_cloud2
 #include <zstd.h>
 #include "media/ros_factory.h"
 #include "core/motion-frame.h"
@@ -84,7 +86,7 @@ namespace librealsense
         _topics.emplace(name, md);
     }
 
-    void ros2_writer::compress_zstd(const uint8_t* data, size_t size, std::vector<uint8_t>& out)
+    static void compress_zstd(const uint8_t* data, size_t size, std::vector<uint8_t>& out)
     {
         out.resize(ZSTD_compressBound(size));
 
@@ -113,9 +115,9 @@ namespace librealsense
         return size_t( f->get_stride() ) * f->get_height();
     }
 
-    void ros2_writer::write_compressed_video_frame(const stream_identifier& stream_id,
-                                                   const nanoseconds& timestamp,
-                                                   frame_interface* frame)
+    ros2_writer::encoded_frame ros2_writer::encode_compressed_frame( const stream_identifier & stream_id,
+                                                                      const nanoseconds & timestamp,
+                                                                      frame_interface * frame )
     {
         const uint8_t* pixels;
         uint32_t width, height, stride;
@@ -130,10 +132,9 @@ namespace librealsense
             stride = vid_frame->get_stride();
             format = vid_frame->get_stream()->get_format();
         }
-        else if (As<labeled_points>(frame)
-                 || (As<points>(frame) && frame->get_stream()->get_stream_type() == RS2_STREAM_POINT_CLOUD))
+        else if (As<labeled_points>(frame))
         {
-            // labeled / device point clouds have no 2D geometry — encode as a single row of bytes
+            // labeled point clouds have no 2D geometry — encode as a single row of bytes
             auto data_size = static_cast<uint32_t>(frame->get_frame_data_size());
             pixels = frame->get_frame_data();
             width = stride = data_size;
@@ -143,7 +144,7 @@ namespace librealsense
         }
         else
         {
-            throw invalid_value_exception("write_compressed_video_frame: unsupported frame type");
+            throw invalid_value_exception("encode_compressed_frame: unsupported frame type");
         }
 
         auto stream_name = ros2_topic::stream_name(stream_id.stream_type, stream_id.stream_index);
@@ -155,15 +156,15 @@ namespace librealsense
 
         ros2_image_codec::png_layout layout{};
         bool png_ok = ros2_image_codec::png_layout_for_format(format, layout);
-        _frame_buf.clear();
+        std::vector<uint8_t> frame_buf;
         if (png_ok)
         {
             if (layout.is_depth)
             {
                 // compressed_depth_image_transport expects a ConfigHeader before the PNG
                 ros2_image_codec::config_header hdr;
-                _frame_buf.resize(sizeof(hdr));
-                std::memcpy(_frame_buf.data(), &hdr, sizeof(hdr));
+                frame_buf.resize(sizeof(hdr));
+                std::memcpy(frame_buf.data(), &hdr, sizeof(hdr));
                 msg.format(rsutils::string::from() << layout.ros_encoding << "; compressedDepth png");
             }
             else
@@ -171,30 +172,69 @@ namespace librealsense
                 msg.format(rsutils::string::from() << layout.ros_encoding << "; png compressed "
                                                    << decoded_png_encoding(layout));
             }
-            ros2_image_codec::encode_png(layout, pixels, width, height, stride, _frame_buf);
+            ros2_image_codec::encode_png(layout, pixels, width, height, stride, frame_buf);
         }
         else
         {
             // Formats PNG can't represent losslessly (YUYV-class packed formats):
             // zstd the raw pixels; the format string carries the layout for external consumers.
-            compress_zstd(pixels, size, _frame_buf);
+            compress_zstd(pixels, size, frame_buf);
             if( format == RS2_FORMAT_MJPEG || format == RS2_FORMAT_H264 )  // entropy-coded: no rows, so no geometry to describe
                 msg.format( rsutils::string::from() << rs2_format_to_string( format ) << "; zstd; size=" << size );
             else
                 msg.format(rsutils::string::from() << rs2_format_to_string(format) << "; zstd; "
                                                    << width << "x" << height << " step=" << stride);
         }
-        msg.data(std::move(_frame_buf));
+        msg.data(std::move(frame_buf));
+        return { ros2_topic::compressed_frame_data_topic(stream_id, png_ok && layout.is_depth), std::move(msg) };
+    }
 
-        write_message(ros2_topic::compressed_frame_data_topic(stream_id, png_ok && layout.is_depth),
-                      "sensor_msgs/msg/CompressedImage", timestamp, msg);
-        _frame_buf = std::move(msg.data()); // reclaim the buffer's capacity for the next frame
-        write_additional_frame_messages(stream_id, timestamp, frame);
+    // Frames encoding or waiting to be written at once; held frames count against the sensor's frame queue (16 by default)
+    static const size_t max_pending_frames = 4;
+
+    void ros2_writer::queue_compressed_frame( const stream_identifier & stream_id,
+                                              const nanoseconds & timestamp,
+                                              frame_holder && frame )
+    {
+        auto f = frame.frame;
+        _pending.push_back( { stream_id, timestamp, std::move( frame ),
+                              std::async( std::launch::async, [stream_id, timestamp, f]
+                                          { return encode_compressed_frame( stream_id, timestamp, f ); } ) } );
+        write_pending( max_pending_frames );
+    }
+
+    void ros2_writer::write_pending( size_t keep )
+    {
+        while( _pending.size() > keep
+               || ( ! _pending.empty()
+                    && _pending.front().encoded.wait_for( std::chrono::seconds( 0 ) ) == std::future_status::ready ) )
+        {
+            auto p = std::move( _pending.front() );
+            _pending.pop_front();
+            auto e = p.encoded.get();  // throws if the encode failed; the frame is already dequeued
+            write_message( e.topic, "sensor_msgs/msg/CompressedImage", p.timestamp, e.msg );
+            write_additional_frame_messages( p.stream_id, p.timestamp, p.frame.frame );
+        }
+    }
+
+    ros2_writer::~ros2_writer()
+    {
+        while( ! _pending.empty() )
+        {
+            try
+            {
+                write_pending( 0 );
+            }
+            catch( const std::exception & e )
+            {
+                LOG_ERROR( "Failed to write a pending frame: " << e.what() );
+            }
+        }
     }
 
     void ros2_writer::write_string(std::string const& topic, const nanoseconds& ts, std::string const& payload)
     {
-        write_message(topic, "std_msgs/msg/String", ts, cdr_string{ payload });
+        write_message(topic, "std_msgs/msg/String", ts, payload);
     }
 
     void ros2_writer::write_device_description(const librealsense::device_snapshot& device_description)
@@ -245,7 +285,7 @@ namespace librealsense
             auto vid_frame = As<video_frame>(frame.frame);
             if (_compress)
             {
-                write_compressed_video_frame(stream_id, timestamp, frame.frame);
+                queue_compressed_frame( stream_id, timestamp, std::move( frame ) );
                 return;
             }
             sensor_msgs::msg::Image img;
@@ -314,13 +354,38 @@ namespace librealsense
 
             write_message(ros2_topic::frame_data_topic(stream_id), "sensor_msgs/msg/Imu", timestamp, imu);
         }
-        else if (Is<labeled_points>(frame.frame)
-                 || (Is<points>(frame.frame) && stream_id.stream_type == RS2_STREAM_POINT_CLOUD))
+        else if( Is< points >( frame.frame ) && stream_id.stream_type == RS2_STREAM_POINT_CLOUD )
         {
-            // Labeled point cloud and device point cloud: the raw frame buffer, no 2D geometry
+            // Device point cloud: a standard organized PointCloud2 carrying the payload as-is, never compressed
+            // to_point_cloud2 fills the ROS1 message (plain members); copy it into the ROS2 one
+            sensor_msgs::PointCloud2 ros1;
+            to_point_cloud2( frame.frame, is_big_endian() != 0, ros1 );
+            sensor_msgs::msg::PointCloud2 cloud;
+            cloud.header().stamp().sec( stamp_sec );
+            cloud.header().stamp().nanosec( stamp_nsec );
+            cloud.header().frame_id( stream_name );
+            cloud.height( ros1.height );
+            cloud.width( ros1.width );
+            for( auto & f : ros1.fields )
+            {
+                cloud.fields().emplace_back();
+                cloud.fields().back().name( f.name );
+                cloud.fields().back().offset( f.offset );
+                cloud.fields().back().datatype( f.datatype );
+                cloud.fields().back().count( f.count );
+            }
+            cloud.is_bigendian( ros1.is_bigendian );
+            cloud.point_step( ros1.point_step );
+            cloud.row_step( ros1.row_step );
+            cloud.data( std::move( ros1.data ) );
+            write_message( ros2_topic::frame_data_topic( stream_id ), "sensor_msgs/msg/PointCloud2", timestamp, cloud );
+        }
+        else if (Is<labeled_points>(frame.frame))
+        {
+            // Labeled point cloud: the raw frame buffer, no 2D geometry
             if (_compress)
             {
-                write_compressed_video_frame(stream_id, timestamp, frame.frame);
+                queue_compressed_frame( stream_id, timestamp, std::move( frame ) );
                 return;
             }
             sensor_msgs::msg::Image img;
@@ -409,8 +474,7 @@ namespace librealsense
 
     void ros2_writer::write_file_version()
     {
-        cdr_uint32 version_msg{ get_file_version() };
-        write_message(ros2_topic::file_version_topic(), "std_msgs/msg/UInt32", nanoseconds(0), version_msg);
+        write_message(ros2_topic::file_version_topic(), "std_msgs/msg/UInt32", nanoseconds(0), get_file_version());
     }
 
     void ros2_writer::write_frame_metadata(const stream_identifier& stream_id, const nanoseconds& timestamp, frame_interface* frame)

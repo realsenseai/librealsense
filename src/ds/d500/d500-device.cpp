@@ -581,6 +581,20 @@ namespace librealsense
             depth_sensor.register_option(RS2_OPTION_STEREO_BASELINE, std::make_shared<const_value_option>("Distance in mm between the stereo imagers",
                     rsutils::lazy< float >( [this]() { return get_stereo_baseline_mm(); } ) ) );
 
+            // Proto HW does not support boot priority
+            if( ds::d5x5_family_pids.count( _pid ) && _pid != ds::D585_2C_PROTO_PID && _pid != ds::D585_3C_PROTO_PID
+                && is_xu_published( raw_depth_sensor, depth_xu, d500_xu_id::BOOT_PRIORITY,
+                                    sizeof( uint8_t ), RS2_OPTION_BOOT_PRIORITY ) )
+                depth_sensor.register_option(
+                    RS2_OPTION_BOOT_PRIORITY,
+                    std::make_shared< uvc_xu_option< uint8_t > >(
+                        raw_depth_sensor,
+                        depth_xu,
+                        d500_xu_id::BOOT_PRIORITY,
+                        "Select the preferred link for the next boot",
+                        std::map< float, std::string >{ { 0.f, "GMSL First" }, { 1.f, "USB First" } },
+                        false /* not settable while streaming */ ) );
+
             {
                 auto depth_scale = std::make_shared<depth_scale_option>(*_hw_monitor);
                 auto depth_sensor = As<d500_depth_sensor, synthetic_sensor>(&get_depth_sensor());
@@ -853,18 +867,24 @@ namespace librealsense
     // Both probes ask the hardware directly, so a control the firmware lacks never costs an option object
     // that is built only to be dropped.
     bool d500_device::is_xu_published( const std::shared_ptr< uvc_sensor > & ep, const platform::extension_unit & xu,
-                                       uint8_t control, int size, rs2_option id )
+                                       uint8_t control, int size, rs2_option id, platform::control_range * range )
     {
         if( ! ep )
             return false;
         try
         {
-            return is_published( ep->invoke_powered( [&]( platform::uvc_device & dev )
-                                                     { return dev.get_xu_range( xu, control, size ); } ) );
+            auto const published = ep->invoke_powered( [&]( platform::uvc_device & dev )
+                                                       { return dev.get_xu_range( xu, control, size ); } );
+            if( range )
+                *range = published;
+            return is_published( published );
         }
         catch( const std::exception & e )
         {
-            LOG_DEBUG( "Control " << id << " not published: " << e.what() );
+            if( id == RS2_OPTION_COUNT )  // an SDK-internal control, no option
+                LOG_DEBUG( "XU control " << int( control ) << " not published: " << e.what() );
+            else
+                LOG_DEBUG( "Control " << id << " not published: " << e.what() );
             return false;
         }
     }
@@ -888,7 +908,7 @@ namespace librealsense
 
     // Off is "ensure off": a stream the camera does not know, or has no request for, is left alone. The camera applies
     // a request asynchronously; routing by metadata makes waiting for `applied` unnecessary.
-    void d500_device::enable_muxed_stream( uint32_t stream_id, bool on, uint32_t width, uint32_t height, uint32_t fps )
+    void d500_device::enable_muxed_stream( uint32_t stream_id, bool on, uint32_t width, uint32_t height, uint32_t fps, uint8_t format )
     {
         using namespace ds;
         hwmon_response_type response = d500_hwmon_response::SUCCESS;
@@ -931,7 +951,7 @@ namespace librealsense
         }
         else
         {
-            const uint64_t packed = ( uint64_t( width ) << 32 ) | ( uint64_t( height ) << 16 ) | fps;
+            const uint64_t packed = ( uint64_t( format ) << 48 ) | ( uint64_t( width ) << 32 ) | ( uint64_t( height ) << 16 ) | fps;
             std::vector< uint8_t > profile( sizeof( packed ) );
             std::memcpy( profile.data(), &packed, sizeof( packed ) );
             state = send( MUX_ENABLE_WITH_PROFILE, 1, profile );
@@ -950,11 +970,11 @@ namespace librealsense
                 throw invalid_value_exception( rsutils::string::from() << "MUX stream " << stream_id
                                                                        << " enable echoed another profile" );
             }
-            // Camera firmware without the profile action does not know it, and picks the rate itself
-            if( response == d500_hwmon_response::COMMAND_NOT_SUPPORTED && stream_id != MUX_POINT_CLOUD_STREAM )
+            // Camera firmware without the profile action serves Object Detection and Occupancy at 30 fps only
+            if( ( response == d500_hwmon_response::COMMAND_NOT_SUPPORTED || response == d500_hwmon_response::ILLEGAL_SIZE )
+                && ( stream_id == MUX_OBJECT_DETECTION_STREAM || stream_id == MUX_OCCUPANCY_STREAM ) && fps == 30 )
             {
-                LOG_WARNING( "MUX stream " << stream_id << " profile action not supported by the camera; enabling without a rate, "
-                                           << "the requested " << fps << " fps may not be served" );
+                LOG_WARNING( "MUX stream " << stream_id << " profile action not supported by the camera; enabling it at its own 30 fps" );
                 state = send( MUX_SET_ENABLE, 1 );
             }
             if( response != d500_hwmon_response::SUCCESS )

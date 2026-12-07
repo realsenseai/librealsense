@@ -1716,6 +1716,10 @@ void rs2_set_options_changed_callback( rs2_options * options,
             {
                 callback( updated_options_list );
             }
+            catch( std::exception const & e )
+            {
+                LOG_ERROR( "Caught exception from options-changed callback: " << e.what() );
+            }
             catch( ... )
             {
                 LOG_ERROR( "Caught exception from options-changed callback" );
@@ -1745,9 +1749,10 @@ void rs2_set_options_changed_callback_cpp( rs2_options * options,
             {
                 cb->on_value_changed( updated_options_list );
             }
-            catch( ... )
+            // Not catch( ... ): it would swallow the unwind of a thread Python ends at its exit, which aborts
+            catch( std::exception const & e )
             {
-                LOG_ERROR( "Caught exception from options-changed callback" );
+                LOG_ERROR( "Caught exception from options-changed callback: " << e.what() );
             }
         } );
 }
@@ -1777,6 +1782,10 @@ void rs2_set_composite_options_changed_callback( rs2_options * options,
             {
                 callback( make_composite_options_list( updated ) );
             }
+            catch( std::exception const & e )
+            {
+                LOG_ERROR( "Caught exception from composite-options-changed callback: " << e.what() );
+            }
             catch( ... )
             {
                 LOG_ERROR( "Caught exception from composite-options-changed callback" );
@@ -1804,9 +1813,10 @@ void rs2_set_composite_options_changed_callback_cpp( rs2_options * options,
             {
                 cb->on_value_changed( make_composite_options_list( updated ) );
             }
-            catch( ... )
+            // Not catch( ... ): it would swallow the unwind of a thread Python ends at its exit, which aborts
+            catch( std::exception const & e )
             {
-                LOG_ERROR( "Caught exception from composite-options-changed callback" );
+                LOG_ERROR( "Caught exception from composite-options-changed callback: " << e.what() );
             }
         } );
 }
@@ -2228,7 +2238,13 @@ int rs2_is_frame_extendable_to(const rs2_frame* f, rs2_extension extension_type,
     {
     case RS2_EXTENSION_VIDEO_FRAME              : return VALIDATE_INTERFACE_NO_THROW((frame_interface*)f, librealsense::video_frame)     != nullptr;
     case RS2_EXTENSION_COMPOSITE_FRAME          : return VALIDATE_INTERFACE_NO_THROW((frame_interface*)f, librealsense::composite_frame) != nullptr;
-    case RS2_EXTENSION_POINTS                   : return VALIDATE_INTERFACE_NO_THROW((frame_interface*)f, librealsense::points)          != nullptr;
+    case RS2_EXTENSION_POINTS                   :
+    case RS2_EXTENSION_COLORED_POINTS           :
+    {
+        // A colored points frame is a points frame object of format XYZRGB32F; each frame extends to one of the two
+        auto points = VALIDATE_INTERFACE_NO_THROW((frame_interface*)f, librealsense::points);
+        return points && points->is_colored() == ( extension_type == RS2_EXTENSION_COLORED_POINTS );
+    }
     case RS2_EXTENSION_DEPTH_FRAME              : return VALIDATE_INTERFACE_NO_THROW((frame_interface*)f, librealsense::depth_frame)     != nullptr;
     case RS2_EXTENSION_DISPARITY_FRAME          : return VALIDATE_INTERFACE_NO_THROW((frame_interface*)f, librealsense::disparity_frame) != nullptr;
     case RS2_EXTENSION_MOTION_FRAME             : return VALIDATE_INTERFACE_NO_THROW((frame_interface*)f, librealsense::motion_frame)    != nullptr;
@@ -3042,36 +3058,64 @@ int rs2_embedded_frames_count(rs2_frame* composite, rs2_error** error) BEGIN_API
 }
 HANDLE_EXCEPTIONS_AND_RETURN(0, composite)
 
+// Points and colored points (XYZRGB32F) share one internal frame object; the API of each refuses the other
+static librealsense::points * points_or_throw( const rs2_frame * frame, bool colored )
+{
+    auto points = VALIDATE_INTERFACE( (frame_interface *)frame, librealsense::points );
+    if( points->is_colored() != colored )
+        throw invalid_value_exception( colored ? "not a colored points frame"
+                                               : "a colored points frame is not a points frame; use the colored points API" );
+    return points;
+}
+
 rs2_vertex* rs2_get_frame_vertices(const rs2_frame* frame, rs2_error** error) BEGIN_API_CALL
 {
     VALIDATE_NOT_NULL(frame);
-    auto points = VALIDATE_INTERFACE((frame_interface*)frame, librealsense::points);
-    return (rs2_vertex*)points->get_vertices();
+    return (rs2_vertex*)points_or_throw( frame, false )->get_vertices();
 }
 HANDLE_EXCEPTIONS_AND_RETURN(nullptr, frame)
+
+const rs2_colored_vertex* rs2_get_frame_colored_vertices(const rs2_frame* frame, rs2_error** error) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL(frame);
+    return points_or_throw( frame, true )->get_colored_vertices();
+}
+HANDLE_EXCEPTIONS_AND_RETURN(nullptr, frame)
+
+int rs2_get_frame_colored_points_count(const rs2_frame* frame, rs2_error** error) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL(frame);
+    return static_cast< int >( points_or_throw( frame, true )->get_vertex_count() );
+}
+HANDLE_EXCEPTIONS_AND_RETURN(0, frame)
+
+void rs2_export_colored_points_to_ply(const rs2_frame* frame, const char* fname, rs2_error** error) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL(frame);
+    VALIDATE_NOT_NULL(fname);
+    points_or_throw( frame, true )->export_to_ply( fname, frame_holder() );
+}
+HANDLE_EXCEPTIONS_AND_RETURN(, frame, fname)
 
 void rs2_export_to_ply(const rs2_frame* frame, const char* fname, rs2_frame* texture, rs2_error** error) BEGIN_API_CALL
 {
     VALIDATE_NOT_NULL(frame);
     VALIDATE_NOT_NULL(fname);
-    auto points = VALIDATE_INTERFACE((frame_interface*)frame, librealsense::points);
-    points->export_to_ply(fname, (frame_interface*)texture);
+    points_or_throw( frame, false )->export_to_ply(fname, (frame_interface*)texture);
 }
 HANDLE_EXCEPTIONS_AND_RETURN(, frame, fname)
 
 rs2_pixel* rs2_get_frame_texture_coordinates(const rs2_frame* frame, rs2_error** error) BEGIN_API_CALL
 {
     VALIDATE_NOT_NULL(frame);
-    auto points = VALIDATE_INTERFACE((frame_interface*)frame, librealsense::points);
-    return (rs2_pixel*)points->get_texture_coordinates();
+    return (rs2_pixel*)points_or_throw( frame, false )->get_texture_coordinates();
 }
 HANDLE_EXCEPTIONS_AND_RETURN(nullptr, frame)
 
 int rs2_get_frame_points_count(const rs2_frame* frame, rs2_error** error) BEGIN_API_CALL
 {
     VALIDATE_NOT_NULL(frame);
-    auto points = VALIDATE_INTERFACE((frame_interface*)frame, librealsense::points);
-    return static_cast<int>(points->get_vertex_count());
+    return static_cast<int>(points_or_throw( frame, false )->get_vertex_count());
 }
 HANDLE_EXCEPTIONS_AND_RETURN(0, frame)
 
@@ -3202,6 +3246,20 @@ rs2_processing_block* rs2_create_colorizer(rs2_error** error) BEGIN_API_CALL
     return res;
 }
 NOARGS_HANDLE_EXCEPTIONS_AND_RETURN(nullptr)
+
+void rs2_get_colorizer_color_table(rs2_processing_block* colorizer, const rs2_frame* depth, unsigned char* table, int table_size, rs2_error** error) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL(colorizer);
+    VALIDATE_NOT_NULL(depth);
+    VALIDATE_NOT_NULL(table);
+    VALIDATE_FIXED_SIZE(table_size, librealsense::colorizer::MAX_DEPTH * 3);
+    auto block = dynamic_cast<librealsense::colorizer*>(colorizer->block.get());
+    if (!block)
+        throw std::runtime_error("the processing block is not a colorizer");
+    ((frame_interface*)depth)->acquire();  // the rs2::frame below releases it
+    block->get_color_table(rs2::frame((rs2_frame*)depth), table);
+}
+HANDLE_EXCEPTIONS_AND_RETURN(, colorizer, depth, table, table_size)
 
 
 rs2_processing_block* rs2_create_decimation_filter_block(rs2_error** error) BEGIN_API_CALL
@@ -5088,8 +5146,9 @@ const rs2_raw_data_buffer* rs2_get_depth_mapping_params(
     rs2_error** error) BEGIN_API_CALL
 {
     VALIDATE_NOT_NULL(sensor);
-    auto depth_mapping_sensor = VALIDATE_INTERFACE(sensor->sensor, librealsense::depth_mapping_sensor);
-    auto ret_str = depth_mapping_sensor->get_depth_mapping_params();
+    auto depth_mapping_sensor = VALIDATE_INTERFACE_NO_THROW(sensor->sensor, librealsense::depth_mapping_sensor);
+    auto ret_str = depth_mapping_sensor ? depth_mapping_sensor->get_depth_mapping_params()
+                                        : VALIDATE_INTERFACE(sensor->sensor, librealsense::perception_sensor)->get_depth_mapping_params();
     std::vector<uint8_t> vec(ret_str.begin(), ret_str.end());
     return new rs2_raw_data_buffer{ std::move(vec) };
 }
@@ -5102,8 +5161,11 @@ void rs2_set_depth_mapping_params(
 {
     VALIDATE_NOT_NULL(sensor);
     VALIDATE_NOT_NULL(params_json_str);
-    auto depth_mapping_sensor = VALIDATE_INTERFACE(sensor->sensor, librealsense::depth_mapping_sensor);
-    depth_mapping_sensor->set_depth_mapping_params(params_json_str);
+    auto depth_mapping_sensor = VALIDATE_INTERFACE_NO_THROW(sensor->sensor, librealsense::depth_mapping_sensor);
+    if( depth_mapping_sensor )
+        depth_mapping_sensor->set_depth_mapping_params(params_json_str);
+    else
+        VALIDATE_INTERFACE(sensor->sensor, librealsense::perception_sensor)->set_depth_mapping_params(params_json_str);
 }
 HANDLE_EXCEPTIONS_AND_RETURN(, sensor, params_json_str)
 

@@ -92,6 +92,9 @@ EXPORTS
     rs2_get_frame_labeled_points_width
     rs2_get_frame_labeled_points_height
     rs2_get_frame_labeled_points_bits_per_pixel
+    rs2_get_frame_colored_vertices
+    rs2_get_frame_colored_points_count
+    rs2_export_colored_points_to_ply
     rs2_release_frame
     rs2_keep_frame
     rs2_frame_add_ref
@@ -228,6 +231,7 @@ EXPORTS
     rs2_create_sync_processing_block
     rs2_create_pointcloud
     rs2_create_colorizer
+    rs2_get_colorizer_color_table
     rs2_create_yuy_decoder
     rs2_create_m420_decoder
     rs2_create_nv12_decoder
@@ -304,8 +308,6 @@ EXPORTS
     rs2_record_device_resume
     rs2_record_device_filename
 
-    rs2_context_add_device
-    rs2_context_remove_device
     rs2_context_unload_tracking_module
 
     rs2_playback_device_get_file_path

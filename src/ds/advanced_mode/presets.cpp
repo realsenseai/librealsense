@@ -647,6 +647,13 @@ namespace librealsense
         p.amplitude_factor.amplitude = 0.f;
     }
 
+    // D585 / D535 FW (except D585S) defaults laser power to 225
+    void default_585( preset & p )
+    {
+        default_585S( p );
+        p.laser_power.laser_power = 225.f;
+    }
+
     void high_accuracy(preset& p)
     {
         p.census.uDiameter = 9;
