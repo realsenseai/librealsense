@@ -916,13 +916,14 @@ public:
 
 namespace {
 
-// WORKAROUND: Remove once the firmware ships the new name.
-// Options are matched to rs2_option by name, and the firmware still publishes this one under its former name.
+// Options are matched to rs2_option by name, and the firmware publishes some under another name.
+// WORKAROUND: Remove "Align Depth" once the firmware ships the new name.
 // Only the match is translated - the option keeps the device's name, which is what set/query-option carry.
 std::string const & sdk_option_name( std::string const & device_name )
 {
     static std::map< std::string, std::string > const renamed = {
         { "Align Depth", "Enable Aligned Depth" },
+        { "ObjectDetection_Distance", "Detection Distance" },
     };
 
     auto it = renamed.find( device_name );
