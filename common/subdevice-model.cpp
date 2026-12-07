@@ -641,11 +641,20 @@ namespace rs2
                     ui.selected_shared_fps_id = selection_index;
             }
 
-            for (auto format_array : format_values)
+            for (auto const & format_array : format_values)
             {
-                if (get_default_selection_index(format_array.second, def_format[format_array.first], &selection_index))
+                int id = format_array.first;
+                auto const & fmts = format_array.second;
+                if (get_default_selection_index(fmts, def_format[id], &selection_index))
+                    ui.selected_format_id[id] = selection_index;
+                else  // No default profile: take the first format the stream offers at its selected FPS
                 {
-                    ui.selected_format_id[format_array.first] = selection_index;
+                    int fps = show_single_fps_list ? shared_fps_values[ui.selected_shared_fps_id] : fps_values_per_stream[id][ui.selected_fps_id[id]];
+                    auto it = std::find_if(fmts.begin(), fmts.end(), [&](rs2_format f) {
+                        return std::any_of(profiles.begin(), profiles.end(), [&](const stream_profile& p)
+                                           { return p.unique_id() == id && p.fps() == fps && p.format() == f; }); });
+                    if (it != fmts.end())
+                        ui.selected_format_id[id] = int(it - fmts.begin());
                 }
             }
 
