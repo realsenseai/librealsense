@@ -721,6 +721,25 @@ const char * get_string( rs2_nn_dtype value )
 #undef CASE
 }
 
+const char * get_string( rs2_nn_status value )
+{
+#define CASE( X ) STRCASE( NN_STATUS, X )
+    switch( value )
+    {
+        CASE( OK )
+        CASE( NO_DESCRIPTION )
+        CASE( TOO_LARGE )
+        CASE( TENSOR_INVALID )
+        CASE( LOAD_FAILED )
+        CASE( INFERENCE_FAILED )
+        CASE( DSP_FAULT )
+    default:
+        assert( ! is_valid( value ) );
+        return UNKNOWN_VALUE;
+    }
+#undef CASE
+}
+
 // rs2_composite_option_id: a separate id space from rs2_option - a plain static name array, no
 // options_registry involvement (no dynamic per-device custom-name registration, unlike
 // rs2_option below). std::string const& return type mirrors rs2_option_type's get_string().
@@ -993,7 +1012,7 @@ std::string const & get_string( rs2_frame_metadata_value value )
         CASE( SEGMENTATION_CLASSES )
         CASE( PCL_OCCLUSION_REMOVAL )
         CASE( AE_POLICY )
-        CASE( SOURCE_FRAME_ID )
+        CASE( NN_SOURCE_FRAME_ID )
         CASE( NN_MODEL_GENERATION )
         CASE( NN_STATUS )
         CASE( NN_MODEL_ID )
@@ -1198,4 +1217,5 @@ const char * rs2_accel_sensitivity_to_string( rs2_accel_sensitivity mode ){retur
 const char * rs2_eth_link_priority_to_string( rs2_eth_link_priority priority ){return librealsense::get_string( priority );}
 const char * rs2_nn_target_to_string( rs2_nn_target target ) { return librealsense::get_string( target ); }
 const char * rs2_nn_dtype_to_string( rs2_nn_dtype dtype ) { return librealsense::get_string( dtype ); }
+const char * rs2_nn_status_to_string( rs2_nn_status status ) { return librealsense::get_string( status ); }
 const char * rs2_composite_option_id_to_string( rs2_composite_option_id id ) { return librealsense::get_string( id ).c_str(); }

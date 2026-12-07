@@ -1384,15 +1384,9 @@ namespace rs2
         }
 
         /**
-        * \return 0 when the frame carries tensors, otherwise the camera's error status
+        * \return RS2_NN_STATUS_OK when the frame carries tensors, otherwise the camera's error status
         */
-        int status() const
-        {
-            rs2_error* e = nullptr;
-            auto r = rs2_custom_nn_frame_get_status(get(), &e);
-            error::handle(e);
-            return r;
-        }
+        rs2_nn_status status() const { return rs2_nn_status(get_frame_metadata(RS2_FRAME_METADATA_NN_STATUS)); }
 
         /**
         * \return what the status means and what to do about it; empty when the status is OK
@@ -1419,7 +1413,7 @@ namespace rs2
         * \return the camera's number of the RGB frame the network ran on, counted from the Custom NN start; not the
         * Color frame counter
         */
-        uint32_t source_frame_id() const { return uint32_t(get_frame_metadata(RS2_FRAME_METADATA_SOURCE_FRAME_ID)); }
+        uint32_t source_frame_id() const { return uint32_t(get_frame_metadata(RS2_FRAME_METADATA_NN_SOURCE_FRAME_ID)); }
     };
 
     class frameset : public frame

@@ -168,9 +168,9 @@ typedef enum rs2_frame_metadata_value
     RS2_FRAME_METADATA_SEGMENTATION_CLASSES                 , /**< OG / LPCL: bitmask of the segmentation classes applied */
     RS2_FRAME_METADATA_PCL_OCCLUSION_REMOVAL                , /**< Point cloud: 0 - occlusion removal off, 1 - on */
     RS2_FRAME_METADATA_AE_POLICY                            , /**< AE policy applied by the FW, see rs2_colored_ir_auto_exposure_mode: 1 - depth priority, 2 - color priority, 3 - hybrid */
-    RS2_FRAME_METADATA_SOURCE_FRAME_ID                      , /**< Custom NN: the camera's number of the RGB frame the network ran on, counted from the Custom NN start; not the Color frame counter */
+    RS2_FRAME_METADATA_NN_SOURCE_FRAME_ID                   , /**< Custom NN: the camera's number of the RGB frame the network ran on, counted from the Custom NN start; not the Color frame counter */
     RS2_FRAME_METADATA_NN_MODEL_GENERATION                  , /**< Custom NN: generation (CRC-32 of the metadata) of the model that made the frame; 0 when none was loaded */
-    RS2_FRAME_METADATA_NN_STATUS                            , /**< Custom NN: inference status, 0 - OK, 1 - no model description, 2 - output too large for the frame, 3 - tensor invalid, 4 - model load failed, 5 - inference failed, 6 - the model crashed the DSP; see rs2_custom_nn_frame_get_status_message */
+    RS2_FRAME_METADATA_NN_STATUS                            , /**< Custom NN: inference status, an rs2_nn_status; see rs2_custom_nn_frame_get_status_message */
     RS2_FRAME_METADATA_NN_MODEL_ID                          , /**< Custom NN: id of the model that made the frame, from its package; 0 when it has none */
     RS2_FRAME_METADATA_COUNT
 } rs2_frame_metadata_value;
@@ -615,14 +615,6 @@ int rs2_custom_nn_frame_get_tensor_count(const rs2_frame* frame, rs2_error** err
 * \param[out] error      If non-null, receives any error that occurs during this call, otherwise, errors are ignored
 */
 void rs2_custom_nn_frame_get_tensor(const rs2_frame* frame, int index, rs2_nn_tensor* tensor, rs2_error** error);
-
-/**
-* When called on Custom NN frame type, returns the inference status (RS2_FRAME_METADATA_NN_STATUS)
-* \param[in] frame       Custom NN frame
-* \param[out] error      If non-null, receives any error that occurs during this call, otherwise, errors are ignored
-* \return                0 when the frame carries tensors, otherwise the camera's error status
-*/
-int rs2_custom_nn_frame_get_status(const rs2_frame* frame, rs2_error** error);
 
 /**
 * When called on Custom NN frame type, explains its status

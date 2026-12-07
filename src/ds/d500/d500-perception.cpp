@@ -51,10 +51,10 @@ namespace librealsense
                 auto nn = dynamic_cast< custom_nn_frame * >( (frame_interface *)f.get() );
                 if( ! nn || ! nn->is_valid() )
                     return;  // logged by the parser
-                if( nn->get_status() == uint8_t( nn::custom_nn_status::load_failed ) && ! _load_failed_logged.exchange( true ) )
+                if( nn->get_status() == RS2_NN_STATUS_LOAD_FAILED && ! _load_failed_logged.exchange( true ) )
                     LOG_ERROR( nn->get_status_message() );
                 // Every frame after a DSP crash says so; report it once, the application decides to stop
-                if( nn->get_status() == uint8_t( nn::custom_nn_status::dsp_fault ) && ! _dsp_fault_reported.exchange( true ) )
+                if( nn->get_status() == RS2_NN_STATUS_DSP_FAULT && ! _dsp_fault_reported.exchange( true ) )
                 {
                     LOG_ERROR( nn->get_status_message() );
                     if( auto n = notifications.lock() )
