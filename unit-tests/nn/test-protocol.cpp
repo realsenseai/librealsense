@@ -451,7 +451,7 @@ static std::vector< uint8_t > frame_file( std::string const & name )
     std::string const path = UNIT_TESTS_DATA_DIR "/nn/" + name;
     std::ifstream file( path, std::ios::binary );
     if( ! file )
-        FAIL( path << " is missing: CMake downloads it (see custom-nn-frames.md)" );
+        SKIP( path << " is missing: CMake downloads it (see custom-nn-frames.md)" );
     return std::vector< uint8_t >( std::istreambuf_iterator< char >( file ), {} );
 }
 
