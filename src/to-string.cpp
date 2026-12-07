@@ -488,6 +488,7 @@ const char * get_string( rs2_extension value )
     CASE( PERCEPTION_PROFILE )
     CASE( GPU_FRAME )
     CASE( NN_LOADER )
+    CASE( COLORED_POINTS )
     default:
         assert( ! is_valid( value ) );
         return UNKNOWN_VALUE;
@@ -658,6 +659,8 @@ std::string const & get_string_( rs2_option value )
         CASE( ACCEL_SENSITIVITY )
         CASE( OCCUPANCY_GRID_SEGMENTATION )
         arr[RS2_OPTION_LPCL_SEGMENTATION] = "LPCL Segmentation";
+        arr[RS2_OPTION_PCL_OCCLUSION_REMOVAL] = "PCL Occlusion Removal";
+        CASE( BOOT_PRIORITY )
 #undef CASE
         return arr;
     }();
@@ -797,6 +800,7 @@ const char * get_string( rs2_format value )
     CASE( M420 )
     CASE( NV12 )
     CASE( H264 )
+    CASE( XYZRGB32F )
     default:
         assert( ! is_valid( value ) );
         return UNKNOWN_VALUE;
@@ -902,7 +906,7 @@ std::string const & get_string( rs2_frame_metadata_value value )
         CASE( SUB_PRESET_INFO )
         CASE( CALIB_INFO )
         CASE( CRC )
-        CASE( SAFETY_DEPTH_FRAME_COUNTER )
+        CASE( DEPTH_FRAME_COUNTER )
         CASE( SAFETY_LEVEL1 )
         CASE( SAFETY_LEVEL1_ORIGIN )
         CASE( SAFETY_LEVEL2 )
@@ -968,6 +972,7 @@ std::string const & get_string( rs2_frame_metadata_value value )
         CASE( SEGMENTATION_MODE )
         CASE( SEGMENTATION_CLASSES )
         CASE( PCL_OCCLUSION_REMOVAL )
+        CASE( AE_POLICY )
         CASE( NUMBER_OF_3D_VERTICES )
         CASE( SAFETY_PRESET_ERROR_TYPE )
         CASE( SAFETY_PRESET_ERROR_PARAM_1 )

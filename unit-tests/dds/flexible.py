@@ -141,3 +141,7 @@ class reader:
         :return: True if no data is available
         """
         return not self.data
+
+    def stop( self ):
+        self.reader.stop()
+        self.reader = self.handle = None  # drops the callbacks that reference us, else we (and the participant) leak

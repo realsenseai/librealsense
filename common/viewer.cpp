@@ -367,10 +367,7 @@ namespace rs2
         init_labeled_points_uid();
 
         // Initialize and prepare depth and texture sources
-        int selected_depth_source = -1;
-        std::vector<std::string> depth_sources_str;
-        std::vector<int> depth_sources;
-        init_depth_uid(selected_depth_source, depth_sources_str, depth_sources);
+        auto const depth_sources_count = init_depth_uid();
 
         int selected_tex_source = 0;
         std::vector<std::string> tex_sources_str;
@@ -392,6 +389,11 @@ namespace rs2
                 auto stream_origin_iter = streams_origin.find(profile_unique_id);
                 auto profile_found = stream_origin_iter != streams_origin.end();
 
+                // Depth textures only its own points: another depth stream's pixels (e.g. device-aligned depth) mean nothing there
+                if( s.second.profile.stream_type() == RS2_STREAM_DEPTH
+                    && ( ! profile_found || stream_origin_iter->second != selected_depth_source_uid ) )
+                    continue;
+
                 if( selected_tex_source_uid == -1 && selected_depth_source_uid != -1 )
                 {
                     if( profile_found && streams.find(stream_origin_iter->second ) != streams.end() )
@@ -411,11 +413,10 @@ namespace rs2
                     tex_profiles.push_back(s.second.profile);
 
                     auto dev_name = s.second.dev ? s.second.dev->dev.get_info(RS2_CAMERA_INFO_NAME) : "Unknown";
-                    std::string stream_name = viewer_stream_name( rs2_stream_to_string(s.second.profile.stream_type()) );
-                    if (s.second.profile.stream_index())
-                        stream_name += "_" + std::to_string(s.second.profile.stream_index());
+                    // Same name as the stream's tile, so raw and device-aligned depth can be told apart
+                    std::string stream_name = viewer_stream_name( s.second.profile.stream_name() );
                     if (s.second.profile.stream_type() == RS2_STREAM_POINT_CLOUD)
-                        stream_name += " (depth colors)";
+                        stream_name += s.second.profile.format() == RS2_FORMAT_XYZRGB32F ? " (colors)" : " (depth colors)";
                     else if (s.second.profile.stream_type() == RS2_STREAM_LABELED_POINT_CLOUD)
                         stream_name += " (labels)";
                     tex_sources_str.push_back( rsutils::string::from() << dev_name << " " << stream_name );
@@ -429,10 +430,14 @@ namespace rs2
         {
             auto id = tex_sources[i];
             auto it = std::find(begin(last_tex_sources), end(last_tex_sources), id);
+            if( selected_tex_source_uid == -1 && tex_profiles[i].stream_type() == RS2_STREAM_INFRARED )
+                selected_tex_source_uid = id;  // nothing selected: IR textures the cloud, whichever starts first
             if (it == last_tex_sources.end())
             {
-                // Don't auto-switch to IR stream, nor to the device cloud's own depth colors
+                // Don't auto-switch to IR stream, to depth (when the source changes it would override the user's texture),
+                // nor to the device cloud's own depth colors
                 if (tex_profiles[i].format() != RS2_FORMAT_Y8
+                    && tex_profiles[i].stream_type() != RS2_STREAM_DEPTH
                     && tex_profiles[i].stream_type() != RS2_STREAM_POINT_CLOUD
                     && tex_profiles[i].stream_type() != RS2_STREAM_LABELED_POINT_CLOUD)
                     selected_tex_source_uid = id;
@@ -440,6 +445,12 @@ namespace rs2
             }
         }
         last_tex_sources = tex_sources;
+
+        // A depth texture follows the source when it changes - the previous depth stream is no longer a choice
+        auto tex_it = streams.find( selected_tex_source_uid );
+        if( tex_it != streams.end() && tex_it->second.profile.stream_type() == RS2_STREAM_DEPTH
+            && selected_depth_source_uid != -1 && selected_tex_source_uid != selected_depth_source_uid )
+            selected_tex_source_uid = selected_depth_source_uid;
 
         const auto top_bar_height = 60.f;
 
@@ -461,7 +472,7 @@ namespace rs2
         float left = 5.f;
         float button_width = win.get_font_size() * 3.8f;
 
-        const auto has_stream = tex_sources_str.size() && depth_sources_str.size();
+        const auto has_stream = tex_sources_str.size() && depth_sources_count;
         // HKR clouds (PCL, LPCL): no host Depth needed for pause or texture
         const bool has_hkr_cloud = bool( last_device_points ) || bool( last_labeled_points );
         const bool can_pause = has_stream || has_hkr_cloud;
@@ -555,15 +566,17 @@ namespace rs2
                     s.second.texture->get_last_frame() &&
                     s.second.profile.stream_type() == RS2_STREAM_DEPTH)
                 {
-                    std::string id = rsutils::string::from() << depth_sources_str[i] << "##DepthSource-" << i;
+                    // Labeled and matched to the selection here, in the same pass, so an entry names the stream it selects
+                    auto stream_origin_iter = streams_origin.find(s.second.profile.unique_id());
+                    auto dev_name = s.second.dev ? s.second.dev->dev.get_info(RS2_CAMERA_INFO_NAME) : "Unknown";
+                    std::string label = rsutils::string::from() << dev_name << " " << viewer_stream_name( s.second.profile.stream_name() );
+                    std::string id = rsutils::string::from() << label << "##DepthSource-" << i;
 
-                    bool selected = i == selected_depth_source;
+                    bool selected = stream_origin_iter != streams_origin.end() && stream_origin_iter->second == selected_depth_source_uid;
                     if (ImGui::MenuItem(id.c_str(), nullptr, &selected))
                     {
                         if (selected)
                         {
-                            auto stream_origin_iter = streams_origin.find(s.second.profile.unique_id());
-
                             if( stream_origin_iter != streams_origin.end() )
                                 selected_depth_source_uid = stream_origin_iter->second;
                         }
@@ -755,28 +768,12 @@ namespace rs2
             }
             left += 80;
 
-            if (show_safety_zones_3d)
-            {
-                bool active = true;
-                if (big_button(&active, win, left, 0, textual_icons::draw_polygon,
+            auto lpc_stream = streams.find(last_labeled_points.get_profile().unique_id());
+            if (lpc_stream != streams.end() && lpc_stream->second.dev && lpc_stream->second.dev->safety_camera
+                && big_button(&show_safety_zones_3d, win, left, 0, textual_icons::draw_polygon,
                     "S. Zones", false, true,
                     "Show/hide Safety Zones"))
-                {
-                    show_safety_zones_3d = false;
-                    config_file::instance().set(configurations::viewer::show_safety_zones_3d, show_safety_zones_3d);
-                }
-            }
-            else
-            {
-                bool active = false;
-                if (big_button(&active, win, left, 0, textual_icons::draw_polygon,
-                    "S. Zones", false, true,
-                    "Show/hide Safety Zones"))
-                {
-                    show_safety_zones_3d = true;
-                    config_file::instance().set(configurations::viewer::show_safety_zones_3d, show_safety_zones_3d);
-                }
-            }
+                config_file::instance().set(configurations::viewer::show_safety_zones_3d, show_safety_zones_3d);
         }
 
 
@@ -793,9 +790,16 @@ namespace rs2
         if (directory_exists("/etc/udev/rules.d") || directory_exists("/lib/udev/rules.d/"))
         {
             const std::string udev_rules_man("/etc/udev/rules.d/99-realsense-libusb.rules");
-            const std::string udev_rules_deb("/lib/udev/rules.d/60-librealsense2-udev-rules.rules");
+            std::string udev_rules_deb("/lib/udev/rules.d/99-realsense-libusb.rules");
             std::ifstream f_man(udev_rules_man);
             std::ifstream f_deb(udev_rules_deb);
+            if (!f_deb.good())
+            {
+                // Debian packages before the D555 IMU fix installed the rules under this name
+                udev_rules_deb = "/lib/udev/rules.d/60-librealsense2-udev-rules.rules";
+                f_deb.clear();
+                f_deb.open(udev_rules_deb);
+            }
 
             std::string message = "UDEV-Rules permissions configuration \n for RealSense devices.`\n"
                         "Missing/outdated UDEV-Rules will cause 'Permissions Denied' errors\nunless the application is running under 'sudo' (not recommended)\n"
@@ -1088,7 +1092,7 @@ namespace rs2
         for (auto&& kvp : streams)
         {
             if (!kvp.second.is_stream_visible() &&
-                (!kvp.second.dev || (!kvp.second.dev->is_paused() && !kvp.second.dev->streaming)))
+                !is_stream_streaming(kvp.first))
             {
                 if (kvp.first == selected_depth_source_uid)
                 {
@@ -1113,7 +1117,7 @@ namespace rs2
 
             if (last_device_points && last_device_points.get_profile().unique_id() == i)
             {
-                last_device_points = points();
+                last_device_points = rs2::frame();
             }
 
             if (selected_tex_source_uid == i)
@@ -1169,7 +1173,7 @@ namespace rs2
 
             if (!is_stream_streaming(key))
             {
-                last_device_points = points();
+                last_device_points = rs2::frame();
                 _device_pc_colors = rs2::frame();
                 _device_pc_host_points = points();
                 _device_pc_frame_number = 0;
@@ -1785,7 +1789,8 @@ namespace rs2
             {
                 auto f = frame.second;
 
-                const bool device_pc = f.is< points >() && f.get_profile().stream_type() == RS2_STREAM_POINT_CLOUD;
+                const bool device_pc = ( f.is< points >() || f.is< colored_points >() )
+                                    && f.get_profile().stream_type() == RS2_STREAM_POINT_CLOUD;
                 if (device_pc)
                 {
                     // Device point cloud: drawn on its own in 3D; still uploaded below for its 2D tile
@@ -1794,7 +1799,7 @@ namespace rs2
                         // A point cloud has no 2D picture of its own: go to 3D when the stream starts (once, so
                         // switching back to 2D while it streams is respected)
                         const bool starting = !last_device_points;
-                        update_device_points(f.as< points >());
+                        update_device_points(f);
                         if (starting)
                             switch_to_3d_view(window, viewer_rect);
                     }
@@ -4342,7 +4347,13 @@ namespace rs2
             return false;
 
         auto index = f.get_profile().unique_id();
-        auto mapped_index = streams_origin[index];
+        int mapped_index = -2;  // matches no source uid; operator[] would insert 0, a real uid
+        {
+            std::lock_guard< std::mutex > lock( streams_mutex );
+            auto it = streams_origin.find( index );
+            if( it != streams_origin.end() )
+                mapped_index = it->second;
+        }
 
         if(index == selected_depth_source_uid || mapped_index  == selected_depth_source_uid
                 ||(selected_depth_source_uid == -1 && f.get_profile().stream_type() == RS2_STREAM_DEPTH))
@@ -4839,9 +4850,9 @@ namespace rs2
         return results;
     }
 
-    void viewer_model::init_depth_uid(int& selected_depth_source, std::vector<std::string>& depth_sources_str, std::vector<int>& depth_sources)
+    size_t viewer_model::init_depth_uid()
     {
-        int i = 0;
+        size_t count = 0;
 
         for (auto&& s : streams)
         {
@@ -4857,21 +4868,10 @@ namespace rs2
                         selected_depth_source_uid = stream_origin_iter->second;
                     }
                 }
-                if (stream_origin_iter != streams_origin.end() && stream_origin_iter->second == selected_depth_source_uid)
-                {
-                    selected_depth_source = i;
-                }
-
-                depth_sources.push_back(s.second.profile.unique_id());
-
-                auto dev_name = s.second.dev ? s.second.dev->dev.get_info(RS2_CAMERA_INFO_NAME) : "Unknown";
-                auto stream_name = rs2_stream_to_string(s.second.profile.stream_type());
-
-                depth_sources_str.push_back(rsutils::string::from() << dev_name << " " << stream_name);
-
-                i++;
+                ++count;
             }
         }
+        return count;
     }
 
     void viewer_model::init_labeled_points_uid()
@@ -5030,8 +5030,27 @@ namespace rs2
         return _device_pc_colorizer->colorize( depth );
     }
 
+    // A device cloud's points, rs2::points or rs2::colored_points: x of the first point (y, z follow), the floats from
+    // one point to the next, and the point count; nullptr when the frame is neither
+    static const float * device_cloud_xyz( const rs2::frame & cloud, size_t & step, size_t & count )
+    {
+        step = count = 0;
+        if( auto colored = cloud.as< rs2::colored_points >() )
+        {
+            step = sizeof( rs2::colored_vertex ) / sizeof( float );
+            count = colored.size();
+            return &colored.get_colored_vertices()->x;
+        }
+        auto points = cloud.as< rs2::points >();
+        if( ! points )
+            return nullptr;
+        step = sizeof( rs2::vertex ) / sizeof( float );
+        count = points.size();
+        return &points.get_vertices()->x;
+    }
+
     // A new device point-cloud frame: keep it and colorize it once, for both the 3D view and the 2D tile
-    void viewer_model::update_device_points( rs2::points pc )
+    void viewer_model::update_device_points( rs2::frame pc )
     {
         last_device_points = pc;
         _device_pc_colors = rs2::frame();
@@ -5041,27 +5060,25 @@ namespace rs2
             return;
         const int width = profile.width(), height = profile.height();
 
-        const rs2::vertex * vertices = nullptr;
-        size_t count = 0;
+        const float * xyz = nullptr;
+        size_t step = 0, count = 0;
         try
         {
-            vertices = pc.get_vertices();
-            count = pc.size();
+            xyz = device_cloud_xyz( pc, step, count );
         }
         catch( const std::exception & e )
         {
             LOG_ERROR( "Failed to read device point cloud data: " << e.what() );
             return;
         }
-        if( count != size_t( width ) * height )
+        if( ! xyz || count != size_t( width ) * height )
             return;  // not organized: no image to colorize
 
         _device_pc_z16.assign( count, 0 );
-        for( size_t i = 0; i < count; ++i )
+        for( size_t i = 0; i < count; ++i, xyz += step )
         {
-            const auto & v = vertices[i];
-            if( v.z > 0.f && std::isfinite( v.x ) && std::isfinite( v.y ) && std::isfinite( v.z ) )
-                _device_pc_z16[i] = static_cast< uint16_t >( std::min( v.z * 1000.f + .5f, 65535.f ) );
+            if( xyz[2] > 0.f && std::isfinite( xyz[0] ) && std::isfinite( xyz[1] ) && std::isfinite( xyz[2] ) )
+                _device_pc_z16[i] = static_cast< uint16_t >( std::min( xyz[2] * 1000.f + .5f, 65535.f ) );
         }
         try
         {
@@ -5070,6 +5087,23 @@ namespace rs2
         catch( const std::exception & e )
         {
             LOG_ERROR( "Failed to colorize device point cloud: " << e.what() );
+        }
+
+        // XYZRGB: each point's own color, black for points without one (alpha 0); a frame with no color at all keeps the
+        // depth colors
+        auto colored = pc.as< rs2::colored_points >();
+        auto vertices = colored ? colored.get_colored_vertices() : nullptr;
+        if( _device_pc_colors && vertices
+            && std::any_of( vertices, vertices + count, []( const rs2::colored_vertex & v ) { return v.a != 0; } ) )
+        {
+            auto rgb = static_cast< uint8_t * >( const_cast< void * >( _device_pc_colors.get_data() ) );
+            for( size_t i = 0; i < count; ++i, rgb += 3 )
+            {
+                const auto & v = vertices[i];
+                rgb[0] = v.a ? v.r : 0;
+                rgb[1] = v.a ? v.g : 0;
+                rgb[2] = v.a ? v.b : 0;
+            }
         }
     }
 
@@ -5182,7 +5216,7 @@ namespace rs2
     }
 
     // Device point cloud: host-style points (invalid -> 0,0,0), once per frame. Texture: the selected Color / IR
-    // stream, each point projected into it as rs2::pointcloud does; else the colorized depth
+    // stream, each point projected into it as rs2::pointcloud does; else the cloud's colors (_device_pc_colors)
     void viewer_model::prepare_device_cloud()
     {
         rs2::video_frame tex_frame{ rs2::frame() };
@@ -5199,16 +5233,16 @@ namespace rs2
 
         auto profile = last_device_points.get_profile().as<video_stream_profile>();
         auto colors = _device_pc_colors.as<video_frame>();
-        if (!profile || (!colors && tex_uid < 0) || last_device_points.size() != size_t(profile.width()) * profile.height())
+        size_t step = 0, count = 0;
+        auto xyz = device_cloud_xyz( last_device_points, step, count );
+        if (!profile || (!colors && tex_uid < 0) || !xyz || count != size_t(profile.width()) * profile.height())
             return;
 
-        auto vertices = last_device_points.get_vertices();
-        _host_points_xyz.resize(last_device_points.size());
-        for (size_t i = 0; i < _host_points_xyz.size(); ++i)
+        _host_points_xyz.resize(count);
+        for (size_t i = 0; i < count; ++i, xyz += step)
         {
-            const auto& v = vertices[i];
-            const bool valid = v.z > 0.f && std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
-            _host_points_xyz[i] = valid ? v : rs2::vertex{ 0.f, 0.f, 0.f };
+            const bool valid = xyz[2] > 0.f && std::isfinite(xyz[0]) && std::isfinite(xyz[1]) && std::isfinite(xyz[2]);
+            _host_points_xyz[i] = valid ? rs2::vertex{ xyz[0], xyz[1], xyz[2] } : rs2::vertex{ 0.f, 0.f, 0.f };
         }
 
         auto host_points = make_textured_host_points( last_device_points, _host_points_xyz.data(), tex_frame, tex_uid );

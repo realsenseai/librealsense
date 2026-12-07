@@ -41,14 +41,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ros_distro: [rolling, lyrical, kilted, jazzy, humble]
+        ros_distro: [rolling, lyrical, jazzy, humble]
         include:
         - ros_distro: 'rolling'
           os: ubuntu-latest
         - ros_distro: 'lyrical'
           os: ubuntu-26.04
-        - ros_distro: 'kilted'
-          os: ubuntu-24.04
         - ros_distro: 'jazzy'
           os: ubuntu-24.04
         - ros_distro: 'humble'
@@ -64,7 +62,7 @@ jobs:
       DOCKER_IMAGE: ros:jazzy-ros-core
 
     steps:
-      - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 #v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 #v6.1.0
         with:
           persist-credentials: false
       - name: industrial_ci

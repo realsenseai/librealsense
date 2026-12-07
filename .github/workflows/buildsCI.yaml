@@ -26,7 +26,7 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 10
     steps:
-    - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd #v6.0.2
+    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 #v6.1.0
 
     - name: Check API headers
       run: cd scripts && ./api_check.sh
@@ -40,7 +40,7 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 10
     steps:
-    - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd #v6.0.2
+    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 #v6.1.0
 
     - name: Install
       run: pip3 install -r unit-tests/requirements.txt
@@ -55,14 +55,14 @@ jobs:
     strategy:
       matrix:
         include:
-          - name: Win_SH_EX_CfU  # Check for Updates, no usage monitoring
-            cmake-options: -DCHECK_FOR_UPDATES=true -DENABLE_STATS=OFF
+          - name: Win_SH_EX_CfU  # Check for Updates, no usage monitoring; warnings fail the build
+            cmake-options: -DCHECK_FOR_UPDATES=true -DENABLE_STATS=OFF -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
           - name: Win_SH_EX_No_Logs  # no EasyLogging and no Check for Updates
             cmake-options: -DCHECK_FOR_UPDATES=false -DBUILD_EASYLOGGINGPP=false
     name: ${{ matrix.name }}
     timeout-minutes: 60
     steps:
-    - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd #v6.0.2
+    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 #v6.1.0
 
     - uses: ./.github/actions/windows-build
       with:
@@ -77,7 +77,7 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 60
     steps:
-    - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd #v6.0.2
+    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 #v6.1.0
     - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 #v6.2.0
       with:
        python-version: '3.9'
@@ -97,6 +97,7 @@ jobs:
           -DCHECK_FOR_UPDATES=false
           -DBUILD_WITH_DDS=false
           -DBUILD_PYTHON_BINDINGS=true
+          -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
 
     - name: LibCI
       # Note: requires BUILD_UNIT_TESTS or the executable C++ unit-tests won't run (and it won't complain)
@@ -124,7 +125,7 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 60
     steps:
-    - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd #v6.0.2
+    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 #v6.1.0
     - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 #v6.2.0
       with:
        python-version: '3.9'
@@ -143,6 +144,7 @@ jobs:
           -DCHECK_FOR_UPDATES=false
           -DBUILD_WITH_DDS=true
           -DBUILD_PYTHON_BINDINGS=true
+          -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
           -DENABLE_SECURITY_FLAGS=true
 
     - name: LibCI
@@ -161,7 +163,7 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 60
     steps:
-    - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd #v6.0.2
+    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 #v6.1.0
     - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 #v6.2.0
       with:
        python-version: '3.9'
@@ -185,7 +187,7 @@ jobs:
     runs-on: windows-11-arm
     timeout-minutes: 60
     steps:
-    - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd #v6.0.2
+    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 #v6.1.0
 
     - uses: ./.github/actions/windows-build
       with:
@@ -214,7 +216,7 @@ jobs:
     name: ${{ matrix.name }}_ST_Py_EX_CfU
     timeout-minutes: 60
     steps:
-    - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd #v6.0.2
+    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 #v6.1.0
 
     - name: Install CMake 4
       if: matrix.os == 'ubuntu-24.04'
@@ -251,7 +253,7 @@ jobs:
     name: ${{ matrix.name }}
     timeout-minutes: 60
     steps:
-    - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd #v6.0.2
+    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 #v6.1.0
 
     - uses: ./.github/actions/install-linux-deps
       with:
@@ -293,7 +295,7 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 60
     steps:
-    - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd #v6.0.2
+    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 #v6.1.0
 
     - uses: ./.github/actions/install-linux-deps
       with:
@@ -339,7 +341,7 @@ jobs:
     name: ${{ matrix.name }}_SH_Py_DDS_SEC_CI
     timeout-minutes: 60
     steps:
-    - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd #v6.0.2
+    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 #v6.1.0
 
     - name: Install CMake 4
       if: matrix.os == 'ubuntu-24.04'
@@ -382,7 +384,7 @@ jobs:
     timeout-minutes: 60
     
     steps:
-    - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd #v6.0.2
+    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 #v6.1.0
 
     - name: Prebuild
       run: |
@@ -408,7 +410,7 @@ jobs:
     runs-on: ubuntu-22.04   
     timeout-minutes: 60
     steps:
-    - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd #v6.0.2
+    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 #v6.1.0
 
     - name: Prebuild 
       shell: bash
@@ -434,7 +436,7 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 60
     steps:
-    - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd #v6.0.2
+    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 #v6.1.0
 
     - uses: ./.github/actions/install-linux-deps
 

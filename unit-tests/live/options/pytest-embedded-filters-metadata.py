@@ -3,8 +3,7 @@
 
 """Verifies RS2_FRAME_METADATA_EMBEDDED_FILTERS correctly and additively reflects which DPP
 composite-option filters are applied to a depth frame, for Temporal Filter DPP and Improved
-Close Range Control. Decimation Filter DPP is excluded - see pytest-decimation-filter-dpp-effect.py,
-its bit never sets (RSDEV-14424).
+Close Range Control. Decimation Filter DPP has its own test, pytest-decimation-filter-dpp-effect.py.
 
 Temporal's bit is documented (1u<<2); ICR's (1u<<5) is empirically observed only and should be
 added to the spec. Both together produce 0x24 (0x04 | 0x20), confirming additive bitmask behavior.

@@ -193,7 +193,7 @@ C++ tests use a `//#test:donotrun:<context>` directive in the source file, evalu
 python3 run-unit-tests.py --repeat 3       # repeat each test 3 times
 python3 run-unit-tests.py --retry 2        # retry failed tests up to 2 times
 
-python3 -m pytest --repeat 3               # pytest: repeat each file's tests 3 times
+python3 -m pytest --repeat 3               # pytest: repeat each file's tests 3 times (pytest-fw-update.py runs once)
 python3 -m pytest --reruns 2               # pytest: retry a failed test up to 2 times
 ```
 

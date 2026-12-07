@@ -75,6 +75,7 @@ namespace librealsense
 
             static constexpr uint32_t RS_CAMERA_CID_ALIGNED_DEPTH           = ( RS_CAMERA_CID_BASE + 55 );
             static constexpr uint32_t RS_CAMERA_CID_PASSIVE_DEPTH           = ( RS_CAMERA_CID_BASE + 17 ); // D500 reuses D400's manual-exposure offset
+            static constexpr uint32_t RS_CAMERA_CID_BOOT_PRIORITY           = ( RS_CAMERA_CID_BASE + 76 );
 
             static constexpr uint8_t GVD_VALID_OPCODE = 0x10;
 
@@ -103,6 +104,7 @@ namespace librealsense
             static constexpr uint8_t RS_COLORED_IR_AE_POLICY            = 0x19; // d500_xu_id::COLORED_IR_AE_POLICY
             static constexpr uint8_t RS_EXTERNAL_SYNC_D500              = 0x1A; // d500_xu_id::EXTERNAL_SYNC_MODE
             static constexpr uint8_t RS_PASSIVE_DEPTH                   = 0x1B; // d500_xu_id::PASSIVE_DEPTH
+            static constexpr uint8_t RS_BOOT_PRIORITY                   = 0x1F; // d500_xu_id::BOOT_PRIORITY
 
             // D500-only selectors that collide with a different D400 control at the same number.
             static constexpr uint8_t RS_ALIGN_DEPTH           = 0x10; // vs RS_EMITTER_FREQUENCY
@@ -147,24 +149,44 @@ namespace librealsense
                 ext.controls = &ctrl;
                 ext.count = 1;
 
+                const int MAX_EINVAL_ATTEMPTS = 2;
                 int retries = 5;
+                int attempts = 0;
                 bool opcode_ok = false;
+                bool answered = false;
+                int last_errno = 0;
                 while( ! opcode_ok && retries-- )
                 {
+                    ++attempts;
                     if( xioctl( *fd, VIDIOC_G_EXT_CTRLS, &ext ) == 0 )
                     {
+                        answered = true;
                         auto opcode = gvd[0];
                         if( opcode != GVD_VALID_OPCODE )
                             LOG_WARNING( "Wrong opcode when pulling GVD: gvd[0] returned as: " << static_cast< int >( opcode ) );
                         else
                             opcode_ok = true;
                     }
+                    else
+                    {
+                        last_errno = errno;
+                        // a stale node fails with EINVAL and does not recover, no point in more retries
+                        if( last_errno == EINVAL && attempts >= MAX_EINVAL_ATTEMPTS )
+                            break;
+                    }
                     if( ! opcode_ok && retries )  // wait before the next attempt, but not after the last
                         std::this_thread::sleep_for( std::chrono::milliseconds( 100 ) );
                 }
 
                 if( ! opcode_ok )
+                {
+                    if( ! answered && last_errno == EINVAL )  // stale node, no live device behind it (e.g. GMSL link lost)
+                    {
+                        LOG_WARNING( "No GVD from " << dev_name << ": " << strerror( last_errno ) );
+                        return {};
+                    }
                     throw linux_backend_exception( "Failed to pull a valid GVD from " + dev_name );
+                }
 
                 return gvd;
             }
@@ -352,6 +374,7 @@ namespace librealsense
                     case RS_ICR_CONTROL:          return RS_CAMERA_CID_MINZ;
                     case RS_ALIGN_DEPTH:           return RS_CAMERA_CID_ALIGNED_DEPTH;
                     case RS_PASSIVE_DEPTH:         return RS_CAMERA_CID_PASSIVE_DEPTH;
+                    case RS_BOOT_PRIORITY:          return RS_CAMERA_CID_BOOT_PRIORITY;
                     default: break;  // the rest are common to both families
                     }
                 }

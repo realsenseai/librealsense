@@ -19,6 +19,7 @@ log = logging.getLogger(__name__)
 
 pytestmark = [
     pytest.mark.device_each( "D585" ),   # name match: D585 and D585S
+    pytest.mark.requires( fw={ "D585S": None, "D585": "7.62" } ),   # older D585 FW has no LPCL stream
 ]
 
 FRAMES_TO_CHECK = 30

@@ -4,6 +4,7 @@
 #include "d500-nn-loader.h"
 #include "d500-info.h"
 #include "d500-private.h"
+#include "d500-depth-mapping.h"
 
 #include <src/perception-sensor.h>
 #include <src/uvc-sensor.h>
@@ -13,8 +14,8 @@
 
 namespace librealsense
 {
-    // First FW with the NN package tables; a placeholder until FW releases the feature
-    static const firmware_version NN_UPLOAD_MIN_FW( "7.60.0.0" );
+    // First FW line that always has the NN package tables: 7.60 builds (such as r58.6) may not
+    static const firmware_version NN_UPLOAD_MIN_FW( "7.61.0.0" );
 
     // The FW answers the status read with -1 / -12 / -19 when it is built without the NN upload
     static bool is_unsupported_firmware( int32_t err )
@@ -80,8 +81,9 @@ namespace librealsense
         for( size_t i = 0; i < get_sensors_count(); ++i )
         {
             auto & sensor = get_sensor( i );
-            if( dynamic_cast< perception_sensor * >( &sensor ) && sensor.is_streaming() )
-                throw wrong_api_call_sequence_exception( "NN upload: stop the Perception sensor before uploading" );
+            if( dynamic_cast< perception_sensor * >( &sensor ) && sensor.is_streaming()
+                && find_stream( sensor.get_active_streams(), RS2_STREAM_OBJECT_DETECTION ) )
+                throw wrong_api_call_sequence_exception( "NN upload: stop Object Detection before uploading" );
         }
         if( is_locked_now() )
             throw not_implemented_exception( locked_reason() );

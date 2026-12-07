@@ -26,6 +26,7 @@ namespace librealsense
          {fourcc('Y','U','Y','V'), RS2_FORMAT_YUYV},
          {fourcc('U','Y','V','Y'), RS2_FORMAT_UYVY},
          {fourcc('M','J','P','G'), RS2_FORMAT_MJPEG},
+         {fourcc('H','2','6','4'), RS2_FORMAT_H264},
          {fourcc('R','W','1','6'), RS2_FORMAT_RAW16},
          {fourcc('B','Y','R','2'), RS2_FORMAT_RAW16},
          {fourcc('B','A','1','0'), RS2_FORMAT_RAW16},
@@ -42,6 +43,7 @@ namespace librealsense
         {fourcc('B','A','1','0'), RS2_STREAM_COLOR},
         {fourcc('G','R','1','6'), RS2_STREAM_COLOR},
         {fourcc('M','J','P','G'), RS2_STREAM_COLOR},
+        {fourcc('H','2','6','4'), RS2_STREAM_COLOR},
         {fourcc('M','4','2','0'), RS2_STREAM_COLOR},
         {fourcc('N','V','1','2'), RS2_STREAM_COLOR}
     };
@@ -84,16 +86,24 @@ namespace librealsense
                 return from_pose( get_d500_color_stream_extrinsic( *_color_calib_table_raw ) );
             } );
         environment::get_instance().get_extrinsics_graph().register_extrinsics(*_color_stream, *_depth_stream, _color_extrinsic);
-        if( _aligned_depth_option )
+
+        // Aligned-depth is a depth XU control. Firmware without aligned-depth support throws and we skip it.
+        try
         {
-            // The option holds the observer for as long as it lives, so keep the sensor out of it
-            std::weak_ptr< rsutils::lazy< rs2_extrinsics > > extrinsic = _color_extrinsic;
+            _aligned_depth_option = std::make_shared< d500_enable_aligned_depth_option >( get_raw_depth_sensor() );
+            get_depth_sensor().register_option( RS2_OPTION_ENABLE_ALIGNED_DEPTH, _aligned_depth_option );
+            // The mode swaps depth's intrinsics and extrinsics to color's. Notify only after the extrinsics reset, as
+            // listeners may re-read them right away. The option is owned by this device, so it cannot outlive `this`.
             _aligned_depth_option->add_observer(
-                [extrinsic]( bool )
+                [this]( bool )
                 {
-                    if( auto lazy = extrinsic.lock() )
-                        lazy->reset();
+                    _color_extrinsic->reset();
+                    notify_calibration_change();
                 } );
+        }
+        catch( std::exception const & e )
+        {
+            LOG_DEBUG( "Align Depth is not supported by this firmware: " << e.what() );
         }
         register_stream_to_extrinsic_group(*_color_stream, 0);
 
@@ -201,6 +211,7 @@ namespace librealsense
         color_ep.register_processing_block(  // Color Raw (Bayer 10-bit embedded in 16-bit) for calibration
             processing_block_factory::create_id_pbf( RS2_FORMAT_RAW16, RS2_STREAM_COLOR ) );
         color_ep.register_processing_block( processing_block_factory::create_id_pbf( RS2_FORMAT_MJPEG, RS2_STREAM_COLOR ) );
+        color_ep.register_processing_block( processing_block_factory::create_id_pbf( RS2_FORMAT_H264, RS2_STREAM_COLOR ) );
     }
 
     void d500_color::register_options()
