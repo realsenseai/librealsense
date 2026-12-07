@@ -289,9 +289,10 @@ static std::vector< uint8_t > make_frame_v1( std::vector< std::vector< uint8_t >
     }
     nn::custom_nn_frame_header_v1 header{ nn::CUSTOM_NN_MAGIC, nn::CUSTOM_NN_VERSION_PACKED, 0, uint32_t( body.size() ),
                                           0x2472D988, rsutils::number::calc_crc32( body.data(), body.size() ) };
-    std::vector< uint8_t > frame( (const uint8_t *)&header, (const uint8_t *)&header + sizeof( header ) );
-    frame.insert( frame.end(), body.begin(), body.end() );
-    frame.resize( ( frame.size() + 1023 ) / 1024 * 1024 );
+    // Copied into a sized frame: GCC 11 wrongly reports an overread for vector::insert here (-Wstringop-overread)
+    std::vector< uint8_t > frame( ( sizeof( header ) + body.size() + 1023 ) / 1024 * 1024 );
+    std::copy( (const uint8_t *)&header, (const uint8_t *)&header + sizeof( header ), frame.begin() );
+    std::copy( body.begin(), body.end(), frame.begin() + sizeof( header ) );
     return frame;
 }
 
