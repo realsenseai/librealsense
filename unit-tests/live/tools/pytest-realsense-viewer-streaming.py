@@ -1,13 +1,8 @@
 # License: Apache 2.0. See LICENSE file in root directory.
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
-# Runs the 'streaming' tests of realsense-viewer-tests (tools/realsense-viewer/tests/).
-# One file per test category, so each category starts on a freshly power-cycled camera.
-
-from viewer_helper import viewer_marks, run_viewer_category
+# Runs the realsense-viewer-tests category named by this file, on a freshly power-cycled camera.
+# The test itself is in viewer_helper; importing it is what makes pytest collect it here.
+from viewer_helper import viewer_marks, test_realsense_viewer
 
 pytestmark = viewer_marks( "D400*", "D500*" )
-
-
-def test_realsense_viewer_streaming( module_device_setup, test_device ):
-    run_viewer_category( test_device[0], 'streaming' )

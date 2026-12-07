@@ -54,6 +54,11 @@ def run_viewer_category( dev, category ):
     # '^x$' matches a test category (or name) exactly; '-' excludes a test
     run_viewer_tests( ','.join( [f'^{category}$'] + ['-' + t for t in skipped] ) )
 
+
+def test_realsense_viewer( module_device_setup, test_device, request ):
+    """Imported by each pytest-realsense-viewer-<category>.py: runs the category its file is named after."""
+    run_viewer_category( test_device[0], request.path.stem.removeprefix( 'pytest-realsense-viewer-' ) )
+
 ansi_escape = re.compile( rb'\x1b\[[0-9;]*m' )
 frame_prefix = re.compile( rb'^\[\d{4}\] ', re.MULTILINE )
 
