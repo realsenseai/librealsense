@@ -5,6 +5,7 @@
 
 import os
 import numpy as np
+import pytest
 import pyrealsense2 as rs
 from rspy import repo
 
@@ -23,6 +24,8 @@ def custom_nn_stream():
 
 
 def test_custom_nn_record_and_playback( tmp_path ):
+    if not os.path.exists( FRAME ):
+        pytest.skip( f'{FRAME} is missing: CMake downloads it' )
     raw = open( FRAME, 'rb' ).read()
     filename = str( tmp_path / 'custom-nn.db3' )
 
