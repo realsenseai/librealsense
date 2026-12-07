@@ -455,13 +455,13 @@ TEST_CASE( "custom nn invalid frames" )
 
 
 
-// Frames CMake downloads from the test data (see custom-nn-frames.md, next to this file)
+// Frames CMake downloads from the test data (see nn/CMakeLists.txt)
 static std::vector< uint8_t > frame_file( std::string const & name )
 {
     std::string const path = UNIT_TESTS_DATA_DIR "/nn/" + name;
     std::ifstream file( path, std::ios::binary );
     if( ! file )
-        SKIP( path << " is missing: CMake downloads it (see custom-nn-frames.md)" );
+        SKIP( path << " is missing: CMake downloads it (see nn/CMakeLists.txt)" );
     return std::vector< uint8_t >( std::istreambuf_iterator< char >( file ), {} );
 }
 
