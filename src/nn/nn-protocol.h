@@ -109,17 +109,6 @@ constexpr uint16_t CUSTOM_NN_VERSION = 0x0300;
 constexpr size_t CUSTOM_NN_ALIGNMENT = 64;
 constexpr uint8_t CUSTOM_NN_ERROR_FLAG = 0x01;
 
-enum class custom_nn_status : uint8_t
-{
-    ok,
-    no_metadata,
-    too_large,
-    tensor_invalid,
-    load_failed,
-    dsp_error,
-    dsp_fault,  // on every frame after the model crashed the DSP
-};
-
 #pragma pack( push, 1 )
 struct custom_nn_frame_header
 {
@@ -138,7 +127,7 @@ struct custom_nn_payload_header
     uint64_t frame_id;
     uint32_t source_frame_id;  // sequence number of that RGB frame
     uint8_t tensor_count;
-    uint8_t status;            // custom_nn_status
+    uint8_t status;            // rs2_nn_status
 };
 
 struct custom_nn_tensor_header

@@ -162,7 +162,7 @@ custom_nn_frame_layout parse_custom_nn_frame( const uint8_t * data, size_t size 
     if( crc != header.crc32 )
         fail( rsutils::string::from() << "CRC 0x" << std::hex << crc << ", expected 0x" << header.crc32 );
 
-    if( ( header.flags & CUSTOM_NN_ERROR_FLAG ) || layout.payload.status != uint8_t( custom_nn_status::ok ) )
+    if( ( header.flags & CUSTOM_NN_ERROR_FLAG ) || layout.payload.status != RS2_NN_STATUS_OK )
         return layout;
 
     size_t offset = CUSTOM_NN_ALIGNMENT;
@@ -187,19 +187,19 @@ custom_nn_frame_layout parse_custom_nn_frame( const uint8_t * data, size_t size 
 
 const char * custom_nn_status_message( uint8_t status, uint32_t generation )
 {
-    switch( custom_nn_status( status ) )
+    switch( rs2_nn_status( status ) )
     {
-    case custom_nn_status::ok: return "";
-    case custom_nn_status::load_failed:
+    case RS2_NN_STATUS_OK: return "";
+    case RS2_NN_STATUS_LOAD_FAILED:
         return generation ? "The Custom NN model didn't load. Upload it again."
                           : "A new Custom NN model is installed; reset the camera to use it.";
-    case custom_nn_status::dsp_error: return "Inference failed on this frame.";
-    case custom_nn_status::dsp_fault:
+    case RS2_NN_STATUS_INFERENCE_FAILED: return "Inference failed on this frame.";
+    case RS2_NN_STATUS_DSP_FAULT:
         return "The Custom NN model stopped the camera's DSP. Reset the camera. "
                "Object Detection and other perception streams may not work until then.";
-    case custom_nn_status::no_metadata: return "The camera has no Custom NN model description.";
-    case custom_nn_status::too_large: return "The Custom NN output didn't fit the frame.";
-    case custom_nn_status::tensor_invalid: return "The Custom NN output was invalid.";
+    case RS2_NN_STATUS_NO_DESCRIPTION: return "The camera has no Custom NN model description.";
+    case RS2_NN_STATUS_TOO_LARGE: return "The Custom NN output didn't fit the frame.";
+    case RS2_NN_STATUS_TENSOR_INVALID: return "The Custom NN output was invalid.";
     default: return "The camera couldn't run the Custom NN model on this frame.";
     }
 }

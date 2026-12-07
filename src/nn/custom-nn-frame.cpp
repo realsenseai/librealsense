@@ -89,7 +89,7 @@ bool custom_nn_frame::find_metadata( rs2_frame_metadata_value id, rs2_metadata_t
     switch( id )
     {
     case RS2_FRAME_METADATA_FRAME_COUNTER: value = rs2_metadata_type( payload.frame_id ); break;
-    case RS2_FRAME_METADATA_SOURCE_FRAME_ID: value = payload.source_frame_id; break;
+    case RS2_FRAME_METADATA_NN_SOURCE_FRAME_ID: value = payload.source_frame_id; break;
     case RS2_FRAME_METADATA_NN_MODEL_GENERATION: value = p->layout.header.generation; break;
     case RS2_FRAME_METADATA_NN_STATUS: value = payload.status; break;
     case RS2_FRAME_METADATA_NN_MODEL_ID: value = p->layout.header.model_id; break;

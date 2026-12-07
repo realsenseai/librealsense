@@ -155,6 +155,20 @@ typedef enum rs2_nn_dtype
 } rs2_nn_dtype;
 const char* rs2_nn_dtype_to_string(rs2_nn_dtype dtype);
 
+/** \brief Inference status of a Custom NN frame (RS2_FRAME_METADATA_NN_STATUS); rs2_custom_nn_frame_get_status_message says what to do */
+typedef enum rs2_nn_status
+{
+    RS2_NN_STATUS_OK,               /**< The frame carries the network's output */
+    RS2_NN_STATUS_NO_DESCRIPTION,   /**< The camera has no model description */
+    RS2_NN_STATUS_TOO_LARGE,        /**< The output didn't fit the frame */
+    RS2_NN_STATUS_TENSOR_INVALID,   /**< The output was invalid */
+    RS2_NN_STATUS_LOAD_FAILED,      /**< The model didn't load, or a new one is installed and the camera needs a reset */
+    RS2_NN_STATUS_INFERENCE_FAILED, /**< Inference failed on this frame */
+    RS2_NN_STATUS_DSP_FAULT,        /**< The model crashed the camera's DSP; every frame says so until the camera is reset */
+    RS2_NN_STATUS_COUNT             /**< Number of enumeration values. Not a valid input: intended to be used in for-loops. */
+} rs2_nn_status;
+const char* rs2_nn_status_to_string(rs2_nn_status status);
+
 /** \brief One output tensor of a Custom NN frame. Pointers stay valid while the frame is held. */
 typedef struct rs2_nn_tensor
 {
