@@ -33,8 +33,8 @@ namespace librealsense
             { 2347, 1, rs_fourcc( 'G', 'R', 'E', 'Y' ), 2347, true } };
 
     // A custom network's output shares the OD pin as GREY 1024 x H, H from the installed model
-    constexpr uint32_t custom_nn_width = 1024;
-    constexpr const char * custom_nn_stream_name = "Custom NN";
+    constexpr uint32_t CUSTOM_NN_WIDTH = 1024;
+    constexpr const char * CUSTOM_NN_STREAM_NAME = "Custom NN";
 
     // Passes on only the Custom NN frames that parse, so tensors can be trusted downstream. Each is stamped with the
     // capture time of the Color frame the network ran on, converted as Color's is, so the two match by timestamp.
@@ -235,7 +235,7 @@ namespace librealsense
         {
             auto pin = p.pin_index;
             if( with_object_detection && pins->decode_pin( pin ) == 0 )
-                type = p.width == custom_nn_width ? RS2_STREAM_CUSTOM_NN : RS2_STREAM_OBJECT_DETECTION;
+                type = p.width == CUSTOM_NN_WIDTH ? RS2_STREAM_CUSTOM_NN : RS2_STREAM_OBJECT_DETECTION;
             else if( is_pcl_transport( p ) )
                 type = RS2_STREAM_POINT_CLOUD;
         } );
@@ -323,7 +323,7 @@ namespace librealsense
             else if( p->get_stream_type() == RS2_STREAM_CUSTOM_NN )
             {
                 assign_stream( _custom_nn_stream, p );
-                p->set_name( custom_nn_stream_name );
+                p->set_name( CUSTOM_NN_STREAM_NAME );
             }
         }
         return results;
