@@ -22,6 +22,7 @@ For opening a PR, pushing commits to one, or updating its description, see the `
 - Formatting-only churn (hunks that vanish when whitespace is ignored).
 - New dependencies (`CMakeLists.txt`, `CMake/`, `third-party/`, `find_package` / `FetchContent`, `requirements*.txt`).
 - Public API changes (`include/librealsense2/`, `src/realsense.def`, wrappers) — these must follow the `add-api` skill.
+- API/ABI breaks (removed or renamed public function, changed signature or struct layout, removed or reordered enum value) without a minor version bump in `include/librealsense2/rs.h` past the latest released `2.X`, or any such break aimed at a patch / hotfix branch. Patch releases must stay ABI-compatible (same SOVERSION).
 
 **What to flag.** Real bugs, performance problems, dead code and unused constants, and new tests that CI never builds or runs (check the gating CMake option, context marker and `.github/workflows/`).
 
