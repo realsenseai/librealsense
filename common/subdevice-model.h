@@ -307,16 +307,15 @@ namespace rs2
         std::pair<int, int> get_max_resolution(rs2_stream stream) const;
         void sort_resolutions(std::vector<std::pair<int, int>>& resolutions) const;
         bool is_ir_calibration_profile() const;
-        // True when this subdevice exposes the dual-RGB configuration (two color streams alongside
-        // the stereo IR streams). On the D401 GMSL the two imagers each stream mono IR (Y8) OR Bayer
-        // color (BA81) - not both - so color and infrared are mutually exclusive on the imager nodes;
-        // depth is a separate node and coexists with either group.
+        // True when this subdevice exposes the D401/D405 raw dual-RGB configuration (raw Color 1 / Color 2
+        // alongside the stereo streams). The two imagers each stream mono IR OR raw Bayer color - not both - so
+        // raw color and infrared are mutually exclusive; depth coexists with either.
         bool is_dual_color_subdevice() const;
-        // The D401 GMSL streams in exactly ONE mode at a time, selected by the color stream index:
+        // D401/D405 dual-RGB streams in exactly ONE mode at a time, selected by the color stream index:
         //   RAW / dual-RGB : Color 1 (left) and/or Color 2 (right), RGB8 debayered on the host. Both
         //                    imagers are Bayer, so mono IR and the ISP Color 0 are unavailable.
-        //   ISP / stereo   : Color 0 in any format (FW-processed). Coexists with IR1/IR2; the raw
-        //                    Color 1 / Color 2 are unavailable.
+        //   ISP / stereo   : Color 0 in any format (FW-processed). Coexists with IR1/IR2; enabling a
+        //                    raw color switches Color 0 and IR off.
         // Depth is a separate node and coexists with either mode.
         rs2_stream stream_type_of(int unique_id) const;   // profile stream type for a unique id (ANY if not found)
         int        stream_index_of(int unique_id) const;  // profile stream index for a unique id (0 if not found)

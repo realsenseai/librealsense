@@ -925,7 +925,7 @@ namespace rs2
                 {
                     auto tmp = stream_enabled;
                     label = rsutils::string::from() << stream_display_names[f.first] << "##" << f.first;
-                    // Grey out streams invalid in the current D401 GMSL mode (see is_stream_mode_locked).
+                    // Grey out streams invalid in the current D401/D405 dual-RGB mode (see is_stream_mode_locked).
                     // Cannot select the aligned depth stream when its is off
                     const bool aligned_off = is_aligned_depth_stream_off(f.first);
                     if (aligned_off && stream_enabled[f.first])
@@ -942,7 +942,7 @@ namespace rs2
 
                         if (stream_enabled[f.first])
                         {
-                            // D401 GMSL streams one mode at a time; reconcile the other streams.
+                            // D401/D405 dual-RGB streams one mode at a time; reconcile the other streams.
                             if( is_dual_color_subdevice() )
                                 enforce_dual_color_ir_exclusion(f.first);
 
@@ -1741,14 +1741,11 @@ namespace rs2
 
     bool subdevice_model::is_dual_color_subdevice() const
     {
-        // The color<->IR imager conflict is specific to the D401 GMSL dual-RGB, where the two OV9782
-        // imagers each stream mono IR OR Bayer color (never both). Gate strictly on that product id
-        // (0xABCC == RS401_GMSL_PID, the same gate d400-device.cpp uses for the whole feature) so
-        // this stays a no-op on EVERY other camera -- standard D4xx (color on a separate sensor /
-        // single color) never reach the color>=2 check anyway, but the D500 dual-RGB (separate color
-        // sensors, 2 colors + stereo on one sensor) would, and it has no such imager conflict.
-        // Over USB the D401 enumerates as a D405 (0B5B) and follows the same single-mode rules; a plain
-        // D405 has no raw color, so the check below keeps it out.
+        // The raw-color<->IR imager conflict is specific to D401/D405 raw dual-RGB, where the two OV9782
+        // imagers each stream mono IR OR Bayer color (never both). Gate on their product ids (0xABCC ==
+        // RS401_GMSL_PID; 0x0B5B == RS405_PID, which is also how the D401 enumerates over USB) so this stays a
+        // no-op on every other camera. The D500 dual-RGB also has Color 1 / Color 2 next to stereo, but on
+        // separate color sensors, with no such conflict.
         if (!dev.supports(RS2_CAMERA_INFO_PRODUCT_ID))
             return false;
         const std::string pid = dev.get_info(RS2_CAMERA_INFO_PRODUCT_ID);
