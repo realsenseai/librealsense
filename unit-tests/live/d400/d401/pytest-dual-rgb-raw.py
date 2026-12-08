@@ -9,7 +9,7 @@
 import pytest
 import pyrealsense2 as rs
 import d401_helper as helper
-from d401_helper import COLOR1, COLOR2, DEPTH, IR2
+from d401_helper import COLOR0, COLOR1, COLOR2, DEPTH, IR2
 
 pytestmark = [
     pytest.mark.device_each( "D401" ),
@@ -36,8 +36,8 @@ def color( sensor, key, w=W, h=H ):
     return helper.require_profile( sensor, key, rs.format.rgb8, w, h )
 
 
-def test_color2_profiles_also_on_color1( depth_sensor ):
-    """Every Color 2 RGB8 profile is also published for Color 1 (Color 1 adds the ISP profiles)."""
+def test_color1_and_color2_profiles_match( depth_sensor ):
+    """Color 1 and Color 2 come from the same raw blocks, so they publish the same RGB8 profiles."""
     def key( p ):
         vp = p.as_video_stream_profile()
         return vp.width(), vp.height(), p.fps()
@@ -47,8 +47,7 @@ def test_color2_profiles_also_on_color1( depth_sensor ):
         if k in colors and p.format() == rs.format.rgb8 and p.as_video_stream_profile():
             colors[k].add( key( p ) )
     assert colors[COLOR2], "no Color 2 RGB8 profiles"
-    missing = colors[COLOR2] - colors[COLOR1]
-    assert not missing, f"Color 2 profiles missing on Color 1: {sorted( missing )}"
+    assert colors[COLOR1] == colors[COLOR2], f"Color 1 {sorted( colors[COLOR1] )} != Color 2 {sorted( colors[COLOR2] )}"
 
 
 def test_both_colors_stream( depth_sensor ):
@@ -67,23 +66,27 @@ def test_both_colors_stream( depth_sensor ):
         assert step < 1.5, f"Color {key[1]} frame numbers step by {step:.2f} per frame (shared counter?)"
 
 
+@pytest.mark.parametrize( "raw", [COLOR1, COLOR2] )
 @pytest.mark.parametrize( "w,h", [(848, 480), (1280, 720)] )
-def test_depth_with_color2( depth_sensor, w, h ):
-    """Depth + Color 2 (one raw color stream) delivers both. This used to crash: the packed RAW10 copy
-    was skipped unless two color streams were open, and the copy read past the frame."""
+def test_depth_with_one_raw_color( depth_sensor, raw, w, h ):
+    """Depth + one raw color stream delivers both. This used to crash: the packed RAW10 copy was skipped
+    unless two color streams were open, and the copy read past the frame."""
     depth = helper.require_profile( depth_sensor, DEPTH, rs.format.z16, w, h )
-    numbers, _ = helper.stream( depth_sensor, [depth, color( depth_sensor, COLOR2, w, h )] )
+    numbers, _ = helper.stream( depth_sensor, [depth, color( depth_sensor, raw, w, h )] )
     helper.check_rate( numbers, DEPTH )
-    helper.check_rate( numbers, COLOR2 )
+    helper.check_rate( numbers, raw )
 
 
-def test_color2_and_ir2_rejected( depth_sensor ):
-    """Color 2 puts both imagers in raw Bayer mode, so IR can't stream with it and opening them
-    together must be refused rather than leave IR silent."""
-    ir2 = helper.require_profile( depth_sensor, IR2, rs.format.y8, W, H )
+@pytest.mark.parametrize( "raw", [COLOR1, COLOR2] )
+@pytest.mark.parametrize( "other", [IR2, COLOR0] )
+def test_raw_color_with_ir_or_isp_rejected( depth_sensor, raw, other ):
+    """A raw color puts both imagers in raw Bayer mode, so neither IR nor ISP Color 0 can stream with it,
+    and opening them together must be refused rather than leave one silent."""
+    fmt = rs.format.y8 if other == IR2 else rs.format.yuyv
+    other_profile = helper.require_profile( depth_sensor, other, fmt, W, H )
     try:
         with pytest.raises( RuntimeError, match="cannot stream together" ):
-            depth_sensor.open( [color( depth_sensor, COLOR2 ), ir2] )
+            depth_sensor.open( [color( depth_sensor, raw ), other_profile] )
     finally:
         try:
             depth_sensor.close()   # only open if the open() unexpectedly succeeded
