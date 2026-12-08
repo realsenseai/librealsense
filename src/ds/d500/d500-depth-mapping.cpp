@@ -1104,21 +1104,24 @@ void d500_depth_mapping::register_processing_blocks( std::shared_ptr< d500_depth
         return *it;
     }
 
-    void d500_depth_mapping::throw_if_params_not_published() const
-    {
-        if( _is_mipi_device
-            && ! is_xu_published( _params_xu_host, ds::mapping_xu, ds::d500_mapping_xu_id::DEPTH_MAPPING_PARAMS,
-                                  ds::DEPTH_MAPPING_PARAMS_LEN ) )
-            throw not_implemented_exception( "Depth mapping params are not supported over GMSL by this FW or driver version" );
-    }
-
     std::string d500_depth_mapping::get_depth_mapping_params() const
     {
         if( ! _params_xu_host )
             throw not_implemented_exception( "Depth mapping params are not supported on this device" );
-        throw_if_params_not_published();
         std::lock_guard< std::mutex > lock( _depth_mapping_params_mutex );
-        auto reply = read_depth_mapping_reply( *_params_xu_host );
+        rsutils::json reply;
+        try
+        {
+            reply = read_depth_mapping_reply( *_params_xu_host );
+        }
+        catch( std::exception const & e )
+        {
+            // Over GMSL the params are a V4L2 control that older FW or driver do not publish
+            if( _is_mipi_device )
+                throw not_implemented_exception( rsutils::string::from() << "Depth mapping params are not supported over GMSL by this FW or driver version ("
+                                                                         << e.what() << ")" );
+            throw;
+        }
         return depth_mapping_reply_field( reply, "params" ).dump();
     }
 
@@ -1126,7 +1129,6 @@ void d500_depth_mapping::register_processing_blocks( std::shared_ptr< d500_depth
     {
         if( ! _params_xu_host )
             throw not_implemented_exception( "Depth mapping params are not supported on this device" );
-        throw_if_params_not_published();
 
         ds::depth_mapping_params_header header;
         const size_t max_json_size = ds::DEPTH_MAPPING_PARAMS_LEN - sizeof( header );
@@ -1173,6 +1175,10 @@ void d500_depth_mapping::register_processing_blocks( std::shared_ptr< d500_depth
         }
         catch( std::exception const & )
         {
+            // Neither the write nor the read reached the control: over GMSL, a FW or driver that does not publish it
+            if( _is_mipi_device && ! transfer_error.empty() )
+                throw not_implemented_exception( rsutils::string::from() << "Depth mapping params are not supported over GMSL by this FW or driver version ("
+                                                                         << transfer_error << ")" );
             throw io_exception( failed );
         }
         auto & result = depth_mapping_reply_field( reply, "result" );
