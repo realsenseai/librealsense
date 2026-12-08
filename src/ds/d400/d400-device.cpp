@@ -223,15 +223,18 @@ namespace librealsense
         auto res = get_ds_depth_recommended_proccesing_blocks();
         // D401 dual-RGB: rectify the two color streams (default-on, toggleable in the viewer's
         // Post-Processing). The filter self-configures from the color profiles' SDK calibration.
-        if( _owner->_pid == ds::RS401_GMSL_PID || has_raw_color() )
+        if( is_dual_rgb() )
             res.push_back( std::make_shared< dual_rgb_rectify_filter >() );
         return res;
     }
 
-    // Checked on the profiles rather than cached, so it holds whenever it is called (the Viewer asks for
-    // filters before it lists profiles). Only a D405 PID can publish the raw Color 1 / Color 2 over USB.
-    bool d400_depth_sensor::has_raw_color() const
+    // D401 GMSL: always (the feature is gated by PID there). Over USB only a D405 PID that publishes the raw
+    // Color 1 / Color 2, so a plain D405 is unchanged. Checked on the profiles rather than cached, so it holds
+    // whenever it is called (the Viewer asks for filters before it lists profiles).
+    bool d400_depth_sensor::is_dual_rgb() const
     {
+        if( _owner->_pid == ds::RS401_GMSL_PID )
+            return true;
         if( _owner->_pid != ds::RS405_PID )
             return false;
         auto profiles = get_stream_profiles();
@@ -272,7 +275,7 @@ namespace librealsense
     {
         // D401/D405 raw dual-RGB: Color 1 / Color 2 put both imagers in raw Bayer mode, so IR or ISP color would
         // open but never stream, and ISP color does not come back until a hardware reset
-        if( _owner->_pid == ds::RS401_GMSL_PID || has_raw_color() )
+        if( is_dual_rgb() )
         {
             auto has = [&]( rs2_stream type, int index ) {
                 return std::any_of( requests.begin(), requests.end(), [&]( std::shared_ptr< stream_profile_interface > const & p ) {
@@ -320,7 +323,7 @@ namespace librealsense
     {
         // D401/D405 over USB with the raw dual-RGB FW use the same crop + scale model; without it a D405
         // keeps the plain per-resolution intrinsics below.
-        if( _owner->_pid == ds::RS401_GMSL_PID || has_raw_color() )
+        if( is_dual_rgb() )
         {
             // D401 dual-RGB: every output resolution is produced by demosaicing the native 1288x808
             // image, center-cropping to the output aspect ratio, then bilinear-scaling (see
