@@ -45,7 +45,7 @@ if rspy.log.nested is not None:
 
     color = dds.color_stream_server( 'Color', 'RGB Camera' )
     color.init_profiles( [dds.video_stream_profile( 30, dds.video_encoding.rgb, 640, 480 )], 0 )
-    color.init_options( [] )
+    color.init_options( [dds.option.from_json( ['Detection Distance', 0, 0, 1, 1, 0, 'The name older FW publishes'] )] )
     color_i = dds.video_intrinsics()
     color_i.width = 640
     color_i.height = 480
@@ -312,8 +312,9 @@ else:
     #############################################################################################
     #
     def test_detection_distance_option(remote_and_streaming):
-        """The firmware's ObjectDetection_Distance option maps to RS2_OPTION_DETECTION_DISTANCE."""
-        _, sensor, _, _ = remote_and_streaming
-        assert sensor.supports( rs.option.detection_distance )
-        sensor.set_option( rs.option.detection_distance, 1 )
-        check.equal( sensor.get_option( rs.option.detection_distance ), 1. )
+        """The new FW name ObjectDetection_Distance (Perception) and the old Detection Distance (RGB Camera here) both map to RS2_OPTION_DETECTION_DISTANCE."""
+        _, sensor, color_sensor, _ = remote_and_streaming
+        for s in ( sensor, color_sensor ):
+            assert s.supports( rs.option.detection_distance ), s.get_info( rs.camera_info.name )
+            s.set_option( rs.option.detection_distance, 1 )
+            check.equal( s.get_option( rs.option.detection_distance ), 1. )
