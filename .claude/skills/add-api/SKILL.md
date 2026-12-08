@@ -27,6 +27,7 @@ description: Add new public API to the librealsense SDK (C/C++ headers, Windows 
 3. **Export** the symbol in `src/realsense.def` next to related functions. Windows exports only what is listed there — a missing entry builds fine but fails to link for users.
 4. **C++ wrapper**: add the method/class in `include/librealsense2/hpp/rs_*.hpp`, calling the C function and `error::handle(e)`.
 5. **Python**: bind it in the matching `wrappers/python/pyrs_*.cpp` (e.g. `pyrs_processing.cpp`, `pyrs_device.cpp`, `pyrs_sensor.cpp`, `pyrs_frame.cpp`) with snake_case names and a docstring.
+   Name every argument (`"x"_a`), and bind methods that return a class (e.g. `as_*` downcasts) after that class's `py::class_` is registered — otherwise the generated stubs show `arg0` and raw C++ names, and the CI stubgen check (`--exit-code`) fails on the latter.
 6. **Example / test**: a short C++ example in `examples/<feature>/` (with `CMakeLists.txt`) when the feature is user-facing, and/or a pytest test (see the `pytest-infra` skill).
 7. **Build** the library and `pyrealsense2`, and try the new API from Python.
 

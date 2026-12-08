@@ -9,10 +9,12 @@ std::string make_pythonic_str(std::string str)
 {
     std::transform(begin(str), end(str), begin(str), ::tolower); //Make lower case
     std::replace(begin(str), end(str), ' ', '_'); //replace spaces with underscore
-    if (str == "6dof") //Currently this is the only enum that starts with a digit
+    if (str == "6dof") // Python names can't start with a digit
     {
         return "six_dof";
     }
+    if (str == "3g" || str == "6g" || str == "12g" || str == "24g") // accel sensitivity ranges
+        return "range_" + str;
     return str;
 }
 

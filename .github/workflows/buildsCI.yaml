@@ -290,6 +290,13 @@ jobs:
         python3 -m pip install -r unit-tests/requirements.txt
         python3 -m pytest unit-tests/ --color=no --debug -s --not-live --context "linux"
 
+    - name: Python type stubs check
+      if: matrix.os == 'ubuntu-22.04'
+      shell: bash
+      run: |
+        python3 -m pip install -r wrappers/python/requirements.txt
+        PYTHONPATH=$(dirname $(find build -name 'pyrealsense2*.so' | head -1)) python3 -m pybind11_stubgen pyrealsense2 --dry-run --exit-code
+
   #--------------------------------------------------------------------------------
   U22_ST_Py_DDS_RSUSB_SEC:  # Ubuntu 2020, Static, Python, DDS, RSUSB, additional security checks
     runs-on: ubuntu-22.04
