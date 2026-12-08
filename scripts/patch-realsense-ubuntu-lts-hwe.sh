@@ -93,7 +93,7 @@ k_tick=$(echo ${kernel_version[2]} | awk -F'-' '{print $2}')
 # linux-image-generic for focal is 5.4.0.156.152 is same hid as 5.4.232
 [ $k_maj_min -eq 504 ] && [ $k_tick -ge 156 ] && apply_hid_gyro_patch=1 && skip_hid_patch=1
 # hid-sensor-hub creates no hidraw node before kernel 6.6 (needed for the D585 pose)
-[ $k_maj_min -ge 515 ] && [ $k_maj_min -lt 606 ] && apply_hub_patch=1
+[ $k_maj_min -ge 504 ] && [ $k_maj_min -lt 606 ] && apply_hub_patch=1
 # For kernel versions 6+ powerline frequency already applied
 [ $k_maj_min -ge 600 ] && skip_plf_patch=1
 # do not skip md patch - new d421.
