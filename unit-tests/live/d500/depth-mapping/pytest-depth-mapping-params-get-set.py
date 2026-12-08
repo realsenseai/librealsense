@@ -3,7 +3,10 @@
 
 import pytest
 import json
+import pyrealsense2 as rs
+import pyrsutils as rsutils
 from rspy.json_compare import check_equal_jsons
+from rspy.pytest.device_helpers import require_min_fw_version
 import logging
 log = logging.getLogger(__name__)
 
@@ -12,6 +15,10 @@ pytestmark = [
     pytest.mark.device_exclude("D585S"),  # D585S does not serve the depth mapping params
     pytest.mark.requires(fw="7.59.46744"),  # first FW that serves the params (with a synchronous set); older FW rejects the control
 ]
+
+
+# First FW that publishes the params as a V4L2 control over GMSL. Provisional: to be confirmed with the FW team before merge
+GMSL_MIN_FW = rsutils.version( "7.62.47787.19314" )
 
 
 depth_mapping_params = {
@@ -41,6 +48,8 @@ def sent_subset(params, sent):
 
 
 def params_sensor(dev):
+    if dev.get_info( rs.camera_info.connection_type ) == "GMSL":
+        require_min_fw_version( dev, GMSL_MIN_FW, "depth mapping params over GMSL" )
     # D585 legacy keeps its Depth Mapping Camera; the other D585s serve the params on the Perception sensor
     cameras = [s for s in dev.query_sensors() if s.is_depth_mapping_sensor()]
     return cameras[0].as_depth_mapping_sensor() if cameras else dev.first_perception_sensor()

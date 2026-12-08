@@ -82,6 +82,8 @@ namespace librealsense
         bool _is_d585s = false;
         // Serializes get/set of the depth mapping params, so the GET that explains a failed set reads that set's result
         mutable std::mutex _depth_mapping_params_mutex;
+        // Over GMSL the params are a V4L2 control that older FW or driver do not publish
+        void throw_if_params_not_published() const;
         std::shared_ptr<rsutils::lazy<rs2_extrinsics>> _depth_to_depth_mapping_extrinsics;
         // Without the safety layout, the Mapping interface (or its MUX streams) for the Perception sensor
         std::vector< std::shared_ptr< platform::uvc_device > > _mapping_devs;
