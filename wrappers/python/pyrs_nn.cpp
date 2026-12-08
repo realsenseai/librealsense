@@ -39,7 +39,7 @@ void init_nn( py::module & m )
               "process. If the upload does not complete, wait a minute before resetting or reconnecting the camera: it "
               "may still be writing the model. Currently only "
               "target=flash, slot=0 and activate=True are supported. The callback receives the progress in [0, 1].",
-              "data"_a, "target"_a = RS2_NN_TARGET_FLASH, "slot"_a = 0, "activate"_a = true, "callback"_a = nullptr )
+              "data"_a, py::arg_v("target", RS2_NN_TARGET_FLASH, "nn_target.flash"), "slot"_a = 0, "activate"_a = true, "callback"_a = nullptr )
         .def( "nn_upload",
               []( const rs2::nn_loader & self, py::object path, rs2_nn_target target, int slot, bool activate,
                   std::function< void( float ) > callback )
@@ -52,7 +52,7 @@ void init_nn( py::module & m )
                   nn_upload( self, file, target, slot, activate, std::move( callback ) );
               },
               "Upload an NN model package from a file path (str or os.PathLike); see the bytes overload.",
-              "path"_a, "target"_a = RS2_NN_TARGET_FLASH, "slot"_a = 0, "activate"_a = true, "callback"_a = nullptr )
+              "path"_a, py::arg_v("target", RS2_NN_TARGET_FLASH, "nn_target.flash"), "slot"_a = 0, "activate"_a = true, "callback"_a = nullptr )
         .def( "is_upload_supported",
               []( const rs2::nn_loader & self )
               {

@@ -14,9 +14,9 @@ void init_processing(py::module &m) {
                                                "frame and via frame_ready invoke another callback function to notify application frame is ready.");
     frame_source.def("allocate_video_frame", &rs2::frame_source::allocate_video_frame, "Allocate a new video frame with given params",
                      "profile"_a, "original"_a, "new_bpp"_a = 0, "new_width"_a = 0,
-                     "new_height"_a = 0, "new_stride"_a = 0, "frame_type"_a = RS2_EXTENSION_VIDEO_FRAME)
+                     "new_height"_a = 0, "new_stride"_a = 0, py::arg_v("frame_type", RS2_EXTENSION_VIDEO_FRAME, "extension.video_frame"))
         .def("allocate_motion_frame", &rs2::frame_source::allocate_motion_frame, "Allocate a new motion frame with given params",
-            "profile"_a, "original"_a, "frame_type"_a = RS2_EXTENSION_MOTION_FRAME)
+            "profile"_a, "original"_a, py::arg_v("frame_type", RS2_EXTENSION_MOTION_FRAME, "extension.motion_frame"))
         .def("allocate_points", &rs2::frame_source::allocate_points, "profile"_a,
              "original"_a) // No docstring in C++
         .def("allocate_composite_frame", &rs2::frame_source::allocate_composite_frame,
@@ -67,15 +67,6 @@ void init_processing(py::module &m) {
     filter.def(py::init([](std::function<void(rs2::frame, rs2::frame_source&)> filter_function, int queue_size) {
             return new rs2::filter(filter_function, queue_size);
         }), "filter_function"_a, "queue_size"_a = 1)
-        .def(BIND_DOWNCAST(filter, decimation_filter))
-        .def( BIND_DOWNCAST( filter, rotation_filter ) )
-        .def(BIND_DOWNCAST(filter, disparity_transform))
-        .def(BIND_DOWNCAST(filter, hole_filling_filter))
-        .def(BIND_DOWNCAST(filter, spatial_filter))
-        .def(BIND_DOWNCAST(filter, temporal_filter))
-        .def(BIND_DOWNCAST(filter, threshold_filter))
-        .def(BIND_DOWNCAST(filter, hdr_merge))
-        .def(BIND_DOWNCAST(filter, sequence_id_filter))
         .def("__nonzero__", &rs2::filter::operator bool) // Called to implement truth value testing in Python 2
         .def("__bool__", &rs2::filter::operator bool);   // Called to implement truth value testing in Python 3
         // get_queue?
@@ -239,10 +230,7 @@ void init_processing(py::module &m) {
     // rs2::rates_printer
 
     py::class_<rs2::embedded_filter, rs2::options> embedded_filter(m, "embedded_filter", "Define the embedded filter workflow.");
-    embedded_filter.def( BIND_DOWNCAST( embedded_filter, embedded_decimation_filter ) )
-        .def( BIND_DOWNCAST( embedded_filter, embedded_temporal_filter ) )
-        .def( BIND_DOWNCAST( embedded_filter, embedded_close_range_filter ) )
-        .def( "__bool__", &rs2::embedded_filter::operator bool )  // Called to implement truth value testing in Python 3
+    embedded_filter.def( "__bool__", &rs2::embedded_filter::operator bool )  // Called to implement truth value testing in Python 3
         .def( "get_type", &rs2::embedded_filter::get_type, "Get the embedded filter type" );
 
     py::class_<rs2::embedded_decimation_filter, rs2::embedded_filter> embedded_decimation_filter(m, "embedded_decimation_filter",
@@ -253,6 +241,20 @@ void init_processing(py::module &m) {
 
     py::class_<rs2::embedded_close_range_filter, rs2::embedded_filter> embedded_close_range_filter(m, "embedded_close_range_filter",
         "Define the embedded Improved Close Range Depth filter workflow.");
+
+    // Bound after every filter class is registered, so the generated stubs name Python types
+    filter.def(BIND_DOWNCAST(filter, decimation_filter))
+        .def(BIND_DOWNCAST(filter, rotation_filter))
+        .def(BIND_DOWNCAST(filter, disparity_transform))
+        .def(BIND_DOWNCAST(filter, hole_filling_filter))
+        .def(BIND_DOWNCAST(filter, spatial_filter))
+        .def(BIND_DOWNCAST(filter, temporal_filter))
+        .def(BIND_DOWNCAST(filter, threshold_filter))
+        .def(BIND_DOWNCAST(filter, hdr_merge))
+        .def(BIND_DOWNCAST(filter, sequence_id_filter));
+    embedded_filter.def(BIND_DOWNCAST(embedded_filter, embedded_decimation_filter))
+        .def(BIND_DOWNCAST(embedded_filter, embedded_temporal_filter))
+        .def(BIND_DOWNCAST(embedded_filter, embedded_close_range_filter));
 
     /** end rs_processing.hpp **/
 }
