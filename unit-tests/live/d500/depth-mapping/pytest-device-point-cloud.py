@@ -13,6 +13,7 @@ import pyrealsense2 as rs
 import pyrsutils as rsutils
 from pytest_check import check
 from rspy.pytest.device_helpers import require_min_fw_version
+from rspy.timer import Timer
 import logging
 log = logging.getLogger(__name__)
 
@@ -36,19 +37,18 @@ def pcl_profile( sensor ):
     return next( ( p for p in sensor.profiles if p.stream_type() == rs.stream.point_cloud ), None )
 
 
-# Depth / point-cloud pairs as (w, h, fps), per sensors_config_mode (0 = 3C, 1 = 2C). The FW admits a point cloud next to
-# live Depth only at the same size and a Depth rate that is a whole multiple of the point cloud's.
+# Depth / point-cloud pairs as (w, h, fps): 3C has a dedicated color sensor, 2C (dual RGB) does not. The FW admits a point
+# cloud next to live Depth only at the same size and a Depth rate that is a whole multiple of the point cloud's.
 PAIRS = {
-    0: { 'admitted': ( ( 1280, 720, 30 ), ( 1280, 720, 15 ) ),
-         'refused': [ ( ( 1280, 720, 30 ), ( 640, 480, 30 ) ) ] },                                  # size
-    1: { 'admitted': ( ( 1280, 720, 30 ), ( 1280, 720, 15 ) ),
-         'refused': [ ( ( 1280, 720, 30 ), ( 640, 480, 30 ) ), ( ( 1280, 720, 25 ), ( 1280, 720, 15 ) ) ] },  # size, rate
+    'dedicated_color': { 'admitted': ( ( 1280, 720, 30 ), ( 1280, 720, 15 ) ),
+                         'refused': [ ( ( 1280, 720, 30 ), ( 640, 480, 30 ) ) ] },                                  # size
+    'dual_rgb': { 'admitted': ( ( 1280, 720, 30 ), ( 1280, 720, 15 ) ),
+                  'refused': [ ( ( 1280, 720, 30 ), ( 640, 480, 30 ) ), ( ( 1280, 720, 25 ), ( 1280, 720, 15 ) ) ] },  # size, rate
 }
 
 
-def config_mode( dev ):
-    depth_sensor = dev.first_depth_sensor()
-    return int( depth_sensor.get_option( rs.option.sensors_config_mode ) ) if depth_sensor.supports( rs.option.sensors_config_mode ) else 0
+def pairs( dev ):
+    return PAIRS['dedicated_color' if any( s.is_color_sensor() for s in dev.query_sensors() ) else 'dual_rgb']
 
 
 def find_profile( sensor, stream, fmt, w, h, fps ):
@@ -83,8 +83,8 @@ def stream_and_collect( sensor, profile, count ):
         cleanup.callback( sensor.close )
         sensor.start( lambda f: frames.append( f ) if len( frames ) < count else None )
         cleanup.callback( sensor.stop )
-        deadline = time.monotonic() + TIMEOUT
-        while len( frames ) < count and time.monotonic() < deadline:
+        timer = Timer( TIMEOUT )
+        while len( frames ) < count and not timer.has_expired():
             time.sleep( 0.05 )
         yield frames
 
@@ -106,15 +106,15 @@ def test_pcl_frames( pcl ):
 def test_pcl_refused_while_depth_streams( pcl ):
     dev, sensor, _ = pcl
     depth_sensor = dev.first_depth_sensor()
-    for pair in PAIRS[config_mode( dev )]['refused']:
+    for pair in pairs( dev )['refused']:
         depth_profile, conflicting_profile = depth_and_pcl( dev, sensor, pair )
         depth_frames = []
         depth_sensor.open( depth_profile )
         depth_sensor.start( lambda f: depth_frames.append( 1 ) )
         try:
-            # Confirm Depth is delivering frames before testing point-cloud rejection.
-            deadline = time.monotonic() + TIMEOUT
-            while not depth_frames and time.monotonic() < deadline:
+            # The FW refuses the point cloud only once Depth is running, not while it starts
+            timer = Timer( TIMEOUT )
+            while not depth_frames and not timer.has_expired():
                 time.sleep( 0.05 )
             assert depth_frames, "Depth produced no frames before trying to start point cloud"
             # The firmware rejection can be reported by either open() or start().
@@ -133,7 +133,7 @@ def test_pcl_allowed_while_depth_streams( pcl ):
     dev, sensor, _ = pcl
     require_min_fw_version( dev, rsutils.version( "7.62.47733.19084" ), "Depth-first point cloud" )
     depth_sensor = dev.first_depth_sensor()
-    depth, matching_profile = depth_and_pcl( dev, sensor, PAIRS[config_mode( dev )]['admitted'] )
+    depth, matching_profile = depth_and_pcl( dev, sensor, pairs( dev )['admitted'] )
 
     depth_frames = rs.frame_queue( 1 )
     with ExitStack() as cleanup:
@@ -156,12 +156,7 @@ def test_depth_allowed_while_pcl_streams( pcl ):
     depth_sensor = dev.first_depth_sensor()
     # Depth joins at the PCL source tuple; GMSL FW refuses another resolution or rate
     vsp = profile.as_video_stream_profile()
-    depth_profile = next( ( p for p in depth_sensor.profiles
-                          if p.stream_type() == rs.stream.depth and p.format() == rs.format.z16 and p.fps() == vsp.fps()
-                          and p.as_video_stream_profile().width() == vsp.width()
-                          and p.as_video_stream_profile().height() == vsp.height() ), None )
-    if not depth_profile:
-        pytest.skip( "no Z16 Depth profile at the PCL size and rate" )
+    depth_profile = find_profile( depth_sensor, rs.stream.depth, rs.format.z16, vsp.width(), vsp.height(), vsp.fps() )
     pcl_frames = []
     sensor.open( profile )
     sensor.start( lambda f: pcl_frames.append( 1 ) )
@@ -179,7 +174,7 @@ def test_depth_allowed_while_pcl_streams( pcl ):
 
 def test_pipeline_depth_and_pcl_refused( pcl ):
     dev, sensor, _ = pcl
-    depth_profile, conflicting_profile = depth_and_pcl( dev, sensor, PAIRS[config_mode( dev )]['refused'][0] )
+    depth_profile, conflicting_profile = depth_and_pcl( dev, sensor, pairs( dev )['refused'][0] )
     cfg = rs.config()
     cfg.enable_device( dev.get_info( rs.camera_info.serial_number ) )
     for p in ( depth_profile, conflicting_profile ):
