@@ -42,7 +42,7 @@ namespace librealsense
         void open( const stream_profiles & requests ) override;
         void close() override;
         rs2_intrinsics get_color_intrinsics( const stream_profile & profile ) const;
-        bool has_raw_color() const;   // D405 PID raw dual-RGB: a Color 1 / Color 2 profile is published
+        bool is_dual_rgb() const;   // D401 GMSL, or a D405 PID publishing the raw Color 1 / Color 2
         stream_profiles init_stream_profiles() override;
         float get_depth_scale() const override;
         void set_depth_scale( float val );
