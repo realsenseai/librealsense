@@ -2,14 +2,17 @@
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
 # Device point cloud (RS2_STREAM_POINT_CLOUD) on the Perception sensor: frame shape, no texture
-# coordinates, FW rejection of a point-cloud profile that conflicts with live Depth,
-# and acceptance when compatible Depth joins a running point cloud.
+# coordinates, FW rejection of conflicting profiles, and streaming compatible Depth
+# and point-cloud profiles in both start orders.
 # Skips when the FW exposes no PCL profile.
 
+from contextlib import ExitStack
 import pytest
 import time
 import pyrealsense2 as rs
+import pyrsutils as rsutils
 from pytest_check import check
+from rspy.pytest.device_helpers import require_min_fw_version
 import logging
 log = logging.getLogger(__name__)
 
@@ -33,14 +36,22 @@ def pcl_profile( sensor ):
     return next( ( p for p in sensor.profiles if p.stream_type() == rs.stream.point_cloud ), None )
 
 
+def default_depth_profile( sensor ):
+    return next( p.as_video_stream_profile() for p in sensor.profiles
+                 if p.stream_type() == rs.stream.depth and p.is_default() )
+
+
+def point_cloud_video_profiles( sensor ):
+    return ( p.as_video_stream_profile() for p in sensor.profiles
+             if p.stream_type() == rs.stream.point_cloud )
+
+
 def conflicting_depth_and_pcl_profiles( depth_sensor, sensor, pcl_format ):
-    depth = next( p.as_video_stream_profile() for p in depth_sensor.profiles
-                  if p.stream_type() == rs.stream.depth and p.is_default() )
+    depth = default_depth_profile( depth_sensor )
     depth_size = ( depth.width(), depth.height() )
-    pcl_profiles = ( p.as_video_stream_profile() for p in sensor.profiles
-                     if p.stream_type() == rs.stream.point_cloud and p.format() == pcl_format )
     # A compatible point cloud can reuse live Depth. Exercise a geometry conflict.
-    conflict = next( ( p for p in pcl_profiles if ( p.width(), p.height() ) != depth_size ), None )
+    conflict = next( ( p for p in point_cloud_video_profiles( sensor )
+                       if p.format() == pcl_format and ( p.width(), p.height() ) != depth_size ), None )
     if conflict is None:
         pytest.skip( "no point-cloud profile with a different size from default Depth" )
     return depth, conflict
@@ -58,13 +69,14 @@ def pcl( test_device ):
 
 def collect( sensor, profile, count ):
     frames = []
-    sensor.open( profile )
-    sensor.start( lambda f: frames.append( f ) if len( frames ) < count else None )
-    deadline = time.time() + TIMEOUT
-    while len( frames ) < count and time.time() < deadline:
-        time.sleep( 0.05 )
-    sensor.stop()
-    sensor.close()
+    with ExitStack() as cleanup:
+        sensor.open( profile )
+        cleanup.callback( sensor.close )
+        sensor.start( lambda f: frames.append( f ) if len( frames ) < count else None )
+        cleanup.callback( sensor.stop )
+        deadline = time.monotonic() + TIMEOUT
+        while len( frames ) < count and time.monotonic() < deadline:
+            time.sleep( 0.05 )
     return frames
 
 
@@ -96,6 +108,7 @@ def test_pcl_refused_while_depth_streams( pcl ):
         while not depth_frames and time.monotonic() < deadline:
             time.sleep( 0.05 )
         assert depth_frames, "Depth produced no frames before trying to start point cloud"
+        # The firmware rejection can be reported by either open() or start().
         with pytest.raises( RuntimeError ):
             sensor.open( conflicting_profile )
             sensor.start( lambda f: None )
@@ -105,6 +118,30 @@ def test_pcl_refused_while_depth_streams( pcl ):
                 close()
             except RuntimeError:
                 pass
+
+
+def test_pcl_allowed_while_depth_streams( pcl ):
+    dev, sensor, _ = pcl
+    # First master daily build containing Depth-first PCL admission (RSDEV-15786).
+    require_min_fw_version( dev, rsutils.version( "7.62.47733.19084" ), "Depth-first point cloud" )
+    depth_sensor = dev.first_depth_sensor()
+    depth = default_depth_profile( depth_sensor )
+    depth_size = ( depth.width(), depth.height() )
+    matching_profile = next( ( p for p in point_cloud_video_profiles( sensor )
+                               if ( p.width(), p.height() ) == depth_size and depth.fps() % p.fps() == 0 ), None )
+    if matching_profile is None:
+        pytest.skip( "no point-cloud profile matching default Depth size and cadence" )
+
+    depth_frames = rs.frame_queue( 1 )
+    with ExitStack() as cleanup:
+        depth_sensor.open( depth )
+        cleanup.callback( depth_sensor.close )
+        depth_sensor.start( depth_frames )
+        cleanup.callback( depth_sensor.stop )
+        arrived, _ = depth_frames.try_wait_for_frame( TIMEOUT * 1000 )
+        assert arrived, "Depth produced no frames before trying to start point cloud"
+        frames = collect( sensor, matching_profile, FRAMES_TO_CHECK )
+        assert len( frames ) == FRAMES_TO_CHECK, "Point cloud did not deliver enough frames with Depth streaming"
 
 
 def test_depth_allowed_while_pcl_streams( pcl ):
