@@ -409,7 +409,7 @@ def is_d585_on_gmsl(dev):
 
 
 REQUIRES_FLAGS = ('fw', 'option', 'sensor')
-KNOWN_ISSUE_FLAGS = ('device', 'fw', 'device_type', 'reason', 'run')
+KNOWN_ISSUE_FLAGS = ('device', 'fw', 'device_type', 'reason', 'run', 'recycle')
 
 
 def parse_fw_version(text):
@@ -460,9 +460,9 @@ def unmet_requirement(device, requires_markers):
 
 
 def known_issue_xfail(device, known_issue_markers, instance=None):
-    """xfail() kwargs of the first ``known_issue(ticket, device=, fw=, device_type=, reason=, run=)`` marker that matches
-    the camera (a device_each-style spec), its FW (this version and up) and its connection type ("USB", "GMSL", "DDS"),
-    or None; no device= / fw= / device_type= matches any camera.
+    """xfail() kwargs, plus `recycle`, of the first ``known_issue(ticket, device=, fw=, device_type=, reason=, run=,
+    recycle=)`` marker that matches the camera (a device_each-style spec), its FW (this version and up) and its connection
+    type ("USB", "GMSL", "DDS"), or None; no device= / fw= / device_type= matches any camera.
     A "Dual RGB" spec matches only the dual RGB run of the camera, the test instance id passed as `instance`."""
     for marker in known_issue_markers:
         spec, min_fw = marker.kwargs.get('device'), marker.kwargs.get('fw')
@@ -482,7 +482,8 @@ def known_issue_xfail(device, known_issue_markers, instance=None):
                     or parse_fw_version(dev.get_info(rs.camera_info.firmware_version)) < parse_fw_version(min_fw):
                 continue
         reason = ' - '.join(filter(None, (marker.args[0], marker.kwargs.get('reason'))))
-        return dict(reason=reason, run=marker.kwargs.get('run', True), strict=False)
+        return dict(reason=reason, run=marker.kwargs.get('run', True), strict=False,
+                    recycle=marker.kwargs.get('recycle', False))
     return None
 
 

@@ -370,9 +370,10 @@ def pytest_configure(config):
                    "lacks the FW / option / sensor before powering it"
     )
     config.addinivalue_line(
-        "markers", "known_issue(ticket, device=, fw=, device_type=, reason=, run=True): a failing or unstable test with an "
-                   "open ticket runs as non-strict xfail on matching cameras (device_each-style spec) from FW fw= up, "
-                   "on connection type device_type= (USB / GMSL / DDS) only"
+        "markers", "known_issue(ticket, device=, fw=, device_type=, reason=, run=True, recycle=False): a failing or "
+                   "unstable test with an open ticket runs as non-strict xfail on matching cameras (device_each-style "
+                   "spec) from FW fw= up, on connection type device_type= (USB / GMSL / DDS) only; recycle=True "
+                   "power-cycles the camera after an xfail"
     )
     config.addinivalue_line(
         "markers", "dds: test requires a DDS-enabled build (selected by --tag dds / -m dds)"
@@ -492,6 +493,7 @@ def _known_issue(request, module_device_setup, _test_device_serial):
     sn = _test_device_serial if isinstance(module_device_setup, str) else None  # keeps the dual RGB suffix
     xfail = markers and known_issue_xfail(devices.get(d585_config.real_serial(sn)) if sn else None, markers, sn)
     if xfail:
+        request.node._known_issue_recycle = xfail.pop('recycle')
         request.applymarker(pytest.mark.xfail(**xfail))
 
 
@@ -531,18 +533,21 @@ def pytest_runtest_makereport(item, call):
 # item; finishing module_device_setup cascades to its dependents and its teardown powers the port
 # off, and the rerun's setup powers it back on — the power cycle. finish() is idempotent so the
 # blanket sweep is order-independent. See test_e2e_cli_options / test_e2e_rerun_console_leak.
+# A known_issue(recycle=True) xfail recycles the same way, so the next test does not inherit a stuck camera.
 
 _rerun_recycle_ctx = {}  # nodeid -> (item, live request) captured in pytest_runtest_makereport
 
 
 def pytest_runtest_logreport(report):
-    # Recycle on rerun, and keep _rerun_recycle_ctx bounded: drop the entry on the rerun that
-    # consumes it (makereport re-stores it for the next attempt) and on any test's final teardown.
-    if report.outcome != "rerun":
+    # Recycle on rerun or recycling xfail, and keep _rerun_recycle_ctx bounded: drop the entry on the report
+    # that consumes it (makereport re-stores it for a next attempt) and on any test's final teardown.
+    item, req = _rerun_recycle_ctx.get(report.nodeid, (None, None))
+    xfailed = report.when == "call" and report.skipped and getattr(report, "wasxfail", None) is not None
+    if report.outcome != "rerun" and not (xfailed and getattr(item, "_known_issue_recycle", False)):
         if report.when == "teardown":
             _rerun_recycle_ctx.pop(report.nodeid, None)
         return
-    item, req = _rerun_recycle_ctx.pop(report.nodeid, (None, None))
+    _rerun_recycle_ctx.pop(report.nodeid, None)
     if item is None:
         return
     name2defs = getattr(getattr(item, "_fixtureinfo", None), "name2fixturedefs", {})
@@ -557,7 +562,7 @@ def pytest_runtest_logreport(report):
             try:
                 fixturedef.finish(req)
             except Exception as e:
-                log.warning(f"recycle of fixture '{name}' between rerun attempts failed: {e!r}")
+                log.warning(f"recycle of fixture '{name}' failed: {e!r}")
 
 
 def _reset_pytest_timeout_for_retry(item):

@@ -4,7 +4,7 @@
 """
 Tests for the ``requires(fw=, option=, sensor=)`` marker: FW version parsing, the per-camera evaluation done by
 module_device_setup before it powers the camera (unmet_requirement), and the collection-time marker check.
-Also the ``known_issue(ticket, device=, fw=, device_type=, reason=, run=)`` marker, which shares the FW parsing and camera specs.
+Also the ``known_issue(ticket, device=, fw=, device_type=, reason=, run=, recycle=)`` marker, which shares the FW parsing and camera specs.
 """
 
 import sys
@@ -177,13 +177,16 @@ def known_issue(dev, *args, **flags):
 class TestKnownIssue:
 
     def test_no_filter_matches_any_camera_and_no_camera(self):
-        expected = dict(reason="RSDEV-1", run=True, strict=False)
+        expected = dict(reason="RSDEV-1", run=True, strict=False, recycle=False)
         assert known_issue(camera(), "RSDEV-1") == expected
         assert known_issue(None, "RSDEV-1") == expected
 
     def test_reason_and_run(self):
         assert known_issue(camera(), "RSDEV-1", reason="hangs", run=False) == \
-            dict(reason="RSDEV-1 - hangs", run=False, strict=False)
+            dict(reason="RSDEV-1 - hangs", run=False, strict=False, recycle=False)
+
+    def test_recycle(self):
+        assert known_issue(camera(), "RSDEV-1", recycle=True)["recycle"] is True
 
     @pytest.mark.parametrize("name, hit", [("D585S", True), ("D585", False), ("D555", False)])
     def test_device_spec(self, name, hit):
@@ -220,6 +223,7 @@ class TestKnownIssueMarkerValidation:
     @pytest.mark.parametrize("marker", [
         pytest.mark.known_issue("RSDEV-1"),
         pytest.mark.known_issue("RSDEV-1", device="D585S", fw="8.62.47520", device_type="GMSL", reason="x", run=False),
+        pytest.mark.known_issue("RSDEV-1", recycle=True),
     ])
     def test_valid(self, marker):
         assert_known_issue_markers_valid([item_with(marker, module_level=False)])

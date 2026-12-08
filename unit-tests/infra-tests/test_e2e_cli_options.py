@@ -92,6 +92,15 @@ class TestCliOptionsRegistered:
         assert_outcomes(out, passed=1)
         assert rc == 0
 
+    def test_known_issue_recycle(self):
+        """A known_issue(recycle=True) xfail powers the device off and re-creates the module fixtures for
+        the next test, as a rerun does; a plain known_issue xfail and an xpass leave them in place."""
+        rc, out, tracking = run_e2e("pytest-known-issue-recycle.py", "--reruns", "1")
+        assert_outcomes(out, passed=2, xfailed=2, xpassed=1, rerun=0)
+        assert rc == 0
+        assert len(tracking["enable_only_calls"]) == 2
+        assert len(tracking["disable_calls"]) >= 1
+
     def test_retries_on_setup_error(self):
         """Setup-phase ERROR on attempt 1 must still trigger a rerun.
 

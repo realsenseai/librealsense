@@ -44,7 +44,7 @@ All Python tests run under pytest. `run-unit-tests.py` is kept only for C++ test
    | Run earlier / later (default 500) | `pytest.mark.priority(100)` |
    | Longer than the 200s default | `pytest.mark.timeout(600)` |
    | Known flaky | `pytest.mark.flaky(reruns=2)` — **`reruns=`, never `retries=`** (silently ignored, guarded by an infra test) |
-   | Fails or is unstable, with an open ticket | `pytest.mark.known_issue("RSDEV-123", device="D585S", fw="8.62.47520", reason="...")` — non-strict xfail; `device` (a `device_each`-style spec), `fw` (this FW and up) and `device_type` (connection type, as the `device_type` marker) are optional filters; `run=False` for a test that can leave the camera stuck |
+   | Fails or is unstable, with an open ticket | `pytest.mark.known_issue("RSDEV-123", device="D585S", fw="8.62.47520", reason="...")` — non-strict xfail; `device` (a `device_each`-style spec), `fw` (this FW and up) and `device_type` (connection type, as the `device_type` marker) are optional filters; `run=False` for a test that can leave the camera stuck; `recycle=True` power-cycles the camera after the xfail, for a failure that leaves the camera stuck for the tests after it |
 
    - Exclude unsupported SKUs/transports with markers so they are skipped at collection — don't `pytest.skip()` at runtime for that.
    - When every test of a file needs a FW version, option or sensor, use `requires`, not a check in the body: it is evaluated before the camera is powered (no power cycle for a skip) and honors FW flashed earlier in the session. It skips the whole file, so a requirement of only some tests stays in those tests (`require_min_fw_version`, `pytest.skip`).
