@@ -99,18 +99,6 @@ void init_sensor(py::module &m) {
         .def(py::init<>())
         .def("__nonzero__", &rs2::sensor::operator bool) // Called to implement truth value testing in Python 2
         .def("__bool__", &rs2::sensor::operator bool)    // Called to implement truth value testing in Python 3
-        .def(BIND_DOWNCAST(sensor, roi_sensor))
-        .def(BIND_DOWNCAST(sensor, depth_sensor))
-        .def(BIND_DOWNCAST(sensor, color_sensor))
-        .def(BIND_DOWNCAST(sensor, motion_sensor))
-        .def(BIND_DOWNCAST(sensor, fisheye_sensor))
-        .def(BIND_DOWNCAST(sensor, safety_sensor))
-        .def(BIND_DOWNCAST(sensor, pose_sensor))
-        .def(BIND_DOWNCAST(sensor, wheel_odometer))
-        .def(BIND_DOWNCAST(sensor, max_usable_range_sensor))
-        .def(BIND_DOWNCAST(sensor, debug_stream_sensor))
-        .def(BIND_DOWNCAST(sensor, perception_sensor))
-        .def(BIND_DOWNCAST(sensor, depth_mapping_sensor))
         .def_property_readonly( "name",
                                 []( const rs2::sensor & self ) {
                                     std::string name;
@@ -172,7 +160,7 @@ void init_sensor(py::module &m) {
         .def("set_safety_preset", &rs2::safety_sensor::set_safety_preset, "set safety preset at index", "index"_a, "safety_preset"_a, py::call_guard<py::gil_scoped_release>())
         .def("get_safety_interface_config", 
             &rs2::safety_sensor::get_safety_interface_config,
-            "get safety interface config", "calib_location"_a = RS2_CALIB_LOCATION_RAM, py::call_guard<py::gil_scoped_release>())
+            "get safety interface config", py::arg_v("calib_location", RS2_CALIB_LOCATION_RAM, "calib_location.ram"), py::call_guard<py::gil_scoped_release>())
         .def("set_safety_interface_config", &rs2::safety_sensor::set_safety_interface_config,
             "set safety interface config", "safety_interface_config"_a, py::call_guard<py::gil_scoped_release>())
         .def("get_application_config", &rs2::safety_sensor::get_application_config, "get application config", py::call_guard<py::gil_scoped_release>())
@@ -237,5 +225,18 @@ void init_sensor(py::module &m) {
         .def("send_wheel_odometry", &rs2::wheel_odometer::send_wheel_odometry,
             "Send wheel odometry data for each individual sensor (wheel)",
             "wo_sensor_id"_a, "frame_num"_a, "translational_velocity"_a);
+    // Bound after every sensor class is registered, so the generated stubs name Python types
+    sensor.def(BIND_DOWNCAST(sensor, roi_sensor))
+        .def(BIND_DOWNCAST(sensor, depth_sensor))
+        .def(BIND_DOWNCAST(sensor, color_sensor))
+        .def(BIND_DOWNCAST(sensor, motion_sensor))
+        .def(BIND_DOWNCAST(sensor, fisheye_sensor))
+        .def(BIND_DOWNCAST(sensor, safety_sensor))
+        .def(BIND_DOWNCAST(sensor, pose_sensor))
+        .def(BIND_DOWNCAST(sensor, wheel_odometer))
+        .def(BIND_DOWNCAST(sensor, max_usable_range_sensor))
+        .def(BIND_DOWNCAST(sensor, debug_stream_sensor))
+        .def(BIND_DOWNCAST(sensor, perception_sensor))
+        .def(BIND_DOWNCAST(sensor, depth_mapping_sensor));
     /** end rs_sensor.hpp **/
 }
