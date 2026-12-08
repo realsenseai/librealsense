@@ -62,9 +62,6 @@ namespace librealsense
             std::shared_ptr<profile> _resolved_profile;
             bool _playback_loop = false;
             std::vector<std::pair<rs2_stream, int>> _streams_to_disable;
-            // disable_stream(color) with no index: in the default and enable-all configurations it matches every
-            // color index, since a camera's color need not have an index 0. _streams_to_disable stores it as index 0.
-            bool _disable_any_color_index = false;
         };
     }
 }

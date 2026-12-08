@@ -2,7 +2,7 @@
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
 # Shared helpers for the D401 GMSL dual-RGB tests. On D401 GMSL depth, IR and both color streams
-# live on the depth sensor; Color 2 exists only on FW with the raw (CSI pass-through) path.
+# live on the depth sensor; the raw Color 1 / Color 2 exist only on FW with the raw (CSI pass-through) path.
 
 import time
 import pytest
@@ -14,8 +14,9 @@ FPS = 30
 DURATION_S = 4
 MIN_RATIO = 0.75   # frames received / frames expected
 
-COLOR1 = (rs.stream.color, 1)   # left imager
-COLOR2 = (rs.stream.color, 2)   # right imager
+COLOR0 = (rs.stream.color, 0)   # ISP color
+COLOR1 = (rs.stream.color, 1)   # raw dual-RGB, left imager
+COLOR2 = (rs.stream.color, 2)   # raw dual-RGB, right imager
 DEPTH = (rs.stream.depth, 0)
 IR1 = (rs.stream.infrared, 1)
 IR2 = (rs.stream.infrared, 2)

@@ -312,24 +312,23 @@ namespace rs2
         // color (BA81) - not both - so color and infrared are mutually exclusive on the imager nodes;
         // depth is a separate node and coexists with either group.
         bool is_dual_color_subdevice() const;
-        // The D401 GMSL streams in exactly ONE mode at a time, selected by the color format:
-        //   RAW / dual-RGB : a color stream in RS2_FORMAT_RGB8 (BA81 -> rggb). Both imagers are
-        //                    Bayer, so mono IR is unavailable and the raw-only 2nd color pin (Color 2)
-        //                    is available.
-        //   ISP / stereo   : color in YUYV/BGR8/RGBA8/BGRA8 (FW-processed). Coexists with IR1/IR2;
-        //                    the raw-only Color 2 is unavailable.
+        // The D401 GMSL streams in exactly ONE mode at a time, selected by the color stream index:
+        //   RAW / dual-RGB : Color 1 (left) and/or Color 2 (right), RGB8 debayered on the host. Both
+        //                    imagers are Bayer, so mono IR and the ISP Color 0 are unavailable.
+        //   ISP / stereo   : Color 0 in any format (FW-processed). Coexists with IR1/IR2; the raw
+        //                    Color 1 / Color 2 are unavailable.
         // Depth is a separate node and coexists with either mode.
         rs2_stream stream_type_of(int unique_id) const;   // profile stream type for a unique id (ANY if not found)
         int        stream_index_of(int unique_id) const;  // profile stream index for a unique id (0 if not found)
-        bool color_uid_is_raw(int unique_id) const;   // this color uid's selected format is RGB8
-        // Raw dual-RGB mode is active iff the second color stream (Color 2, the right imager) is enabled. A lone
-        // Color 1 (any format, including RGB8) is ISP color and coexists with infrared.
+        bool is_raw_color(int unique_id) const;      // Color 1 / Color 2: raw dual-RGB only
+        bool needs_isp_mode(int unique_id) const;    // infrared or the ISP Color 0
+        // Raw dual-RGB mode is active iff Color 1 or Color 2 is enabled
         bool dual_rgb_active() const;
-        // Reconcile the single-mode invariant after `changed_unique_id` toggled or changed format:
-        // uncheck streams that can't coexist with it and couple the two color pins to the same format.
+        // Reconcile the single-mode invariant after `changed_unique_id` was enabled: uncheck streams
+        // that can't coexist with it.
         void enforce_dual_color_ir_exclusion(int changed_unique_id);
-        // True when `unique_id`'s checkbox should be greyed out given the current mode (IR while raw
-        // dual-RGB is active; the raw-only Color 2 while IR is active).
+        // True when `unique_id`'s checkbox should be greyed out given the current mode (IR and Color 0
+        // while raw dual-RGB is active; the raw Color 1 / Color 2 while IR is active).
         bool is_stream_mode_locked(int unique_id) const;
         // The device publishes a separate aligned-depth stream (DDS) only while the mode is on, so its
         // checkbox stays disabled until then. False for devices that carry aligned depth on one stream.

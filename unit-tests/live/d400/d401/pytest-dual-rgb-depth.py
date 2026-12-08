@@ -54,3 +54,28 @@ def test_depth_with_both_colors_60fps( test_device, depth_sensor ):
     dev, _ = test_device
     require_min_fw_version( dev, rsutils.version( 5, 17, 5, 15 ), "Depth + both colors at 60 fps" )
     check_depth_with_both_colors( depth_sensor, 640, 480, 60 )
+
+
+@pytest.mark.context( "nightly" )
+def test_both_colors_through_pipeline( test_device ):
+    """Color 1 + Color 2 stream through the pipeline (syncer and matcher) as framesets holding both, each found
+    by its index; get_color_frame() without an index looks for Color 0, which raw mode does not stream."""
+    dev, ctx = test_device
+    pipe = rs.pipeline( ctx )
+    cfg = rs.config()
+    cfg.enable_device( dev.get_info( rs.camera_info.serial_number ) )
+    cfg.enable_stream( rs.stream.color, 1, 640, 480, rs.format.rgb8, helper.FPS )
+    cfg.enable_stream( rs.stream.color, 2, 640, 480, rs.format.rgb8, helper.FPS )
+    pipe.start( cfg )
+    try:
+        pairs = 0
+        for _ in range( 30 ):
+            fs = pipe.wait_for_frames()
+            assert not fs.get_color_frame(), "get_color_frame() found a color frame in raw mode"
+            left, right = fs.get_color_frame( 1 ), fs.get_color_frame( 2 )
+            if left and right:
+                assert ( left.get_profile().stream_index(), right.get_profile().stream_index() ) == ( 1, 2 )
+                pairs += 1
+        assert pairs > 15, f"only {pairs} of 30 framesets held both Color 1 and Color 2"
+    finally:
+        pipe.stop()
