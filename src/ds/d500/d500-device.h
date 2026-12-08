@@ -32,9 +32,6 @@ namespace librealsense
 {
     class d500_device;
 
-    // What the sensor opened, plus its profiles that the camera runs according to its GET_PROFILES `records`
-    sensor_interface::stream_profiles camera_active_streams( const sensor_interface & sensor, const std::vector< ds::d500_stream_record > & records );
-
     class d500_depth_sensor
         : public synthetic_sensor
         , public video_sensor_interface
@@ -140,11 +137,14 @@ namespace librealsense
         // Polls GET_PROFILES until the camera has `ids` applied (open) or inactive (close); throws on timeout. FW without it returns at once.
         void wait_for_streams( const std::vector< uint32_t > & ids, bool open ) const;
         // Throws if a request is a Depth or Color the camera already runs at another profile
-        void running_profile_or_throw( const stream_profiles & requests ) const;
-        // The camera's GET_PROFILES records; empty on FW without it
-        std::vector< ds::d500_stream_record > read_running_profiles() const;
+        void profile_allowed_or_throw( const stream_profiles & requests ) const;
+        // What the sensor opened, plus its profiles that the camera runs according to GET_PROFILES
+        stream_profiles camera_active_streams( const sensor_interface & sensor ) const;
 
     protected:
+        // The camera's GET_PROFILES records; empty on FW without it. A camera that is not ready is retried until the deadline
+        std::vector< ds::d500_stream_record > read_running_profiles(
+            std::chrono::steady_clock::time_point deadline = std::chrono::steady_clock::now() + ds::MUX_NOT_READY_TIMEOUT ) const;
         std::shared_ptr<ds_device_common> _ds_device_common;
 
         std::vector<uint8_t> get_d500_raw_calibration_table(ds::d500_calibration_table_id table_id) const;
@@ -180,6 +180,8 @@ namespace librealsense
         void enable_muxed_stream( uint32_t stream_id, bool on, uint32_t width, uint32_t height, uint32_t fps, uint8_t format = 0 );
         // The USB GET_PROFILES XU reply; empty when the device has no such control, throws if the read fails
         virtual std::vector< uint8_t > read_profiles_xu() const;
+        // The GMSL GET_PROFILES reply; empty on camera FW without the command, throws if it fails
+        std::vector< uint8_t > read_profiles_mux( std::chrono::steady_clock::time_point deadline ) const;
         // MUX_CONTROL command; a camera that is not ready is retried until the deadline
         std::vector< uint8_t > send_mux( command const & cmd, hwmon_response_type & response,
                                          std::chrono::steady_clock::time_point deadline ) const;

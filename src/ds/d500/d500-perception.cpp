@@ -219,7 +219,6 @@ namespace librealsense
 
         // The checks, the selection and the commit inside open() are one transaction, also when a Mapping stream joins live
         std::lock_guard< std::recursive_mutex > lock( _synthetic_configure_lock );
-        auto const ids = member_ids( requests );
         auto const is_mapping = []( const std::shared_ptr< stream_profile_interface > & p ) { return p->get_stream_type() != RS2_STREAM_OBJECT_DETECTION; };
         auto const active = get_active_streams();
         if( std::count_if( requests.begin(), requests.end(), is_mapping ) + std::count_if( active.begin(), active.end(), is_mapping ) > 1 )
@@ -231,7 +230,7 @@ namespace librealsense
         synthetic_sensor::open( requests );
         try
         {
-            _owner->wait_for_streams( ids, true );
+            _owner->wait_for_streams( member_ids( requests ), true );
         }
         catch( ... )  // only the delta unwinds; the streams that run are untouched
         {
@@ -249,7 +248,7 @@ namespace librealsense
 
     stream_profiles d500_perception_sensor::get_camera_active_streams() const
     {
-        return camera_active_streams( *this, _owner->read_running_profiles() );
+        return _owner->camera_active_streams( *this );
     }
 
     void d500_perception_sensor::close()

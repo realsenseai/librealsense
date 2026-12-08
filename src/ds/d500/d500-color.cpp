@@ -324,12 +324,12 @@ namespace librealsense
 
     void d500_color_sensor::open( const stream_profiles & requests )
     {
-        _owner->running_profile_or_throw( requests );
+        _owner->profile_allowed_or_throw( requests );
         synthetic_sensor::open( requests );
     }
 
     stream_profiles d500_color_sensor::get_camera_active_streams() const
     {
-        return camera_active_streams( *this, _owner->read_running_profiles() );
+        return _owner->camera_active_streams( *this );
     }
 }

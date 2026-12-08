@@ -8,7 +8,7 @@ import pytest
 import pyrealsense2 as rs
 import pyrsutils as rsutils
 from rspy.pytest.device_helpers import require_min_fw_version
-from perception_helper import device, perception, depth, start, stop, wait_for, first_frames
+from perception_helper import device, perception, depth, start, wait_for, first_frames
 
 pytestmark = [
     pytest.mark.device_each( "D585" ),

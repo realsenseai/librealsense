@@ -500,19 +500,13 @@ namespace librealsense
 
         _supports_stream_selection = is_xu_published( raw_mapping_sensor, ds::mapping_xu, ds::d500_mapping_xu_id::STREAM_SELECT,
                                                       sizeof( uint8_t ) );
-        if( _is_mipi_device )
-            _profiles_supported = true;  // a "not supported" answer clears it
-        else  // the read-only control has no range to ask for, so read it once: FW without it fails
+        try  // GMSL: a "not supported" answer clears it later. USB: the read-only control has no range, so read it once
         {
-            try
-            {
-                read_profiles_xu();
-                _profiles_supported = true;
-            }
-            catch( const std::exception & e )
-            {
-                LOG_DEBUG( "GET_PROFILES not published: " << e.what() );
-            }
+            _profiles_supported = _is_mipi_device || ! read_profiles_xu().empty();
+        }
+        catch( const std::exception & e )
+        {
+            LOG_DEBUG( "GET_PROFILES not published: " << e.what() );
         }
         platform::control_range pcl_format;
         _supports_pcl_format = _supports_stream_selection

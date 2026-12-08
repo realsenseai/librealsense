@@ -2831,10 +2831,9 @@ namespace rs2
             ImGuiTreeNodeFlags flags{};
             ImGui::AlignTextToFramePadding();//Ensures that text aligns visually with UI elements that have padding (for the TreeNode visual alignment)
             if (show_depth_only) flags = ImGuiTreeNodeFlags_DefaultOpen;
-            bool const module_open = ImGui::TreeNodeEx(label.c_str(), flags);
             if( has_perception() )
                 sub->update_running();
-            if (module_open)
+            if (ImGui::TreeNodeEx(label.c_str(), flags))
             {
                 ImGui::PopStyleVar();
                 ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, { 2, 2 });

@@ -141,9 +141,8 @@ namespace rs2
     void subdevice_model::draw_module_dot( ImVec2 center ) const
     {
         std::string text;
-        for( int type = 0; type < RS2_STREAM_COUNT; ++type )
-            if( _running.count( rs2_stream( type ) ) )
-                text += ( text.empty() ? "Active: " : ", " ) + std::string( rs2_stream_to_string( rs2_stream( type ) ) );
+        for( auto type : _running )
+            text += ( text.empty() ? "Active: " : ", " ) + std::string( rs2_stream_to_string( type ) );
         if( text.empty() )
             return;
         ImGui::GetWindowDrawList()->AddCircleFilled( center, 3.5f, ImColor( greenish ) );

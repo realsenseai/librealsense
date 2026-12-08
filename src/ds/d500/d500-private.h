@@ -224,7 +224,7 @@ namespace librealsense
             throw invalid_value_exception( rsutils::string::from() << "Stream " << id << " has no format " << rs2_format_to_string( format ) );
         }
         // How long a camera that is not ready (a Mapping switch draining) is retried, and how long an open or close waits for the camera to confirm
-        const int MUX_NOT_READY_TIMEOUT_MS = 1500;
+        const std::chrono::milliseconds MUX_NOT_READY_TIMEOUT{ 1500 };
         enum d500_mux_action : uint32_t
         {
             MUX_SET_ENABLE = 1,
@@ -254,6 +254,20 @@ namespace librealsense
 #pragma pack( pop )
         const size_t MAX_STREAM_RECORDS = 7;
         const int GET_PROFILES_XU_LEN = sizeof( uint32_t ) + MAX_STREAM_RECORDS * sizeof( d500_stream_record );  // USB: u32 count, the records, zero padding
+
+        // A GET_PROFILES reply without the opcode echo: u32 count, then the records
+        inline std::vector< d500_stream_record > parse_stream_records( const std::vector< uint8_t > & reply )
+        {
+            if( reply.empty() )  // FW without GET_PROFILES
+                return {};
+            uint32_t count = 0;
+            if( reply.size() >= sizeof( count ) )
+                std::memcpy( &count, reply.data(), sizeof( count ) );
+            if( reply.size() < sizeof( count ) + size_t( count ) * sizeof( d500_stream_record ) )
+                throw invalid_value_exception( "GET_PROFILES reply is malformed" );
+            auto const first = reinterpret_cast< const d500_stream_record * >( reply.data() + sizeof( count ) );
+            return { first, first + count };
+        }
 
         inline std::string d500_fw_cmd2str(const d500_fw_cmd state)
         {
