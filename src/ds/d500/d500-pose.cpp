@@ -24,7 +24,7 @@ namespace librealsense
     {
         constexpr uint16_t POSE_HID_USAGE_PAGE = 0xFF00;
 
-        // The pose feature report (ID 4) has the power-state layout of the HID sensor reports; D0 starts tracker mode
+        // The pose feature report (ID 9) has the power-state layout of the HID sensor reports; D0 starts tracker mode
         constexpr size_t POWER_STATE_OFFSET = offsetof( platform::REALSENSE_FEATURE_REPORT, power );
 
         // The firmware sends a report per gyro sample from the start of tracker mode, state-only until RUNNING
