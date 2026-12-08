@@ -1745,8 +1745,9 @@ namespace rs2
         // The raw-color<->IR imager conflict is specific to D401/D405 raw dual-RGB, where the two OV9782
         // imagers each stream mono IR OR Bayer color (never both). Gate on their product ids (0xABCC ==
         // RS401_GMSL_PID; 0x0B5B == RS405_PID, which is also how the D401 enumerates over USB) so this stays a
-        // no-op on every other camera. The D500 dual-RGB also has Color 1 / Color 2 next to stereo, but on
-        // separate color sensors, with no such conflict.
+        // no-op on every other camera. The D500 dual-RGB (D585 2C) also has Color 1 / Color 2 next to stereo on
+        // one sensor, which the profile check below would match, but its colors come from separate color imagers,
+        // with no such conflict.
         if (!dev.supports(RS2_CAMERA_INFO_PRODUCT_ID))
             return false;
         const std::string pid = dev.get_info(RS2_CAMERA_INFO_PRODUCT_ID);
@@ -1826,8 +1827,9 @@ namespace rs2
             return dual_rgb_active();                       // IR and ISP Color 0 unavailable while raw streams
         if (is_raw_color(unique_id))
         {
-            for (auto&& kv : stream_enabled)                // raw Color 1/2 unavailable while IR streams; enabling
-                if (kv.second && stream_type_of(kv.first) == RS2_STREAM_INFRARED)   // one replaces Color 0
+            // Raw Color 1/2 unavailable while IR streams: both imagers are busy producing mono IR
+            for (auto&& kv : stream_enabled)
+                if (kv.second && stream_type_of(kv.first) == RS2_STREAM_INFRARED)
                     return true;
         }
         return false;                                       // depth works in both modes - never lock

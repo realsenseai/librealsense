@@ -109,7 +109,8 @@ rs2::frame dual_rgb_rectify_filter::process_frame( const rs2::frame_source & sou
 
     const int idx = vf.get_profile().stream_index();
     if( idx != 1 && idx != 2 )
-        return f;   // not one of the two stereo-imager colors (Color 1 = left, Color 2 = right)
+        return f;   // not one of the two stereo-imager colors
+    const int eye = idx - 1;   // D401/D405 number their imagers like IR: Color 1 is the left eye, Color 2 the right
 
     // If the stream resolution changed since the maps were built, they are for the old geometry and
     // would remap into only part of the frame (e.g. 848-wide maps into a 1280 frame -> right ~34%
@@ -126,9 +127,8 @@ rs2::frame dual_rgb_rectify_filter::process_frame( const rs2::frame_source & sou
 
     if( auto vsp = vf.get_profile().as< rs2::video_stream_profile >() )
     {
-        // D401/D405 number their imagers like IR: Color 1 is the left eye, Color 2 the right one
-        if( idx == 1 && ! _p0 ) _p0 = vsp;
-        else if( idx == 2 && ! _p1 ) _p1 = vsp;
+        rs2::video_stream_profile & p = eye == 0 ? _p0 : _p1;
+        if( ! p ) p = vsp;
     }
 
     if( ! _ready )
@@ -138,7 +138,6 @@ rs2::frame dual_rgb_rectify_filter::process_frame( const rs2::frame_source & sou
             return f;   // pass through until both eyes' calibration is available
     }
 
-    const int eye = ( idx == 2 ) ? 1 : 0;   // Color 2 is the right eye
     const rect::remap_table & t = ( eye == 1 ) ? _rc.right : _rc.left;
     const int w = vf.get_width(), h = vf.get_height();
     const int src_stride = vf.get_stride_in_bytes();   // honor the frame's real (possibly padded) stride

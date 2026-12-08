@@ -14,26 +14,22 @@ pytestmark = [
 ]
 
 
-def color_indexes( dev ):
-    return { p.stream_index()
-             for s in dev.query_sensors() for p in s.get_stream_profiles()
-             if p.stream_type() == rs.stream.color }
+def color_profiles( dev ):
+    return [p for s in dev.query_sensors() for p in s.get_stream_profiles() if p.stream_type() == rs.stream.color]
 
 
 def test_color_indexes( test_device ):
     dev, _ = test_device
-    indexes = color_indexes( dev )
+    indexes = { p.stream_index() for p in color_profiles( dev ) }
     log.debug( "color stream indexes: %s", sorted( indexes ) )
     assert indexes in ( { 0 }, { 0, 1, 2 } ), f"color indexes {sorted( indexes )}, expected Color 0 and optionally Color 1 + 2"
 
 
 def test_color_names( test_device ):
     dev, _ = test_device
-    for s in dev.query_sensors():
-        for p in s.get_stream_profiles():
-            if p.stream_type() == rs.stream.color:
-                expected = f"Color {p.stream_index()}" if p.stream_index() else "Color"
-                assert p.stream_name() == expected, f"{p} is named '{p.stream_name()}'"
+    for p in color_profiles( dev ):
+        expected = f"Color {p.stream_index()}" if p.stream_index() else "Color"
+        assert p.stream_name() == expected, f"{p} is named '{p.stream_name()}'"
 
 
 def test_default_config_streams_color0( test_device ):
