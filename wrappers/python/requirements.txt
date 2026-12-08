@@ -3,4 +3,3 @@ twine
 setuptools
 build
 pybind11-stubgen==2.5.5
-typing_extensions
