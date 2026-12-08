@@ -102,8 +102,8 @@ std::string error_message( int32_t code, int slot )
     case -20: return "incomplete transfer";
     case -21: return "the camera could not allocate resources for the upload; reset the camera and try again";
     case -41:
-        return "the camera is busy: stop Object Detection streaming and wait for any firmware update or other upload "
-               "to finish, then try again";
+        return "the camera is busy: stop Object Detection and Custom NN streaming and wait for any firmware update or "
+               "other upload to finish, then try again";
     case -65: return "this model package is not signed. Custom NN packages must be signed by RealSense";
     default: return rsutils::string::from() << "device error " << code;
     }

@@ -88,6 +88,7 @@ TEST_CASE( "upload arguments" )
 TEST_CASE( "NN streams" )
 {
     CHECK( is_nn_stream( RS2_STREAM_OBJECT_DETECTION ) );
+    CHECK( is_nn_stream( RS2_STREAM_CUSTOM_NN ) );
     // Occupancy and the other depth-derived streams don't run a network: an upload is allowed while they stream
     for( auto stream : { RS2_STREAM_OCCUPANCY, RS2_STREAM_LABELED_POINT_CLOUD, RS2_STREAM_POINT_CLOUD, RS2_STREAM_DEPTH,
                          RS2_STREAM_COLOR, RS2_STREAM_INFRARED, RS2_STREAM_SAFETY } )
@@ -158,9 +159,10 @@ TEST_CASE( "slot-2 error mapping" )
     CHECK_THAT( thrown_message( -10, 0 ), ContainsSubstring( "too large for this camera's model slot" ) );
     CHECK_THAT( thrown_message( -15, 2 ), ContainsSubstring( "no custom network" ) );
     CHECK_THAT( thrown_message( -15, 0 ), ContainsSubstring( "no detection model" ) );
-    // Busy: OD streaming, a FW update or another writer
+    // Busy: an NN stream, a FW update or another writer
     CHECK_THAT( nn::error_message( -41, 0 ),
-                ContainsSubstring( "Object Detection" ) && ContainsSubstring( "firmware update" ) );
+                ContainsSubstring( "Object Detection" ) && ContainsSubstring( "Custom NN" )
+                    && ContainsSubstring( "firmware update" ) );
     // The rest read the same on either slot
     CHECK( thrown_message( -6, 2 ) == thrown_message( -6, 0 ) );
     CHECK( thrown_message( -41, 2 ) == thrown_message( -41, 0 ) );
