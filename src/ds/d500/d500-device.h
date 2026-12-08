@@ -18,6 +18,7 @@
 #include "ds/ds-device-common.h"
 #include "backend-device.h"
 #include "d500-auto-calibration.h"
+#include <src/device-calibration.h>
 #include <src/core/video.h>
 #include <src/depth-sensor.h>
 
@@ -52,7 +53,7 @@ namespace librealsense
         float get_preset_max_value() const override;
 
         embedded_filters get_supported_embedded_filters() const override { return _embedded_filters; }
-        void add_embedded_filter( std::shared_ptr< embedded_filter_interface > filter ) { _embedded_filters.push_back( filter ); }
+        void add_embedded_filter( std::shared_ptr< embedded_filter_interface > filter );
 
         // Streams contributed by feature mixins (e.g. dual-color) that this sensor physically carries. They are
         // assigned to matching profiles (by stream type + index) during init_stream_profiles.
@@ -85,24 +86,11 @@ namespace librealsense
         , public d500_auto_calibrated
         , public updatable
         , public extendable_interface
+        , public calibration_change_device
     {
     public:
         std::shared_ptr<synthetic_sensor> create_depth_device(std::shared_ptr<context> ctx,
             const std::vector<platform::uvc_device_info>& all_device_infos);
-
-        // Adds a rule that vetoes stream combinations this device cannot run: feature mixins register
-        // their hardware's restrictions at construction, and each throws when a request violates it.
-        void add_stream_combination_validator( std::function< void( const stream_profiles & ) > validator )
-        {
-            _stream_combination_validators.push_back( std::move( validator ) );
-        }
-
-        // Throws if the profiles cannot stream together. A device with no registered rule allows everything.
-        void stream_combination_allowed_or_throw( const stream_profiles & requests ) const
-        {
-            for( auto & validator : _stream_combination_validators )
-                validator( requests );
-        }
 
         synthetic_sensor& get_depth_sensor()
         {
@@ -172,9 +160,12 @@ namespace librealsense
         void register_dpp_embedded_filters();
         void set_imu_type( const std::vector< uint8_t > & gvd_buf, ds::d500_gvd_parsed_fields * parsed_fields );
         static bool is_xu_published( const std::shared_ptr< uvc_sensor > & ep, const platform::extension_unit & xu,
-                                     uint8_t control, int size, rs2_option id );
+                                     uint8_t control, int size, rs2_option id = RS2_OPTION_COUNT,
+                                     platform::control_range * range = nullptr );
         static bool is_pu_published( const std::shared_ptr< uvc_sensor > & ep, const platform::processing_unit & pu,
                                      rs2_option id );
+        // GMSL MUX control: have the camera produce a stream multiplexed on the IR node at this profile, or stop it
+        void enable_muxed_stream( uint32_t stream_id, bool on, uint32_t width, uint32_t height, uint32_t fps, uint8_t format = 0 );
         friend class d500_depth_sensor;
 
         std::shared_ptr<hw_monitor_extended_buffers> _hw_monitor;
@@ -201,7 +192,6 @@ namespace librealsense
         bool _is_symmetrization_enabled = true;
         bool _is_mipi_device = false;
 
-        std::vector< std::function< void( const stream_profiles & ) > > _stream_combination_validators;
         // Populated in init() only when _is_mipi_device is true.
         std::unique_ptr< d500_mipi_device > _mipi_device;
     };

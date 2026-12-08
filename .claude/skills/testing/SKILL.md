@@ -55,6 +55,11 @@ Flags are registered in `conftest.py`: `--live`, `--not-live`, `--device`, `--ex
 `--context`, `--tag`, `--repeat`, `--reruns`, `--debug`, `--rslog`, `--test-dir`, `--device-map`. Note that `-s`
 disables the per-test log files. See the `pytest-infra` skill (`.claude/skills/pytest-infra/SKILL.md`) for fixtures and markers.
 
+LibRS (SDK) debug logs: `--rslog` sends them to every test's log file for the whole session. For one test file only,
+add `pytest.mark.usefixtures('rs_debug_log')` (on under `--debug`, turned off when the file ends; every `dds/` file
+already has it). Never call `rs.log_to_console()` from a test — the LibRS logger is process-global, so it leaks into
+the console of every later test.
+
 ## Running the C++ Tests (legacy runner)
 
 Navigate to the `unit-tests/` directory and run:
@@ -188,7 +193,7 @@ C++ tests use a `//#test:donotrun:<context>` directive in the source file, evalu
 python3 run-unit-tests.py --repeat 3       # repeat each test 3 times
 python3 run-unit-tests.py --retry 2        # retry failed tests up to 2 times
 
-python3 -m pytest --repeat 3               # pytest: repeat each file's tests 3 times
+python3 -m pytest --repeat 3               # pytest: repeat each file's tests 3 times (pytest-fw-update.py runs once)
 python3 -m pytest --reruns 2               # pytest: retry a failed test up to 2 times
 ```
 
@@ -231,10 +236,12 @@ The SDK no longer ships a bundled firmware blob, so `pytest-fw-update` **require
 python3 -m pytest pytest-fw-update.py --custom-fw-d400 /path/to/firmware.bin
 python3 -m pytest pytest-fw-update.py --custom-fw-d555 /path/to/firmware.bin
 python3 -m pytest pytest-fw-update.py --custom-fw-d585 /path/to/firmware.bin
+python3 -m pytest pytest-fw-update.py --custom-fw-d585s /path/to/firmware.bin
 ```
 
-`--custom-fw-d585` targets the non-safety D585 only (e.g. "D585 Prototype"). The safety SKU is kept
-out of the test by `pytest.mark.device_exclude("D585S")`, so it is never collected and never flashed.
+`--custom-fw-d585` targets the non-safety D585 only (e.g. "D585 Prototype"). `--custom-fw-d585s` takes the
+safety SKU's SC1.1 image and targets D585S only. The two never cross-flash: a D585S without
+`--custom-fw-d585s` is skipped. A D585S found in recovery fails the test rather than being flashed.
 
 ## Troubleshooting
 

@@ -46,6 +46,8 @@ MAX_ENUMERATION_TIME = 20  # [sec]
 # latency in the device-changed callback. Observed on D555/PoE: ~8s after PoE cut.
 PORTS_DISABLED_TIMEOUT = 10  # [sec]
 
+POLL_INTERVAL = 0.1  # [sec] re-check interval of _wait_for / _wait_until_removed
+
 # We need both pyrealsense2 and hub. We can work without hub, but
 # without pyrealsense2 no devices at all will be returned.
 from rspy import device_hub
@@ -258,6 +260,19 @@ def map_unknown_ports():
         log.debug_unindent()
 
 
+def _create_devices( device_list ):
+    """
+    Indexing the device list is what creates each device object; a failure on one device must not hide the others.
+    """
+    devices = []
+    for i in range( len( device_list ) ):
+        try:
+            devices.append( device_list[i] )
+        except RuntimeError as e:
+            log.e( f'Failed to create device #{i}: {e}' )
+    return devices
+
+
 def query( monitor_changes=True, hub_reset=False, recycle_ports=True, disable_dds=True, rslog=False ):
     """
     Start a new LRS context, and collect all devices
@@ -302,7 +317,7 @@ def query( monitor_changes=True, hub_reset=False, recycle_ports=True, disable_dd
 
     d555_found = False
     try:
-        devices = list( _context.query_devices() )
+        devices = _create_devices( _context.query_devices() )
     except RuntimeError as e:
         log.e( f'FAILED to query devices: {e}' )
         devices = []
@@ -330,7 +345,7 @@ def query( monitor_changes=True, hub_reset=False, recycle_ports=True, disable_dd
     if hub and not d555_found:
         # All CI machines with a D555 connected have a hub. Detect camera even in case domain have reset to 0 so applicable tests will run.
         ctx = rs.context( { "dds" : { "enabled" : True, "domain" : 0 } } )
-        devices = ctx.query_devices(int(rs.product_line.sw_only) | int(rs.product_line.any))
+        devices = _create_devices( ctx.query_devices(int(rs.product_line.sw_only) | int(rs.product_line.any)) )
         for dev in devices:
             name = dev.get_info(rs.camera_info.name) if dev.supports(rs.camera_info.name) else ""
             if "D555" in name:
@@ -400,7 +415,7 @@ def by_product_line( product_line, ignored_products ):
     """
     :param product_line: The product line we're interested in, as a string ("L500", etc.)
     :param ignored_products: List of products we want to ignore. e.g. ['D455', 'D457', etc.]
-    :return: A set of device serial-numbers
+    :return: The matching serial-numbers, sorted so a device() marker picks the same camera on every run
     """
     global _device_by_sn
     result = set()
@@ -411,14 +426,14 @@ def by_product_line( product_line, ignored_products ):
                     break
             else:
                 result.add(device.serial_number)
-    return result
+    return sorted(result)
 
 
 def by_name( name, ignored_products ):
     """
     :param name: Part of the product name to search for ("L515" would match "Intel RealSense L515")
     :param ignored_products: List of products we want to ignore. e.g. ['D455', 'D457', etc.]
-    :return: A set of device serial-numbers
+    :return: The matching serial-numbers, sorted so a device() marker picks the same camera on every run
     """
     global _device_by_sn
     result = set()
@@ -427,7 +442,7 @@ def by_name( name, ignored_products ):
         for device in _device_by_sn.values():
             if device.name and device.name.upper().find( name.upper() ) >= 0:
                 result.add(device.serial_number)
-    return result
+    return sorted(result)
 
 def by_spec( spec, ignored_products ):
     """
@@ -741,8 +756,8 @@ def _wait_until_removed( serial_numbers, timeout = PORTS_DISABLED_TIMEOUT ):
         if timeout <= 0:
             log.e( "timed out waiting for devices to be removed" )
             return False
-        timeout -= 1
-        time.sleep( 1 )
+        timeout -= POLL_INTERVAL
+        time.sleep( POLL_INTERVAL )
 
 
 def _wait_for( serial_numbers, timeout = MAX_ENUMERATION_TIME ):
@@ -775,8 +790,8 @@ def _wait_for( serial_numbers, timeout = MAX_ENUMERATION_TIME ):
             if did_some_waiting:
                 log.d( 'timed out waiting for a device connection' )
             return False
-        timeout -= 1
-        time.sleep( 1 )
+        timeout -= POLL_INTERVAL
+        time.sleep( POLL_INTERVAL )
         did_some_waiting = True
 
 def hw_reset( serial_numbers, timeout = MAX_ENUMERATION_TIME ):
@@ -791,10 +806,6 @@ def hw_reset( serial_numbers, timeout = MAX_ENUMERATION_TIME ):
     :param timeout: Maximum # of seconds to wait for the devices to come back online
     :return: True if all devices have come back online before timeout
     """
-    # we can wait for usb and dds devices to be removed, but not for mipi devices
-    removable_devs_sns = {sn for sn in serial_numbers if
-                          _device_by_sn[sn].port is not None or _device_by_sn[sn].is_dds}
-
     _wait_for(serial_numbers, timeout=timeout) # make sure devices are added before doing hw reset
     for sn in serial_numbers:
         dev = get( sn ).handle
@@ -802,18 +813,12 @@ def hw_reset( serial_numbers, timeout = MAX_ENUMERATION_TIME ):
             dev.hardware_reset()
         except Exception as e:
             # swallow so one failing SN doesn't skip reset on the others and, more importantly,
-            # doesn't skip the post-reset settle that lets the driver re-enumerate
+            # doesn't skip the post-reset wait that lets the driver re-enumerate
             log.w( f'hardware_reset() failed for {sn}: {e}' )
     #
-
-    if removable_devs_sns:
-        _wait_until_removed( removable_devs_sns )
-        # if relevant, we need to handle case where we have both removable and non-removable devices
-    else:
-        # normally we will get here with a mipi device,
-        # we want to allow some time for the device to reinitialize as it was not disconnected
-        time.sleep(8)
-    #
+    # USB/DDS devices really drop off; for MIPI the SDK simulates the removal and, after its
+    # restart delay, the re-add -- so waiting on both events covers every connection type
+    _wait_until_removed( serial_numbers )
     return _wait_for( serial_numbers, timeout = timeout )
 
 

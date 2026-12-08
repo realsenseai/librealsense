@@ -45,6 +45,7 @@ Some OEM/Vendors choose to lock the kernel for modifications. Unlocking this cap
    ```
    > Note: The installation is split into separate commands because some platforms encounter dependency issues when installing these packages in a single step. Running them separately helps avoid those issues.
    **Cmake Note:** certain _librealsense_ [CMAKE](https://cmake.org/download/) flags (e.g. CUDA) require version 3.8+ which is currently not made available via apt manager for Ubuntu LTS.
+   **DDS Note:** building with `BUILD_WITH_DDS` requires CMake 3.20+; Ubuntu 20.04 ships 3.16, so install a newer one there (e.g. `pip install cmake`).
 4. Install build tools
    ```sh
    sudo apt-get install git wget cmake build-essential
@@ -52,7 +53,7 @@ Some OEM/Vendors choose to lock the kernel for modifications. Unlocking this cap
 5. Prepare Linux Backend and the Dev. Environment \
    Unplug any connected RealSense camera and run:
    ```sh
-   sudo apt-get install libglfw3-dev libgl1-mesa-dev libglu1-mesa-dev at
+   sudo apt-get install libglfw3-dev libgl1-mesa-dev libglu1-mesa-dev
    ```
 5. Install IDE (Optional): \
    We use [QtCreator](https://wiki.qt.io/Main) as an IDE for Linux development on Ubuntu.
@@ -90,7 +91,7 @@ if not the SDK will use a timer polling approach which is less sensitive for dev
     Most RealSense cameras are fully supported by the stock kernel and **do not require patching** — support for them, including per-frame metadata, is already part of the mainline _uvcvideo_ driver. \
     Patching is only required for newly released camera models that are not yet recognized by the distribution kernel's _uvcvideo_ driver (without it, streaming works but per-frame metadata is not available).
 
-    * Ubuntu 20/22/24 (focal/jammy/noble) with LTS kernel 5.15, 5.19, 6.5, 6.8, 6.11, 6.14 \
+    * Ubuntu 20/22/24 (focal/jammy/noble) with LTS kernel 5.15, 5.19, 6.5, 6.8, 6.11, 6.14, 7.0 \
       `./scripts/patch-realsense-ubuntu-lts-hwe.sh`
     * Ubuntu 20 with LTS kernel (< 5.13) \
      `./scripts/patch-realsense-ubuntu-lts.sh`
@@ -141,6 +142,40 @@ if not the SDK will use a timer polling approach which is less sensitive for dev
     it might indicate that you do not have enough memory or swap space on your machine. \
     Try closing memory consuming applications, and if you are running inside a VM, increase available RAM to at least 2 GB. \
     **Note:** You can find more information about the available configuration options on [this wiki page](https://github.com/realsenseai/librealsense/wiki/Build-Configuration).
+
+
+### H264 GPU decoding
+
+Decoding an H.264 stream to `RGB8` on Linux uses [oneVPL](https://github.com/intel/libvpl) on an Intel GPU, and is off by
+default. Without it the stream is still delivered as passthrough, for the application to decode itself.
+
+  * Install the build-time packages, then configure with the flag:
+    ```sh
+    sudo apt install libvpl-dev libva-dev
+    cmake ../ -DBUILD_WITH_VPL=ON
+    ```
+    **Note:** These must already be present. Unlike Fast-DDS or libusb nothing is downloaded during the build, so configuring
+    with `-DBUILD_WITH_VPL=ON` fails immediately if `pkg-config` cannot find them.
+  * Install the runtime driver. Gen9 and older Intel GPUs also need the legacy runtime:
+    ```sh
+    sudo apt install intel-media-va-driver libmfx1
+    ```
+  * Give the user access to the GPU, then log out and back in for it to take effect:
+    ```sh
+    sudo usermod -aG render $USER
+    ```
+    **Note:** Without the `render` group the process cannot open the GPU's render node, so the `RGB8` option never appears
+    and the SDK log carries `no oneVPL H.264 decoder: ... is this user in the 'render' group?` at warning level.
+  * Confirm the GPU advertises the profile, `VAProfileH264High` with `VAEntrypointVLD`. The Intel node is usually
+    `/dev/dri/renderD128`, but with more than one GPU it can be any of them, so check them all:
+    ```sh
+    for node in /dev/dri/renderD*; do echo $node; vainfo --display drm --device $node 2>/dev/null | grep VAProfileH264; done
+    ```
+
+A camera can publish H.264 and JPEG as profiles of one compressed colour stream, at the same resolutions. Where a
+decoder is available the SDK decodes `RGB8` from H.264, which costs far less bandwidth than JPEG at the same
+geometry; where it is not, `RGB8` comes from JPEG. An application that wants the JPEG path regardless should
+request `MJPEG` and decode it itself, for example with `rs2::mjpeg_decoder`.
 
   
 ## Troubleshooting Installation and Patch-related Issues

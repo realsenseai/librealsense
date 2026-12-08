@@ -9,6 +9,7 @@
 
 import pytest
 import pyrealsense2 as rs
+from profiles_helper import profile
 import threading
 import time
 import logging
@@ -37,24 +38,18 @@ def depth_sensor(test_device):
         pass             # not open, which is the normal path
 
 
-def profile(sensor, stream_type, index, fmt):
-    for p in sensor.get_stream_profiles():
-        vp = p.as_video_stream_profile()
-        if vp and p.stream_type() == stream_type and p.stream_index() == index and p.format() == fmt \
-                and vp.width() == W and vp.height() == H and p.fps() == FPS:
-            return p
-    pytest.skip( f"Device publishes no {stream_type} {index} {W}x{H}@{FPS} {fmt}" )
-
-
 def color(sensor, index, fmt=rs.format.rgb8):
     return profile( sensor, rs.stream.color, index, fmt )
 
 
-def stream(sensor, profiles):
-    """Stream the profiles for DURATION_S; return {stream name: [frame numbers]} in arrival order."""
+def stream(sensor, profiles, sizes=None):
+    """Stream the profiles for DURATION_S; return {stream name: [frame numbers]} in arrival order. Frame data sizes
+    go to `sizes` by stream name when given."""
     frames = {}
     def on_frame(f):
         frames.setdefault( f.get_profile().stream_name(), [] ).append( f.get_frame_number() )
+        if sizes is not None:
+            sizes.setdefault( f.get_profile().stream_name(), set() ).add( f.get_data_size() )
     sensor.open( profiles )
     sensor.start( on_frame )
     time.sleep( DURATION_S )
@@ -84,26 +79,56 @@ def test_both_colors_enumerated(depth_sensor):
     assert colors[1] == colors[2], "Color 1 and Color 2 publish different profiles"
 
 
-@pytest.mark.parametrize( "fmt", [rs.format.rgb8, rs.format.nv12] )
+def check_compressed(sizes, name, fmt):
+    """Compressed frames arrive at their encoded size, under width*height; H.264 sizes also vary (IDR vs P frames)."""
+    if fmt in (rs.format.mjpeg, rs.format.h264):
+        assert 0 < max( sizes[name] ) < W * H, f"{name} {fmt} frames are not compressed: {max( sizes[name] )} bytes"
+    if fmt == rs.format.h264:
+        assert len( sizes[name] ) > 1, f"{name} {fmt} frame sizes should vary, all were {sizes[name]}"
+
+
+@pytest.mark.parametrize( "fmt", [rs.format.rgb8, rs.format.nv12, rs.format.mjpeg, rs.format.h264] )
 def test_both_colors_stream(depth_sensor, fmt):
-    frames = stream( depth_sensor, [color( depth_sensor, 1, fmt ), color( depth_sensor, 2, fmt )] )
+    sizes = {}
+    frames = stream( depth_sensor, [color( depth_sensor, 1, fmt ), color( depth_sensor, 2, fmt )], sizes )
     assert set( frames ) == {"Color 1", "Color 2"}, f"unexpected streams delivered: {sorted( frames )}"
     n1 = check_stream( frames, "Color 1" )
     n2 = check_stream( frames, "Color 2" )
     assert abs( n1 - n2 ) <= FPS * DURATION_S * 0.1, f"Color 1 ({n1}) and Color 2 ({n2}) rates differ"
+    check_compressed( sizes, "Color 1", fmt )
+    check_compressed( sizes, "Color 2", fmt )
 
 
+@pytest.mark.parametrize( "fmt", [rs.format.rgb8, rs.format.mjpeg, rs.format.h264] )
 @pytest.mark.parametrize( "index", [1, 2] )
-def test_one_color_streams_alone(depth_sensor, index):
+def test_one_color_streams_alone(depth_sensor, index, fmt):
     """Requesting one color stream delivers that stream only, at its full rate."""
     name = f"Color {index}"
-    frames = stream( depth_sensor, [color( depth_sensor, index )] )
+    sizes = {}
+    frames = stream( depth_sensor, [color( depth_sensor, index, fmt )], sizes )
     assert set( frames ) == {name}, f"unexpected streams delivered: {sorted( frames )}"
     check_stream( frames, name )
+    check_compressed( sizes, name, fmt )
 
 
-def test_colors_held_by_slow_consumer(depth_sensor):
-    """Each color stream has its own frame pool: holding frames of one does not starve the other (RSDEV-15260)."""
+def test_colors_in_different_raw_formats(test_device, depth_sensor):
+    """Over GMSL both colors share one multiplexed pin, which runs one raw format at a time, so NV12 with YUYV is
+    refused; over USB each color has its own pin and both stream."""
+    dev, _ = test_device
+    profiles = [color( depth_sensor, 1, rs.format.nv12 ), color( depth_sensor, 2, rs.format.yuyv )]
+    if dev.get_info( rs.camera_info.connection_type ) == 'GMSL':
+        with pytest.raises( RuntimeError, match="same hardware endpoint" ):
+            depth_sensor.open( profiles )
+    else:
+        frames = stream( depth_sensor, profiles )
+        check_stream( frames, "Color 1" )
+        check_stream( frames, "Color 2" )
+
+
+@pytest.mark.parametrize( "fmt", [rs.format.rgb8, rs.format.nv12] )
+def test_colors_held_by_slow_consumer(depth_sensor, fmt):
+    """Each color stream has its own frame pools, converted or passed through: holding frames of one does not
+    starve the other."""
     HOLD = 12   # frames kept per stream, as a slow viewer does; both colors together exceed one pool (16)
     held = {}
     frames = {}
@@ -119,7 +144,7 @@ def test_colors_held_by_slow_consumer(depth_sensor):
             q.append( f )
             del q[:-HOLD]
     depth_sensor.open( [profile( depth_sensor, rs.stream.depth, 0, rs.format.z16 ),
-                        color( depth_sensor, 1 ), color( depth_sensor, 2 )] )
+                        color( depth_sensor, 1, fmt ), color( depth_sensor, 2, fmt )] )
     depth_sensor.start( on_frame )
     time.sleep( DURATION_S )
     depth_sensor.stop()

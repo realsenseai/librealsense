@@ -43,7 +43,8 @@ namespace librealsense
             OHM_TEMPERATURE       = 0x17,
             COLORED_IR_AE_POLICY  = 0x19,
             EXTERNAL_SYNC_MODE    = 0x1A,
-            PASSIVE_DEPTH         = 0x1B   // Dual RGB Passive Depth Mode
+            PASSIVE_DEPTH         = 0x1B,  // Dual RGB Passive Depth Mode
+            BOOT_PRIORITY         = 0x1F
         };
 
         // Same GUID as safety_xu. FW publishes as either safety or inference, not both.
@@ -63,8 +64,12 @@ namespace librealsense
             PCL_FORMAT                  = 0x04,  // Phase 2: 0 = XYZ, 1 = XYZRGB (SDK-internal)
             OCCUPANCY_GRID_SEGMENTATION = 0x05,  // OccupancyGrid_Segmentation: 0 = off, 1 = on
             LPCL_SEGMENTATION           = 0x06,  // LPCL_Segmentation (Labeled PCL): 0 = off, 1 = on
+            PCL_OCCLUSION_REMOVAL       = 0x07,  // PCL_Occlusion_Removal (XYZRGB): 0 = off, 1 = on
             DEPTH_MAPPING_PARAMS        = 0x0A   // OG/LPCL params as JSON (D5x5 family only)
         };
+        enum d500_mapping_stream_select : uint8_t { MAPPING_STREAM_PCL = 1, MAPPING_STREAM_LPCL = 2, MAPPING_STREAM_OG = 3 };
+        const uint8_t MAPPING_PCL_FORMAT_XYZ = 0;
+        const uint8_t MAPPING_PCL_FORMAT_XYZRGB = 1;
         const int DEPTH_MAPPING_PARAMS_LEN = 1024;  // fixed control length; caps the JSON
         const uint16_t DEPTH_MAPPING_PARAMS_VERSION = 1;
 
@@ -188,6 +193,25 @@ namespace librealsense
             GET_FW_LOGS              = 0xB4, // Get FW logs extended format
             SET_CALIB_MODE           = 0xB8, // Set Calibration Mode
             GET_CALIB_STATUS         = 0xB9, // Get Calibration Status
+            MUX_CONTROL              = 0xC0, // GMSL MUX: have the camera produce or stop a stream multiplexed on the IR node
+        };
+
+        // MUX_CONTROL params { version, action, stream id, enable }, ENABLE_WITH_PROFILE adding the profile as data
+        const uint32_t MUX_CONTROL_VERSION = 1;
+        const uint32_t MUX_OBJECT_DETECTION_STREAM = 6;  // the ids od_muxed_stream and occupancy_muxed_stream carry
+        const uint32_t MUX_OCCUPANCY_STREAM = 7;
+        const uint32_t MUX_POINT_CLOUD_STREAM = 9;  // starts only with its profile; a plain enable picks the camera's default
+        enum d500_mux_action : uint32_t
+        {
+            MUX_SET_ENABLE = 1,
+            MUX_GET_STATE = 2,
+            MUX_ENABLE_WITH_PROFILE = 6,  // 8-byte profile ( format << 48 ) | ( width << 32 ) | ( height << 16 ) | fps, echoed in the reply
+        };
+        struct d500_mux_state
+        {
+            uint32_t requested;
+            uint32_t applied;
+            uint32_t capture_active;
         };
 
         inline std::string d500_fw_cmd2str(const d500_fw_cmd state)
@@ -521,6 +545,15 @@ namespace librealsense
             EHU_IDX_PIPE_TASK_TIMEOUT_ERR      = 137U,
             EHU_IDX_POT_FAIL                   = 138U,
             EHU_IDX_IPU_SW_FUNCTION_ERR        = 139U,
+            EHU_IDX_APM_COMM_ERR               = 140U,
+            EHU_IDX_THERMAL_OHM_WARNING        = 141U,
+            EHU_IDX_THERMAL_MB_WARNING         = 142U,
+            EHU_IDX_THERMAL_PASSIVE            = 143U,
+            EHU_IDX_THERMAL_OHM_STOP           = 144U,
+            EHU_IDX_THERMAL_MB_STOP            = 145U,
+            EHU_IDX_THERMAL_SENSOR_FAILURE     = 146U,
+            EHU_IDX_THERMAL_ACTUATOR_FAILURE   = 147U,
+            EHU_IDX_CRITICAL_THERMAL_KILL      = 148U,
         };
 
         const std::map< int, std::string > d500_fw_error_report = { // Received from HKR team [RSDEV-643]
@@ -664,6 +697,15 @@ namespace librealsense
             { EHU_IDX_PIPE_TASK_TIMEOUT_ERR, "PIPE TASK TIMEOUT ERROR" },
             { EHU_IDX_POT_FAIL, "POT FAIL" },
             { EHU_IDX_IPU_SW_FUNCTION_ERR, "IPU SW FUNCTION ERROR" },
+            { EHU_IDX_APM_COMM_ERR, "APM COMMUNICATION FAILURE" },
+            { EHU_IDX_THERMAL_OHM_WARNING, "OHM THERMAL WARNING" },
+            { EHU_IDX_THERMAL_MB_WARNING, "MAIN-BOARD THERMAL WARNING" },
+            { EHU_IDX_THERMAL_PASSIVE, "THERMAL LASER OFF; PASSIVE DEPTH" },
+            { EHU_IDX_THERMAL_OHM_STOP, "OHM OVERTEMPERATURE; STREAMS STOPPED" },
+            { EHU_IDX_THERMAL_MB_STOP, "MAIN-BOARD OVERTEMPERATURE; STREAMS STOPPED" },
+            { EHU_IDX_THERMAL_SENSOR_FAILURE, "THERMAL TEMPERATURE SENSOR FAILURE" },
+            { EHU_IDX_THERMAL_ACTUATOR_FAILURE, "THERMAL LASER CONTROL FAILURE" },
+            { EHU_IDX_CRITICAL_THERMAL_KILL, "CRITICAL THERMAL SHUTDOWN" },
         };
 
         class d500_hwmon_response : public hwmon_response_interface

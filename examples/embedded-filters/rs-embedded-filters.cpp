@@ -2,7 +2,7 @@
 // Copyright(c) 2025 RealSense, Inc. All Rights Reserved.
 
 #include <librealsense2/rs.hpp>
-#include <librealsense2/h/rs_hdrd_control.h>
+#include <librealsense2/h/rs_icr_control.h>
 
 #include <iostream>
 #include <string>
@@ -66,6 +66,7 @@ rs2::stream_profile get_depth_profile(rs2::depth_sensor depth_sensor, int nomina
 int main( int argc, char * argv[] )
 try
 {
+    rs2::rum::set_app_name( "rs-embedded-filters" );
     std::cout << "RealSense Embedded Filters Example" << std::endl;
     std::cout << "=========================================" << std::endl;
 
@@ -167,7 +168,7 @@ try
             continue;
         for (auto&& f : ds.query_embedded_filters())
         {
-            if (f.supports_composite_option(RS2_COMPOSITE_OPTION_HDRD_CONTROL))
+            if (f.supports_composite_option(RS2_COMPOSITE_OPTION_ICR_CONTROL))
             {
                 found_filter.push_back(f);
                 found_sensor.push_back(ds);
@@ -186,14 +187,14 @@ try
     {
         rs2::embedded_filter& close_range_filter = found_filter.front();
         rs2::depth_sensor& close_range_depth_sensor = found_sensor.front();
-        const auto id = RS2_COMPOSITE_OPTION_HDRD_CONTROL;
+        const auto id = RS2_COMPOSITE_OPTION_ICR_CONTROL;
 
         // Typed get - the SDK's own bound struct (get_composite_option_as<T>()), not raw bytes;
         // the same struct set_composite_option_from() below takes to write it back atomically.
-        rs2_hdrd_control original{};
+        rs2_icr_control original{};
         try
         {
-            original = close_range_filter.get_composite_option_as<rs2_hdrd_control>(id);
+            original = close_range_filter.get_composite_option_as<rs2_icr_control>(id);
         }
         catch (const rs2::error& e)
         {
@@ -249,16 +250,15 @@ try
 
                 std::cout << "Streaming with Improved Close Range Depth OFF..." << std::endl;
                 auto cfg = original;
-                cfg.enable = 0;
+                cfg.mode = RS2_ICR_MODE_OFF;
                 close_range_filter.set_composite_option_from(id, cfg);
                 auto min_depth_off = capture_min_valid_depth(5, 10);
                 std::cout << "  Minimum valid depth (filter off): " << min_depth_off << " (depth units)" << std::endl;
 
                 std::cout << "Streaming with Improved Close Range Depth ON (Downscale x2)..." << std::endl;
                 cfg = original;
-                cfg.enable = 1;
-                cfg.filter_type = 0;      // Downscale
-                cfg.downscale_ratio = 1;  // x2
+                cfg.mode = RS2_ICR_MODE_DOWNSCALE_HDR;
+                cfg.downscale_ratio = RS2_ICR_DOWNSCALE_RATIO_X2;
                 close_range_filter.set_composite_option_from(id, cfg);
                 auto min_depth_on = capture_min_valid_depth(5, 10);
                 std::cout << "  Minimum valid depth (filter on):  " << min_depth_on << " (depth units)" << std::endl;

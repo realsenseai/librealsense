@@ -105,6 +105,7 @@ typedef enum rs2_format
     RS2_FORMAT_COMBINED_MOTION , /**< Combined motion data, as in the combined_motion structure */
     RS2_FORMAT_NV12            , /**< Semi-planar YUV 4:2:0: full-resolution Y plane followed by interleaved half-resolution U,V plane. 12 bits per pixel. */
     RS2_FORMAT_H264            , /**< H.264 compressed video bitstream; each frame is an access unit of variable length. */
+    RS2_FORMAT_XYZRGB32F       , /**< Device point cloud: float32 x, y, z in meters, then uint8 b, g, r, a; 16 bytes per point. */
     RS2_FORMAT_COUNT             /**< Number of enumeration values. Not a valid input: intended to be used in for-loops. */
 } rs2_format;
 const char* rs2_format_to_string(rs2_format format);
@@ -255,6 +256,17 @@ void rs2_open_multiple(rs2_sensor* device, const rs2_stream_profile** profiles, 
 void rs2_close(const rs2_sensor* sensor, rs2_error** error);
 
 /**
+* close only the given streams of an open or streaming sensor, while its other streams keep streaming
+* supported by sensors that also let rs2_open / rs2_open_multiple add streams to an open or streaming sensor
+* closing every open stream stops and closes the sensor
+* \param[in] sensor     RealSense sensor
+* \param[in] profiles   open stream profiles to close
+* \param[in] count      number of stream profiles to close
+* \param[out] error  if non-null, receives any error that occurs during this call, otherwise, errors are ignored
+*/
+void rs2_close_multiple(const rs2_sensor* sensor, const rs2_stream_profile** profiles, int count, rs2_error** error);
+
+/**
 * start streaming from specified configured sensor
 * \param[in] sensor  RealSense device
 * \param[in] on_frame function pointer to register as per-frame callback
@@ -379,6 +391,14 @@ void rs2_delete_embedded_filter_list(rs2_embedded_filter_list* embedded_filter_l
 * \return            list of stream profiles that given subdevice is currently streaming, should be released by rs2_delete_profiles_list
 */
 rs2_stream_profile_list* rs2_get_active_streams(rs2_sensor* sensor, rs2_error** error);
+
+/**
+* check which of the sensor's streams run on the camera; on sensors whose camera reports it, this includes streams activated on behalf of another stream
+* \param[in] sensor  input RealSense subdevice
+* \param[out] error  if non-null, receives any error that occurs during this call, otherwise, errors are ignored
+* \return            list of stream profiles running on the camera for this sensor, should be released by rs2_delete_profiles_list
+*/
+rs2_stream_profile_list* rs2_get_sensor_active_streams(const rs2_sensor* sensor, rs2_error** error);
 
 /**
 * Get pointer to specific stream profile
@@ -686,7 +706,7 @@ float rs2_get_max_usable_depth_range(rs2_sensor const * sensor, rs2_error** erro
 
 /**
 * Get the occupancy grid and labeled point cloud params of a depth mapping sensor
-* \param[in] sensor      depth mapping sensor
+* \param[in] sensor      depth mapping or perception sensor
 * \param[out] error      if non-null, receives any error that occurs during this call, otherwise, errors are ignored
 * \return                the params as a JSON string in a rs2_raw_data_buffer, which should be released by rs2_delete_raw_data
 */
@@ -695,7 +715,7 @@ const rs2_raw_data_buffer* rs2_get_depth_mapping_params(rs2_sensor const* sensor
 /**
 * Set occupancy grid and labeled point cloud params of a depth mapping sensor. Only the named fields change.
 * Blocks until the device has applied the params, and fails with the device's message if it rejects them.
-* \param[in] sensor                depth mapping sensor
+* \param[in] sensor                depth mapping or perception sensor
 * \param[in] params_json_str       partial params as a JSON string
 * \param[out] error                if non-null, receives any error that occurs during this call, otherwise, errors are ignored
 */

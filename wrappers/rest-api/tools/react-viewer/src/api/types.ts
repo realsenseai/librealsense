@@ -1,16 +1,8 @@
 // API Types for RealSense REST API
 
 export interface DeviceInfo {
-  device_id: string
-  name: string
-  serial_number: string
-  firmware_version?: string
-  physical_port?: string
-  usb_type?: string
-  product_id?: string
-  sensors: string[]
-  is_streaming: boolean
-  metadata_enabled?: boolean | null
+  device_id: string  // its firmware-update ID: what the server knows it by
+  info: Record<string, string>  // every camera info it reports, by its SDK name: name, serial_number, product_line...
 }
 
 /** Display label for an SDK name: "deepSeaMedianThreshold" -> "Deep Sea Median Threshold". */
@@ -31,8 +23,13 @@ const HIDDEN_OPTIONS = [
   'noise_estimation', 'region_of_interest', 'readout_shaping', 'sensors_config_mode',
 ]
 
-export function visibleOptions(options: OptionInfo[]): OptionInfo[] {
-  return options.filter((o) => !HIDDEN_OPTIONS.includes(o.option_id.toLowerCase()))
+/** The options to draw: as the legacy viewer, none it can't read now, nor one without a range to draw */
+export function visibleOptions(options: OptionMap): OptionInfo[] {
+  return Object.entries(options)
+    .filter(([optionId, o]) => o.current_value !== null && o.min_value !== null && o.max_value !== null
+      && !HIDDEN_OPTIONS.includes(optionId.toLowerCase()))
+    .map(([optionId, o]) => ({ option_id: optionId, ...o, current_value: o.current_value!, min_value: o.min_value!,
+      max_value: o.max_value!, default_value: o.default_value ?? undefined, step: o.step ?? undefined }))
 }
 
 export type FirmwareStatus = 'up_to_date' | 'outdated' | 'unknown'
@@ -49,29 +46,25 @@ export function firmwareStatus(current?: string, recommended?: string): Firmware
 }
 
 // No verdict stored: it would go stale as soon as the camera reports a different version.
+/** The step of a firmware update: the bar fills only while it is written ('installing') */
+export type FirmwarePhase = 'downloading' | 'checking' | 'recovery' | 'installing' | 'restarting'
+
 export interface FirmwareState {
   recommended?: string
   is_updating?: boolean
-  phase?: 'downloading' | 'installing'  // one-click update: download then install
+  phase?: FirmwarePhase
   progress?: number
   last_error?: string | null
 }
 
-// Wire shape of GET/POST /devices/{id}/advanced_mode/
-export interface AdvancedModeStatus {
-  supported: boolean
-  enabled: boolean
-}
-
 export interface SensorInfo {
-  sensor_id: string
+  sensor_index: number
   name: string
-  type: string
-  supported_stream_profiles: SupportedStreamProfile[]
-  options: OptionInfo[]
+  stream_profiles: SupportedStreamProfile[]
+  active_streams: SupportedStreamProfile[] // what it is opened with, by any client, from open to close
 }
 
-// One SDK stream profile, as listed; /sensors/{id}/start takes these back unchanged
+// One SDK stream profile, as listed; /sensors/{id}/open takes these back unchanged
 export interface SupportedStreamProfile {
   stream_type: string
   stream_index: number
@@ -82,7 +75,7 @@ export interface SupportedStreamProfile {
   default: boolean
 }
 
-/** The backend's name for a profile's stream ("depth", "infrared-1"), as frame, WebRTC and status lookups use it. */
+/** The viewer's key for a profile's stream ("depth", "infrared-1"), as stream configs and frame lookups use it. */
 export const streamKey = (p: SupportedStreamProfile) =>
   p.stream_type === 'infrared' ? `infrared-${p.stream_index}` : p.stream_type
 
@@ -90,28 +83,42 @@ export const streamKey = (p: SupportedStreamProfile) =>
 export function profilesAt(
   sensor: SensorInfo, stream: string, resolution: { width: number; height: number }, fps: number
 ): SupportedStreamProfile[] {
-  return sensor.supported_stream_profiles.filter(p => streamKey(p) === stream && p.fps === fps &&
+  return sensor.stream_profiles.filter(p => streamKey(p) === stream && p.fps === fps &&
     p.width === resolution.width && p.height === resolution.height)
 }
 
-export interface OptionInfo {
-  option_id: string
-  description?: string
-  current_value: number | boolean | string
-  default_value: number | boolean | string
+// Wire shapes: the API keys each option by its ID
+// Null fields as the SDK reports them: current_value, one it can't read now (a temperature while not streaming);
+// default, min, max and step, one whose range it couldn't read
+type Nullable<T, K extends keyof T> = Omit<T, K> & { [P in K]: T[P] | null }
+export type WireOption = Nullable<Required<Omit<OptionInfo, 'option_id'>>,
+  'current_value' | 'default_value' | 'min_value' | 'max_value' | 'step'>
+export type OptionMap = Record<string, WireOption>
+
+/** An advanced-mode field as the API sends it: the SDK gives these only a value, a minimum and a maximum */
+export interface WireAdvancedControl {
+  current_value: number
   min_value: number
   max_value: number
+  integer: boolean // an int field, which JSON can't tell from a float
+}
+
+export interface OptionInfo {
+  option_id: string  // the key it came under
+  description?: string  // these four: none for advanced-mode controls
+  default_value?: number | boolean | string
   step?: number
-  units?: string
+  value_descriptions?: Record<string, string>  // each value's label, as far as the SDK has them
+  current_value: number | boolean | string
+  min_value: number
+  max_value: number
   read_only: boolean
-  value_descriptions?: Record<string, string>  // For enum-type options: {value: description}
 }
 
 // A sensor's post-processing filters, keyed by name. Filters share option names
 // (holes_fill lives on three of them), so the key is what tells those controls apart.
 export type SensorFilters = Record<string, {
   enabled: boolean
-  default_enabled: boolean
   options: OptionInfo[]
 }>
 
@@ -127,16 +134,16 @@ export const SECTIONS = ['Controls', 'Advanced Controls', 'Depth Visualization',
  */
 export interface ControlGroup {
   section: typeof SECTIONS[number]
-  sensorId: string    // the sensor it is drawn under, which for a device-level group
+  sensorIndex?: number   // the sensor it is drawn under, which for a device-level group
                       // (the colorizer, advanced mode) is the depth sensor
   name: string        // '' when the section draws its controls without a subheader
   enabled?: boolean   // filters only: whether the frame passes through it
-  default_enabled?: boolean
+  default_enabled?: boolean // filters only: the legacy viewer's starting state, as the viewer starts them
   options: OptionInfo[]
 }
 
 export interface StreamConfig {
-  sensor_id: string
+  sensor_index: number
   stream_type: string
   format: string
   resolution: { width: number; height: number }
@@ -144,111 +151,57 @@ export interface StreamConfig {
   enable: boolean
 }
 
-export interface WebRTCOffer {
-  device_id: string
-  stream_types: string[]
-}
-
-export interface WebRTCSession {
-  session_id: string
-  sdp: string
-  type: string
-}
-
-export interface ICECandidate {
-  candidate: string
-  sdpMid: string
-  sdpMLineIndex: number
-}
-
-// Metadata from Socket.IO
-export interface StreamMetadata {
-  stream_type: string
-  timestamp: number
-  frame_number: number
-  // frame dims after post processing
-  width: number
-  height: number
-  motion_data?: IMUData
-  point_cloud?: PointCloudData
-  frame_metadata?: Record<string, number>
-  clock_domain?: string
-  hardware_fps?: number
-  pixel_format?: string
-  // frame dims as received from camera
-  hardware_width?: number
-  hardware_height?: number
-}
-
-export interface IMUData {
-  x: number
-  y: number
-  z: number
-}
-
-export interface PointCloudData {
-  // Raw float32 bytes (Socket.IO binary attachment) or base64-encoded string (legacy server).
-  vertices: ArrayBuffer | string
-  texture_coordinates: number[]
-  // Per-vertex RGB triplets (uint8, 3 bytes per vertex), matching `vertices` 1:1
-  // when the server textured the cloud from a live color frame. Same wire
-  // encoding as vertices: ArrayBuffer over binary socket, base64 string otherwise.
-  colors?: ArrayBuffer | string
-}
-
-export interface MetadataUpdate {
-  device_id: string
-  is_streaming: boolean
-  timestamp_server: number
-  metadata_streams: Record<string, StreamMetadata>
-}
-
 // UI State types
 export type ViewMode = '2d' | '3d'
-
-export interface StreamLayout {
-  id: string
-  streamType: string
-  position: { x: number; y: number }
-  size: { width: number; height: number }
-}
-
-// Per-sensor configuration (resolution/FPS shared across all streams from same sensor)
-export interface SensorConfig {
-  resolution: { width: number; height: number }
-  framerate: number
-}
 
 // Per-device state for multi-camera support
 export interface DeviceState {
   device: DeviceInfo
   firmware?: FirmwareState
-  advancedMode?: AdvancedModeStatus
   // Every control the device shows, keyed by the endpoint that writes it.
   controls: Record<string, ControlGroup>
   /**
-   * Whether each sensor runs its post-processing at all, keyed by sensor_id, on unless
+   * Whether each sensor runs its post-processing at all, keyed by sensor_index, on unless
    * set. Neither the SDK nor the API has such a switch - it is the viewer's, as in the
    * legacy one (subdevice-model.h), and it leaves the per-filter choices alone.
    */
-  postProcessing?: Record<string, boolean>
+  postProcessing?: Record<number, boolean>
   sensors: SensorInfo[]
   streamConfigs: StreamConfig[]
-  sensorConfigs: Record<string, SensorConfig> // Per-sensor resolution/FPS, keyed by sensor_id
-  isStreaming: boolean
-  isActive: boolean // whether this device is shown in viewer
   isLoading: boolean // loading sensors/options
-  streamMetadata: Record<string, StreamMetadata> // keyed by stream_type
   // Per-sensor streaming state (sensor API)
-  sensorStreamingStatus: Record<string, SensorStreamStatus> // keyed by sensor_id
+  sensorStreamingStatus: Record<number, SensorStreamStatus> // keyed by sensor_index
 }
 
-// Per-sensor streaming state, kept by the viewer (the sensor API's start/stop return nothing)
+/** Whether any of its sensors streams */
+export const isStreaming = (ds: DeviceState) =>
+  Object.values(ds.sensorStreamingStatus).some(s => s.is_streaming)
+
+/** As rs2_intrinsics; model is an rs2_distortion name such as "brown_conrady" */
+export interface Intrinsics {
+  width: number
+  height: number
+  ppx: number
+  ppy: number
+  fx: number
+  fy: number
+  model: string
+  coeffs: number[]
+}
+
+/** As rs2_extrinsics: rotation is 3x3 column-major, translation in meters */
+export interface Extrinsics {
+  rotation: number[]
+  translation: number[]
+}
+
+// Per-sensor streaming state, kept by the viewer
 export interface SensorStreamStatus {
-  sensor_id: string
+  sensor_index: number
   is_streaming: boolean
-  stream_types?: string[]  // The streams it was started with, by streamKey
+  profiles?: SupportedStreamProfile[]  // what it streams now, started by any client
   error?: string | null
   // UI-only: pending operation state for optimistic updates
   pendingOp?: 'stopping' | null
+  startedHere?: boolean // this page started it, so this page stops it when the device is hidden
 }

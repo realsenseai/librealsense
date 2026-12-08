@@ -6,7 +6,7 @@
 import logging
 from typing import List
 
-from rspy import devices
+from rspy import devices, d585_config
 
 log = logging.getLogger('librealsense')
 
@@ -23,6 +23,14 @@ def split_cli_patterns(patterns):
     for p in patterns or []:
         out.extend(s.strip() for s in p.split(',') if s.strip())
     return out
+
+
+def _exclude_patterns(markers, cli_excludes):
+    """device_exclude marker patterns followed by the (already split) --exclude-device ones"""
+    patterns = [m.args[0] for m in markers if m.name == 'device_exclude' and m.args]
+    for pat in patterns:
+        log.debug(f"Excluding devices matching pattern: {pat}")
+    return patterns + list(cli_excludes)
 
 
 def _build_sn_filter(markers, cli_includes=None, cli_excludes=None):
@@ -45,10 +53,7 @@ def _build_sn_filter(markers, cli_includes=None, cli_excludes=None):
     cli_excludes = split_cli_patterns(cli_excludes)
 
     # --- exclusion set ---
-    exclude_patterns = [m.args[0] for m in markers if m.name == 'device_exclude' and m.args]
-    for pat in exclude_patterns:
-        log.debug(f"Excluding devices matching pattern: {pat}")
-    exclude_patterns.extend(cli_excludes)
+    exclude_patterns = _exclude_patterns(markers, cli_excludes)
     excluded_sns: set = set()
     for pattern in exclude_patterns:
         excluded_sns.update(devices.by_spec(pattern, []))
@@ -226,12 +231,23 @@ def resolve_device_each_serials(metafunc):
 
     all_serials = []
     passes = _build_sn_filter(all_markers, cli_includes, cli_excludes)
+    exclude_patterns = _exclude_patterns(all_markers, split_cli_patterns(cli_excludes))
+    extras_excluded_types = {m.args[0].upper() for m in all_markers if m.name == 'extras_type_exclude' and m.args}
+
+    def add_with_extras(sn, with_base=True):
+        """a camera with extra configurations gets an instance per configuration (the same camera) after its base one"""
+        for serial in ([sn] if with_base else []) + d585_config.extra_instances(sn, exclude_patterns, extras_excluded_types):
+            if serial not in all_serials:
+                all_serials.append(serial)
 
     for marker in device_each_markers:
         for pattern in marker.args:
             for sn in devices.by_spec(pattern, []):
-                if passes(sn) and sn not in all_serials:
-                    all_serials.append(sn)
+                if passes(sn):
+                    add_with_extras(sn)
+            for sn in d585_config.switchable_to(pattern):   # a pattern naming only the extra configuration selects only that instance
+                if passes(sn):
+                    add_with_extras(sn, with_base=False)
 
     # Each single-spec ``device()`` marker independently contributes one parametrized
     # instance (the first matching device, or a sentinel if none).  Multiple stacked
@@ -252,8 +268,7 @@ def resolve_device_each_serials(metafunc):
                 found_sn = sn
                 break
         if found_sn is not None:
-            if found_sn not in all_serials:
-                all_serials.append(found_sn)
+            add_with_extras(found_sn)
         elif had_raw_match or _pattern_excluded(pattern, cli_excludes):
             # Excluded on the CLI (e.g. the map-check reported it missing): a skip,
             # not an unattributed failure, even though nothing of that pattern enumerated
@@ -281,8 +296,7 @@ def resolve_device_each_serials(metafunc):
                 return f"MISSING-{sn[len(_MISSING_SENTINEL_PREFIX):]}"
             if sn.startswith(_SKIP_SENTINEL_PREFIX):
                 return f"SKIP-{sn[len(_SKIP_SENTINEL_PREFIX):]}"
-            dev = devices.get(sn)
-            return f"{dev.name}-{sn}" if dev else sn
+            return d585_config.test_id(sn)
 
         ids = [_serial_id(sn) for sn in all_serials]
         metafunc.fixturenames.append('_test_device_serial')
@@ -384,6 +398,104 @@ def require_min_fw_version(dev, min_version, feature_name="", inclusive=True):
         feature_str = f" ({feature_name})" if feature_name else ""
         pytest.skip(f"FW version {fw_version} does not meet minimum {op} {min_version}{feature_str}, skipping test...")
     _fw_version_cache[key] = True
+
+
+def is_d585_on_gmsl(dev):
+    """True when the device is a D585 connected over GMSL"""
+    import pyrealsense2 as rs
+
+    return "D585" in dev.get_info(rs.camera_info.name) and dev.supports(rs.camera_info.connection_type) \
+        and dev.get_info(rs.camera_info.connection_type) == "GMSL"
+
+
+REQUIRES_FLAGS = ('fw', 'option', 'sensor')
+KNOWN_ISSUE_FLAGS = ('device', 'fw', 'device_type', 'reason', 'run')
+
+
+def parse_fw_version(text):
+    """'7.62', '7.62.40621' or '7.62.40621.11153' -> (7, 62, 40621, 11153); missing parts are 0."""
+    parts = str(text).split('.')
+    if not 2 <= len(parts) <= 4 or not all(p.isdigit() for p in parts):
+        raise ValueError(f"FW version {text!r} is not like 7.62 or 7.62.40621.11153")
+    return tuple(int(p) for p in parts) + (0,) * (4 - len(parts))
+
+
+def check_fw_requirement(fw):
+    """Raise ValueError on an unparsable ``requires(fw=)`` version, or on a key an earlier key always matches first."""
+    keys = list(fw) if isinstance(fw, dict) else []
+    for version in (fw.values() if isinstance(fw, dict) else [fw]):
+        if version is not None:   # None: no minimum for that spec
+            parse_fw_version(version)
+    for i, key in enumerate(keys):
+        first = next((k for k in keys[:i] if k.upper() in key.upper() or _pattern_excluded(key, [k])), None)
+        if first:
+            raise ValueError(f"fw key {key!r} never applies: {first!r} before it matches first")
+
+
+def unmet_requirement(device, requires_markers):
+    """Why the device fails the ``requires`` markers, or None; reads its last-enumerated handle, so FW flashed earlier counts."""
+    if not requires_markers or not device:
+        return None
+    import pyrealsense2 as rs
+    dev = device.handle
+    if dev.is_in_recovery_mode() or not dev.supports(rs.camera_info.firmware_version):
+        return None
+    fw = dev.get_info(rs.camera_info.firmware_version)
+    sensors = dev.query_sensors()
+    sensor_names = [s.get_info(rs.camera_info.name) for s in sensors]
+    for marker in requires_markers:
+        min_fw = marker.kwargs.get('fw')
+        if isinstance(min_fw, dict):
+            min_fw = next((v for spec, v in min_fw.items() if device.serial_number in devices.by_spec(spec, [])), None)
+        if min_fw and parse_fw_version(fw) < parse_fw_version(min_fw):
+            return f"{device.name} FW {fw} is below the required {min_fw}"
+        options = marker.kwargs.get('option', [])
+        options = options if isinstance(options, (list, tuple)) else [options]
+        if options and not any(s.supports(o) for s in sensors for o in options):
+            return f"{device.name} has no {' or '.join(map(str, options))} option"
+        sensor = marker.kwargs.get('sensor')
+        if sensor and sensor not in sensor_names:
+            return f"{device.name} has no {sensor} sensor"
+    return None
+
+
+def known_issue_xfail(device, known_issue_markers, instance=None):
+    """xfail() kwargs of the first ``known_issue(ticket, device=, fw=, device_type=, reason=, run=)`` marker that matches
+    the camera (a device_each-style spec), its FW (this version and up) and its connection type ("USB", "GMSL", "DDS"),
+    or None; no device= / fw= / device_type= matches any camera.
+    A "Dual RGB" spec matches only the dual RGB run of the camera, the test instance id passed as `instance`."""
+    for marker in known_issue_markers:
+        spec, min_fw = marker.kwargs.get('device'), marker.kwargs.get('fw')
+        if spec and 'DUAL RGB' in spec.upper():
+            matches = device and d585_config.runs_last(instance) and d585_config.matches_dual_rgb(spec, device)
+        else:
+            matches = not spec or (device and device.serial_number in devices.by_spec(spec, []))
+        if not matches:
+            continue
+        device_type = marker.kwargs.get('device_type')
+        if device_type and (not device or not _passes_connection_type(device.serial_number, {device_type.upper()}, set())):
+            continue
+        if min_fw:
+            import pyrealsense2 as rs
+            dev = device.handle if device else None
+            if not dev or dev.is_in_recovery_mode() or not dev.supports(rs.camera_info.firmware_version) \
+                    or parse_fw_version(dev.get_info(rs.camera_info.firmware_version)) < parse_fw_version(min_fw):
+                continue
+        reason = ' - '.join(filter(None, (marker.args[0], marker.kwargs.get('reason'))))
+        return dict(reason=reason, run=marker.kwargs.get('run', True), strict=False)
+    return None
+
+
+def skip_d585_on_gmsl(dev, reason):
+    """Skip the test when the device is a D585 connected over GMSL.
+
+    For a test that other SKUs or transports also run, where the ``device_type_exclude`` marker
+    cannot express the SKU + transport combination.
+    """
+    import pytest
+
+    if is_d585_on_gmsl(dev):
+        pytest.skip(reason)
 
 
 def select_target_device(devices_list, module_device_setup):

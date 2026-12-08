@@ -609,6 +609,46 @@ namespace rs2
         }
     };
 
+    class h264_decoder : public filter
+    {
+    public:
+        /**
+        * Creates H264 decoder processing block.
+        * This block accepts H.264 access units and outputs RGB8 frames. Decoding is stateful, so feed
+        * one block a single stream in order; no frame is produced until the first keyframe and its
+        * parameter sets arrive, nor on platforms that have no decoder.
+        */
+        h264_decoder() : filter(init(), 1) { }
+
+        /**
+        * Tells whether this platform can decode H.264 at all. Where it cannot, a decoder still passes
+        * H.264 through but never produces an RGB8 frame.
+        */
+        static bool is_supported()
+        {
+            rs2_error* e = nullptr;
+            auto supported = rs2_is_h264_decoder_supported(&e);
+            error::handle(e);
+
+            return supported != 0;
+        }
+
+    protected:
+        h264_decoder(std::shared_ptr<rs2_processing_block> block) : filter(block, 1) {}
+
+    private:
+        std::shared_ptr<rs2_processing_block> init()
+        {
+            rs2_error* e = nullptr;
+            auto block = std::shared_ptr<rs2_processing_block>(
+                rs2_create_h264_decoder(&e),
+                rs2_delete_processing_block);
+            error::handle(e);
+
+            return block;
+        }
+    };
+
     class y411_decoder : public filter
     {
     public:
@@ -867,6 +907,19 @@ namespace rs2
         video_frame colorize(frame depth) const
         {
             return process(depth);
+        }
+        /**
+        * The color of every Z16 depth value, as colorize() would paint this depth frame
+        * \param[in] depth - a Z16 depth frame
+        * \return 3 bytes (R, G, B) for each depth value 0..0xFFFF; value 0 is black
+        */
+        std::vector< uint8_t > get_color_table( const depth_frame & depth ) const
+        {
+            std::vector< uint8_t > table( 0x10000 * 3 );
+            rs2_error * e = nullptr;
+            rs2_get_colorizer_color_table( get(), depth.get(), table.data(), int( table.size() ), &e );
+            error::handle( e );
+            return table;
         }
 
     protected:

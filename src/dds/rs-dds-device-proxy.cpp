@@ -344,7 +344,15 @@ dds_device_proxy::dds_device_proxy( std::shared_ptr< const device_info > const &
             auto& embedded_filters = stream->embedded_filters();
             for (auto& embedded_filter : embedded_filters)
             {
-                sensor_info.proxy->add_embedded_filter(embedded_filter);
+                // A filter layout we do not support must not take the whole device down
+                try
+                {
+                    sensor_info.proxy->add_embedded_filter(embedded_filter);
+                }
+                catch( std::exception const & e )
+                {
+                    LOG_ERROR( "Embedded filter '" << embedded_filter->get_name() << "' not added: " << e.what() );
+                }
             }
         } );  // End foreach_stream lambda
 
@@ -363,11 +371,15 @@ dds_device_proxy::dds_device_proxy( std::shared_ptr< const device_info > const &
             if( get_format_conversion() != format_conversion::raw )
             {
                 auto & source_profiles = sensor_proxy->_formats_converter.get_source_profiles_from_target( profile );
-                if( source_profiles.size() != 1 )
-                    LOG_ERROR( source_profiles.size() << " source profiles available for [" << profile
-                                                      << "]: " << source_profiles );
+                if( source_profiles.size() > 1 )
+                    // Expected: one stream can carry several codecs at the same geometry, e.g. H264 and MJPEG.
+                    LOG_DEBUG( source_profiles.size() << " source profiles available for [" << profile << "]: "
+                                                      << source_profiles
+                                                      << ". Actual converter according to registration order" );
                 if( ! source_profiles.empty() )
                     source_profile = source_profiles[0];
+                else
+                    LOG_ERROR( "no source profile available for [" << profile << "]" );
             }
 
             sid_index type_and_index( source_profile->get_stream_type(), source_profile->get_stream_index() );
@@ -498,8 +510,7 @@ dds_device_proxy::dds_device_proxy( std::shared_ptr< const device_info > const &
                 for( auto & profile : it->second )
                     set_video_profile_intrinsics( profile, video_stream );
 
-                for( const auto & cb : _calib_changed_callbacks )
-                    cb->on_calibration_change( rs2_calibration_status::RS2_CALIBRATION_SUCCESSFUL );
+                notify_calibration_change();
             }
             else
             {

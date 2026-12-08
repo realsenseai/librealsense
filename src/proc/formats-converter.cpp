@@ -2,6 +2,10 @@
 // Copyright(c) 2023-4 RealSense, Inc. All Rights Reserved.
 
 #include "proc/formats-converter.h"
+#ifdef RS2_USE_CUDA_ZEROCOPY
+#include "proc/color-formats-converter.h"
+#include "cuda/cuda-frame-memory.h"
+#endif
 #include "stream.h"
 #include <src/composite-frame.h>
 #include <src/core/frame-callback.h>
@@ -110,10 +114,7 @@ stream_profiles formats_converter::get_all_possible_profiles( const stream_profi
                 if( source.format == raw_profile->get_format() &&
                    ( source.stream == raw_profile->get_stream_type() || source.stream == RS2_STREAM_ANY ) )
                 {
-                    // An index-0 raw profile of a stream type with a frame stream resolver multiplexes several streams;
-                    // it feeds every indexed target and the resolver attributes each frame later.
                     int const raw_index = raw_profile->get_stream_index();
-                    bool const multiplexed = raw_index == 0 && _frame_stream_resolvers.count( source.stream );
 
                     // targets are saved with format, type and sometimes index. Updating fps and resolution before using as key
                     for( const auto & target : pbf->get_target_info() )
@@ -122,7 +123,7 @@ stream_profiles formats_converter::get_all_possible_profiles( const stream_profi
                         // infrared split into IR1/IR2, dual-color routed to distinct streams, depth next to device-aligned depth),
                         // match each raw profile to the target whose index equals the raw stream index.
                         if( ( source.stream == RS2_STREAM_INFRARED || source.stream == RS2_STREAM_COLOR || source.stream == RS2_STREAM_DEPTH )
-                            && ! multiplexed && raw_index != target.index )
+                            && raw_index != target.index )
                             continue;
 
                         auto cloned_profile = clone_profile( raw_profile, target.stream );
@@ -250,14 +251,47 @@ bool formats_converter::is_profile_in_list( const std::shared_ptr< stream_profil
 // Not passing const & because we modify from_profiles, would otherwise need to create a copy
 void formats_converter::prepare_to_convert( stream_profiles from_profiles )
 {
-    LOG_DEBUG( "Requested: " << from_profiles );
     clear_active_cache();
+    add_to_convert( std::move( from_profiles ) );
+}
+
+stream_profiles formats_converter::add_to_convert( stream_profiles from_profiles )
+{
+    LOG_DEBUG( "Requested: " << from_profiles );
+    std::lock_guard< std::mutex > lock( _active_mutex );
+    stream_profiles added;
 
     // Add missing data to target profiles (was not available during get_all_possible_target_profiles)
     update_target_profiles_data( from_profiles );
 
     // Caching from_profiles to set as processed frames profile before calling user callback
     cache_from_profiles( from_profiles );
+#ifdef RS2_USE_CUDA_ZEROCOPY
+    // Reserve before the first pin starts. A live add must not block the other capture threads.
+    bool const reserve_outputs = _raw_profile_to_converters.empty() && rs_frame_zc_enabled();
+#endif
+
+    // A profile that an active converter already outputs only keeps that converter's raw profile active
+    for( auto it = from_profiles.begin(); it != from_profiles.end(); )
+    {
+        auto const target = to_profile( it->get() );
+        auto const outputs_target = [&]( const std::shared_ptr< processing_block_factory > & pbf )
+        { return ! pbf->find_satisfied_requests( { *it }, _pbf_supported_profiles[pbf.get()] ).empty(); };
+        // Recorded under every raw profile the converter reads, so none closes while the profile still needs it
+        bool active = false;
+        for( auto & raw_profile : _target_profiles_to_raw_profiles[target] )
+        {
+            auto use = _raw_profile_to_converters.find( raw_profile );
+            if( use != _raw_profile_to_converters.end() )
+                for( auto & converter : use->second.by_factory )
+                    if( outputs_target( converter.first ) )
+                    {
+                        converter.second.targets.insert( target );
+                        active = true;
+                    }
+        }
+        it = active ? from_profiles.erase( it ) : std::next( it );
+    }
 
     while( ! from_profiles.empty() )
     {
@@ -271,15 +305,16 @@ void formats_converter::prepare_to_convert( stream_profiles from_profiles )
             const auto & matching_profiles_predicate = [&profile]( const std::shared_ptr<stream_profile_interface> & sp ) {
                 return to_profile( profile.get() ) == to_profile( sp.get() );
             };
-            from_profiles.erase( std::remove_if( begin( from_profiles ), end( from_profiles ), matching_profiles_predicate ) );
+            from_profiles.erase( std::remove_if( begin( from_profiles ), end( from_profiles ), matching_profiles_predicate ), end( from_profiles ) );
         }
 
         // Retrieve source profile from cached map and generate the relevant processing block.
         std::unordered_set< std::shared_ptr< stream_profile_interface > > current_resolved_reqs;
         auto best_pb = factory_of_best_match->generate();
-        // Streams told apart by a frame stream resolver get a converter instance each: a converter allocates its
-        // output from its own frame pool, so sharing one would make the streams compete for the same frames.
-        std::map< int, std::shared_ptr< processing_block > > pb_per_index;
+        // A single-source converter gets an instance per raw profile (stream) it converts: its state, e.g. the cached
+        // output profile, belongs to one stream, and streams on separate pins would call it from separate threads.
+        bool const pb_per_raw_profile = factory_of_best_match->get_source_info().size() == 1;
+        std::map< std::shared_ptr< stream_profile_interface >, std::shared_ptr< processing_block > > pb_of_raw_profile;
         for( const auto & from_profile : from_profiles_of_best_match )
         {
             auto & mapped_raw_profiles = _target_profiles_to_raw_profiles[to_profile( from_profile.get() )];
@@ -291,24 +326,84 @@ void formats_converter::prepare_to_convert( stream_profiles from_profiles )
                     current_resolved_reqs.insert( raw_profile );
 
                     auto pb = best_pb;
-                    if( _frame_stream_resolvers.count( from_profile->get_stream_type() ) )
+                    if( pb_per_raw_profile )
                     {
-                        auto index = from_profile->get_stream_index();
-                        auto it = pb_per_index.find( index );
-                        if( it == pb_per_index.end() )
-                            it = pb_per_index.emplace( index, pb_per_index.empty() ? best_pb : factory_of_best_match->generate() ).first;
-                        pb = it->second;
-                        _raw_profile_to_indexed_converters[raw_profile][index].insert( pb );
+                        auto & own = pb_of_raw_profile[raw_profile];
+                        if( ! own )
+                            own = pb_of_raw_profile.size() == 1 ? best_pb : factory_of_best_match->generate();
+                        pb = own;
                     }
 
+#ifdef RS2_USE_CUDA_ZEROCOPY
+                    if( reserve_outputs )
+                    {
+                        if( auto color = dynamic_cast< color_converter * >( pb.get() ) )
+                            color->reserve_output_frame( dynamic_cast< const video_stream_profile_interface & >( *from_profile ) );
+                        else if( auto stereo = dynamic_cast< interleaved_functional_processing_block * >( pb.get() ) )
+                            stereo->reserve_output_frames( dynamic_cast< const video_stream_profile_interface & >( *raw_profile ) );
+                    }
+#endif
+
                     // Caching converters to invoke appropriate converters for received frames
-                    _raw_profile_to_converters[raw_profile].insert( pb );
+                    auto & use = _raw_profile_to_converters[raw_profile];
+                    if( use.by_factory.empty() )
+                        added.push_back( raw_profile );
+                    auto & converter = use.by_factory[factory_of_best_match];
+                    converter.pb = pb;
+                    converter.targets.insert( to_profile( from_profile.get() ) );
+                    refresh_converters( use );
+                    if( _output_callback )
+                        pb->set_output_callback( _output_callback );
                 }
             }
         }
         const stream_profiles & print_current_resolved_reqs = { current_resolved_reqs.begin(), current_resolved_reqs.end() };
         LOG_DEBUG( "Resolved to: " << print_current_resolved_reqs );
     }
+    return added;
+}
+
+stream_profiles formats_converter::remove_from_convert( const stream_profiles & from_profiles )
+{
+    std::lock_guard< std::mutex > lock( _active_mutex );
+    stream_profiles removed;
+    for( auto & from_profile : from_profiles )
+    {
+        auto & cached = _format_mapping_to_from_profiles[from_profile->get_format()];
+        cached.erase( std::remove_if( cached.begin(), cached.end(),
+                                      [&]( const std::shared_ptr< stream_profile_interface > & sp )
+                                      { return to_profile( sp.get() ) == to_profile( from_profile.get() ); } ),
+                      cached.end() );
+        auto const target = to_profile( from_profile.get() );
+        for( auto & raw_profile : _target_profiles_to_raw_profiles[target] )
+        {
+            auto it = _raw_profile_to_converters.find( raw_profile );
+            if( it == _raw_profile_to_converters.end() )
+                continue;
+            auto & by_factory = it->second.by_factory;
+            for( auto converter = by_factory.begin(); converter != by_factory.end(); )
+                if( converter->second.targets.erase( target ) && converter->second.targets.empty() )
+                    converter = by_factory.erase( converter );
+                else
+                    ++converter;
+            if( ! by_factory.empty() )
+                refresh_converters( it->second );
+            else
+            {
+                _raw_profile_to_converters.erase( it );
+                removed.push_back( raw_profile );
+            }
+        }
+    }
+    return removed;
+}
+
+void formats_converter::refresh_converters( raw_profile_use & use )
+{
+    auto converters = std::make_shared< std::unordered_set< std::shared_ptr< processing_block > > >();
+    for( auto & converter : use.by_factory )
+        converters->insert( converter.second.pb );
+    use.converters = converters;
 }
 
 
@@ -329,6 +424,8 @@ void formats_converter::update_target_profiles_data( const stream_profiles & fro
     {
         for( auto & raw_profile : _target_profiles_to_raw_profiles[to_profile( from_profile.get() )] )
         {
+            if( _raw_profile_to_converters.count( raw_profile ) )
+                continue;  // already streaming: frames are being read with these values
             raw_profile->set_stream_index( from_profile->get_stream_index() );
             raw_profile->set_unique_id( from_profile->get_unique_id() );
             raw_profile->set_stream_type( from_profile->get_stream_type() );
@@ -368,13 +465,14 @@ void formats_converter::cache_from_profiles( const stream_profiles & from_profil
 
 void formats_converter::clear_active_cache()
 {
+    std::lock_guard< std::mutex > lock( _active_mutex );
     _raw_profile_to_converters.clear();
-    _raw_profile_to_indexed_converters.clear();
     _format_mapping_to_from_profiles.clear();
 }
 
 stream_profiles formats_converter::get_active_source_profiles() const
 {
+    std::lock_guard< std::mutex > lock( _active_mutex );
     stream_profiles active_source_profiles;
 
     for( auto & iter : _raw_profile_to_converters )
@@ -383,20 +481,6 @@ stream_profiles formats_converter::get_active_source_profiles() const
     }
 
     return active_source_profiles;
-}
-
-std::vector< std::shared_ptr< processing_block > > formats_converter::get_active_converters() const
-{
-    std::vector< std::shared_ptr< processing_block > > active_converters;
-
-    for( auto & source_converters : _raw_profile_to_converters )
-    {
-        active_converters.insert( active_converters.end(),
-                                  source_converters.second.begin(),
-                                  source_converters.second.end() );
-    }
-
-    return active_converters;
 }
 
 std::pair< std::shared_ptr< processing_block_factory >, stream_profiles >
@@ -469,13 +553,9 @@ void formats_converter::set_frames_callback( rs2_frame_callback_sptr callback )
                 // to the frame. Reason - viewer uses syncher and matcher that uses rs2::stream_profile.clone()
                 // that generates a new ID for the clone and than the match can fail.
                 auto const & profile = fr->get_stream();
-                auto const stream = profile->get_stream_type();
-                int index = profile->get_stream_index();
-                auto resolver = _frame_stream_resolvers.find( stream );
-                if( resolver != _frame_stream_resolvers.end() && ! resolver->second( fr, index ) )
-                    continue;
-                // A multiplexed frame resolved to a stream that was not requested is dropped here
-                auto cached_from_profile = find_cached_profile_for_frame( profile->get_format(), stream, index );
+                auto cached_from_profile = find_cached_profile_for_frame( profile->get_format(),
+                                                                          profile->get_stream_type(),
+                                                                          profile->get_stream_index() );
 
                 if( cached_from_profile )
                 {
@@ -491,10 +571,12 @@ void formats_converter::set_frames_callback( rs2_frame_callback_sptr callback )
         }
     } );
 
-    // Set callbacks for all of the relevant processing blocks
+    // Set callbacks for all of the relevant processing blocks, and for those added later
+    std::lock_guard< std::mutex > lock( _active_mutex );
+    _output_callback = output_cb;
     for( const auto & entry : _raw_profile_to_converters )
     {
-        auto & converters = entry.second;
+        auto & converters = *entry.second.converters;
         for( auto & converter : converters )
             if( converter )
             {
@@ -508,29 +590,15 @@ void formats_converter::convert_frame( frame_holder & f )
     if( ! f )
         return;
 
-    auto const & raw_profile = f->get_stream();
-    auto indexed = _raw_profile_to_indexed_converters.find( raw_profile );
-    if( indexed != _raw_profile_to_indexed_converters.end() )
+    std::shared_ptr< const std::unordered_set< std::shared_ptr< processing_block > > > converters;
     {
-        // Hand the frame to the converters of the stream it belongs to; frames of a stream that was not requested
-        // (or that cannot be attributed) are dropped before spending a conversion on them
-        int index = raw_profile->get_stream_index();
-        auto resolver = _frame_stream_resolvers.find( raw_profile->get_stream_type() );
-        if( resolver != _frame_stream_resolvers.end() && ! resolver->second( f.frame, index ) )
+        std::lock_guard< std::mutex > lock( _active_mutex );
+        auto it = _raw_profile_to_converters.find( f->get_stream() );
+        if( it == _raw_profile_to_converters.end() )
             return;
-        auto it = indexed->second.find( index );
-        if( it == indexed->second.end() )
-            return;
-        for( auto & converter : it->second )
-        {
-            f->acquire();
-            converter->invoke( f.frame );
-        }
-        return;
+        converters = it->second.converters;
     }
-
-    auto & converters = _raw_profile_to_converters[raw_profile];
-    for( auto & converter : converters )
+    for( auto & converter : *converters )
     {
         f->acquire();
         converter->invoke( f.frame );
@@ -539,6 +607,7 @@ void formats_converter::convert_frame( frame_holder & f )
 
 std::shared_ptr< stream_profile_interface > formats_converter::find_cached_profile_for_frame( rs2_format format, rs2_stream stream, int index )
 {
+    std::lock_guard< std::mutex > lock( _active_mutex );
     const auto & iter = _format_mapping_to_from_profiles.find( format );
     if( iter == _format_mapping_to_from_profiles.end() )
         return nullptr;
@@ -551,11 +620,6 @@ std::shared_ptr< stream_profile_interface > formats_converter::find_cached_profi
                                       } );
 
     return from_profile != end( from_profiles ) ? *from_profile : nullptr;
-}
-
-void formats_converter::set_frame_stream_resolver( rs2_stream stream, frame_stream_resolver resolver )
-{
-    _frame_stream_resolvers[stream] = std::move( resolver );
 }
 
 } // namespace librealsense

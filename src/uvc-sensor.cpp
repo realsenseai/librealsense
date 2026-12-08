@@ -10,6 +10,7 @@
 #include "core/notification.h"
 #include "platform/uvc-option.h"
 #include "platform/stream-profile-impl.h"
+#include <src/platform/hid-data.h>
 #include <src/metadata-parser.h>
 #include <rsutils/string/from.h>
 #include <src/core/time-service.h>
@@ -18,10 +19,11 @@
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
+#include <map>
 #include <thread>
 
 #ifdef RS2_USE_CUDA_ZEROCOPY
-#include <rsutils/accelerators/gpu.h>
+#include "cuda/cuda-frame-memory.h"  // rs_frame_zc_enabled
 #endif
 
 
@@ -44,8 +46,9 @@ void log_callback_end( uint32_t fps,
 static bool capture_zerocopy_enabled()
 {
 #ifdef RS2_USE_CUDA_ZEROCOPY
-    static bool const enabled = rsutils::rs2_is_cuda_integrated();
-    return enabled;
+    // Same switch the frame allocator uses, so capture and frame memory agree on one answer
+    // and the integrated-GPU probe is dispatched to the right vendor for this build.
+    return rs_frame_zc_enabled();
 #else
     return false;
 #endif
@@ -56,6 +59,73 @@ static bool capture_zerocopy_enabled()
 // When the cap is hit we fall back to the copy path for that frame, so the ring is never
 // drained and the camera never stalls regardless of how long the app holds frames.
 static constexpr int ZC_MAX_INFLIGHT = 2;
+
+
+namespace {
+
+// A stream captured from a pin, tracking its own frame numbers and timestamps
+struct pin_stream
+{
+    std::shared_ptr< stream_profile_interface > profile;
+    std::shared_ptr< stream_profile_base > base;
+    unsigned long long last_frame_number = 0;
+    rs2_time_t last_timestamp = 0;
+    unsigned long long color_fn = 0;  // see update_per_stream_color_fn()
+};
+
+// Requests grouped by backend pin; a multiplexed pin holds several streams and is opened once for all of them
+std::vector< std::vector< pin_stream > > group_by_pin( const stream_profiles & requests )
+{
+    // Groups stay in request order, so pins are committed in the order they always were; a map keyed by pin
+    // would reorder them. The map only finds a pin's group.
+    std::map< uint32_t, size_t > pin_to_group;
+    std::vector< std::vector< pin_stream > > groups;
+    for( auto && req : requests )
+    {
+        auto base = std::dynamic_pointer_cast< stream_profile_base >( req );
+        auto const pin_index = base->get_backend_profile().pin_index;
+        auto it = pin_to_group.find( pin_index );
+        if( it == pin_to_group.end() )
+        {
+            it = pin_to_group.emplace( pin_index, groups.size() ).first;
+            groups.emplace_back();
+        }
+        groups[it->second].push_back( { req, base } );
+    }
+    return groups;
+}
+
+// The stream a multiplexed-pin frame belongs to, re-stamping the frame with that stream's profile and history.
+// Null when the frame cannot be attributed or belongs to a stream that was not requested.
+pin_stream * attribute_frame( std::vector< pin_stream > & streams,
+                              const uvc_sensor::frame_stream_resolver & resolver,
+                              frame & fr,
+                              bool & reported_unnamed )
+{
+    int index = -1;  // the resolver must name the stream; an unattributed frame is dropped
+    if( ! resolver( &fr, index ) )
+        return nullptr;
+    if( index == -1 )
+    {
+        // A resolver bug repeats on every frame; report it once per open
+        if( ! reported_unnamed )
+            LOG_ERROR( "Frame stream resolver named no stream for a " << get_string( streams.front().base->get_stream_type() )
+                       << " frame; dropping such frames" );
+        reported_unnamed = true;
+        return nullptr;
+    }
+    for( auto & stream : streams )
+        if( stream.base->get_stream_index() == index )
+        {
+            fr.set_stream( stream.base );
+            fr.additional_data.last_frame_number = stream.last_frame_number;
+            fr.additional_data.last_timestamp = stream.last_timestamp;
+            return &stream;
+        }
+    return nullptr;
+}
+
+}  // namespace
 
 
 uvc_sensor::uvc_sensor( std::string const & name,
@@ -128,65 +198,113 @@ void uvc_sensor::verify_supported_requests( const stream_profiles & requests ) c
             "Wrong configuration requested - GYRO and ACCEL streams' fps to be equal for this device" ) );
     }
 
-    // A backend pin holds one configuration at a time, so two requests on the same pin can never coexist.
+    // A backend pin holds one configuration at a time, so two requests on the same pin coexist only as streams
+    // multiplexed on that pin, in that one configuration.
     std::map< uint32_t, std::shared_ptr< stream_profile_interface > > requests_per_pin;
     for( auto && req : requests )
     {
         auto && req_base = std::dynamic_pointer_cast< stream_profile_base >( req );
-        auto inserted = requests_per_pin.emplace( req_base->get_backend_profile().pin_index, req );
-        if( ! inserted.second )
+        auto const & backend = req_base->get_backend_profile();
+        auto inserted = requests_per_pin.emplace( backend.pin_index, req );
+        if( inserted.second )
+            continue;
+        auto && other_base = std::dynamic_pointer_cast< stream_profile_base >( inserted.first->second );
+        if( ! _multiplexed_pins.count( backend.pin_index ) || ! ( other_base->get_backend_profile() == backend ) )
             throw std::runtime_error( rsutils::string::from()
                                       << "Wrong configuration requested - " << inserted.first->second << " and " << req
                                       << " are served by the same hardware endpoint and cannot stream together" );
     }
 }
 
+// Only a multiplexed pin needs its frames attributed to streams; empty for any other pin
+uvc_sensor::frame_stream_resolver uvc_sensor::multiplexed_pin_resolver( const stream_profile_base & profile ) const
+{
+    if( _multiplexed_pins.count( profile.get_backend_profile().pin_index ) )
+        return _frame_stream_resolver;
+    return {};
+}
+
 void uvc_sensor::open( const stream_profiles & requests )
 {
     std::lock_guard< std::mutex > lock( _configure_lock );
-    if( _is_streaming )
+    // An incremental sensor adds the requests to the streams already open; their pins keep streaming
+    bool const adding = _is_opened && _incremental_streams;
+    if( _is_streaming && ! adding )
         throw wrong_api_call_sequence_exception( "open(...) failed. UVC device is streaming!" );
-    else if( _is_opened )
+    else if( _is_opened && ! adding )
         throw wrong_api_call_sequence_exception( "open(...) failed. UVC device is already opened!" );
 
-    auto on = std::unique_ptr< power >( new power( std::dynamic_pointer_cast< uvc_sensor >( shared_from_this() ) ) );
-
-    _source.init( _metadata_parsers );
-    _source.set_sensor( _source_owner->shared_from_this() );
+    std::unique_ptr< power > on;
+    auto all_requests = get_active_streams();
+    if( adding )
+    {
+        for( auto && req : requests )
+            for( auto && cfg : _internal_config )
+                if( std::dynamic_pointer_cast< stream_profile_base >( req )->get_backend_profile().pin_index == cfg.pin_index )
+                    throw wrong_api_call_sequence_exception( rsutils::string::from()
+                                                             << req << " shares a hardware endpoint that is already open" );
+    }
+    else
+    {
+        on.reset( new power( std::dynamic_pointer_cast< uvc_sensor >( shared_from_this() ) ) );
+        _source.init( _metadata_parsers );
+        _source.set_sensor( _source_owner->shared_from_this() );
+        _zc_inflight.clear();  // drained/read in close(); repopulated per stream below
+    }
+    all_requests.insert( all_requests.end(), requests.begin(), requests.end() );
 
     std::vector< platform::stream_profile > commited;
 
-    verify_supported_requests( requests );
+    verify_supported_requests( all_requests );
+    update_per_stream_color_fn( all_requests );
 
-    _zc_inflight.clear();  // drained/read in close(); repopulated per stream below
-
-    // On devices that opt in (enable_software_color_frame_numbers), the color pins share a single
-    // hardware frame counter, so each stream's frame number jumps by the number of color streams per
-    // interval - which makes the reported (hardware) FPS read 2x. Give each color stream its own
-    // software frame counter, mirroring the accel/gyro override below.
-    int color_stream_count = 0;
-    if( _sw_color_frame_numbers )
-        for( auto && rp : requests )
-            if( rp->get_stream_type() == RS2_STREAM_COLOR )
-                ++color_stream_count;
-    const bool per_stream_color_fn = ( color_stream_count > 1 );
-
-    for( auto && req_profile : requests )
+    // Closes the pins committed so far, after a failure
+    auto const undo_commits = [&]()
     {
-        auto && req_profile_base = std::dynamic_pointer_cast< stream_profile_base >( req_profile );
+        for( auto && profile : commited )
+        {
+            try
+            {
+                adding ? _device->close_pin( profile ) : _device->close( profile );  // the other pins keep streaming
+            }
+            catch( ... )
+            {
+            }
+            _zc_inflight.erase( profile.pin_index );
+        }
+        update_per_stream_color_fn( get_active_streams() );
+    };
+
+    // A GMSL pin needs an owned buffer for padded rows and when callers retain driver buffers.
+    bool const reserve_capture_storage = ! _is_opened && capture_zerocopy_enabled()
+        && get_device().supports_info( RS2_CAMERA_INFO_CONNECTION_TYPE )
+        && get_device().get_info( RS2_CAMERA_INFO_CONNECTION_TYPE ) == "GMSL";
+    for( auto && streams : group_by_pin( requests ) )
+    {
+        auto && pin_profile = streams.front().base;  // a multiplexed pin's streams share one backend profile
+        auto resolver = multiplexed_pin_resolver( *pin_profile );
         try
         {
-            unsigned long long last_frame_number = 0;
-            rs2_time_t last_timestamp = 0;
             // Shared across the capture lambda and every deferred zero-copy release: counts
             // backend buffers currently pinned by in-flight zero-copy frames. shared_ptr so
             // it outlives the lambda if a frame is released later, on another thread.
             auto zc_inflight = std::make_shared< std::atomic< int > >( 0 );
-            _zc_inflight.push_back( zc_inflight );  // close() drains this before buffers are freed
+            _zc_inflight[pin_profile->get_backend_profile().pin_index] = zc_inflight;  // drained before buffers are freed
+            if( reserve_capture_storage )
+                for( auto const & stream : streams )
+                {
+                    auto const format = stream.base->get_format();
+                    bool const dual_raw16 = format == RS2_FORMAT_RAW16 && streams.size() > 1;
+                    if( format != RS2_FORMAT_NV12 && format != RS2_FORMAT_Y8I && format != RS2_FORMAT_Z16 && ! dual_raw16 )
+                        continue;
+                    auto const & video = dynamic_cast< video_stream_profile_interface const & >( *stream.profile );
+                    auto const type = stream.base->get_stream_type();
+                    _source.reserve_frame( { type, stream.base->get_stream_index(), frame_source::stream_to_frame_types( type ) },
+                                           compute_frame_expected_size( video.get_width(), video.get_height(), get_image_bpp( format ) ) );
+                }
             _device->probe_and_commit(
-                req_profile_base->get_backend_profile(),
-                [this, req_profile_base, req_profile, last_frame_number, last_timestamp, zc_inflight,
-                 per_stream_color_fn, color_fn = 0ull](
+                pin_profile->get_backend_profile(),
+                [this, streams, resolver, zc_inflight, reported_unnamed = false](
                     platform::stream_profile p,
                     platform::frame_object f,
                     std::function< void() > continuation ) mutable
@@ -196,18 +314,35 @@ void uvc_sensor::open( const stream_profiles & requests )
                     if( ! this->is_streaming() )
                     {
                         LOG_WARNING( "Frame received with streaming inactive,"
-                                     << librealsense::get_string( req_profile_base->get_stream_type() )
-                                     << req_profile_base->get_stream_index() << ", Arrived," << std::fixed
+                                     << librealsense::get_string( streams.front().base->get_stream_type() )
+                                     << streams.front().base->get_stream_index() << ", Arrived," << std::fixed
                                      << f.backend_time << " " << system_time );
                         return;
                     }
 
+                    pin_stream * stream = &streams.front();
                     auto && fr = generate_frame_from_data( f,
-                                                                 system_time,
-                                                                 _timestamp_reader.get(),
-                                                                 last_timestamp,
-                                                                 last_frame_number,
-                                                                 req_profile_base );
+                                                           system_time,
+                                                           _timestamp_reader.get(),
+                                                           stream->last_timestamp,
+                                                           stream->last_frame_number,
+                                                           stream->base );
+                    // fr only holds the metadata; attribute it before alloc_frame below takes the frame from its
+                    // stream's pool, and re-stamp it with that stream's history
+                    if( resolver )
+                    {
+                        stream = attribute_frame( streams, resolver, *fr, reported_unnamed );
+                        if( ! stream )
+                        {
+                            continuation();
+                            return;
+                        }
+                    }
+                    auto const & req_profile = stream->profile;
+                    auto const & req_profile_base = stream->base;
+                    auto & last_frame_number = stream->last_frame_number;
+                    auto & last_timestamp = stream->last_timestamp;
+
                     auto timestamp_domain = _timestamp_reader->get_frame_timestamp_domain( fr );
                     auto bpp = get_image_bpp( req_profile_base->get_format() );
                     auto & frame_counter = fr->additional_data.frame_number;
@@ -218,7 +353,7 @@ void uvc_sensor::open( const stream_profiles & requests )
                     auto && msp = As< motion_stream_profile, stream_profile_interface >( req_profile );
                     if( msp )
                     {
-                        expected_size = 64;
+                        expected_size = sizeof( hid_mipi_data_32 );  // one IMU report; the rest of the buffer is padding
                         if( f.frame_size < expected_size )
                         {
                             LOG_ERROR( "Motion frame is " << f.frame_size << " bytes, expected at least " << expected_size );
@@ -228,19 +363,21 @@ void uvc_sensor::open( const stream_profiles & requests )
                         //Motion stream on uvc is used only for mipi. Stream frame number counts gyro and accel together.
                         //We override it using 2 seperate counters.
                         auto stream_type = ((uint8_t *)f.pixels)[0];
-                        if( stream_type == 1 ) // 1 == Accel
+                        if( stream_type == hid_mipi_accel )
                             fr->additional_data.frame_number = ++_accel_counter;
-                        else if( stream_type == 2 ) // 2 == Gyro
+                        else if( stream_type == hid_mipi_gyro )
                             fr->additional_data.frame_number = ++_gyro_counter;
                         frame_counter = fr->additional_data.frame_number;
                     }
 
                     // Dual color streams share one hardware frame counter; give each its own
                     // per-stream software counter so the reported (hardware) FPS isn't doubled
-                    // (see per_stream_color_fn). Mirrors the accel/gyro override above.
-                    if( per_stream_color_fn && req_profile_base->get_stream_type() == RS2_STREAM_COLOR )
+                    // (see update_per_stream_color_fn). Mirrors the accel/gyro override above.
+                    if( _per_stream_color_fn && req_profile_base->get_stream_type() == RS2_STREAM_COLOR )
                     {
-                        fr->additional_data.frame_number = ++color_fn;
+                        // continues from the last number, so a stream switching counters never goes back
+                        fr->additional_data.frame_number = stream->color_fn
+                            = std::max( stream->color_fn, stream->last_frame_number ) + 1;
                         frame_counter = fr->additional_data.frame_number;
                     }
 
@@ -283,7 +420,7 @@ void uvc_sensor::open( const stream_profiles & requests )
                         expected_size = compute_frame_expected_size( width, height, bpp );
 
                     // Compressed and perception streams carry variable-length payloads; copy the data as received.
-                    if( val_in_range( req_profile_base->get_format(), { RS2_FORMAT_MJPEG } )
+                    if( val_in_range( req_profile_base->get_format(), { RS2_FORMAT_MJPEG, RS2_FORMAT_H264 } )
                         || is_perception || is_depth_mapping )
                     {
                         expected_size = f.frame_size;
@@ -306,7 +443,8 @@ void uvc_sensor::open( const stream_profiles & requests )
                     // verbatim view of the backend buffer (sizes match exactly, not motion, not
                     // realigned) and we have not already pinned too many ring buffers.
                     const bool do_zc = capture_zerocopy_enabled()
-                                       && ! msp
+                                       && ! msp  // split IMU reports share one buffer, requeued after the last copy (v4l-uvc-device.cpp)
+                                       && ! is_depth_mapping && ! is_perception  // CPU-read payloads; GMSL capture memory is uncached
                                        && ! align64
                                        && expected_size == sizeof( uint8_t ) * f.frame_size
                                        && zc_inflight->load( std::memory_order_relaxed ) < ZC_MAX_INFLIGHT;
@@ -422,13 +560,29 @@ void uvc_sensor::open( const stream_profiles & requests )
         }
         catch( ... )
         {
-            for( auto && commited_profile : commited )
-            {
-                _device->close( commited_profile );
-            }
+            _zc_inflight.erase( pin_profile->get_backend_profile().pin_index );
+            undo_commits();
             throw;
         }
-        commited.push_back( req_profile_base->get_backend_profile() );
+        commited.push_back( pin_profile->get_backend_profile() );
+    }
+
+    if( adding )
+    {
+        try
+        {
+            _device->stream_on( [&]( const notification & n ) { _notifications_processor->raise_notification( n ); } );
+            if( _is_streaming )
+                _device->start_callbacks();
+        }
+        catch( ... )
+        {
+            undo_commits();
+            throw;
+        }
+        _internal_config.insert( _internal_config.end(), commited.begin(), commited.end() );
+        set_active_streams( all_requests );
+        return;
     }
 
     _internal_config = commited;
@@ -499,27 +653,7 @@ void uvc_sensor::close()
     else if( ! _is_opened )
         throw wrong_api_call_sequence_exception( "close() failed. UVC device was not opened!" );
 
-    // Zero-copy frames alias the backend V4L2 buffers via a deferred continuation, and those
-    // buffers are unmapped in _device->close() below. Wait (bounded) for any in-flight zero-copy
-    // frames to be released first, so we never free a buffer a frame still points at. No-op when
-    // none are in flight (the common case and every non-zero-copy build).
-    if( ! _zc_inflight.empty() )
-    {
-        auto inflight_total = [this]()
-        {
-            int s = 0;
-            for( auto & c : _zc_inflight )
-                s += c->load( std::memory_order_relaxed );
-            return s;
-        };
-        auto const deadline = std::chrono::steady_clock::now() + std::chrono::seconds( 1 );
-        while( inflight_total() > 0 && std::chrono::steady_clock::now() < deadline )
-            std::this_thread::sleep_for( std::chrono::milliseconds( 5 ) );
-        if( int remaining = inflight_total() )
-            LOG_WARNING( "close(): " << remaining
-                         << " zero-copy frame(s) still held; release frames before close()" );
-        _zc_inflight.clear();
-    }
+    drain_zero_copy_frames( _internal_config );
 
     for( auto && profile : _internal_config )
     {
@@ -539,6 +673,91 @@ void uvc_sensor::close()
     _power.reset();
     _is_opened = false;
     set_active_streams( {} );
+}
+
+void uvc_sensor::enable_incremental_streams()
+{
+    if( ! std::dynamic_pointer_cast< platform::multi_pins_uvc_device >( _device ) )
+        throw not_implemented_exception( "Adding and closing streams one by one needs a multi-pin device" );
+    _incremental_streams = true;
+}
+
+void uvc_sensor::update_per_stream_color_fn( const stream_profiles & streams )
+{
+    // Color pins sharing one hardware frame counter (enable_software_color_frame_numbers) make each stream's
+    // number jump by the color stream count: give each color stream its own counter while there are several
+    _per_stream_color_fn = _sw_color_frame_numbers
+                        && std::count_if( streams.begin(), streams.end(),
+                                          []( const std::shared_ptr< stream_profile_interface > & sp )
+                                          { return sp->get_stream_type() == RS2_STREAM_COLOR; } ) > 1;
+}
+
+void uvc_sensor::close_streams( const stream_profiles & profiles )
+{
+    // Called by the synthetic sensor, which closes the whole sensor instead when no stream would remain
+    std::lock_guard< std::mutex > lock( _configure_lock );
+    auto pin_of = []( const std::shared_ptr< stream_profile_interface > & p )
+    { return std::dynamic_pointer_cast< stream_profile_base >( p )->get_backend_profile().pin_index; };
+    auto remaining = get_active_streams();
+    std::set< uint32_t > pins;
+    for( auto && profile : profiles )
+    {
+        auto it = std::find( remaining.begin(), remaining.end(), profile );
+        if( it == remaining.end() )
+            throw invalid_value_exception( rsutils::string::from() << profile << " is not open" );
+        pins.insert( pin_of( profile ) );
+        remaining.erase( it );
+    }
+    for( auto && profile : remaining )
+        if( pins.count( pin_of( profile ) ) )
+            throw wrong_api_call_sequence_exception( rsutils::string::from()
+                                                     << profile << " shares a hardware endpoint with the closed streams" );
+
+    std::vector< platform::stream_profile > closing, kept;
+    for( auto && cfg : _internal_config )
+        ( pins.count( cfg.pin_index ) ? closing : kept ).push_back( cfg );
+    // No new frame may borrow a buffer of these pins once the drain has started
+    auto multi_pins = std::static_pointer_cast< platform::multi_pins_uvc_device >( _device );
+    for( auto && profile : closing )
+        multi_pins->stop_callbacks( profile );
+    drain_zero_copy_frames( closing );
+    for( auto && profile : closing )
+    {
+        try  // Handle disconnect event
+        {
+            _device->close_pin( profile );
+        }
+        catch( ... )
+        {
+        }
+    }
+    _internal_config = kept;
+    update_per_stream_color_fn( remaining );
+    set_active_streams( remaining );
+}
+
+// Zero-copy frames alias backend V4L2 buffers that are unmapped when a pin closes: wait (bounded) for the pins'
+// in-flight zero-copy frames to be released first. No-op when none are in flight.
+void uvc_sensor::drain_zero_copy_frames( const std::vector< platform::stream_profile > & pins )
+{
+    auto inflight_total = [&]()
+    {
+        int s = 0;
+        for( auto & pin : pins )
+        {
+            auto it = _zc_inflight.find( pin.pin_index );
+            if( it != _zc_inflight.end() )
+                s += it->second->load( std::memory_order_relaxed );
+        }
+        return s;
+    };
+    auto const deadline = std::chrono::steady_clock::now() + std::chrono::seconds( 1 );
+    while( inflight_total() > 0 && std::chrono::steady_clock::now() < deadline )
+        std::this_thread::sleep_for( std::chrono::milliseconds( 5 ) );
+    if( int remaining = inflight_total() )
+        LOG_WARNING( "close(): " << remaining << " zero-copy frame(s) still held; release frames before close()" );
+    for( auto & pin : pins )
+        _zc_inflight.erase( pin.pin_index );
 }
 
 
@@ -664,6 +883,11 @@ stream_profiles uvc_sensor::init_stream_profiles()
         // D457 development
         if( rs2_fmt == RS2_FORMAT_MOTION_XYZ32F )
         {
+            // The IMU node may also offer a wider line that carries extra data (FW health reports); motion uses the narrowest
+            if( std::any_of( uvc_profiles.begin(), uvc_profiles.end(), [&]( const platform::stream_profile & other ) {
+                    return other.format == p.format && other.fps == p.fps && other.width < p.width; } ) )
+                continue;
+
             auto profile = std::make_shared< platform::stream_profile_impl< motion_stream_profile > >( p );
             if( ! profile )
                 throw librealsense::invalid_value_exception( "null pointer passed for argument \"profile\"." );
@@ -676,22 +900,36 @@ stream_profiles uvc_sensor::init_stream_profiles()
         }
         else
         {
-            auto profile = std::make_shared< platform::stream_profile_impl< video_stream_profile > >( p );
-            if( ! profile )
-                throw librealsense::invalid_value_exception( "null pointer passed for argument \"profile\"." );
-
-            profile->set_dims( p.width, p.height );
             rs2_stream stream_type = fourcc_to_rs2_stream( p.format );
-            int stream_index = 0;
+            std::vector< int > stream_indexes = { 0 };
             // Allow the device to remap type/index per pin (e.g. two identical M420 pins -> Color 1/2). Without this,
             // pins sharing {w,h,fps,format} would collapse to a single SDK profile in the set below.
             if( _stream_id_resolver )
-                _stream_id_resolver( uvc_profiles, p, stream_type, stream_index );
-            profile->set_stream_type( stream_type );
-            profile->set_stream_index( stream_index );
-            profile->set_format( rs2_fmt );
-            profile->set_framerate( p.fps );
-            video_profiles.insert( profile );
+                _stream_id_resolver( uvc_profiles, p, stream_type, stream_indexes );
+            if( stream_indexes.empty() )
+            {
+                // A resolver bug; keep the pin visible rather than drop all its profiles
+                LOG_ERROR( "Stream-id resolver gave no stream index for " << get_string( stream_type ) << " pin "
+                           << p.pin_index << "; using index 0" );
+                stream_indexes = { 0 };
+            }
+            if( stream_indexes.size() > 1 )
+                _multiplexed_pins.insert( p.pin_index );
+
+            // A multiplexed pin gets a profile per stream it carries, all opening the same backend profile
+            for( int stream_index : stream_indexes )
+            {
+                auto profile = std::make_shared< platform::stream_profile_impl< video_stream_profile > >( p );
+                if( ! profile )
+                    throw librealsense::invalid_value_exception( "null pointer passed for argument \"profile\"." );
+
+                profile->set_dims( p.width, p.height );
+                profile->set_stream_type( stream_type );
+                profile->set_stream_index( stream_index );
+                profile->set_format( rs2_fmt );
+                profile->set_framerate( p.fps );
+                video_profiles.insert( profile );
+            }
         }
     }
 

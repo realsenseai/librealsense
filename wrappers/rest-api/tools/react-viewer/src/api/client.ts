@@ -1,25 +1,20 @@
 import axios, { AxiosInstance } from 'axios'
-import { socketService } from './socket'
 import { BACKEND_ORIGIN } from './backend'
 import { visibleOptions } from './types'
 import type {
   AdvancedControls,
-  AdvancedModeStatus,
+  OptionMap,
+  WireAdvancedControl,
   DeviceInfo,
   SensorFilters,
   SensorInfo,
   OptionInfo,
-  WebRTCOffer,
-  WebRTCSession,
-  ICECandidate,
+  Extrinsics,
   SupportedStreamProfile,
+  FirmwarePhase,
 } from './types'
 
 const API_BASE = `${BACKEND_ORIGIN}/api/v1`
-
-type FirmwareProgressCallback = (progress: number, phase?: 'downloading' | 'installing') => void
-type FirmwareErrorCallback = (error: string) => void
-type FirmwareSuccessCallback = (firmwareVersion: string | null) => void
 
 class ApiClient {
   private client: AxiosInstance
@@ -33,103 +28,66 @@ class ApiClient {
     })
   }
 
-  // ============ Firmware Socket.IO events ============
-  // These piggyback on the shared socketService connection (see api/socket.ts).
-
-  onFirmwareProgress(deviceId: string, callback: FirmwareProgressCallback): () => void {
-    const eventName = `firmware_progress_${deviceId}`
-    const handler = (data: unknown) => {
-      const d = data as { progress: number; phase?: 'downloading' | 'installing' }
-      callback(d.progress, d.phase)
-    }
-    socketService.on(eventName, handler as (...args: unknown[]) => void)
-    return () => socketService.off(eventName, handler as (...args: unknown[]) => void)
-  }
-
-  onFirmwareError(deviceId: string, callback: FirmwareErrorCallback): () => void {
-    const eventName = `firmware_update_failed_${deviceId}`
-    const handler = (data: unknown) => callback((data as { error: string }).error)
-    socketService.on(eventName, handler as (...args: unknown[]) => void)
-    return () => socketService.off(eventName, handler as (...args: unknown[]) => void)
-  }
-
-  onFirmwareSuccess(deviceId: string, callback: FirmwareSuccessCallback): () => void {
-    const eventName = `firmware_update_success_${deviceId}`
-    const handler = (data: unknown) =>
-      callback((data as { firmware_version: string | null }).firmware_version)
-    socketService.on(eventName, handler as (...args: unknown[]) => void)
-    return () => socketService.off(eventName, handler as (...args: unknown[]) => void)
-  }
-
   // ============ Health ============
 
-  async getHealth(): Promise<{ status: string; service: string; sdk_version: string; warnings?: string[] }> {
-    const response = await this.client.get<{
-      status: string
-      service: string
-      sdk_version: string
-      warnings?: string[]
-    }>('/health')
-    return response.data
+  async getHealth(): Promise<{ sdk_version: string; warnings: string[] }> {
+    return (await this.client.get('/health')).data
   }
 
   // ============ Devices ============
 
-  async getDevices(forceRefresh: boolean = false): Promise<DeviceInfo[]> {
-    const response = await this.client.get<DeviceInfo[]>('/devices/', {
-      params: { force_refresh: forceRefresh || undefined },
-    })
-    return response.data
+  async getDevices(): Promise<DeviceInfo[]> {
+    const response = await this.client.get<Record<string, string>[]>('/devices/')
+    return response.data.map((info) => ({ device_id: info.firmware_update_id, info }))
   }
 
-  /** The firmware version the online DB recommends for this device, if any. */
-  async getRecommendedFirmware(deviceId: string): Promise<{ recommended?: string }> {
-    const response = await this.client.get(`/devices/${deviceId}/firmware/`)
+  /** False only on Windows until frame metadata is enabled there */
+  async getMetadataEnabled(deviceId: string): Promise<boolean> {
+    const response = await this.client.get<boolean>(`/devices/${deviceId}/is_metadata_enabled`)
     return response.data
   }
 
   async resetDevice(deviceId: string): Promise<void> {
-    await this.client.post(`/devices/${deviceId}/hw_reset/`)
+    await this.client.post(`/devices/${deviceId}/hardware_reset`)
   }
 
-  async getAdvancedMode(deviceId: string): Promise<AdvancedModeStatus> {
-    const response = await this.client.get(`/devices/${deviceId}/advanced_mode/`)
-    return response.data
-  }
-
-  async setAdvancedMode(deviceId: string, enable: boolean): Promise<AdvancedModeStatus> {
-    const response = await this.client.post(`/devices/${deviceId}/advanced_mode/`, { enable })
-    return response.data
+  /** Resets the device: it leaves and comes back through devices_changed */
+  async setAdvancedMode(deviceId: string, enable: boolean): Promise<void> {
+    await this.client.post(`/devices/${deviceId}/advanced_mode/`, { enable })
   }
 
   async getAdvancedControls(deviceId: string): Promise<AdvancedControls> {
-    const response = await this.client.get(`/devices/${deviceId}/advanced_mode/controls/`)
-    return response.data
+    const response = await this.client.get<Record<string, Record<string, WireAdvancedControl>>>(
+      `/devices/${deviceId}/advanced_mode/controls/`)
+    // Drawn as options: a whole-numbered step for an int field, nothing more the SDK doesn't say
+    return Object.fromEntries(Object.entries(response.data).map(([group, fields]) => [group,
+      Object.entries(fields).map(([field, { integer, ...c }]) =>
+        ({ option_id: field, ...c, step: integer ? 1 : undefined, read_only: false }))]))
   }
 
   /**
-   * Write one control and get it back as the device now holds it. `key` is the group's
-   * path under the device (`colorizer`, `advanced_mode/controls/depth_table`,
-   * `sensors/<id>/filters/Spatial Filter`), which is all that separates the four sources.
+   * Write one control. `key` is the group's path under the device (`colorizer`, `advanced_mode/controls/depth_table`,
+   * `sensors/<id>/filters/Spatial Filter`), which is all that separates the four sources. Nothing comes back, as
+   * from the SDK's set_option
    */
-  async setControl(
-    deviceId: string,
-    key: string,
-    field: string,
-    value: number | boolean | string
-  ): Promise<OptionInfo> {
-    const response = await this.client.put(`/devices/${deviceId}/${key}/${field}/`, { value })
-    return response.data
+  async setControl(deviceId: string, key: string, field: string, value: number | boolean | string): Promise<void> {
+    await this.client.put(`/devices/${deviceId}/${key}/${field}`, { value })
+  }
+
+  /** The value one control holds now; `key` as for setControl */
+  async getControlValue(deviceId: string, key: string, field: string): Promise<OptionInfo['current_value'] | null> {
+    return (await this.client.get<{ current_value: OptionInfo['current_value'] | null }>(`/devices/${deviceId}/${key}/${field}`))
+      .data.current_value
   }
 
   /** Bypass or apply one post-processing filter; `key` is the filter's own path. */
   async setFilterEnabled(deviceId: string, key: string, enabled: boolean): Promise<void> {
-    await this.client.put(`/devices/${deviceId}/${key}/enabled/`, { value: enabled })
+    await this.client.put(`/devices/${deviceId}/${key}/enabled`, { value: enabled })
   }
 
-  async getSensorFilters(deviceId: string, sensorId: string): Promise<SensorFilters> {
-    const response = await this.client.get<SensorFilters>(
-      `/devices/${deviceId}/sensors/${sensorId}/filters/`
+  async getSensorFilters(deviceId: string, sensorIndex: number): Promise<SensorFilters> {
+    const response = await this.client.get<Record<string, { enabled: boolean; options: OptionMap }>>(
+      `/devices/${deviceId}/sensors/${sensorIndex}/filters/`
     )
     return Object.fromEntries(
       Object.entries(response.data).map(([name, f]) => [name, { ...f, options: visibleOptions(f.options) }])
@@ -137,129 +95,101 @@ class ApiClient {
   }
 
   async getColorizerOptions(deviceId: string): Promise<OptionInfo[]> {
-    const response = await this.client.get(`/devices/${deviceId}/colorizer/`)
+    const response = await this.client.get<OptionMap>(`/devices/${deviceId}/colorizer/`)
     return visibleOptions(response.data)
   }
 
-  async updateFirmwareFromFile(
-    deviceId: string,
-    file: File
-  ): Promise<{ status: string; firmware_version?: string | null; progress?: number }> {
-    const form = new FormData()
-    form.append('file', file)
-    // Clear the per-client default Content-Type (`application/json`) so the
-    // browser sets `multipart/form-data; boundary=...` itself when posting
-    // FormData. Hard-coding `multipart/form-data` here would strip the boundary
-    // and break FastAPI parsing (422).
-    const response = await this.client.post(
-      `/devices/${deviceId}/firmware/update_from_file`,
-      form,
-      { headers: { 'Content-Type': undefined as unknown as string } },
-    )
-    return response.data
+  /**
+   * Update a camera's firmware through the SDK's calls in turn, as rs-fw-update makes them: check the image,
+   * switch to recovery mode, write it, wait for the camera back. One already in recovery mode is written at once.
+   * The write's progress comes as firmware_progress events.
+   */
+  async updateFirmware(deviceId: string, image: Blob, onStep: (phase: FirmwarePhase) => void = () => {}): Promise<void> {
+    if (!(await this.isUpdateDevice(deviceId))) {
+      onStep('checking')
+      if (!(await this.postImage<boolean>(deviceId, 'check_firmware_compatibility', image))) {
+        throw new Error('Firmware is not compatible with this device')
+      }
+      onStep('recovery')
+      await this.client.post(`/devices/${deviceId}/firmware/enter_update_state`)
+      await this.waitForUpdateDevice(deviceId, true, 'Recovery device did not connect in time')
+    }
+    onStep('installing')
+    await this.postImage(deviceId, 'update', image)
+    onStep('restarting')
+    await this.waitForUpdateDevice(deviceId, false, 'Original device did not reconnect in time')
   }
 
-  async updateFirmwareFromRecommended(
-    deviceId: string
-  ): Promise<{ status: string; firmware_version?: string | null; progress?: number }> {
-    const response = await this.client.post(`/devices/${deviceId}/firmware/update_from_recommended`)
-    return response.data
+  /** Whether the camera is in recovery mode */
+  async isUpdateDevice(deviceId: string): Promise<boolean> {
+    return (await this.client.get<boolean>(`/devices/${deviceId}/is_update_device`)).data
+  }
+
+  /** Until the camera is in (or out of) recovery mode, 60 s as the legacy viewer; gone meanwhile is not yet */
+  private async waitForUpdateDevice(deviceId: string, recovery: boolean, error: string): Promise<void> {
+    for (const deadline = Date.now() + 60_000; Date.now() < deadline;) {
+      await new Promise((resolve) => setTimeout(resolve, 500))
+      if ((await this.isUpdateDevice(deviceId).catch(() => undefined)) === recovery) return
+    }
+    throw new Error(error)
+  }
+
+  private async postImage<T>(deviceId: string, step: string, image: Blob): Promise<T> {
+    // The body is the image itself
+    const headers = { 'Content-Type': 'application/octet-stream' }
+    return (await this.client.post<T>(`/devices/${deviceId}/firmware/${step}`, image, { headers })).data
   }
 
   // ============ Sensors ============
 
   async getSensors(deviceId: string): Promise<SensorInfo[]> {
     const response = await this.client.get<SensorInfo[]>(`/devices/${deviceId}/sensors/`)
-    return response.data.map((s) => ({ ...s, options: visibleOptions(s.options) }))
-  }
-
-  async getDepthAtPixel(
-    deviceId: string,
-    x: number,
-    y: number
-  ): Promise<{ depth: number | null; x: number; y: number; units: string }> {
-    const response = await this.client.get<{
-      depth: number | null
-      x: number
-      y: number
-      units: string
-    }>(`/devices/${deviceId}/stream/depth-at-pixel/`, { params: { x, y } })
     return response.data
   }
 
-  async getDepthRange(
-    deviceId: string
-  ): Promise<{ min_depth: number; max_depth: number; units: string }> {
-    const response = await this.client.get<{
-      min_depth: number
-      max_depth: number
-      units: string
-    }>(`/devices/${deviceId}/stream/depth-range/`)
-    return response.data
+  async getSensorOptions(deviceId: string, sensorIndex: number): Promise<OptionInfo[]> {
+    const response = await this.client.get<OptionMap>(`/devices/${deviceId}/sensors/${sensorIndex}/options/`)
+    return visibleOptions(response.data)
   }
 
   // ============ Per-Sensor Streaming (Sensor API) ============
 
+  /** Open the sensor with the profiles, then start it; one that won't start is closed again, as in the legacy viewer */
   async startSensor(
     deviceId: string,
-    sensorId: string,
+    sensorIndex: number,
     profiles: SupportedStreamProfile[]
   ): Promise<void> {
-    await this.client.post(`/devices/${deviceId}/sensors/${sensorId}/start`, { profiles })
+    const path = `/devices/${deviceId}/sensors/${sensorIndex}`
+    await this.client.post(`${path}/open`, { profiles })
+    try {
+      await this.client.post(`${path}/start`)
+    } catch (error) {
+      await this.client.post(`${path}/close`)
+      throw error
+    }
   }
 
-  async stopSensor(deviceId: string, sensorId: string): Promise<void> {
-    await this.client.post(`/devices/${deviceId}/sensors/${sensorId}/stop`)
+  /** The device's calibration from one stream to another, as the SDK's get_extrinsics_to */
+  async getExtrinsics(deviceId: string, from: SupportedStreamProfile, to: SupportedStreamProfile): Promise<Extrinsics> {
+    const params = { from_stream: from.stream_type, from_index: from.stream_index,
+                     to_stream: to.stream_type, to_index: to.stream_index }
+    return (await this.client.get<Extrinsics>(`/devices/${deviceId}/extrinsics`, { params })).data
   }
 
-  // ============ Point Cloud ============
-
-  async enablePointCloud(deviceId: string): Promise<void> {
-    await this.client.post(`/devices/${deviceId}/point_cloud/activate/`)
-  }
-
-  async disablePointCloud(deviceId: string): Promise<void> {
-    await this.client.post(`/devices/${deviceId}/point_cloud/deactivate/`)
-  }
-
-  // ============ WebRTC ============
-
-  async createWebRTCOffer(offer: WebRTCOffer): Promise<WebRTCSession> {
-    const response = await this.client.post<WebRTCSession>('/webrtc/offer/', offer)
-    return response.data
-  }
-
-  async sendWebRTCAnswer(sessionId: string, answer: RTCSessionDescriptionInit): Promise<void> {
-    await this.client.post('/webrtc/answer/', {
-      session_id: sessionId,
-      sdp: answer.sdp,
-      type: answer.type,
-    })
-  }
-
-  async addICECandidate(sessionId: string, candidate: ICECandidate): Promise<void> {
-    await this.client.post('/webrtc/ice-candidates/', {
-      session_id: sessionId,
-      candidate: candidate.candidate,
-      sdpMid: candidate.sdpMid,
-      sdpMLineIndex: candidate.sdpMLineIndex,
-    })
-  }
-
-  async getICECandidates(sessionId: string): Promise<ICECandidate[]> {
-    const response = await this.client.get<ICECandidate[]>(`/webrtc/sessions/${sessionId}/ice-candidates/`)
-    return response.data
-  }
-
-  async closeWebRTCSession(sessionId: string): Promise<void> {
-    await this.client.delete(`/webrtc/sessions/${sessionId}/`)
+  /** Stop the sensor, then close it, as the SDK's sensor does */
+  async stopSensor(deviceId: string, sensorIndex: number): Promise<void> {
+    const path = `/devices/${deviceId}/sensors/${sensorIndex}`
+    // Opened but not started (e.g. by another client): stop is refused, close still frees it
+    await this.client.post(`${path}/stop`).catch(() => {})
+    await this.client.post(`${path}/close`)
   }
 
   // ============ System ============
 
-  async enableMetadata(): Promise<{ status: string; note?: string }> {
-    const response = await this.client.post<{ status: string; note?: string }>('/system/enable-metadata')
-    return response.data
+  /** Behind a UAC prompt on Windows; declining it rejects */
+  async enableMetadata(): Promise<void> {
+    await this.client.post('/system/enable_metadata')
   }
 }
 

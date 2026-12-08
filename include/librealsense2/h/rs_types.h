@@ -89,6 +89,14 @@ typedef struct rs2_vertex
     float xyz[3];
 } rs2_vertex;
 
+/** \brief Point of a device colored point cloud (RS2_FORMAT_XYZRGB32F): rs2_vertex coordinates in meters, then the color.
+     a is 0xFF when the color is valid and 0 when the point has no color (b, g, r are 0 then) */
+typedef struct rs2_colored_vertex
+{
+    float xyz[3];
+    unsigned char bgra[4];
+} rs2_colored_vertex;
+
 /** \brief Pixel location within 2D image. (0,0) is the topmost, left corner. Positive X is right, positive Y is down */
 typedef struct rs2_pixel
 {
@@ -223,6 +231,7 @@ typedef enum rs2_extension
     RS2_EXTENSION_PERCEPTION_PROFILE,
     RS2_EXTENSION_GPU_FRAME,
     RS2_EXTENSION_NN_LOADER,
+    RS2_EXTENSION_COLORED_POINTS,
     RS2_EXTENSION_COUNT
 } rs2_extension;
 const char* rs2_extension_type_to_string(rs2_extension type);
@@ -325,6 +334,7 @@ typedef struct rs2_options rs2_options;
 typedef struct rs2_options_list rs2_options_list;
 typedef struct rs2_composite_options_list rs2_composite_options_list;
 typedef struct rs2_options_changed_callback rs2_options_changed_callback;
+typedef struct rs2_composite_options_changed_callback rs2_composite_options_changed_callback;
 typedef struct rs2_devices_changed_callback rs2_devices_changed_callback;
 typedef struct rs2_notification rs2_notification;
 typedef struct rs2_notifications_callback rs2_notifications_callback;
@@ -340,6 +350,7 @@ typedef void (*rs2_frame_callback_ptr)(rs2_frame*, void*);
 typedef void (*rs2_frame_processor_callback_ptr)(rs2_frame*, rs2_source*, void*);
 typedef void (*rs2_update_progress_callback_ptr)(const float, void*);
 typedef void (*rs2_options_changed_callback_ptr)(const rs2_options_list *);
+typedef void (*rs2_composite_options_changed_callback_ptr)(rs2_composite_options_list *);
 
 typedef double      rs2_time_t;     /**< Timestamp format. units are milliseconds */
 typedef long long   rs2_metadata_type; /**< Metadata attribute type is defined as 64 bit signed integer*/

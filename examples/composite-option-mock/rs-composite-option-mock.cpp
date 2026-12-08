@@ -14,7 +14,7 @@
 #include <librealsense2/rs.hpp>
 #include <librealsense2/h/rs_decimation_filter_dpp.h>
 #include <librealsense2/h/rs_temporal_filter_dpp.h>
-#include <librealsense2/h/rs_hdrd_control.h>
+#include <librealsense2/h/rs_icr_control.h>
 
 #include <src/composite-option-interface.h>
 #include <src/core/options-interface.h>
@@ -246,26 +246,24 @@ bool test_temporal_filter_dpp()
         } );
 }
 
-bool test_hdrd_control()
+bool test_icr_control()
 {
-    rs2_hdrd_control initial{};
-    initial.enable = 1;
-    initial.filter_type = 0;
-    initial.downscale_ratio = 1;
-    rs2_hdrd_control modified = initial;
-    modified.downscale_ratio = 2;  // change one field to prove this second round trip is independent
+    rs2_icr_control initial{};
+    initial.mode = RS2_ICR_MODE_DOWNSCALE_HDR;
+    initial.downscale_ratio = RS2_ICR_DOWNSCALE_RATIO_X2;
+    rs2_icr_control modified = initial;
+    modified.downscale_ratio = RS2_ICR_DOWNSCALE_RATIO_X4;  // change one field to prove this second round trip is independent
 
-    return run_round_trip_and_atomicity_test< rs2_hdrd_control >(
-        RS2_COMPOSITE_OPTION_HDRD_CONTROL, "HDRD/Improved Close Range Control (fake, for testing)", initial, modified,
-        []( const rs2_hdrd_control & a, const rs2_hdrd_control & b )
+    return run_round_trip_and_atomicity_test< rs2_icr_control >(
+        RS2_COMPOSITE_OPTION_ICR_CONTROL, "Improved Close Range Control (fake, for testing)", initial, modified,
+        []( const rs2_icr_control & a, const rs2_icr_control & b )
         {
-            return a.enable == b.enable && a.filter_type == b.filter_type
-                && a.downscale_ratio == b.downscale_ratio && a.shift_mode == b.shift_mode
-                && a.shift_pixels == b.shift_pixels && a.threshold_mode == b.threshold_mode
-                && a.threshold_mm == b.threshold_mm;
+            return a.mode == b.mode && a.downscale_ratio == b.downscale_ratio && a.high_res_mode == b.high_res_mode
+                && a.high_res_offset == b.high_res_offset && a.smoothing_offset_mm == b.smoothing_offset_mm
+                && a.completion_offset_mm == b.completion_offset_mm;
         },
-        []( std::ostream & os, const rs2_hdrd_control & v )
-        { os << "enable=" << v.enable << " filter_type=" << v.filter_type << " downscale_ratio=" << v.downscale_ratio; } );
+        []( std::ostream & os, const rs2_icr_control & v )
+        { os << "mode=" << v.mode << " downscale_ratio=" << v.downscale_ratio; } );
 }
 
 }  // namespace
@@ -274,9 +272,10 @@ bool test_hdrd_control()
 int main()
 try
 {
+    rs2::rum::set_app_name( "rs-composite-option-mock" );
     bool ok = test_decimation_filter_dpp();
     ok = test_temporal_filter_dpp() && ok;
-    ok = test_hdrd_control() && ok;
+    ok = test_icr_control() && ok;
     return ok ? 0 : 1;
 }
 catch( const rs2::error & e )

@@ -95,6 +95,13 @@ void init_processing(py::module &m) {
     py::class_<rs2::mjpeg_decoder, rs2::filter> mjpeg_decoder(m, "mjpeg_decoder", "Decodes compressed MJPEG frames to RGB8.");
     mjpeg_decoder.def(py::init<>());
 
+    py::class_<rs2::h264_decoder, rs2::filter> h264_decoder(m, "h264_decoder", "Decodes H.264 access units to RGB8. "
+                                                            "Stateful: feed one decoder a single stream in order.");
+    h264_decoder.def(py::init<>());
+    h264_decoder.def_static("is_supported", &rs2::h264_decoder::is_supported,
+                            "True when this platform can decode H.264. Where it cannot, the decoder still "
+                            "passes H.264 through but never produces an RGB8 frame.");
+
     // Parameterized converters: same internal classes the SDK uses for live cameras,
     // exposed here as factories so tests can pick the output format.
 #define BIND_CONVERTER(name) \
@@ -173,6 +180,15 @@ void init_processing(py::module &m) {
              "7 - Quantized\n"
              "8 - Pattern", "color_scheme"_a)
         .def("colorize", &rs2::colorizer::colorize, "Start to generate color image base on depth frame", "depth"_a, py::call_guard<py::gil_scoped_release>())
+        .def("get_color_table", [](const rs2::colorizer& self, const rs2::depth_frame& depth) {
+                std::vector< uint8_t > table;
+                {
+                    py::gil_scoped_release release;
+                    table = self.get_color_table( depth );
+                }
+                return py::bytes( reinterpret_cast< const char * >( table.data() ), table.size() );
+            }, "The color of every Z16 depth value as colorize() would paint this depth frame: "
+               "3 bytes (R, G, B) per value 0..0xFFFF, value 0 black", "depth"_a)
         /*.def("__call__", &rs2::colorizer::operator())*/;
 
     py::class_<rs2::decimation_filter, rs2::filter> decimation_filter(m, "decimation_filter", "Performs downsampling by using the median with specific kernel size.");

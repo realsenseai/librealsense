@@ -120,7 +120,8 @@ public:
     // (so refresh_devices() ticks at ~20 Hz) then sleep_for accumulates 50 ms of real time.
     void sleep( float seconds )
     {
-        auto const deadline = std::chrono::steady_clock::now() + std::chrono::duration< float >( seconds );
+        auto const deadline = std::chrono::steady_clock::now()
+                            + std::chrono::duration_cast< std::chrono::steady_clock::duration >( std::chrono::duration< float >( seconds ) );
         while( std::chrono::steady_clock::now() < deadline )
         {
             imgui->SleepNoSkip( 0.05f, 0.05f );

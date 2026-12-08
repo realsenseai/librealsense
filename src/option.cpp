@@ -78,6 +78,7 @@ void float_option::set(float value)
         throw invalid_value_exception( rsutils::string::from()
                                        << "set(...) failed! " << value << " is not a valid value" );
     _value = value;
+    _recording_function( *this );
 }
 
 
@@ -144,6 +145,15 @@ void gated_by_value_option::set( float requested_option_value )
 
     _proxy->set( requested_option_value );
 
+    _recording_function( *this );
+}
+
+
+void locked_option::set( float value )
+{
+    if( _is_locked() )
+        throw invalid_value_exception( _reason );
+    proxy_option::set( value );
     _recording_function( *this );
 }
 

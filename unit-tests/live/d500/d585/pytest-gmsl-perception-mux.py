@@ -1,9 +1,10 @@
 # License: Apache 2.0. See LICENSE file in root directory.
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
-# GMSL Perception MUX: Object Detection (PD) and Occupancy (OCC) time-share the GMSL IR channel and are told apart
-# by their metadata. Each stream is still its own sensor and opens and closes independently; the camera starts the
-# shared capture with the first and stops it with the last.
+# GMSL Perception MUX: Object Detection (PD), Occupancy (OCC) and the Labeled Point Cloud (LPCL) time-share the GMSL
+# IR channel and are told apart by their metadata. They are streams of the one Perception sensor, each added with
+# open(p) and removed with close([p]); the camera starts the shared capture with the first and stops it with the last.
+# PD runs with OCC only: the camera refuses PD with LPCL.
 # This file covers what is specific to the MUX; the stream lifecycles and the Occupancy input rules on every
 # transport are in pytest-perception-streams.py.
 
@@ -11,6 +12,8 @@ import pytest
 import pyrealsense2 as rs
 import struct
 import time
+import pyrsutils as rsutils
+from rspy.pytest.device_helpers import require_min_fw_version
 import logging
 log = logging.getLogger(__name__)
 
@@ -18,22 +21,22 @@ log = logging.getLogger(__name__)
 pytestmark = [
     pytest.mark.device_each( "D585" ),
     pytest.mark.device_type( "GMSL" ),   # the MUX exists only over GMSL
+    pytest.mark.requires( sensor="Perception" ),   # none with a driver/FW without the RSVL MUX
 ]
 
 MIN_PD_FRAMES = 8                     # lifecycle minimum
 MIN_OCC_FRAMES = 15                   # OCC runs at ~30 fps
+MIN_LPCL_FRAMES = 15                  # LPCL runs at ~30 fps
 FRAME_TIMEOUT_S = 5                   # first frames of a fresh stream
 SWITCH_S = 0.6                        # frames already in flight around an enable or disable
 QUIET_S = 1.0                         # how long a disabled stream must stay silent
-PD_ID, OCC_ID = 6, 7                  # stream ids of the camera's MUX control (HWMC 0xC0)
+PD_ID, OCC_ID, LPCL_ID = 6, 7, 8      # stream ids of the camera's MUX control (HWMC 0xC0)
 MUX_CONTROL, MUX_SET_ENABLE, MUX_GET_STATE = 0xC0, 1, 2
 
 
 @pytest.fixture
 def device(test_device):
     dev, _ = test_device
-    if sensor( dev, 'Perception' ) is None:
-        pytest.skip( "No Perception sensor: driver/FW without the RSVL MUX" )
     yield dev
     for s in dev.query_sensors():        # never hand the next test an open sensor
         for close in ( s.stop, s.close ):
@@ -50,6 +53,10 @@ def sensor(dev, name):
     return None
 
 
+def perception(dev):
+    return next( ( s for s in dev.query_sensors() if s.is_perception_sensor() ), None )
+
+
 def is_3c(dev):
     return sensor( dev, 'RGB Camera' ) is not None   # 2C carries its colors on the Stereo Module
 
@@ -64,13 +71,18 @@ def profile(s, stream_type, fmt, w=1280, h=720, index=None):
 
 
 def pd_profile(dev):
-    return next( p for p in sensor( dev, 'Perception' ).get_stream_profiles()
+    return next( p for p in perception( dev ).get_stream_profiles()
                  if p.stream_type() == rs.stream.object_detection and p.fps() == 30 )
 
 
 def occ_profile(dev):
-    return next( p for p in sensor( dev, 'Depth Mapping Camera' ).get_stream_profiles()
+    return next( p for p in perception( dev ).get_stream_profiles()
                  if p.stream_type() == rs.stream.occupancy )
+
+
+def lpcl_profile(dev):
+    return next( p for p in perception( dev ).get_stream_profiles()
+                 if p.stream_type() == rs.stream.labeled_point_cloud )
 
 
 def mux_state(dev, stream_id):
@@ -129,6 +141,11 @@ class Collector:
                                   for m in ( md.occupancy_grid_rows, md.occupancy_grid_columns ) )
             info['cells_ok'] = all( b <= 100 or b == 255 for b in bytes( f.get_data() ) )   # int8 [-1, 100]
             info['counter'] = f.get_frame_metadata( md.frame_counter ) if f.supports_frame_metadata( md.frame_counter ) else None
+        if f.get_profile().stream_type() == rs.stream.labeled_point_cloud:
+            md = rs.frame_metadata_value
+            points = f.as_labeled_points()
+            info['points'] = ( points.get_width(), points.get_height() )
+            info['counter'] = f.get_frame_metadata( md.frame_counter ) if f.supports_frame_metadata( md.frame_counter ) else None
         self.frames.setdefault( f.get_profile().stream_type(), [] ).append( info )
     def count(self, stream_type, since=0.):
         return sum( 1 for i in self.frames.get( stream_type, [] ) if i['time'] >= since )
@@ -146,10 +163,13 @@ def test_perception_sensors_enumerate(device):
     occ = occ_profile( device ).as_video_stream_profile()
     assert ( occ.format(), occ.width(), occ.height(), occ.fps() ) == ( rs.format.y8, 320, 256, 30 )
     assert mux_state( device, OCC_ID ) == ( 0, 0, 0 )
+    lpcl = lpcl_profile( device ).as_video_stream_profile()
+    assert ( lpcl.format(), lpcl.width(), lpcl.height(), lpcl.fps() ) == ( rs.format.y8, 640, 360, 30 )
+    assert mux_state( device, LPCL_ID ) == ( 0, 0, 0 )
 
 
 def test_detection_distance(device):
-    pd = sensor( device, 'Perception' )
+    pd = perception( device )
     if not pd.supports( rs.option.detection_distance ):
         pytest.skip( "No Detection Distance on this FW" )
     inputs = start_inputs( device )
@@ -165,12 +185,47 @@ def test_detection_distance(device):
     stop( inputs )
 
 
+def test_lpcl_refused_on_a_smaller_capture(device):
+    """LPCL's capture is sized only when it starts first; it cannot join one PD already sized."""
+    pd, frames = perception( device ), Collector()
+    pd.open( pd_profile( device ) )
+    pd.start( frames )
+    with pytest.raises( RuntimeError, match="larger GMSL capture" ):
+        pd.open( lpcl_profile( device ) )
+    frames.wait( rs.stream.object_detection, time.monotonic(), MIN_PD_FRAMES )
+    assert mux_state( device, LPCL_ID )[0] == 0
+    stop( [pd] )
+
+
+def test_pd_refused_with_lpcl(device):
+    """PD + LPCL is not a supported MUX combination: the camera refuses PD joining a running LPCL, which keeps streaming.
+    PD started first is refused before the camera (test_lpcl_refused_on_a_smaller_capture)."""
+    require_min_fw_version( device, rsutils.version( "7.62.0.0" ), "PD + LPCL refusal" )   # older FW lets PD join
+    mapping, frames = perception( device ), Collector()
+    mapping.open( lpcl_profile( device ) )
+    mapping.start( frames )
+    frames.wait( rs.stream.labeled_point_cloud, time.monotonic(), MIN_LPCL_FRAMES )
+    with pytest.raises( RuntimeError, match="refused to start Object Detection" ):
+        mapping.open( pd_profile( device ) )
+    assert mux_state( device, PD_ID )[:2] == ( 0, 0 )
+    since = time.monotonic() + SWITCH_S
+    frames.wait( rs.stream.labeled_point_cloud, since, MIN_LPCL_FRAMES )
+    assert frames.count( rs.stream.object_detection ) == 0
+    assert wait_state( device, LPCL_ID, ( 1, 1, 1 ) ) == ( 1, 1, 1 )
+    stop( [mapping] )
+    assert wait_state( device, LPCL_ID, ( 0, 0, 0 ) ) == ( 0, 0, 0 )
+
+    lpcl = frames.frames[rs.stream.labeled_point_cloud]
+    assert all( i['size'] == 640 * 360 * 13 and i['points'] == ( 640, 360 ) for i in lpcl )
+    assert all( i['counter'] is not None for i in lpcl ), "LPCL frames need their counter metadata"
+    assert all( b['counter'] > a['counter'] for a, b in zip( lpcl, lpcl[1:] ) )
+
+
 @pytest.mark.parametrize( 'occ_first', [False, True] )
 def test_pd_and_occ_independent(device, occ_first):
     """Each MUX member starts and stops on its own while the other keeps streaming, in either start order."""
     inputs = start_inputs( device )
-    pd, mapping = sensor( device, 'Perception' ), sensor( device, 'Depth Mapping Camera' )
-    frames = Collector()
+    s, frames = perception( device ), Collector()
 
     def step(action, pd_on, occ_on):
         action()
@@ -187,20 +242,12 @@ def test_pd_and_occ_independent(device, occ_first):
         assert wait_state( device, PD_ID, ( int( pd_on ), int( pd_on ), active ) ) == ( int( pd_on ), int( pd_on ), active )
         assert wait_state( device, OCC_ID, ( int( occ_on ), int( occ_on ), active ) ) == ( int( occ_on ), int( occ_on ), active )
 
-    def start(s, p):
-        s.open( p )
-        s.start( frames )
-
-    if occ_first:
-        step( lambda: start( mapping, occ_profile( device ) ), False, True )
-        step( lambda: start( pd, pd_profile( device ) ), True, True )
-        step( lambda: stop( [mapping] ), True, False )
-        step( lambda: stop( [pd] ), False, False )
-    else:
-        step( lambda: start( pd, pd_profile( device ) ), True, False )
-        step( lambda: start( mapping, occ_profile( device ) ), True, True )
-        step( lambda: stop( [pd] ), False, True )
-        step( lambda: stop( [mapping] ), False, False )
+    first, second = ( occ_profile( device ), pd_profile( device ) ) if occ_first else ( pd_profile( device ), occ_profile( device ) )
+    pd_only, occ_only = ( False, True ) if occ_first else ( True, False )   # (PD on, OCC on) with the first stream alone
+    step( lambda: ( s.open( first ), s.start( frames ) ), pd_only, occ_only )
+    step( lambda: s.open( second ), True, True )   # joins the streaming sensor without another start()
+    step( lambda: s.close( [first] ), occ_only, pd_only )
+    step( lambda: s.close( [second] ), False, False )   # the last stream stops and closes the sensor
     stop( inputs )
 
     pd_frames, occ = frames.frames[rs.stream.object_detection], frames.frames[rs.stream.occupancy]
@@ -218,7 +265,7 @@ def test_stale_request_cleared(device):
     dp.send_and_receive_raw_data( dp.build_command( MUX_CONTROL, 1, MUX_SET_ENABLE, OCC_ID, 1 ) )
     assert mux_state( device, OCC_ID )[0] == 1
     inputs = start_inputs( device )
-    pd = sensor( device, 'Perception' )
+    pd = perception( device )
     pd.open( pd_profile( device ) )
     pd.start( lambda f: None )
     assert mux_state( device, OCC_ID )[0] == 0   # cleared before the capture starts
@@ -232,7 +279,7 @@ def test_ir_only_rejected_while_occupancy_runs(device, width, height):
     """The shared GMSL capture owner rejects IR before committing it; OCCG keeps streaming."""
     stereo = device.first_depth_sensor()
     ir = profile( stereo, rs.stream.infrared, rs.format.y8, w=width, h=height, index=1 )
-    mapping, frames = sensor( device, 'Depth Mapping Camera' ), Collector()
+    mapping, frames = perception( device ), Collector()
     mapping.open( occ_profile( device ) )
     mapping.start( frames )
     frames.wait( rs.stream.occupancy, time.monotonic(), MIN_OCC_FRAMES )
@@ -250,12 +297,12 @@ def test_ir_and_perception_exclude_each_other(device):
     ir = profile( stereo, rs.stream.infrared, rs.format.y8, index=1 )   # same resolution as depth
     inputs = start_inputs( device, [ir] )
     with pytest.raises( RuntimeError, match="IR channel" ):
-        sensor( device, 'Perception' ).open( pd_profile( device ) )
+        perception( device ).open( pd_profile( device ) )
     assert mux_state( device, PD_ID ) == ( 0, 0, 0 )
     stop( inputs )
 
     inputs = start_inputs( device )
-    pd = sensor( device, 'Perception' )
+    pd = perception( device )
     pd.open( pd_profile( device ) )
     pd.start( lambda f: None )
     stop( inputs )

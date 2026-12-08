@@ -15,14 +15,13 @@ log = logging.getLogger(__name__)
 
 
 pytestmark = [
-    pytest.mark.skip( reason="no D585 FW with NN upload yet: enable with the real NN_UPLOAD_MIN_FW" ),
     pytest.mark.device_each( "D555", "D535", "D585" ),
     pytest.mark.device_exclude( "D585S" ),       # the safety SKU has no perception sensor
     pytest.mark.device_type_exclude( "GMSL" ),   # uploads go over the USB HW monitor only
     pytest.mark.device_type_exclude( "DDS" ),
 ]
 
-NN_UPLOAD_MIN_FW = rsutils.version( 7, 60, 0, 0 )   # placeholder, as in d500-nn-loader.cpp
+NN_UPLOAD_MIN_FW = rsutils.version( 7, 61, 0, 0 )   # as in d500-nn-loader.cpp
 NN_UPLOAD_PIDS = { "0C04", "0C05", "0C06", "0C07", "0C08" }   # D585 only, as nn_upload_pids in d500-private.h
 MAX_FILE_SIZE = ( 1 << 16 ) * 1000 - 16
 GARBAGE = bytes( range( 256 ) ) * 16                 # not a package: no package magic
@@ -89,8 +88,18 @@ def frames_for( sensor, profile, seconds, action=None ):
 
 def test_reported_only_on_d585( test_device ):
     dev, _ = test_device
-    fw = rsutils.version( dev.get_info( rs.camera_info.firmware_version ) )
-    assert dev.is_nn_loader() == ( is_d585( dev ) and fw >= NN_UPLOAD_MIN_FW )
+    assert dev.is_nn_loader() == is_d585( dev )
+
+
+def test_old_firmware_refused( test_device ):
+    dev, _ = test_device
+    if not is_d585( dev ) or rsutils.version( dev.get_info( rs.camera_info.firmware_version ) ) >= NN_UPLOAD_MIN_FW:
+        pytest.skip( "Needs a D585 with FW older than the NN upload" )
+    loader = dev.as_nn_loader()
+    supported, reason = loader.is_upload_supported()
+    assert not supported and "not supported by this camera's firmware" in reason
+    with pytest.raises( RuntimeError, match="not supported by this camera's firmware" ):
+        loader.nn_upload( GARBAGE )
 
 
 def test_is_upload_supported( loader ):
@@ -120,7 +129,7 @@ def test_size_limits( loader ):
 def test_refused_while_streaming( unlocked_loader, perception ):
     sensor, profile = perception
     def upload():
-        with pytest.raises( RuntimeError, match="stop the Perception sensor" ):
+        with pytest.raises( RuntimeError, match="stop Object Detection" ):
             unlocked_loader.nn_upload( GARBAGE )
     assert frames_for( sensor, profile, 2, upload ) > 0
 
@@ -140,6 +149,6 @@ def test_bad_package_rejected( unlocked_loader ):
     assert all( 0 <= p < 1 for p in progress )   # never reports completion
     assert progress == sorted( progress )
 
-    # The device is ready for the next upload. Whether the stored model survives depends on where the device rejects the
-    # package (before or during the commit), so detections are not checked here.
+    # The device is ready for the next upload. GARBAGE has no package magic, so the FW rejects it before the commit: the
+    # stored model survives (checked on a D585, FW 7.61.47203: its detections on a DDT-injected scene unchanged after).
     assert unlocked_loader.is_upload_supported() == ( True, "" )

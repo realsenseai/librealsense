@@ -94,6 +94,14 @@ class TestDevicePortManagement:
         assert_outcomes(out, skipped=1)
         assert len(tracking["enable_only_calls"]) == 0
 
+    def test_unmet_requires_skips_without_enabling(self):
+        """requires(fw=) below the camera's minimum → skip that camera before its port is powered;
+        the cameras that meet it (or have no minimum listed) are enabled and run."""
+        rc, out, tracking = run_e2e("pytest-requires.py")
+        assert_outcomes(out, passed=2, skipped=1)
+        assert "D455 FW 7.61.47150.17821 is below the required 7.62" in tracking["logs"]["pytest-requires_D455-111.log"]
+        assert sorted(c['serials'][0] for c in tracking["enable_only_calls"]) == ['222', '777']
+
     def test_device_each_no_match_still_collected(self):
         """@device_each('D999') with no match: test is parametrized with a SKIP
         sentinel and skipped — even if the test body doesn't consume any device
@@ -102,3 +110,12 @@ class TestDevicePortManagement:
         skips."""
         rc, out, *_ = run_e2e("pytest-each.py", "-k", "test_d999_no_match")
         assert_outcomes(out, skipped=1)
+
+    def test_d585_config_runs_one_camera_in_both_modes(self):
+        """Every test on a switchable camera also runs on it in dual RGB, after all the dedicated sensor runs (a test that excludes
+        "Dual RGB" does not); the camera is switched to dual RGB for those and back to dedicated sensor once, at the end.
+        A known_issue on "Dual RGB" xfails only the dual RGB run."""
+        rc, out, tracking = run_e2e("pytest-config-variant.py")
+        assert_outcomes(out, passed=5, xfailed=1)
+        assert out.index("test_runs_in_both_modes[D455 Dual RGB-111-dual-rgb]") > out.index("test_other_camera_untouched[D435-222]")
+        assert tracking["ensure_calls"] == [['111', 'dedicated_sensor'], ['111', 'dual_rgb'], ['111', 'dedicated_sensor']]

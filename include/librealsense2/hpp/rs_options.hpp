@@ -205,6 +205,58 @@ namespace rs2
         void release() override { delete this; }
     };
 
+    // Composite options that changed value, with their payloads. Delivered to on_composite_options_changed callbacks.
+    class composite_options_list
+    {
+    public:
+        explicit composite_options_list( std::shared_ptr< rs2_composite_options_list > list ) : _list( std::move( list ) ) {}
+
+        size_t size() const
+        {
+            rs2_error * e = nullptr;
+            auto size = rs2_get_composite_options_list_size( _list.get(), &e );
+            error::handle( e );
+            return static_cast< size_t >( size );
+        }
+
+        rs2_composite_option_id id( size_t i ) const
+        {
+            rs2_error * e = nullptr;
+            auto id = rs2_get_composite_option_from_list( _list.get(), static_cast< int >( i ), &e );
+            error::handle( e );
+            return id;
+        }
+
+        // Raw payload of the i-th option; empty when the option cannot be read right now
+        std::vector< uint8_t > get_value( size_t i ) const;
+
+        // Payload of the i-th option cast to T, like options::get_composite_option_as
+        template< typename T >
+        T get_as( size_t i ) const;
+
+    private:
+        std::shared_ptr< rs2_composite_options_list > _list;
+    };
+
+    class composite_options_changed_callback : public rs2_composite_options_changed_callback
+    {
+        std::function< void( const composite_options_list & ) > _callback;
+
+    public:
+        explicit composite_options_changed_callback( const std::function< void( const composite_options_list & ) > & callback )
+            : _callback( callback )
+        {
+        }
+
+        void on_value_changed( rs2_composite_options_list * list ) override
+        {
+            composite_options_list opt_list( std::shared_ptr< rs2_composite_options_list >( list, rs2_delete_composite_options_list ) );
+            _callback( opt_list );
+        }
+
+        void release() override { delete this; }
+    };
+
     class options
     {
     public:
@@ -346,6 +398,17 @@ namespace rs2
         {
             rs2_error * e = nullptr;
             rs2_set_options_changed_callback_cpp( _options, new options_changed_callback( callback ), &e );
+            error::handle( e );
+        }
+
+        /**
+         * sets a callback in case a composite option in this options container (an embedded filter) changes value
+         * \param[in] callback     the callback function, gets the changed composite options with their payloads
+         */
+        void on_composite_options_changed( std::function< void( const composite_options_list & ) > callback ) const
+        {
+            rs2_error * e = nullptr;
+            rs2_set_composite_options_changed_callback_cpp( _options, new composite_options_changed_callback( callback ), &e );
             error::handle( e );
         }
 
@@ -536,6 +599,8 @@ namespace rs2
 
         virtual ~options() = default;
 
+        friend class composite_options_list;
+
     protected:
         explicit options(rs2_options* o = nullptr) : _options(o)
         {
@@ -570,7 +635,7 @@ namespace rs2
 
         // ---- typed composite-option cast helpers (get_composite_option_as() and friends) -----
         // Detects whether T has a `.header.version` member via a composed dpp_header - value
-        // structs like rs2_hdrd_control.
+        // structs like rs2_icr_control.
         template< typename U >
         class has_header_version
         {
@@ -581,8 +646,8 @@ namespace rs2
         };
 
         // Detects whether T is a {min,max,step,def} range wrapper whose ELEMENTS each carry their
-        // own `.header.version` - e.g. rs2_hdrd_control_range. The wrapper itself has no version
-        // field of its own (see rs_hdrd_control.h) - each of its four bounds does.
+        // own `.header.version` - e.g. rs2_icr_control_range. The wrapper itself has no version
+        // field of its own (see rs_icr_control.h) - each of its four bounds does.
         template< typename U >
         class has_min_header_version
         {
@@ -617,7 +682,7 @@ namespace rs2
                                              "doesn't know yet?" );
         }
 
-        // Range wrapper (e.g. rs2_hdrd_control_range) - checks each of the four bounds' own
+        // Range wrapper (e.g. rs2_icr_control_range) - checks each of the four bounds' own
         // header.version the same way, since the wrapper carries none of its own.
         template< typename T >
         static typename std::enable_if< has_min_header_version< T >::value >::type
@@ -644,5 +709,20 @@ namespace rs2
     };
 
 
+
+    inline std::vector< uint8_t > composite_options_list::get_value( size_t i ) const
+    {
+        rs2_error * e = nullptr;
+        auto buffer = rs2_get_composite_option_value_from_list( _list.get(), static_cast< int >( i ), &e );
+        return options::unwrap_raw_data_buffer( buffer, e );
+    }
+
+    template< typename T >
+    T composite_options_list::get_as( size_t i ) const
+    {
+        T value{};
+        options::cast_composite_payload( get_value( i ), value );
+        return value;
+    }
 }
 #endif // LIBREALSENSE_RS2_OIPTIONS_HPP
