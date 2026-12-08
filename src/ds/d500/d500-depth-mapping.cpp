@@ -506,15 +506,21 @@ namespace librealsense
         // The PCL format maximum tells whether the USB FW produces XYZRGB
         _xyzrgb_format_control = _supports_pcl_format && ! pcl_format.max.empty()
                               && pcl_format.max[0] >= ds::MAPPING_PCL_FORMAT_XYZRGB;
-        if( _xyzrgb_format_control
-            && is_xu_published( raw_mapping_sensor, ds::mapping_xu, ds::d500_mapping_xu_id::PCL_OCCLUSION_REMOVAL,
+        // Over MIPI the control is reached through the depth node, but it applies to the Mapping streams,
+        // so it locks while the Mapping sensor streams. Over USB it is on the Mapping sensor, and only FW with XYZRGB has it.
+        auto const xu_host = _is_mipi_device ? get_raw_depth_sensor() : raw_mapping_sensor;
+        std::weak_ptr< uvc_sensor > const mapping = raw_mapping_sensor;
+        if( ( _is_mipi_device || _xyzrgb_format_control )
+            && is_xu_published( xu_host, ds::mapping_xu, ds::d500_mapping_xu_id::PCL_OCCLUSION_REMOVAL,
                                 sizeof( uint8_t ), RS2_OPTION_PCL_OCCLUSION_REMOVAL ) )
             occupancy_ep->register_option( RS2_OPTION_PCL_OCCLUSION_REMOVAL,
-                std::make_shared< uvc_xu_option< uint8_t > >( raw_mapping_sensor,
-                                                              ds::mapping_xu,
-                                                              ds::d500_mapping_xu_id::PCL_OCCLUSION_REMOVAL,
-                                                              "PCL_Occlusion_Removal: On = XYZRGB points hidden from the RGB camera get no color",
-                                                              false /* not settable while streaming */ ) );
+                std::make_shared< locked_option >(
+                    std::make_shared< uvc_xu_option< uint8_t > >( xu_host,
+                                                                  ds::mapping_xu,
+                                                                  ds::d500_mapping_xu_id::PCL_OCCLUSION_REMOVAL,
+                                                                  "PCL_Occlusion_Removal: On = XYZRGB points hidden from the RGB camera get no color" ),
+                    [mapping] { auto const s = mapping.lock(); return s && s->is_streaming(); },
+                    "setting this option during streaming is not allowed!" ) );
 
         // Not every transport exposes these controls (no GMSL driver CIDs yet)
         if( is_xu_published( raw_mapping_sensor, ds::mapping_xu, ds::d500_mapping_xu_id::OCCUPANCY_GRID_SEGMENTATION,

@@ -201,6 +201,9 @@ namespace librealsense
             if(0 > ioctl(_fd,VIDIOC_QUERY_EXT_CTRL,&xctrl_query)){
                 throw linux_backend_exception(rsutils::string::from() << "xioctl(VIDIOC_QUERY_EXT_CTRL) failed, errno=" << errno);
             }
+            // The driver registers controls the FW lacks as disabled
+            if( xctrl_query.flags & V4L2_CTRL_FLAG_DISABLED )
+                throw not_implemented_exception( rsutils::string::from() << xctrl_query.name << " is disabled by the driver" );
 
             if ((xctrl_query.elems !=1 ) ||
                 (xctrl_query.minimum < std::numeric_limits<int32_t>::min()) ||

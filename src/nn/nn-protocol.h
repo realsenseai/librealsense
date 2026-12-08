@@ -21,6 +21,9 @@ constexpr uint16_t PACKAGE_TABLE_ID = 0x0A04;  // NN_MODEL
 constexpr uint16_t STATUS_TABLE_ID = 0x0A07;   // NN_STATUS
 constexpr uint16_t TABLE_VERSION = 0x0100;
 constexpr uint32_t STATUS_REGION = 2;  // RAM
+constexpr int DETECTION_SLOT = 0;  // Object Detection weights
+constexpr int CUSTOM_SLOT = 2;     // a custom network: code (the NN OEM library) + weights + metadata
+constexpr float SENT_PROGRESS = 0.9f;  // reported once the package is sent; above it only while the device writes flash
 constexpr std::chrono::milliseconds STATUS_POLL_INTERVAL( 100 );
 constexpr std::chrono::seconds COMMIT_TIMEOUT( 60 );  // after the last chunk; measured worst case about 14 s
 
@@ -43,8 +46,13 @@ enum class upload_state : uint8_t
 };
 
 constexpr const char * BUSY_MESSAGE = "another upload is in progress on the device";
-constexpr const char * INCOMPLETE_MESSAGE = "NN upload did not complete. The camera has no detection model until an upload "
-                                            "succeeds. Wait a minute, then reconnect the camera and upload the model again";
+// The device may have been writing flash, so the slot's model may be gone
+inline std::string incomplete_message( int slot )
+{
+    return std::string( "NN upload did not complete. The camera has no " )
+         + ( slot == CUSTOM_SLOT ? "custom network" : "detection model" )
+         + " until an upload succeeds. Wait a minute, then reconnect the camera and upload the model again";
+}
 constexpr const char * INTERRUPTED_MESSAGE = "NN upload failed: the transfer to the camera was interrupted. Its model is "
                                              "unchanged; upload the model again";
 constexpr const char * INSTALLING_MESSAGE = "NN model install in progress";
@@ -86,10 +94,12 @@ inline size_t chunk_count( size_t table_size ) { return ( table_size + CHUNK_SIZ
 // param4 of chunk i out of n: ( n - 1 ) << 16 | i
 inline uint32_t chunk_param( size_t n_chunks, size_t i ) { return static_cast< uint32_t >( ( n_chunks - 1 ) << 16 | i ); }
 
-std::string error_message( int32_t code );
+// Slot 2 has its own wording for -5, -10 and -15
+std::string error_message( int32_t code, int slot );
 
-// Throws the library exception matching a device error code
-[[noreturn]] void throw_error( int32_t code );
+// Throws the library exception matching a device error code. FW without slot 2 refuses a slot-2 upload with -1.
+// model_unchanged: the device refused before writing flash, so the stored model is kept.
+[[noreturn]] void throw_error( int32_t code, int slot, bool model_unchanged );
 
 
 // Custom NN frame, version 3 (D585): frame and payload headers in the first 64 bytes, then per tensor a header padded to
