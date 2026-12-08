@@ -70,24 +70,6 @@ Windows users can install the RealSense SDK 2.0 from the release tab to get pre-
 6. Alternatively, copy the build output (`librealsense2.so` and `pyrealsense2.so`) next to your script.
   **Note:** Python 3 module filenames may contain additional information, e.g. `pyrealsense2.cpython-35m-arm-linux-gnueabihf.so`)
 
-#### Building wheels for every installed Python
-`build_wheels.py` is the multi-interpreter companion to `build_wheel.py`. It discovers every Python 3.9+ interpreter on `PATH` (and interpreters installed by `uv`) and builds one wheel per version:
-
-```bash
-python3 wrappers/python/build_wheels.py
-```
-
-Select interpreters explicitly, or force the RSUSB backend on Jetson where the native kernel patches are not installed:
-
-```bash
-python3 wrappers/python/build_wheels.py \
-    --python /usr/bin/python3.14 \
-    --python /usr/bin/python3.15 \
-    --rsusb
-```
-
-Each interpreter needs its development headers (`python3-dev`, or the matching `python3.X-dev` package). Build trees go to `build/python-wheels/py3.X` by default and wheels are written to `wrappers/python/dist`.
-
 
 
 #### Windows
