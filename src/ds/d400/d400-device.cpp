@@ -131,7 +131,7 @@ namespace librealsense
         }
 
         type = RS2_STREAM_COLOR;
-        indexes = { d400_device::STEREO_COLOR_LEFT + rank };   // Color 1 (left imager), Color 2 (right)
+        indexes = { 1 + rank };   // Color 1 (left imager), Color 2 (right)
     }
 
     std::vector<uint8_t> d400_device::send_receive_raw_data(const std::vector<uint8_t>& input)
@@ -237,8 +237,7 @@ namespace librealsense
         auto profiles = get_stream_profiles();
         return std::any_of( profiles.begin(), profiles.end(), []( std::shared_ptr< stream_profile_interface > const & p ) {
             return p->get_stream_type() == RS2_STREAM_COLOR
-                && ( p->get_stream_index() == d400_device::STEREO_COLOR_LEFT
-                     || p->get_stream_index() == d400_device::STEREO_COLOR_RIGHT );
+                && ( p->get_stream_index() == 1 || p->get_stream_index() == 2 );
         } );
     }
 
@@ -271,8 +270,8 @@ namespace librealsense
 
     void d400_depth_sensor::open( const stream_profiles & requests )
     {
-        // D401 dual-RGB: raw Color 1 / Color 2 put both imagers in raw Bayer mode, so IR or ISP color would
-        // open but never stream
+        // D401/D405 raw dual-RGB: Color 1 / Color 2 put both imagers in raw Bayer mode, so IR or ISP color would
+        // open but never stream, and ISP color does not come back until a hardware reset
         if( _owner->_pid == ds::RS401_GMSL_PID || has_raw_color() )
         {
             auto has = [&]( rs2_stream type, int index ) {
@@ -280,7 +279,7 @@ namespace librealsense
                     return p->get_stream_type() == type && ( index < 0 || p->get_stream_index() == index );
                 } );
             };
-            if( has( RS2_STREAM_COLOR, d400_device::STEREO_COLOR_LEFT ) || has( RS2_STREAM_COLOR, d400_device::STEREO_COLOR_RIGHT ) )
+            if( has( RS2_STREAM_COLOR, 1 ) || has( RS2_STREAM_COLOR, 2 ) )
             {
                 if( has( RS2_STREAM_INFRARED, -1 ) )
                     throw invalid_value_exception( "Color 1/2 and Infrared cannot stream together: "
@@ -396,13 +395,13 @@ namespace librealsense
             else if (p->get_stream_type() == RS2_STREAM_COLOR)
             {
                 // D401/D405 raw dual-RGB: Color 1 = left imager, Color 2 = right; Color 0 is ISP color.
-                if (p->get_stream_index() == d400_device::STEREO_COLOR_LEFT && _owner->_color_stream1)
+                if (p->get_stream_index() == 1 && _owner->_color_stream_1)
                 {
-                    assign_stream(_owner->_color_stream1, p);
+                    assign_stream(_owner->_color_stream_1, p);
                 }
-                else if (p->get_stream_index() == d400_device::STEREO_COLOR_RIGHT && _owner->_color_stream2)
+                else if (p->get_stream_index() == 2 && _owner->_color_stream_2)
                 {
-                    assign_stream(_owner->_color_stream2, p);
+                    assign_stream(_owner->_color_stream_2, p);
                 }
                 else
                     assign_stream(_owner->_color_stream, p);

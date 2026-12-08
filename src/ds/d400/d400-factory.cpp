@@ -1269,10 +1269,10 @@ namespace librealsense
         std::vector<stream_interface*> streams = { _depth_stream.get() , _left_ir_stream.get() , _right_ir_stream.get(), _color_stream.get() };
         // D401 GMSL raw dual-RGB: Color 1 and Color 2 must be known to the syncer, otherwise their
         // frames have no matcher -> create_matcher recurses -> stack/heap corruption.
-        if( _color_stream1 && _color_stream2 )
+        if( _color_stream_1 && _color_stream_2 )
         {
-            streams.push_back( _color_stream1.get() );
-            streams.push_back( _color_stream2.get() );
+            streams.push_back( _color_stream_1.get() );
+            streams.push_back( _color_stream_2.get() );
         }
         return matcher_factory::create(RS2_MATCHER_DEFAULT, streams);
     }
@@ -1444,10 +1444,10 @@ namespace librealsense
         // USB raw dual-RGB: like D401 GMSL, Color 1 and Color 2 must be known to the syncer or create_matcher
         // recurses. Only when they are published, so a plain D405 keeps its original matcher.
         auto depth = dynamic_cast< const d400_depth_sensor * >( &get_sensor( _depth_device_idx ) );
-        if( _color_stream1 && _color_stream2 && depth && depth->has_raw_color() )
+        if( _color_stream_1 && _color_stream_2 && depth && depth->has_raw_color() )
         {
-            streams.push_back( _color_stream1.get() );
-            streams.push_back( _color_stream2.get() );
+            streams.push_back( _color_stream_1.get() );
+            streams.push_back( _color_stream_2.get() );
         }
         return matcher_factory::create(RS2_MATCHER_DEFAULT, streams);
     }

@@ -77,12 +77,12 @@ namespace librealsense
         // (Color1->Color2 == IR1->IR2) and rectification has correct geometry.
         auto add_stereo_color_streams = [&]()
         {
-            _color_stream1 = std::make_shared< stream >( RS2_STREAM_COLOR, STEREO_COLOR_LEFT );
-            ext_graph.register_same_extrinsics( *_color_stream1, *_left_ir_stream );
-            register_stream_to_extrinsic_group( *_color_stream1, 0 );
-            _color_stream2 = std::make_shared< stream >( RS2_STREAM_COLOR, STEREO_COLOR_RIGHT );
-            ext_graph.register_same_extrinsics( *_color_stream2, *_right_ir_stream );
-            register_stream_to_extrinsic_group( *_color_stream2, 0 );
+            _color_stream_1 = std::make_shared< stream >( RS2_STREAM_COLOR, 1 );
+            ext_graph.register_same_extrinsics( *_color_stream_1, *_left_ir_stream );
+            register_stream_to_extrinsic_group( *_color_stream_1, 0 );
+            _color_stream_2 = std::make_shared< stream >( RS2_STREAM_COLOR, 2 );
+            ext_graph.register_same_extrinsics( *_color_stream_2, *_right_ir_stream );
+            register_stream_to_extrinsic_group( *_color_stream_2, 0 );
         };
         if (_pid == RS401_GMSL_PID)
         {
@@ -423,8 +423,8 @@ namespace librealsense
                 {
                     color_ep.register_processing_block(
                         { { src_fmt, RS2_STREAM_COLOR } },
-                        { { RS2_FORMAT_RGB8, RS2_STREAM_COLOR, STEREO_COLOR_LEFT, 0, 0, 0, r.xf },
-                          { RS2_FORMAT_RGB8, RS2_STREAM_COLOR, STEREO_COLOR_RIGHT, 0, 0, 0, r.xf } },
+                        { { RS2_FORMAT_RGB8, RS2_STREAM_COLOR, 1, 0, 0, 0, r.xf },
+                          { RS2_FORMAT_RGB8, RS2_STREAM_COLOR, 2, 0, 0, 0, r.xf } },
                         [rw, rh]() {
                             rggb::isp_params isp;
                             isp.swap_rb = true;   // OV9782 is BGGR (driver declares SBGGR8 / SBGGR10P); base

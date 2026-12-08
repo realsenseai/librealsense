@@ -73,11 +73,6 @@ namespace librealsense
         , public auto_calibrated
     {
     public:
-        // D401/D405 raw dual-RGB color indexes, numbered like IR: Color 1 is the left imager, Color 2 the right
-        // one. ISP color stays Color 0, as on every other D400. An enum, not static constexpr members, which
-        // would need an out-of-class definition when ODR-used before C++17.
-        enum : int { STEREO_COLOR_LEFT = 1, STEREO_COLOR_RIGHT = 2 };
-
         std::shared_ptr<synthetic_sensor> create_depth_device(std::shared_ptr<context> ctx,
                                                         const std::vector<platform::uvc_device_info>& all_device_infos);
 
@@ -157,8 +152,8 @@ namespace librealsense
         std::shared_ptr<stream_interface> _left_ir_stream;
         std::shared_ptr<stream_interface> _right_ir_stream;
         std::shared_ptr<stream_interface> _color_stream;
-        std::shared_ptr<stream_interface> _color_stream1;   // D401/D405 raw dual-RGB: Color 1 (left imager)
-        std::shared_ptr<stream_interface> _color_stream2;   // D401/D405 raw dual-RGB: Color 2 (right imager)
+        std::shared_ptr<stream_interface> _color_stream_1;   // D401/D405 raw dual-RGB: Color 1 (left imager)
+        std::shared_ptr<stream_interface> _color_stream_2;   // D401/D405 raw dual-RGB: Color 2 (right imager)
 
         uint8_t _depth_device_idx;
 
