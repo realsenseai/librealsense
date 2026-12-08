@@ -24,7 +24,7 @@ set(PYRS_CPP
     ../../common/metadata-helper.cpp
 )
 
-pybind11_add_module(pyrealsense2 MODULE pyrealsense2.h ${PYRS_CPP})
+pybind11_add_module(pyrealsense2 SHARED pyrealsense2.h ${PYRS_CPP})
 
 # Look for librealsense2 next to the extension. The build tree gets an absolute
 # rpath, which breaks as soon as the module is packaged into a wheel or copied
@@ -134,7 +134,7 @@ if(${BACKEND} STREQUAL RS2_USE_LIBUVC_BACKEND)
 endif()
 
 if( BUILD_LEGACY_PYBACKEND )
-    pybind11_add_module(pybackend2 MODULE ${RAW_RS})
+    pybind11_add_module(pybackend2 SHARED ${RAW_RS})
 
     if(USE_EXTERNAL_USB)
         add_dependencies(pybackend2 libusb)
