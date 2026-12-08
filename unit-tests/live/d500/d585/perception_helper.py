@@ -74,9 +74,8 @@ def first_frames(sensor, profile, count, keep=lambda f: f):
     """keep(frame) of the first `count` frames of one session; fails when they don't arrive in time."""
     got = []
     start( sensor, profile, lambda f: got.append( keep( f ) ) if len( got ) < count else None )
-    deadline = time.monotonic() + FRAME_TIMEOUT_S
-    while len( got ) < count and time.monotonic() < deadline:
-        time.sleep( 0.05 )
-    stop( sensor )
-    assert len( got ) == count, f"{len( got )} frames, expected {count}"
+    try:
+        wait_for( got, count )
+    finally:
+        stop( sensor )
     return got

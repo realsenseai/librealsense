@@ -205,7 +205,8 @@ namespace librealsense
         const uint32_t MUX_COLOR_STREAM = 11;
         // One entry per camera stream id: the SDK stream and the native format of each of the camera's format codes
         // (PCL: XYZ = 0, XYZRGB = 1, the same in the action 6 profile and the Mapping XU; Depth 10 and Color 11 run for the others)
-        struct d500_stream { uint32_t id; rs2_stream stream; rs2_format formats[2]; };
+        const size_t FORMATS_PER_STREAM = 2;
+        struct d500_stream { uint32_t id; rs2_stream stream; rs2_format formats[FORMATS_PER_STREAM]; };
         const d500_stream STREAMS[]
             = { { MUX_OBJECT_DETECTION_STREAM, RS2_STREAM_OBJECT_DETECTION },
                 { MUX_OCCUPANCY_STREAM, RS2_STREAM_OCCUPANCY },
@@ -217,7 +218,7 @@ namespace librealsense
         inline uint8_t stream_format_code( uint32_t id, rs2_format format )
         {
             for( auto const & s : STREAMS )
-                for( uint8_t code = 0; code < 2; ++code )
+                for( uint8_t code = 0; code < FORMATS_PER_STREAM; ++code )
                     if( s.id == id && s.formats[code] == format )
                         return code;
             throw invalid_value_exception( rsutils::string::from() << "Stream " << id << " has no format " << rs2_format_to_string( format ) );
@@ -251,7 +252,8 @@ namespace librealsense
             uint16_t format;
         };
 #pragma pack( pop )
-        const int GET_PROFILES_XU_LEN = 4 + 7 * 16;  // USB: u32 count, up to seven records, zero padding
+        const size_t MAX_STREAM_RECORDS = 7;
+        const int GET_PROFILES_XU_LEN = sizeof( uint32_t ) + MAX_STREAM_RECORDS * sizeof( d500_stream_record );  // USB: u32 count, the records, zero padding
 
         inline std::string d500_fw_cmd2str(const d500_fw_cmd state)
         {

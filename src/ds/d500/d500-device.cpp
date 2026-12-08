@@ -1061,7 +1061,7 @@ namespace librealsense
     static bool record_profile( const ds::d500_stream_record & r, stream_profile & profile )
     {
         auto const known = std::find_if( std::begin( ds::STREAMS ), std::end( ds::STREAMS ), [&]( const ds::d500_stream & s ) { return s.id == r.stream_id; } );
-        if( known == std::end( ds::STREAMS ) || r.format >= sizeof( known->formats ) / sizeof( known->formats[0] ) )
+        if( known == std::end( ds::STREAMS ) || r.format >= ds::FORMATS_PER_STREAM )
             return false;
         profile = { known->formats[r.format], known->stream, 0, r.width, r.height, r.fps };
         return true;

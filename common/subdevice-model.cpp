@@ -108,11 +108,6 @@ namespace rs2
             || type == RS2_STREAM_OBJECT_DETECTION;
     }
 
-    bool subdevice_model::stream_running( rs2_stream type ) const
-    {
-        return _running.count( type ) != 0;
-    }
-
     void subdevice_model::update_running()
     {
         auto const now = std::chrono::steady_clock::now();
@@ -131,22 +126,17 @@ namespace rs2
         }
     }
 
-    static void draw_dot( ImVec2 center, bool hovered, const std::string & tooltip )
-    {
-        ImGui::GetWindowDrawList()->AddCircleFilled( center, 3.5f, ImColor( 0.3f, 0.8f, 0.45f, 0.6f ) );
-        if( hovered )
-            RsImGui::CustomTooltip( "%s", tooltip.c_str() );
-    }
-
     void subdevice_model::draw_module_dot( ImVec2 center ) const
     {
         std::string text;
         for( int type = 0; type < RS2_STREAM_COUNT; ++type )
-            if( stream_running( rs2_stream( type ) ) )
+            if( _running.count( rs2_stream( type ) ) )
                 text += ( text.empty() ? "Active: " : ", " ) + std::string( rs2_stream_to_string( rs2_stream( type ) ) );
         if( text.empty() )
             return;
-        draw_dot( center, ImGui::IsMouseHoveringRect( { center.x - 8, center.y - 8 }, { center.x + 8, center.y + 8 } ), text );
+        ImGui::GetWindowDrawList()->AddCircleFilled( center, 3.5f, ImColor( greenish ) );
+        if( ImGui::IsMouseHoveringRect( { center.x - 8, center.y - 8 }, { center.x + 8, center.y + 8 } ) )
+            RsImGui::CustomTooltip( "%s", text.c_str() );
     }
 
     // A Perception stream is one profile: when its format and rate don't meet in a profile, the one the user just
