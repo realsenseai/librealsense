@@ -94,20 +94,13 @@ def test_set_out_of_range_is_rejected(depth_mapping_sensor):
     assert_rejected(depth_mapping_sensor, {"occupancy_grid_params": {"grid_cell_size": -1}}, "OUT_OF_RANGE")
 
 
-@pytest.fixture
-def groups_sensor(test_device, depth_mapping_sensor):
-    """depth_mapping_sensor on FW that serves the depth_mapping_params and planefit_params groups."""
-    require_min_fw_version(test_device[0], rsutils.version("7.62.47636.19103"), "depth_mapping_params and planefit_params")
-    return depth_mapping_sensor
-
-
-def test_set_depth_mapping_group(groups_sensor):
+def test_set_depth_mapping_group(depth_mapping_sensor):
     sent = {"enable_ray_casting": False, "ray_casting_threshold": 60, "enable_cliffs": True, "cliffs_threshold": 5,
             "cliffs_max_range": 3.0, "cliffs_min_drop": 0.1, "segmentation_merge_height": 0.2,
             "surface_height_slope": 0.05, "surface_height_slope_start": 2.0, "surface_height_max": 0.2}
-    groups_sensor.set_depth_mapping_params(as_str({"depth_mapping_params": sent}))
+    depth_mapping_sensor.set_depth_mapping_params(as_str({"depth_mapping_params": sent}))
     # The whole group is compared, so a key FW leaves out fails too
-    assert check_equal_jsons(json.loads(groups_sensor.get_depth_mapping_params())["depth_mapping_params"], sent)
+    assert check_equal_jsons(json.loads(depth_mapping_sensor.get_depth_mapping_params())["depth_mapping_params"], sent)
 
 
 @pytest.mark.parametrize("params, code", [
@@ -123,8 +116,8 @@ def test_set_depth_mapping_group(groups_sensor):
     ({"cliffs_threshold": 2.5}, "WRONG_TYPE"),
     ({"no_such_key": 1}, "UNKNOWN_KEY"),
 ])
-def test_set_depth_mapping_group_is_rejected(groups_sensor, params, code):
-    assert_rejected(groups_sensor, {"depth_mapping_params": params}, code)
+def test_set_depth_mapping_group_is_rejected(depth_mapping_sensor, params, code):
+    assert_rejected(depth_mapping_sensor, {"depth_mapping_params": params}, code)
 
 
 planefit_defaults = {"enable": False, "hold_frames": 15, "fit_interval": 1, "search_angle": 60.0, "search_below": 0.4,
@@ -140,20 +133,26 @@ def set_planefit(sensor, planefit):
 
 
 @pytest.fixture
-def planefit_sensor(groups_sensor):
-    """groups_sensor with the plane-fit params at their defaults, which keep every guard within its search."""
-    set_planefit(groups_sensor, planefit_defaults)
-    return groups_sensor
+def planefit_sensor(test_device, depth_mapping_sensor):
+    """depth_mapping_sensor mounted at 0.3 m, with the plane-fit params at their defaults (every guard within its search)."""
+    require_min_fw_version(test_device[0], rsutils.version("7.62.47636.19103"), "plane-fit params")
+    depth_mapping_sensor.set_depth_mapping_params(as_str({"camera_position": depth_mapping_params["camera_position"],
+                                                          "planefit_params": planefit_defaults}))
+    return depth_mapping_sensor
 
 
 def test_get_planefit_params(planefit_sensor):
     assert set(get_planefit(planefit_sensor)) == set(planefit_defaults)
 
 
-def test_set_planefit_params(planefit_sensor):
-    # Guards within their search on any mounting height: guard_height off, guard_angle below search_angle
-    sent = {"enable": True, "hold_frames": 30, "fit_interval": 2, "search_angle": 15.0, "search_below": 0.3,
-            "search_above": 0.5, "guard_height": 0.0, "guard_angle": 5.0, "fallback_widen": 1.0}
+@pytest.mark.parametrize("sent", [
+    {"enable": True, "hold_frames": 30, "fit_interval": 2, "search_angle": 15.0, "search_below": 0.3,
+     "search_above": 0.5, "guard_height": 0.1, "guard_angle": 5.0, "fallback_widen": 1.0},
+    # Lower bounds
+    {"enable": True, "hold_frames": 0, "fit_interval": 1, "search_angle": 1.0, "search_below": 0.05,
+     "search_above": 0.05, "guard_height": 0.0, "guard_angle": 0.0, "fallback_widen": 0.0},
+])
+def test_set_planefit_params(planefit_sensor, sent):
     set_planefit(planefit_sensor, sent)
     assert check_equal_jsons(get_planefit(planefit_sensor), sent)
 
@@ -170,9 +169,12 @@ def test_set_planefit_params(planefit_sensor):
     ({"enable": "yes"}, "WRONG_TYPE"),
     ({"hold_frames": 1.5}, "WRONG_TYPE"),
     ({"max_angle": 30.0}, "UNKNOWN_KEY"),
-    # A guard wider than its search, while plane fit is on
+    # A guard wider than its search, while plane fit is on; the fixture mounts the camera at 0.3 m
     ({"enable": True, "search_below": 0.2, "search_above": 0.2, "guard_height": 0.5}, "OUT_OF_RANGE"),
+    ({"enable": True, "search_below": 2.0, "search_above": 2.0, "guard_height": 0.3}, "OUT_OF_RANGE"),  # above Z - 0.05
+    ({"enable": True, "search_below": 0.4, "search_above": 0.1, "guard_height": 0.2}, "OUT_OF_RANGE"),  # above search_above
     ({"enable": True, "search_angle": 15.0, "guard_angle": 30.0}, "OUT_OF_RANGE"),
+    ({"enable": True, "search_angle": 60.0, "guard_angle": 25.0}, "OUT_OF_RANGE"),  # above the fixed 20 deg cone
 ])
 def test_set_planefit_is_rejected(planefit_sensor, planefit, code):
     assert_rejected(planefit_sensor, {"planefit_params": planefit}, code)

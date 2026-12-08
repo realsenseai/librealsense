@@ -9,6 +9,7 @@ Usage: python d5x5_set_depth_mapping_params.py [params.json]
 Defaults to d5x5_depth_mapping_params.json next to this script. Only the keys in the
 file change; the camera keeps the rest. The first write to a never-configured camera
 must include camera_position. Each param is described in doc/perception.md#parameters.
+planefit_params needs FW 7.62.47636.19103 or later; older FW rejects it with UNKNOWN_KEY.
 """
 
 import json

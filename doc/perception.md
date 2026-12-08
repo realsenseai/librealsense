@@ -88,7 +88,7 @@ These options cannot be changed while streaming. FW publishes them over USB only
 
 ### Depth mapping params
 
-The depth mapping params set how the occupancy grid and labeled point cloud are calculated, such as where the camera is mounted, the grid cell size and the height of the floor band. The camera keeps them in flash, so they survive a reboot.
+The depth mapping params set how the occupancy grid and labeled point cloud are calculated, such as where the camera is mounted, the grid cell size and the height of the floor band. The camera keeps them in flash, so they survive a reboot. They need firmware 7.59.46744 or later; `planefit_params` needs 7.62.47636.19103 or later.
 
 #### API
 
@@ -174,7 +174,7 @@ The JSON has four groups. All keys are optional except `camera_position`, which 
 | Key | Type | Units | Range | Description |
 | --- | --- | --- | --- | --- |
 | `rotation` | float, 3x3 | - | any finite value | Camera to robot rigid-body transformation: rotation, row-major |
-| `translation` | float, [3] | m | any finite value | Camera to robot rigid-body transformation: translation vector [x, y, z]. The Z value is the mounting height and is used to calculate the cell threshold. |
+| `translation` | float, [3] | m | any finite value | Camera to robot rigid-body transformation: translation vector [x, y, z]. The Z value is the mounting height and is used to calculate the cell threshold. It is also the installation height that the plane-fit search band and `guard_height` are measured from. |
 
 **`occupancy_grid_params`**
 
