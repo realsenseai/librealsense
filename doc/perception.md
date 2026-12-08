@@ -84,7 +84,7 @@ The other values of `rs2_point_cloud_label` are not used by D5x5 cameras.
 
 Opening Depth or Color at another profile than the one the camera runs for a Perception stream fails: the camera would accept it but send no frames.
 
-`sensor.get_camera_active_streams()` lists the streams the user opened (`get_active_streams()`) plus the streams of the sensor that the camera runs for a Perception stream, with the profile the camera reports. That is the Color for Object Detection and the Depth for the Mapping streams. The Viewer marks running streams with a dot.
+`sensor.get_camera_active_streams()` lists the streams the user opened (`get_active_streams()`) plus the streams of the sensor that the camera runs for a Perception stream, with the profile the camera reports. That is the Color for Object Detection and the Depth for the Mapping streams. The Viewer shows a dot by a module's toggle while the camera runs streams for it; its tooltip lists them.
 
 FW without `GET_PROFILES` is used as before: `get_camera_active_streams()` lists only the streams the user opened, and a Depth or Color that runs only as a dependency is not listed.
 

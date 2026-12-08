@@ -65,7 +65,7 @@ namespace librealsense
             OCCUPANCY_GRID_SEGMENTATION = 0x05,  // OccupancyGrid_Segmentation: 0 = off, 1 = on
             LPCL_SEGMENTATION           = 0x06,  // LPCL_Segmentation (Labeled PCL): 0 = off, 1 = on
             PCL_OCCLUSION_REMOVAL       = 0x07,  // PCL_Occlusion_Removal (XYZRGB): 0 = off, 1 = on
-            GET_PROFILES                = 0x08,  // read-only: the running Perception profiles
+            GET_PROFILES                = 0x08,  // read-only: the profiles the camera runs
             DEPTH_MAPPING_PARAMS        = 0x0A   // OG/LPCL params as JSON (D5x5 family only)
         };
         enum d500_mapping_stream_select : uint8_t { MAPPING_STREAM_PCL = 1, MAPPING_STREAM_LPCL = 2, MAPPING_STREAM_OG = 3 };

@@ -907,8 +907,8 @@ namespace librealsense
         }
     }
 
-    // Off is "ensure off": a stream the camera does not know, or has no request for, is left alone. The camera applies
-    // a request asynchronously; the Perception sensor confirms it through GET_PROFILES once its streams open or close.
+    // Off is "ensure off": a stream the camera does not know, or has no request for, is left alone. Sends the request
+    // and does not wait for the camera to apply it.
     void d500_device::enable_muxed_stream( uint32_t stream_id, bool on, uint32_t width, uint32_t height, uint32_t fps, uint8_t format )
     {
         using namespace ds;

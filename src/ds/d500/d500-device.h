@@ -178,7 +178,7 @@ namespace librealsense
                                      rs2_option id );
         // GMSL MUX control: have the camera produce a stream multiplexed on the IR node at this profile, or stop it
         void enable_muxed_stream( uint32_t stream_id, bool on, uint32_t width, uint32_t height, uint32_t fps, uint8_t format = 0 );
-        // USB carries GET_PROFILES on the Mapping XU: empty here, the Mapping override reads it and throws if the read fails
+        // The USB GET_PROFILES XU reply; empty when the device has no such control, throws if the read fails
         virtual std::vector< uint8_t > read_profiles_xu() const;
         // MUX_CONTROL command; a camera that is not ready is retried until the deadline
         std::vector< uint8_t > send_mux( command const & cmd, hwmon_response_type & response,
@@ -209,7 +209,7 @@ namespace librealsense
         bool _is_symmetrization_enabled = true;
         bool _is_mipi_device = false;
 
-        // GET_PROFILES, set by the Mapping function of a Perception camera: GMSL assumes it and clears it on a "not supported" answer, USB probes the control at init
+        // The camera answers GET_PROFILES: GMSL assumes it and clears it on a "not supported" answer, USB probes the control at init
         mutable std::atomic< bool > _profiles_supported{ false };
 
         // Populated in init() only when _is_mipi_device is true.

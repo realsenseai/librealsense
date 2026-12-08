@@ -110,20 +110,32 @@ namespace rs2
 
     void subdevice_model::update_running()
     {
-        auto const now = std::chrono::steady_clock::now();
-        if( now - _running_read < std::chrono::seconds( 1 ) )
+        auto const opened = s->get_active_streams().size();  // SDK-side, no camera read
+        if( opened != _opened )
+        {
+            _opened = opened;
+            dev_model->running_window.start();
+        }
+        if( _running_read.valid() && _running_read.wait_for( std::chrono::seconds( 0 ) ) == std::future_status::ready )
+        {
+            try
+            {
+                _running = _running_read.get();
+            }
+            catch( const std::exception & e )  // keeps the last good read
+            {
+                LOG_DEBUG( "Reading the running streams of " << s->get_info( RS2_CAMERA_INFO_NAME ) << " failed: " << e.what() );
+            }
+        }
+        if( _running_read.valid() || dev_model->running_window.has_expired() || ! _running_timer )
             return;
-        _running_read = now;
-        _running.clear();
-        try
+        _running_read = std::async( std::launch::async, [sensor = s]
         {
-            for( auto const & p : s->get_camera_active_streams() )
-                _running.insert( p.stream_type() );
-        }
-        catch( const std::exception & e )
-        {
-            LOG_DEBUG( "Reading the running streams of " << s->get_info( RS2_CAMERA_INFO_NAME ) << " failed: " << e.what() );
-        }
+            std::set< rs2_stream > running;
+            for( auto const & p : sensor->get_camera_active_streams() )
+                running.insert( p.stream_type() );
+            return running;
+        } );
     }
 
     void subdevice_model::draw_module_dot( ImVec2 center ) const

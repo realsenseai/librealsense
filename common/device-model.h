@@ -366,6 +366,7 @@ namespace rs2
         std::vector<std::shared_ptr<subdevice_model>> subdevices;
         std::shared_ptr<syncer_model> syncer;
         std::shared_ptr<rs2::asynchronous_syncer> dev_syncer;
+        rsutils::time::timer running_window{ std::chrono::seconds( 5 ) };  // the sensors read the camera's running streams until it expires
         bool is_streaming() const;
         bool is_color_streaming() const;
         bool metadata_supported = false;
