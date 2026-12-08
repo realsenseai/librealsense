@@ -74,7 +74,7 @@ namespace librealsense
             static constexpr uint32_t RS_CAMERA_CID_TEMPORAL_FILTER_DPP     = ( RS_CAMERA_CID_BASE + 51 );
 
             static constexpr uint32_t RS_CAMERA_CID_ALIGNED_DEPTH           = ( RS_CAMERA_CID_BASE + 55 );
-            static constexpr uint32_t RS_CAMERA_CID_DEPTH_MAPPING_PARAMS    = ( RS_CAMERA_CID_BASE + 77 );
+            static constexpr uint32_t RS_CAMERA_CID_DEPTH_MAPPING_PARAMS    = ( RS_CAMERA_CID_BASE + 79 );
             static constexpr uint32_t RS_CAMERA_CID_PASSIVE_DEPTH           = ( RS_CAMERA_CID_BASE + 17 ); // D500 reuses D400's manual-exposure offset
             static constexpr uint32_t RS_CAMERA_CID_BOOT_PRIORITY           = ( RS_CAMERA_CID_BASE + 76 );
             static constexpr uint32_t RS_CAMERA_CID_PCL_OCCLUSION_REMOVAL   = ( RS_CAMERA_CID_BASE + 60 );
