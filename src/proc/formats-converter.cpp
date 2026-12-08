@@ -293,20 +293,10 @@ stream_profiles formats_converter::add_to_convert( stream_profiles from_profiles
         it = active ? from_profiles.erase( it ) : std::next( it );
     }
 
-    while( ! from_profiles.empty() )
+    for( auto & best_match : select_converters( std::move( from_profiles ) ) )
     {
-        const auto & best_match = find_pbf_matching_most_profiles( from_profiles );
         auto & factory_of_best_match = best_match.first;
         auto & from_profiles_of_best_match = best_match.second;
-
-        // Mark matching profiles as handled
-        for( auto & profile : from_profiles_of_best_match )
-        {
-            const auto & matching_profiles_predicate = [&profile]( const std::shared_ptr<stream_profile_interface> & sp ) {
-                return to_profile( profile.get() ) == to_profile( sp.get() );
-            };
-            from_profiles.erase( std::remove_if( begin( from_profiles ), end( from_profiles ), matching_profiles_predicate ), end( from_profiles ) );
-        }
 
         // Retrieve source profile from cached map and generate the relevant processing block.
         std::unordered_set< std::shared_ptr< stream_profile_interface > > current_resolved_reqs;
@@ -483,8 +473,43 @@ stream_profiles formats_converter::get_active_source_profiles() const
     return active_source_profiles;
 }
 
+std::vector< std::pair< std::shared_ptr< processing_block_factory >, stream_profiles > >
+formats_converter::select_converters( stream_profiles from_profiles ) const
+{
+    std::vector< std::pair< std::shared_ptr< processing_block_factory >, stream_profiles > > selected;
+    while( ! from_profiles.empty() )
+    {
+        auto best_match = find_pbf_matching_most_profiles( from_profiles );
+        if( best_match.second.empty() )
+            break;  // no converter outputs the rest
+
+        // Mark matching profiles as handled
+        for( auto & profile : best_match.second )
+        {
+            const auto & matching_profiles_predicate = [&profile]( const std::shared_ptr<stream_profile_interface> & sp ) {
+                return to_profile( profile.get() ) == to_profile( sp.get() );
+            };
+            from_profiles.erase( std::remove_if( begin( from_profiles ), end( from_profiles ), matching_profiles_predicate ), end( from_profiles ) );
+        }
+        selected.push_back( std::move( best_match ) );
+    }
+    return selected;
+}
+
+stream_profiles formats_converter::get_opened_source_profiles( std::shared_ptr< stream_profile_interface > const & target_profile ) const
+{
+    stream_profiles sources;
+    auto raw_profiles = _target_profiles_to_raw_profiles.find( to_profile( target_profile.get() ) );
+    if( raw_profiles != _target_profiles_to_raw_profiles.end() )
+        for( auto & converter : select_converters( { target_profile } ) )
+            for( auto & raw_profile : raw_profiles->second )
+                if( converter.first->has_source( raw_profile ) )
+                    sources.push_back( raw_profile );
+    return sources;
+}
+
 std::pair< std::shared_ptr< processing_block_factory >, stream_profiles >
-formats_converter::find_pbf_matching_most_profiles( const stream_profiles & from_profiles )
+formats_converter::find_pbf_matching_most_profiles( const stream_profiles & from_profiles ) const
 {
     // Find and retrieve best fitting processing block to the given requests, and the requests which were the best fit.
 
@@ -499,7 +524,10 @@ formats_converter::find_pbf_matching_most_profiles( const stream_profiles & from
 
     for( auto & pbf : _pb_factories )
     {
-        stream_profiles satisfied_req = pbf->find_satisfied_requests( from_profiles, _pbf_supported_profiles[pbf.get()] );
+        auto supported = _pbf_supported_profiles.find( pbf.get() );
+        if( supported == _pbf_supported_profiles.end() )
+            continue;
+        stream_profiles satisfied_req = pbf->find_satisfied_requests( from_profiles, supported->second );
         size_t satisfied_count = satisfied_req.size();
         size_t source_size = pbf->get_source_info().size();
         if( satisfied_count > max_satisfied_count ||
