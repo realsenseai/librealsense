@@ -925,7 +925,6 @@ namespace rs2
                 {
                     auto tmp = stream_enabled;
                     label = rsutils::string::from() << stream_display_names[f.first] << "##" << f.first;
-                    // Grey out streams invalid in the current D401/D405 dual-RGB mode (see is_stream_mode_locked).
                     // Cannot select the aligned depth stream when its is off
                     const bool aligned_off = is_aligned_depth_stream_off(f.first);
                     if (aligned_off && stream_enabled[f.first])
@@ -933,6 +932,7 @@ namespace rs2
                         stream_enabled[f.first] = false;
                         res = true;
                     }
+                    // Grey out streams invalid in the current D401/D405 dual-RGB mode (see is_stream_mode_locked).
                     const bool mode_locked = is_stream_mode_locked(f.first) || aligned_off;
                     if (mode_locked) ImGui::BeginDisabled();
                     if (ImGui::Checkbox(label.c_str(), &stream_enabled[f.first]))
@@ -1230,6 +1230,7 @@ namespace rs2
                         stream_enabled[f.first] = false;
                         res = true;
                     }
+                    // Grey out streams invalid in the current D401/D405 dual-RGB mode (see is_stream_mode_locked).
                     const bool mode_locked = is_stream_mode_locked(f.first) || aligned_off;
                     if (mode_locked) ImGui::BeginDisabled();
                     if (ImGui::Checkbox(label.c_str(), &stream_enabled[f.first]))
