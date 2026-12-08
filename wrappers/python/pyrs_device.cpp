@@ -4,6 +4,7 @@ Copyright(c) 2017 RealSense, Inc. All Rights Reserved. */
 #include "pyrealsense2.h"
 #include <librealsense2/hpp/rs_device.hpp>
 #include <librealsense2/hpp/rs_safety_sensor.hpp>
+#include <librealsense2/hpp/rs_intent.hpp>
 #include <common/metadata-helper.h>
 
 #include <iostream>
@@ -248,6 +249,18 @@ void init_device(py::module &m) {
             },
             "Register (only once!) a callback that gets called for each change in calibration", "callback"_a );
 
+
+    py::class_< rs2::intent_device, rs2::device, py_holder< rs2::intent_device > > intent_device( m, "intent_device",
+        "Device that takes a Global Intent: the streams and bound-control values it will be used with" );
+    intent_device.def( py::init< rs2::device >(), "device"_a )
+        .def( "set_intent", &rs2::intent_device::set_intent, "Declare the Intent JSON: streams not listed are disabled, "
+              "bound controls not listed keep their current values. Only while no stream of the device runs.", "json"_a )
+        .def( "validate_intent", &rs2::intent_device::validate_intent,
+              "Check the Intent JSON, device side included, without storing it", "json"_a )
+        .def( "clear_intent", &rs2::intent_device::clear_intent, "Clear the Intent. Only while no stream of the device runs." )
+        .def( "is_intent_set", &rs2::intent_device::is_intent_set, "Whether an Intent is set, by any application" )
+        .def( "get_intent", &rs2::intent_device::get_intent,
+              "The Intent set on the device as JSON; with none, no streams and the bound controls' current values" );
 
     py::class_<rs2::calibration_change_device, rs2::device, py_holder<rs2::calibration_change_device>> calibration_change_device(m, "calibration_change_device");
     calibration_change_device.def(py::init<rs2::device>(), "device"_a)

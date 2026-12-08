@@ -294,6 +294,16 @@ namespace rs2
         }
 
         /**
+        * Run the pipeline under a Global Intent: start() declares the resolved streams and stop() clears it. Off by default.
+        */
+        void set_as_intent(bool as_intent)
+        {
+            rs2_error* e = nullptr;
+            rs2_config_set_as_intent(_config.get(), as_intent, &e);
+            error::handle(e);
+        }
+
+        /**
         * Resolve the configuration filters, to find a matching device and streams profiles.
         * The method resolves the user configuration filters for the device and streams, and combines them with the requirements
         * of the computer vision modules and processing blocks attached to the pipeline. If there are no conflicts of requests,

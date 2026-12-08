@@ -22,6 +22,8 @@
 #include "d500-depth-mapping.h"
 #include "d500-perception.h"
 #include "d500-nn-loader.h"
+#include "d500-intent.h"
+#include <src/intent/contract/rs_intent_tlv.h>
 #include "sync.h"
 #include <src/ds/ds-thermal-monitor.h>
 #include <src/ds/d500/d500-options.h>
@@ -116,6 +118,43 @@ namespace librealsense
         }
     }
 
+    // Adds the streams every D585 / D535 Intent has to the variant's own color streams
+    static std::vector< intent::branch > add_d5x5_common_intent_branches( std::vector< intent::branch > branches )
+    {
+        branches.insert( branches.end(),
+                         { { RS2_STREAM_DEPTH, 0, RS_INTENT_SENSOR_STEREO, RS_INTENT_BRANCH_DEPTH },
+                           { RS2_STREAM_INFRARED, 1, RS_INTENT_SENSOR_STEREO, RS_INTENT_BRANCH_IR_LEFT },
+                           { RS2_STREAM_INFRARED, 2, RS_INTENT_SENSOR_STEREO, RS_INTENT_BRANCH_IR_RIGHT },
+                           { RS2_STREAM_GYRO, 0, RS_INTENT_SENSOR_MOTION, RS_INTENT_BRANCH_GYRO },
+                           { RS2_STREAM_ACCEL, 0, RS_INTENT_SENSOR_MOTION, RS_INTENT_BRANCH_ACCEL },
+                           { RS2_STREAM_OBJECT_DETECTION, 0, RS_INTENT_SENSOR_PERCEPTION, RS_INTENT_BRANCH_OD },
+                           { RS2_STREAM_OCCUPANCY, 0, RS_INTENT_SENSOR_PERCEPTION, RS_INTENT_BRANCH_OCCUPANCY },
+                           { RS2_STREAM_LABELED_POINT_CLOUD, 0, RS_INTENT_SENSOR_PERCEPTION, RS_INTENT_BRANCH_LPCL },
+                           { RS2_STREAM_POINT_CLOUD, 0, RS_INTENT_SENSOR_PERCEPTION, RS_INTENT_BRANCH_PCL } } );
+        return branches;
+    }
+
+    // Adds the controls every D585 / D535 Intent binds to the variant's own
+    static std::vector< intent::bound_control > add_d5x5_common_intent_controls( std::vector< intent::bound_control > controls )
+    {
+        auto const no_option = RS2_OPTION_COUNT;
+        auto const no_composite = RS2_COMPOSITE_OPTION_COUNT;
+        controls.insert( controls.end(),
+            { { RS_INTENT_SENSOR_STEREO, RS_INTENT_CONTROL_COMPOSITE_DPP, RS_INTENT_CONTROL_DECIMATION_FILTER_DPP, no_option,
+                RS2_COMPOSITE_OPTION_DECIMATION_FILTER_DPP },
+              { RS_INTENT_SENSOR_STEREO, RS_INTENT_CONTROL_COMPOSITE_DPP, RS_INTENT_CONTROL_TEMPORAL_FILTER_DPP, no_option,
+                RS2_COMPOSITE_OPTION_TEMPORAL_FILTER_DPP },
+              { RS_INTENT_SENSOR_STEREO, RS_INTENT_CONTROL_COMPOSITE_DPP, RS_INTENT_CONTROL_IMPROVED_CLOSE_RANGE, no_option,
+                RS2_COMPOSITE_OPTION_ICR_CONTROL },
+              { RS_INTENT_SENSOR_STEREO, RS_INTENT_CONTROL_SCALAR, RS_INTENT_CONTROL_ENABLE_ALIGNED_DEPTH,
+                RS2_OPTION_ENABLE_ALIGNED_DEPTH, no_composite },
+              { RS_INTENT_SENSOR_STEREO, RS_INTENT_CONTROL_HWMC, RS_INTENT_CONTROL_EMITTER_ON_OFF, RS2_OPTION_EMITTER_ON_OFF,
+                no_composite },
+              { RS_INTENT_SENSOR_STEREO, RS_INTENT_CONTROL_SCALAR, RS_INTENT_CONTROL_INTER_CAM_SYNC_MODE,
+                RS2_OPTION_INTER_CAM_SYNC_MODE, no_composite } } );
+        return controls;
+    }
+
     // D585 or D535, dual color variant. No dedicated color sensor.
     class rs5x5_device
         : public d500_active
@@ -123,6 +162,7 @@ namespace librealsense
         , public d500_dual_color
         , public d500_perception
         , public d500_nn_loader
+        , public d500_intent_device
         , public ds_advanced_mode_base
         , public extended_firmware_logger_device
     {
@@ -136,6 +176,15 @@ namespace librealsense
             , d500_dual_color( dev_info )
             , d500_perception( dev_info )
             , d500_nn_loader( dev_info )
+            , d500_intent_device(
+                  dev_info,
+                  add_d5x5_common_intent_branches( { { RS2_STREAM_COLOR, 1, RS_INTENT_SENSOR_STEREO, RS_INTENT_BRANCH_RGB_L },
+                                                     { RS2_STREAM_COLOR, 2, RS_INTENT_SENSOR_STEREO, RS_INTENT_BRANCH_RGB_R } } ),
+                  add_d5x5_common_intent_controls(
+                      { { RS_INTENT_SENSOR_STEREO, RS_INTENT_CONTROL_SCALAR, RS_INTENT_CONTROL_PASSIVE_DEPTH_MODE,
+                          RS2_OPTION_PASSIVE_DEPTH_MODE, RS2_COMPOSITE_OPTION_COUNT },
+                        { RS_INTENT_SENSOR_STEREO, RS_INTENT_CONTROL_HWMC, RS_INTENT_CONTROL_DUAL_RGB_RECTIFICATION,
+                          RS2_OPTION_DUAL_RGB_RECTIFICATION, RS2_COMPOSITE_OPTION_COUNT } } ) )
             , ds_advanced_mode_base()
             , extended_firmware_logger_device( dev_info, d500_device::_hw_monitor, get_firmware_logs_command() )
         {
@@ -226,6 +275,7 @@ namespace librealsense
         , public d500_motion
         , public d500_perception
         , public d500_nn_loader
+        , public d500_intent_device
         , public ds_advanced_mode_base
         , public extended_firmware_logger_device
     {
@@ -239,6 +289,11 @@ namespace librealsense
             , d500_motion( dev_info )
             , d500_perception( dev_info )
             , d500_nn_loader( dev_info )
+            , d500_intent_device(
+                  dev_info,
+                  add_d5x5_common_intent_branches( { { RS2_STREAM_COLOR, 0, RS_INTENT_SENSOR_COLOR, RS_INTENT_BRANCH_RGB } } ),
+                  add_d5x5_common_intent_controls( { { RS_INTENT_SENSOR_COLOR, RS_INTENT_CONTROL_SCALAR, RS_INTENT_CONTROL_AE_PRIORITY,
+                                                       RS2_OPTION_AUTO_EXPOSURE_PRIORITY, RS2_COMPOSITE_OPTION_COUNT } } ) )
             , ds_advanced_mode_base()
             , extended_firmware_logger_device( dev_info, d500_device::_hw_monitor, get_firmware_logs_command() )
         {

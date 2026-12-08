@@ -8,6 +8,7 @@
 
 #include <src/platform/uvc-device.h>  // extension_unit
 #include <src/platform/hid-data.h>    // hid_mipi_data_32
+#include <src/intent/contract/rs_intent_tlv.h>
 #include <rsutils/string/from.h>
 
 #include <linux/media.h>  // media_device_info, MEDIA_IOC_DEVICE_INFO
@@ -380,6 +381,8 @@ namespace librealsense
                     case RS_ALIGN_DEPTH:           return RS_CAMERA_CID_ALIGNED_DEPTH;
                     case RS_PASSIVE_DEPTH:         return RS_CAMERA_CID_PASSIVE_DEPTH;
                     case RS_BOOT_PRIORITY:          return RS_CAMERA_CID_BOOT_PRIORITY;
+                    case RS_INTENT_XU_INTENT:      return RS_CAMERA_CID_BASE + RS_INTENT_GMSL_INTENT_CID_OFFSET;
+                    case RS_INTENT_XU_STATUS:      return RS_CAMERA_CID_BASE + RS_INTENT_GMSL_STATUS_CID_OFFSET;
                     default: break;  // the rest are common to both families
                     }
                 }
