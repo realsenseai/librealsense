@@ -6,7 +6,7 @@
 # and point-cloud profiles in both start orders.
 # Skips when the FW exposes no PCL profile.
 
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 import pytest
 import time
 import pyrealsense2 as rs
@@ -75,7 +75,8 @@ def pcl( test_device ):
     return dev, sensor, profile
 
 
-def collect( sensor, profile, count ):
+@contextmanager
+def stream_and_collect( sensor, profile, count ):
     frames = []
     with ExitStack() as cleanup:
         sensor.open( profile )
@@ -85,14 +86,14 @@ def collect( sensor, profile, count ):
         deadline = time.monotonic() + TIMEOUT
         while len( frames ) < count and time.monotonic() < deadline:
             time.sleep( 0.05 )
-    return frames
+        yield frames
 
 
 def test_pcl_frames( pcl ):
     dev, sensor, profile = pcl
     vsp = profile.as_video_stream_profile()
-    frames = collect( sensor, profile, FRAMES_TO_CHECK )
-    check.equal( len( frames ), FRAMES_TO_CHECK )
+    with stream_and_collect( sensor, profile, FRAMES_TO_CHECK ) as frames:
+        check.equal( len( frames ), FRAMES_TO_CHECK )
     for f in frames:
         pts = f.as_points()
         check.equal( f.get_profile().stream_type(), rs.stream.point_cloud )
@@ -130,7 +131,6 @@ def test_pcl_refused_while_depth_streams( pcl ):
 
 def test_pcl_allowed_while_depth_streams( pcl ):
     dev, sensor, _ = pcl
-    # First master daily build containing Depth-first PCL admission (RSDEV-15786).
     require_min_fw_version( dev, rsutils.version( "7.62.47733.19084" ), "Depth-first point cloud" )
     depth_sensor = dev.first_depth_sensor()
     depth, matching_profile = depth_and_pcl( dev, sensor, PAIRS[config_mode( dev )]['admitted'] )
@@ -143,8 +143,12 @@ def test_pcl_allowed_while_depth_streams( pcl ):
         cleanup.callback( depth_sensor.stop )
         arrived, _ = depth_frames.try_wait_for_frame( TIMEOUT * 1000 )
         assert arrived, "Depth produced no frames before trying to start point cloud"
-        frames = collect( sensor, matching_profile, FRAMES_TO_CHECK )
-        assert len( frames ) == FRAMES_TO_CHECK, "Point cloud did not deliver enough frames with Depth streaming"
+        with stream_and_collect( sensor, matching_profile, FRAMES_TO_CHECK ) as frames:
+            assert len( frames ) == FRAMES_TO_CHECK, "Point cloud did not deliver enough frames with Depth streaming"
+            # Discard the queued Depth frame before checking concurrent delivery.
+            depth_frames.poll_for_frame()
+            arrived, _ = depth_frames.try_wait_for_frame( TIMEOUT * 1000 )
+            assert arrived, "Depth stopped delivering frames while point cloud was streaming"
 
 
 def test_depth_allowed_while_pcl_streams( pcl ):
