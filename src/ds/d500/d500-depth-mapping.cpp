@@ -495,7 +495,6 @@ namespace librealsense
             return;
 
         _raw_depth_mapping_ep = raw_mapping_sensor;  // stream selection goes through the Mapping interface
-        // Over GMSL the Mapping XU params are a depth node control, as Object Detection's inference XU
         _params_xu_host = _is_mipi_device ? get_raw_depth_sensor() : raw_mapping_sensor;
         raw_mapping_sensor->register_xu( ds::mapping_xu ); // make sure the XU is initialized every time we power the camera
         if( _params_xu_host != raw_mapping_sensor )
