@@ -10,14 +10,19 @@
 #include <src/backend.h>
 #include <src/metadata-parser.h>
 #include <src/proc/processing-blocks-factory.h>
+#include <src/core/notification.h>
 #include "stream.h"
 #include "platform/platform-utils.h"
 #include <src/platform/uvc-option.h>
+#include <src/nn/custom-nn-frame.h>
+#include <src/nn/custom-nn-validator.h>
+#include <src/nn/nn-transport-hwm.h>
 
 #include <rsutils/type/fourcc.h>
 using rs_fourcc = rsutils::type::fourcc;
 
 #include <map>
+#include <thread>
 #include <vector>
 
 namespace librealsense
@@ -30,11 +35,16 @@ namespace librealsense
             { uint32_t( md_type::META_DATA_INTEL_OBJECT_DETECTION_ID ), uint32_t( md_type::META_DATA_INTEL_OBJECT_DETECTION_ID ), 83, false },
             { 2347, 1, rs_fourcc( 'G', 'R', 'E', 'Y' ), 2347, true } };
 
+    // A custom network's output shares the OD pin as GREY 1024 x H, H from the installed model
+    constexpr uint32_t CUSTOM_NN_WIDTH = 1024;
+    constexpr const char * CUSTOM_NN_STREAM_NAME = "Custom NN";
+
     d500_perception::d500_perception( std::shared_ptr< const d500_info > const & dev_info )
         : device( dev_info )
         , d500_device( dev_info )
         , d500_depth_mapping( dev_info )
         , _object_detection_stream( new stream( RS2_STREAM_OBJECT_DETECTION ) )
+        , _custom_nn_stream( new stream( RS2_STREAM_CUSTOM_NN ) )
     {
         std::string physical_port;
         auto od_dev = find_od_device( dev_info, physical_port );
@@ -133,7 +143,7 @@ namespace librealsense
                                                                                     enable_global_time_option ) ),
             this );
 
-        auto od_ep = std::make_shared< d500_perception_sensor >( this, raw_od_ep, _object_detection_stream );
+        auto od_ep = std::make_shared< d500_perception_sensor >( this, raw_od_ep, _object_detection_stream, _custom_nn_stream );
 
         if( ! xu_host )
             xu_host = raw_od_ep;
@@ -160,16 +170,21 @@ namespace librealsense
                                             { { RS2_FORMAT_Y8, RS2_STREAM_OBJECT_DETECTION } },
                                             []() { return std::make_shared< identity_processing_block >(); } };
         od_ep->register_processing_block( od_pbf );
+        processing_block_factory custom_nn_pbf = { { { RS2_FORMAT_Y8, RS2_STREAM_CUSTOM_NN } },
+                                                   { { RS2_FORMAT_Y8, RS2_STREAM_CUSTOM_NN } },
+                                                   [this, keeper = std::weak_ptr< time_diff_keeper >( _tf_keeper ), enable_global_time_option,
+                                                    notifications = std::weak_ptr< notifications_processor >( od_ep->get_notifications_processor() )]()
+                                                   { return std::make_shared< custom_nn_validator >( [this]( uint32_t generation ) { return get_custom_nn_description( generation ); }, keeper, enable_global_time_option, notifications ); } };
+        od_ep->register_processing_block( custom_nn_pbf );
 
-        // Object Detection and Occupancy are both GREY; Object Detection is the first sub-device's
+        // Object Detection and Occupancy are both GREY; Object Detection is the first sub-device's, and a custom
+        // network's output shares its pin
         raw_od_ep->set_stream_id_resolver( [with_object_detection, pins = od_device.get()](
             const std::vector< platform::stream_profile > &, const platform::stream_profile & p, rs2_stream & type, std::vector< int > & )
         {
             auto pin = p.pin_index;
-            // FW with a custom network also lists its output on this pin as GREY 1024 x H, a width the SDK chose;
-            // leave it untyped so it isn't offered as Object Detection
             if( with_object_detection && pins->decode_pin( pin ) == 0 )
-                type = p.width == 1024 ? RS2_STREAM_ANY : RS2_STREAM_OBJECT_DETECTION;
+                type = p.width == CUSTOM_NN_WIDTH ? RS2_STREAM_CUSTOM_NN : RS2_STREAM_OBJECT_DETECTION;
             else if( is_pcl_transport( p ) )
                 type = RS2_STREAM_POINT_CLOUD;
         } );
@@ -186,12 +201,60 @@ namespace librealsense
         return od_ep;
     }
 
+    // A frame of a model other than the described one reads NN_INFO again, once per generation, off the frame thread
+    std::shared_ptr< const nn::model_description > d500_perception::get_custom_nn_description( uint32_t generation )
+    {
+        std::lock_guard< std::mutex > lock( _custom_nn_mutex );
+        if( generation && generation != _custom_nn_reread_generation
+            && ( ! _custom_nn_description || _custom_nn_description->generation != generation ) )
+        {
+            _custom_nn_reread_generation = generation;
+            std::weak_ptr< device_interface > device = shared_from_this();
+            std::thread( [this, device, generation]
+                         {
+                             if( auto alive = device.lock() )
+                                 read_custom_nn_description( generation );
+                         } ).detach();
+        }
+        return _custom_nn_description;
+    }
+
+    // NN_INFO describes the stored model, which the camera runs from its next boot; frames of another model stay raw
+    void d500_perception::read_custom_nn_description( uint32_t frame_generation )
+    {
+        std::shared_ptr< const nn::model_description > description;
+        try
+        {
+            auto stored = nn_transport_hwm( _hw_monitor ).read_info( nn::CUSTOM_SLOT );
+            if( stored.block.present )
+                description = nn::parse_model_description( stored.metadata, stored.block.generation );
+            else
+                LOG_WARNING( "No Custom NN model is installed" );
+        }
+        catch( std::exception const & e )
+        {
+            LOG_WARNING( "Custom NN tensors are not described: " << e.what() );
+        }
+        if( description )
+            for( auto const & out : description->outputs )
+                if( ! out.dense )
+                    LOG_ERROR( "Custom NN output '" << out.name << "' is not laid out densely; its tensor is exposed raw" );
+        if( frame_generation && description && description->generation != frame_generation )
+            LOG_WARNING( "The camera runs a Custom NN model other than the installed one; its tensors are exposed raw "
+                         "until the camera is reset" );
+        std::lock_guard< std::mutex > lock( _custom_nn_mutex );
+        _custom_nn_description = std::move( description );
+    }
+
     d500_perception_sensor::d500_perception_sensor( d500_perception * owner,
                                                     std::shared_ptr< uvc_sensor > uvc_sensor,
-                                                    std::shared_ptr< stream_interface > object_detection_stream )
+                                                    std::shared_ptr< stream_interface > object_detection_stream,
+                                                    std::shared_ptr< stream_interface > custom_nn_stream )
         : d500_depth_mapping_sensor( owner, uvc_sensor, mapping_fourcc_to_rs2_format, mapping_fourcc_to_rs2_stream,
                                      perception_sensor::SENSOR_NAME )
+        , _perception( owner )
         , _object_detection_stream( object_detection_stream )
+        , _custom_nn_stream( custom_nn_stream )
     {
     }
 
@@ -202,10 +265,16 @@ namespace librealsense
             && depth_sensor.supports_option( RS2_OPTION_DUAL_RGB_RECTIFICATION )
             && depth_sensor.get_option( RS2_OPTION_DUAL_RGB_RECTIFICATION ).query() != 0.f )
             throw wrong_api_call_sequence_exception( "Object detection is not supported while dual RGB rectification is on" );
+        // Both are frame sizes of one pin
+        if( find_stream( requests, RS2_STREAM_CUSTOM_NN ) && find_stream( requests, RS2_STREAM_OBJECT_DETECTION ) )
+            throw wrong_api_call_sequence_exception( "Custom NN and Object Detection can't stream together" );
+        if( find_stream( requests, RS2_STREAM_CUSTOM_NN ) )
+            _perception->read_custom_nn_description();
 
         // The checks, the selection and the commit inside open() are one transaction, also when a Mapping stream joins live
         std::lock_guard< std::recursive_mutex > lock( _synthetic_configure_lock );
-        auto const is_mapping = []( const std::shared_ptr< stream_profile_interface > & p ) { return p->get_stream_type() != RS2_STREAM_OBJECT_DETECTION; };
+        auto const is_mapping = []( const std::shared_ptr< stream_profile_interface > & p )
+        { return p->get_stream_type() != RS2_STREAM_OBJECT_DETECTION && p->get_stream_type() != RS2_STREAM_CUSTOM_NN; };
         auto const active = get_active_streams();
         if( std::count_if( requests.begin(), requests.end(), is_mapping ) + std::count_if( active.begin(), active.end(), is_mapping ) > 1 )
             throw invalid_value_exception( "The Perception sensor streams one of Point Cloud, Labeled Point Cloud, or Occupancy at a time" );
@@ -247,6 +316,11 @@ namespace librealsense
             {
                 assign_stream( _object_detection_stream, p );
                 p->set_name( perception_sensor::STREAM_NAME );
+            }
+            else if( p->get_stream_type() == RS2_STREAM_CUSTOM_NN )
+            {
+                assign_stream( _custom_nn_stream, p );
+                p->set_name( CUSTOM_NN_STREAM_NAME );
             }
         }
         return results;
