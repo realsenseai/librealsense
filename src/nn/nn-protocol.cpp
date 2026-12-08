@@ -121,5 +121,88 @@ void throw_error( int32_t code, int slot, bool model_unchanged )
     throw invalid_value_exception( msg );
 }
 
+
+size_t dtype_size( rs2_nn_dtype dtype )
+{
+    switch( dtype )
+    {
+    case RS2_NN_DTYPE_S8:
+    case RS2_NN_DTYPE_U8: return 1;
+    case RS2_NN_DTYPE_S16:
+    case RS2_NN_DTYPE_U16: return 2;
+    case RS2_NN_DTYPE_F32: return 4;
+    default: return 0;
+    }
+}
+
+
+static size_t round_up( size_t size, size_t alignment ) { return ( size + alignment - 1 ) / alignment * alignment; }
+
+
+custom_nn_frame_layout parse_custom_nn_frame( const uint8_t * data, size_t size )
+{
+    auto fail = []( std::string const & why ) { throw invalid_value_exception( "Invalid Custom NN frame: " + why ); };
+    if( size < CUSTOM_NN_ALIGNMENT )
+        fail( rsutils::string::from() << size << " bytes" );
+
+    custom_nn_frame_layout layout;
+    auto & header = layout.header;
+    std::memcpy( &header, data, sizeof( header ) );
+    if( header.magic != CUSTOM_NN_MAGIC )
+        fail( rsutils::string::from() << "magic 0x" << std::hex << header.magic );
+    if( header.version != CUSTOM_NN_VERSION )
+        fail( rsutils::string::from() << "unsupported version 0x" << std::hex << header.version );
+    // Both headers are in the first 64 bytes
+    std::memcpy( &layout.payload, data + sizeof( header ), sizeof( layout.payload ) );
+
+    size_t const end = sizeof( header ) + size_t( header.payload_size );
+    if( end < CUSTOM_NN_ALIGNMENT || end > size )
+        fail( rsutils::string::from() << "payload size " << header.payload_size << " in a frame of " << size << " bytes" );
+    auto const crc = rsutils::number::calc_crc32( data + sizeof( header ), header.payload_size );
+    if( crc != header.crc32 )
+        fail( rsutils::string::from() << "CRC 0x" << std::hex << crc << ", expected 0x" << header.crc32 );
+
+    if( ( header.flags & CUSTOM_NN_ERROR_FLAG ) || layout.payload.status != RS2_NN_STATUS_OK )
+        return layout;
+
+    size_t offset = CUSTOM_NN_ALIGNMENT;
+    for( int i = 0; i < layout.payload.tensor_count; ++i )
+    {
+        if( offset + CUSTOM_NN_ALIGNMENT > end )
+            fail( rsutils::string::from() << "tensor " << i << " header past the payload" );
+        custom_nn_tensor_header th;
+        std::memcpy( &th, data + offset, sizeof( th ) );
+        custom_nn_tensor t{ th.output_index, rs2_nn_dtype( th.dtype ), offset + CUSTOM_NN_ALIGNMENT, th.byte_size };
+        size_t const element = th.dtype < RS2_NN_DTYPE_COUNT ? dtype_size( t.dtype ) : 0;
+        if( ! element || t.size % element )
+            fail( rsutils::string::from() << "tensor " << i << " dtype " << int( th.dtype ) << " with " << t.size << " bytes" );
+        if( t.offset + t.size > end )
+            fail( rsutils::string::from() << "tensor " << i << " of " << t.size << " bytes past the payload" );
+        layout.tensors.push_back( t );
+        offset = t.offset + round_up( t.size, CUSTOM_NN_ALIGNMENT );
+    }
+    return layout;
+}
+
+
+const char * custom_nn_status_message( uint8_t status, uint32_t generation )
+{
+    switch( rs2_nn_status( status ) )
+    {
+    case RS2_NN_STATUS_OK: return "";
+    case RS2_NN_STATUS_LOAD_FAILED:
+        return generation ? "The Custom NN model didn't load. Upload it again."
+                          : "A new Custom NN model is installed; reset the camera to use it.";
+    case RS2_NN_STATUS_INFERENCE_FAILED: return "Inference failed on this frame.";
+    case RS2_NN_STATUS_DSP_FAULT:
+        return "The Custom NN model stopped the camera's DSP. Reset the camera. "
+               "Object Detection and other perception streams may not work until then.";
+    case RS2_NN_STATUS_NO_DESCRIPTION: return "The camera has no Custom NN model description.";
+    case RS2_NN_STATUS_TOO_LARGE: return "The Custom NN output didn't fit the frame.";
+    case RS2_NN_STATUS_TENSOR_INVALID: return "The Custom NN output was invalid.";
+    default: return "The camera couldn't run the Custom NN model on this frame.";
+    }
+}
+
 }  // namespace nn
 }  // namespace librealsense
