@@ -17,6 +17,7 @@
 #include "platform/uvc-option.h"
 #include "core/depth-frame.h"
 #include "core/stream-profile-interface.h"
+#include "core/intent-device-interface.h"
 #include "core/frame-callback.h"
 #include "core/notification.h"
 #include <src/metadata-parser.h>
@@ -575,6 +576,8 @@ void log_callback_end( uint32_t fps,
     {
         if( get_format_conversion() == format_conversion::raw )
             throw wrong_api_call_sequence_exception( "'raw' format-conversion is not meant for streaming" );
+        if( auto intent = As< intent_device_interface >( &get_device() ) )
+            intent->intent_allows_or_throw( requests );
 
         std::lock_guard< std::recursive_mutex > lock( _synthetic_configure_lock );
         if( is_opened() && _raw_sensor->supports_incremental_streams() )

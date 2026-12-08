@@ -12,6 +12,7 @@
 #include "config.h"
 #include "resolver.h"
 #include "aggregator.h"
+#include <src/core/intent-device-interface.h>
 
 namespace librealsense
 {
@@ -45,11 +46,13 @@ namespace librealsense
 
             void unsafe_start(std::shared_ptr<config> conf);
             void unsafe_stop();
+            void clear_intent();  // best effort; logs a failure
 
             mutable std::mutex _mtx;
             std::shared_ptr<profile> _active_profile;
             std::shared_ptr< device_hub > _hub;
             std::shared_ptr<config> _prev_conf;
+            intent_device_interface * _intent = nullptr;  // set while the active profile runs under our Intent
 
         private:
             std::shared_ptr<profile> unsafe_get_active_profile() const;
