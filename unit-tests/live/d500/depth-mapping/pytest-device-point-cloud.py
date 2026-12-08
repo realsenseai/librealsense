@@ -2,7 +2,8 @@
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
 # Device point cloud (RS2_STREAM_POINT_CLOUD) on the Perception sensor: frame shape, no texture
-# coordinates, and FW rejection of a point-cloud profile that conflicts with live Depth.
+# coordinates, FW rejection of a point-cloud profile that conflicts with live Depth,
+# and acceptance when compatible Depth joins a running point cloud.
 # Skips when the FW exposes no PCL profile.
 
 import pytest
@@ -90,6 +91,7 @@ def test_pcl_refused_while_depth_streams( pcl ):
     depth_sensor.open( depth_profile )
     depth_sensor.start( lambda f: depth_frames.append( 1 ) )
     try:
+        # Confirm Depth is delivering frames before testing point-cloud rejection.
         deadline = time.monotonic() + TIMEOUT
         while not depth_frames and time.monotonic() < deadline:
             time.sleep( 0.05 )
