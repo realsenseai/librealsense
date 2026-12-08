@@ -125,12 +125,15 @@ def test_pcl_allowed_while_depth_streams( pcl ):
     # First master daily build containing Depth-first PCL admission (RSDEV-15786).
     require_min_fw_version( dev, rsutils.version( "7.62.47733.19084" ), "Depth-first point cloud" )
     depth_sensor = dev.first_depth_sensor()
-    depth = default_depth_profile( depth_sensor )
-    depth_size = ( depth.width(), depth.height() )
-    matching_profile = next( ( p for p in point_cloud_video_profiles( sensor )
-                               if ( p.width(), p.height() ) == depth_size and depth.fps() % p.fps() == 0 ), None )
-    if matching_profile is None:
-        pytest.skip( "no point-cloud profile matching default Depth size and cadence" )
+    # Default Depth first; 2C's default rate has no point-cloud divisor, so fall back to other Z16 profiles
+    depth_profiles = sorted( ( p.as_video_stream_profile() for p in depth_sensor.profiles
+                               if p.stream_type() == rs.stream.depth and p.format() == rs.format.z16 ),
+                             key=lambda p: not p.is_default() )
+    pair = next( ( ( d, p ) for d in depth_profiles for p in point_cloud_video_profiles( sensor )
+                   if ( p.width(), p.height() ) == ( d.width(), d.height() ) and d.fps() % p.fps() == 0 ), None )
+    if pair is None:
+        pytest.skip( "no Depth and point-cloud profiles matching in size and cadence" )
+    depth, matching_profile = pair
 
     depth_frames = rs.frame_queue( 1 )
     with ExitStack() as cleanup:
