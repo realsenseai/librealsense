@@ -201,6 +201,7 @@ struct rs2_options_list
 struct rs2_composite_options_list
 {
     std::vector< rs2_composite_option_id > list;
+    std::vector< std::shared_ptr< const std::vector< uint8_t > > > values;  // only in lists delivered to a callback
 };
 
 struct rs2_sensor : public rs2_options
@@ -544,6 +545,13 @@ rs2_stream_profile_list* rs2_get_active_streams(rs2_sensor* sensor, rs2_error** 
 }
 HANDLE_EXCEPTIONS_AND_RETURN(nullptr, sensor)
 
+rs2_stream_profile_list* rs2_get_sensor_active_streams(const rs2_sensor* sensor, rs2_error** error) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL(sensor);
+    return new rs2_stream_profile_list{ sensor->sensor->get_sensor_active_streams() };
+}
+HANDLE_EXCEPTIONS_AND_RETURN(nullptr, sensor)
+
 const rs2_stream_profile* rs2_get_stream_profile(const rs2_stream_profile_list* list, int index, rs2_error** error) BEGIN_API_CALL
 {
     VALIDATE_NOT_NULL(list);
@@ -843,6 +851,19 @@ int rs2_rum_is_cloud_enabled(rs2_error** error) BEGIN_API_CALL
 }
 NOARGS_HANDLE_EXCEPTIONS_AND_RETURN(0)
 
+void rs2_rum_set_app_name(const char* name, rs2_error** error) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL(name);
+    std::string app( name );
+    // Validated even without ENABLE_STATS, so an app behaves the same on every build
+    if( app.empty() || app.size() > RS2_RUM_MAX_APP_NAME_LENGTH
+        || app.find_first_not_of( "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-" ) != std::string::npos )
+        throw librealsense::invalid_value_exception( "RUM app name must be 1-" + std::to_string( RS2_RUM_MAX_APP_NAME_LENGTH )
+                                                     + " characters from [A-Za-z0-9._-]; got '" + app + "'" );
+    librealsense::rum::hooks::on_app_name( app );
+}
+HANDLE_EXCEPTIONS_AND_RETURN(, name)
+
 void rs2_open(rs2_sensor* sensor, const rs2_stream_profile* profile, rs2_error** error) BEGIN_API_CALL
 {
     VALIDATE_NOT_NULL(sensor);
@@ -875,6 +896,18 @@ void rs2_close(const rs2_sensor* sensor, rs2_error** error) BEGIN_API_CALL
     sensor->sensor->close();
 }
 HANDLE_EXCEPTIONS_AND_RETURN(, sensor)
+
+void rs2_close_multiple(const rs2_sensor* sensor, const rs2_stream_profile** profiles, int count, rs2_error** error) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL(sensor);
+    VALIDATE_NOT_NULL(profiles);
+
+    std::vector<std::shared_ptr<stream_profile_interface>> request;
+    for (auto i = 0; i < count; i++)
+        request.push_back(std::dynamic_pointer_cast<stream_profile_interface>(profiles[i]->profile->shared_from_this()));
+    sensor->sensor->close_streams(request);
+}
+HANDLE_EXCEPTIONS_AND_RETURN(, sensor, profiles, count)
 
 int rs2_is_option_read_only(const rs2_options* options, rs2_option option, rs2_error** error) BEGIN_API_CALL
 {
@@ -1683,6 +1716,10 @@ void rs2_set_options_changed_callback( rs2_options * options,
             {
                 callback( updated_options_list );
             }
+            catch( std::exception const & e )
+            {
+                LOG_ERROR( "Caught exception from options-changed callback: " << e.what() );
+            }
             catch( ... )
             {
                 LOG_ERROR( "Caught exception from options-changed callback" );
@@ -1712,9 +1749,74 @@ void rs2_set_options_changed_callback_cpp( rs2_options * options,
             {
                 cb->on_value_changed( updated_options_list );
             }
+            // Not catch( ... ): it would swallow the unwind of a thread Python ends at its exit, which aborts
+            catch( std::exception const & e )
+            {
+                LOG_ERROR( "Caught exception from options-changed callback: " << e.what() );
+            }
+        } );
+}
+HANDLE_EXCEPTIONS_AND_RETURN( , options, callback )
+
+static rs2_composite_options_list * make_composite_options_list( options_watcher::composite_options_and_values const & updated )
+{
+    auto list = new rs2_composite_options_list(); // Handed to the user, who frees it
+    for( auto & id_value : updated )
+    {
+        list->list.push_back( id_value.first );
+        list->values.push_back( id_value.second.p_last_known_value );
+    }
+    return list;
+}
+
+void rs2_set_composite_options_changed_callback( rs2_options * options,
+                                                 rs2_composite_options_changed_callback_ptr callback,
+                                                 rs2_error ** error ) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL( options );
+    VALIDATE_NOT_NULL( callback );
+    options->composite_subscription = options->options->register_composite_options_changed_callback(
+        [callback]( options_watcher::composite_options_and_values const & updated )
+        {
+            try
+            {
+                callback( make_composite_options_list( updated ) );
+            }
+            catch( std::exception const & e )
+            {
+                LOG_ERROR( "Caught exception from composite-options-changed callback: " << e.what() );
+            }
             catch( ... )
             {
-                LOG_ERROR( "Caught exception from options-changed callback" );
+                LOG_ERROR( "Caught exception from composite-options-changed callback" );
+            }
+        } );
+}
+HANDLE_EXCEPTIONS_AND_RETURN( , options, callback )
+
+void rs2_set_composite_options_changed_callback_cpp( rs2_options * options,
+                                                     rs2_composite_options_changed_callback * callback,
+                                                     rs2_error ** error ) BEGIN_API_CALL
+{
+    // Take ownership of the callback ASAP or else memory leaks could result if we throw!
+    VALIDATE_NOT_NULL( callback );
+    rs2_composite_options_changed_callback_sptr cb{ callback,
+                                                    []( rs2_composite_options_changed_callback * p )
+                                                    {
+                                                        p->release();
+                                                    } };
+    VALIDATE_NOT_NULL( options );
+    options->composite_subscription = options->options->register_composite_options_changed_callback(
+        [cb]( options_watcher::composite_options_and_values const & updated )
+        {
+            try
+            {
+                cb->on_value_changed( make_composite_options_list( updated ) );
+            }
+            // Not catch( ... ): it would swallow the unwind of a thread Python ends at its exit, which aborts
+            catch( std::exception const & e )
+            {
+                LOG_ERROR( "Caught exception from composite-options-changed callback: " << e.what() );
             }
         } );
 }
@@ -2136,7 +2238,13 @@ int rs2_is_frame_extendable_to(const rs2_frame* f, rs2_extension extension_type,
     {
     case RS2_EXTENSION_VIDEO_FRAME              : return VALIDATE_INTERFACE_NO_THROW((frame_interface*)f, librealsense::video_frame)     != nullptr;
     case RS2_EXTENSION_COMPOSITE_FRAME          : return VALIDATE_INTERFACE_NO_THROW((frame_interface*)f, librealsense::composite_frame) != nullptr;
-    case RS2_EXTENSION_POINTS                   : return VALIDATE_INTERFACE_NO_THROW((frame_interface*)f, librealsense::points)          != nullptr;
+    case RS2_EXTENSION_POINTS                   :
+    case RS2_EXTENSION_COLORED_POINTS           :
+    {
+        // A colored points frame is a points frame object of format XYZRGB32F; each frame extends to one of the two
+        auto points = VALIDATE_INTERFACE_NO_THROW((frame_interface*)f, librealsense::points);
+        return points && points->is_colored() == ( extension_type == RS2_EXTENSION_COLORED_POINTS );
+    }
     case RS2_EXTENSION_DEPTH_FRAME              : return VALIDATE_INTERFACE_NO_THROW((frame_interface*)f, librealsense::depth_frame)     != nullptr;
     case RS2_EXTENSION_DISPARITY_FRAME          : return VALIDATE_INTERFACE_NO_THROW((frame_interface*)f, librealsense::disparity_frame) != nullptr;
     case RS2_EXTENSION_MOTION_FRAME             : return VALIDATE_INTERFACE_NO_THROW((frame_interface*)f, librealsense::motion_frame)    != nullptr;
@@ -2950,36 +3058,64 @@ int rs2_embedded_frames_count(rs2_frame* composite, rs2_error** error) BEGIN_API
 }
 HANDLE_EXCEPTIONS_AND_RETURN(0, composite)
 
+// Points and colored points (XYZRGB32F) share one internal frame object; the API of each refuses the other
+static librealsense::points * points_or_throw( const rs2_frame * frame, bool colored )
+{
+    auto points = VALIDATE_INTERFACE( (frame_interface *)frame, librealsense::points );
+    if( points->is_colored() != colored )
+        throw invalid_value_exception( colored ? "not a colored points frame"
+                                               : "a colored points frame is not a points frame; use the colored points API" );
+    return points;
+}
+
 rs2_vertex* rs2_get_frame_vertices(const rs2_frame* frame, rs2_error** error) BEGIN_API_CALL
 {
     VALIDATE_NOT_NULL(frame);
-    auto points = VALIDATE_INTERFACE((frame_interface*)frame, librealsense::points);
-    return (rs2_vertex*)points->get_vertices();
+    return (rs2_vertex*)points_or_throw( frame, false )->get_vertices();
 }
 HANDLE_EXCEPTIONS_AND_RETURN(nullptr, frame)
+
+const rs2_colored_vertex* rs2_get_frame_colored_vertices(const rs2_frame* frame, rs2_error** error) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL(frame);
+    return points_or_throw( frame, true )->get_colored_vertices();
+}
+HANDLE_EXCEPTIONS_AND_RETURN(nullptr, frame)
+
+int rs2_get_frame_colored_points_count(const rs2_frame* frame, rs2_error** error) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL(frame);
+    return static_cast< int >( points_or_throw( frame, true )->get_vertex_count() );
+}
+HANDLE_EXCEPTIONS_AND_RETURN(0, frame)
+
+void rs2_export_colored_points_to_ply(const rs2_frame* frame, const char* fname, rs2_error** error) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL(frame);
+    VALIDATE_NOT_NULL(fname);
+    points_or_throw( frame, true )->export_to_ply( fname, frame_holder() );
+}
+HANDLE_EXCEPTIONS_AND_RETURN(, frame, fname)
 
 void rs2_export_to_ply(const rs2_frame* frame, const char* fname, rs2_frame* texture, rs2_error** error) BEGIN_API_CALL
 {
     VALIDATE_NOT_NULL(frame);
     VALIDATE_NOT_NULL(fname);
-    auto points = VALIDATE_INTERFACE((frame_interface*)frame, librealsense::points);
-    points->export_to_ply(fname, (frame_interface*)texture);
+    points_or_throw( frame, false )->export_to_ply(fname, (frame_interface*)texture);
 }
 HANDLE_EXCEPTIONS_AND_RETURN(, frame, fname)
 
 rs2_pixel* rs2_get_frame_texture_coordinates(const rs2_frame* frame, rs2_error** error) BEGIN_API_CALL
 {
     VALIDATE_NOT_NULL(frame);
-    auto points = VALIDATE_INTERFACE((frame_interface*)frame, librealsense::points);
-    return (rs2_pixel*)points->get_texture_coordinates();
+    return (rs2_pixel*)points_or_throw( frame, false )->get_texture_coordinates();
 }
 HANDLE_EXCEPTIONS_AND_RETURN(nullptr, frame)
 
 int rs2_get_frame_points_count(const rs2_frame* frame, rs2_error** error) BEGIN_API_CALL
 {
     VALIDATE_NOT_NULL(frame);
-    auto points = VALIDATE_INTERFACE((frame_interface*)frame, librealsense::points);
-    return static_cast<int>(points->get_vertex_count());
+    return static_cast<int>(points_or_throw( frame, false )->get_vertex_count());
 }
 HANDLE_EXCEPTIONS_AND_RETURN(0, frame)
 
@@ -3110,6 +3246,20 @@ rs2_processing_block* rs2_create_colorizer(rs2_error** error) BEGIN_API_CALL
     return res;
 }
 NOARGS_HANDLE_EXCEPTIONS_AND_RETURN(nullptr)
+
+void rs2_get_colorizer_color_table(rs2_processing_block* colorizer, const rs2_frame* depth, unsigned char* table, int table_size, rs2_error** error) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL(colorizer);
+    VALIDATE_NOT_NULL(depth);
+    VALIDATE_NOT_NULL(table);
+    VALIDATE_FIXED_SIZE(table_size, librealsense::colorizer::MAX_DEPTH * 3);
+    auto block = dynamic_cast<librealsense::colorizer*>(colorizer->block.get());
+    if (!block)
+        throw std::runtime_error("the processing block is not a colorizer");
+    ((frame_interface*)depth)->acquire();  // the rs2::frame below releases it
+    block->get_color_table(rs2::frame((rs2_frame*)depth), table);
+}
+HANDLE_EXCEPTIONS_AND_RETURN(, colorizer, depth, table, table_size)
 
 
 rs2_processing_block* rs2_create_decimation_filter_block(rs2_error** error) BEGIN_API_CALL
@@ -4996,8 +5146,9 @@ const rs2_raw_data_buffer* rs2_get_depth_mapping_params(
     rs2_error** error) BEGIN_API_CALL
 {
     VALIDATE_NOT_NULL(sensor);
-    auto depth_mapping_sensor = VALIDATE_INTERFACE(sensor->sensor, librealsense::depth_mapping_sensor);
-    auto ret_str = depth_mapping_sensor->get_depth_mapping_params();
+    auto depth_mapping_sensor = VALIDATE_INTERFACE_NO_THROW(sensor->sensor, librealsense::depth_mapping_sensor);
+    auto ret_str = depth_mapping_sensor ? depth_mapping_sensor->get_depth_mapping_params()
+                                        : VALIDATE_INTERFACE(sensor->sensor, librealsense::perception_sensor)->get_depth_mapping_params();
     std::vector<uint8_t> vec(ret_str.begin(), ret_str.end());
     return new rs2_raw_data_buffer{ std::move(vec) };
 }
@@ -5010,8 +5161,11 @@ void rs2_set_depth_mapping_params(
 {
     VALIDATE_NOT_NULL(sensor);
     VALIDATE_NOT_NULL(params_json_str);
-    auto depth_mapping_sensor = VALIDATE_INTERFACE(sensor->sensor, librealsense::depth_mapping_sensor);
-    depth_mapping_sensor->set_depth_mapping_params(params_json_str);
+    auto depth_mapping_sensor = VALIDATE_INTERFACE_NO_THROW(sensor->sensor, librealsense::depth_mapping_sensor);
+    if( depth_mapping_sensor )
+        depth_mapping_sensor->set_depth_mapping_params(params_json_str);
+    else
+        VALIDATE_INTERFACE(sensor->sensor, librealsense::perception_sensor)->set_depth_mapping_params(params_json_str);
 }
 HANDLE_EXCEPTIONS_AND_RETURN(, sensor, params_json_str)
 
@@ -5091,6 +5245,13 @@ void rs2_delete_composite_options_list(rs2_composite_options_list* list) BEGIN_A
     delete list;
 }
 NOEXCEPT_RETURN(, list)
+
+const rs2_raw_data_buffer* rs2_get_composite_option_value_from_list(const rs2_composite_options_list* list, int i, rs2_error** error) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL(list);
+    return new rs2_raw_data_buffer{ *list->values.at( i ) };
+}
+HANDLE_EXCEPTIONS_AND_RETURN(nullptr, list, i)
 
 // Metadata trio for composite options, mirroring rs2_supports_option/rs2_is_option_read_only/
 // rs2_get_option_description for scalar options.

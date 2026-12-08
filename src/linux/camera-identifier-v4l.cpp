@@ -48,7 +48,10 @@ namespace librealsense
 
         void camera_identifier_v4l_mipi::resolve( const std::string & dev_name )
         {
+            reset();
             std::vector< uint8_t > gvd = v4l_mipi_logic::get_gvd( dev_name );
+            if( gvd.empty() )  // stale node, leave the PID unresolved
+                return;
 
             if( is_d500_gvd( gvd ) )
             {

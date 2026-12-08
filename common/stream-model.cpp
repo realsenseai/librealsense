@@ -192,10 +192,11 @@ namespace rs2
         if (profile.stream_type() == RS2_STREAM_OBJECT_DETECTION)
             return false;
 
+        auto const uid = original_profile.unique_id();
         if (dev &&
             (dev->is_paused() ||
             (dev->streaming && dev->dev.is<playback>()) ||
-                (dev->streaming /*&& texture->get_last_frame()*/)))
+                (dev->streaming && (!dev->incremental_streams || (dev->stream_enabled.count(uid) && dev->stream_enabled.at(uid))) /*&& texture->get_last_frame()*/)))
         {
             return true;
         }
@@ -505,13 +506,16 @@ namespace rs2
         const bool show_distance_grid_button
             = RS2_STREAM_OCCUPANCY == profile.stream_type() && _normalized_zoom.w == 1
               && dev && device_has_depth_mapping(dev->dev); // hide when zooming in, or for non-depth-mapping devices
+        const bool show_safety_zones_button
+            = RS2_STREAM_OCCUPANCY == profile.stream_type() && _normalized_zoom.w == 1
+              && dev && dev->safety_camera;
 
         if (!viewer.allow_stream_close) --num_of_buttons;
         if (viewer.streams.size() > 1) ++num_of_buttons;
         if (profile.as<rs2::video_stream_profile>()) ++num_of_buttons; // Grid/crosshair button - video streams only
         if (RS2_STREAM_DEPTH == profile.stream_type()) ++num_of_buttons; // Color map ruler button
         if (RS2_FORMAT_MOTION_XYZ32F == profile.format()) ++num_of_buttons; // Motion graph button
-        if (RS2_STREAM_OCCUPANCY == profile.stream_type() && _normalized_zoom.w == 1) ++num_of_buttons; // Safety zones button
+        if (show_safety_zones_button) ++num_of_buttons;
         if (show_distance_grid_button)
         {
             ++num_of_buttons; // Distance grid button
@@ -803,7 +807,7 @@ namespace rs2
             ImGui::SameLine();
         }
 
-        if (RS2_STREAM_OCCUPANCY == profile.stream_type() && _normalized_zoom.w == 1) // hide polygons button when zooming in
+        if (show_safety_zones_button)
         {
             label = rsutils::string::from() << textual_icons::draw_polygon << "##Safety zones " << ui_key;
             if (show_safety_zones_2d)
@@ -1436,7 +1440,7 @@ namespace rs2
     void stream_model::add_depth_mapping_metadata_descriptions(std::map<rs2_frame_metadata_value, std::string>& descriptions) const
     {
         std::vector<std::string> meanings;
-        descriptions[RS2_FRAME_METADATA_SAFETY_DEPTH_FRAME_COUNTER] = "Counter of the depth frame upon which the stream was calculated";
+        descriptions[RS2_FRAME_METADATA_DEPTH_FRAME_COUNTER] = "Counter of the depth frame this frame was computed from";
         descriptions[RS2_FRAME_METADATA_SAFETY_LEVEL1] = "Designates the \"Yellow\" zone status: 1 - High, 0 - Low";
         descriptions[RS2_FRAME_METADATA_SAFETY_LEVEL1_ORIGIN] = "When l1 is low - equals to frame_counter in safety_header - For l1=0x1 : hold the Frame id on last transition to High state";
         descriptions[RS2_FRAME_METADATA_SAFETY_LEVEL2] = "Designates the \"Red\" zone status: 1 - High, 0 - Low";
@@ -1507,11 +1511,12 @@ namespace rs2
         descriptions[RS2_FRAME_METADATA_OCCUPANCY_GRID_COLUMNS] = "Number of columns in the grid. Max value is 320 (corresponding to ~6.5M depth with 2cm tile)";
         descriptions[RS2_FRAME_METADATA_OCCUPANCY_CELL_SIZE] = "Edge size of each tile, measured in cm";
         descriptions[RS2_FRAME_METADATA_NUMBER_OF_3D_VERTICES] = "W x H of the organized cloud";
-        descriptions[RS2_FRAME_METADATA_COLOR_FRAME_COUNTER] = "RGB frame matched to the cloud, or used by the segmentation";
+        descriptions[RS2_FRAME_METADATA_COLOR_FRAME_COUNTER] = "Counter of the color frame this frame was computed from";
         descriptions[RS2_FRAME_METADATA_COLOR_SYNC_DELTA] = "Signed Depth - RGB capture timestamp delta, in microseconds";
         descriptions[RS2_FRAME_METADATA_SEGMENTATION_MODE] = "0 - segmentation not applied, otherwise the mode applied";
         descriptions[RS2_FRAME_METADATA_SEGMENTATION_CLASSES] = "Bitmask of the segmentation classes applied";
         descriptions[RS2_FRAME_METADATA_PCL_OCCLUSION_REMOVAL] = "0 - occlusion removal off, 1 - on";
+        descriptions[RS2_FRAME_METADATA_AE_POLICY] = "AE policy applied by the FW: 1 - depth priority, 2 - color priority, 3 - hybrid";
 
         meanings =
         {
@@ -2156,8 +2161,13 @@ namespace rs2
         {
             stream_desc = rs2_stream_to_string(colorized_frame.get_profile().stream_type());
             auto filename_png = filename_base + "_" + stream_desc + ".png";
-            save_to_png(filename_png.data(), colorized_frame.get_width(), colorized_frame.get_height(), colorized_frame.get_bytes_per_pixel(),
-                colorized_frame.get_data(), colorized_frame.get_width() * colorized_frame.get_bytes_per_pixel());
+            // RAW16 is not colorized; save the 8-bit preview that is displayed instead of 2 bytes read as gray+alpha
+            if (colorized_frame.get_profile().format() == RS2_FORMAT_RAW16)
+                save_to_png(filename_png.data(), colorized_frame.get_width(), colorized_frame.get_height(), 1,
+                    texture->get_raw16_preview().data(), colorized_frame.get_width());
+            else
+                save_to_png(filename_png.data(), colorized_frame.get_width(), colorized_frame.get_height(), colorized_frame.get_bytes_per_pixel(),
+                    colorized_frame.get_data(), colorized_frame.get_width() * colorized_frame.get_bytes_per_pixel());
 
             ss << "PNG snapshot was saved to " << filename_png << std::endl;
         }
@@ -2165,8 +2175,8 @@ namespace rs2
         auto last_frame = texture->get_last_frame( false );
         auto original_frame = last_frame.as< video_frame >();
 
-        // For Depth-originated streams also provide a copy of the raw data accompanied by sensor-specific metadata
-        if (original_frame && val_in_range(original_frame.get_profile().stream_type(), { RS2_STREAM_DEPTH , RS2_STREAM_INFRARED }))
+        // Also provide a copy of the raw data accompanied by sensor-specific metadata
+        if (original_frame)
         {
             stream_desc = rs2_stream_to_string(original_frame.get_profile().stream_type());
 

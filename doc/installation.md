@@ -45,6 +45,7 @@ Some OEM/Vendors choose to lock the kernel for modifications. Unlocking this cap
    ```
    > Note: The installation is split into separate commands because some platforms encounter dependency issues when installing these packages in a single step. Running them separately helps avoid those issues.
    **Cmake Note:** certain _librealsense_ [CMAKE](https://cmake.org/download/) flags (e.g. CUDA) require version 3.8+ which is currently not made available via apt manager for Ubuntu LTS.
+   **DDS Note:** building with `BUILD_WITH_DDS` requires CMake 3.20+; Ubuntu 20.04 ships 3.16, so install a newer one there (e.g. `pip install cmake`).
 4. Install build tools
    ```sh
    sudo apt-get install git wget cmake build-essential
@@ -52,7 +53,7 @@ Some OEM/Vendors choose to lock the kernel for modifications. Unlocking this cap
 5. Prepare Linux Backend and the Dev. Environment \
    Unplug any connected RealSense camera and run:
    ```sh
-   sudo apt-get install libglfw3-dev libgl1-mesa-dev libglu1-mesa-dev at
+   sudo apt-get install libglfw3-dev libgl1-mesa-dev libglu1-mesa-dev
    ```
 5. Install IDE (Optional): \
    We use [QtCreator](https://wiki.qt.io/Main) as an IDE for Linux development on Ubuntu.
@@ -90,7 +91,7 @@ if not the SDK will use a timer polling approach which is less sensitive for dev
     Most RealSense cameras are fully supported by the stock kernel and **do not require patching** — support for them, including per-frame metadata, is already part of the mainline _uvcvideo_ driver. \
     Patching is only required for newly released camera models that are not yet recognized by the distribution kernel's _uvcvideo_ driver (without it, streaming works but per-frame metadata is not available).
 
-    * Ubuntu 20/22/24 (focal/jammy/noble) with LTS kernel 5.15, 5.19, 6.5, 6.8, 6.11, 6.14 \
+    * Ubuntu 20/22/24 (focal/jammy/noble) with LTS kernel 5.15, 5.19, 6.5, 6.8, 6.11, 6.14, 7.0 \
       `./scripts/patch-realsense-ubuntu-lts-hwe.sh`
     * Ubuntu 20 with LTS kernel (< 5.13) \
      `./scripts/patch-realsense-ubuntu-lts.sh`

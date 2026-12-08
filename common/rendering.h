@@ -449,6 +449,8 @@ namespace rs2
             return last[idx];
         }
 
+        const std::vector< uint8_t > & get_raw16_preview() const { return raw16_preview; }
+
         texture_buffer() : last_queue(), texture() {}
 
         GLuint get_gl_handle() const {
@@ -1239,6 +1241,7 @@ namespace rs2
         {
             case RS2_FORMAT_ANY:
             case RS2_FORMAT_XYZ32F:
+            case RS2_FORMAT_XYZRGB32F:
             case RS2_FORMAT_MOTION_RAW:
             case RS2_FORMAT_MOTION_XYZ32F:
             case RS2_FORMAT_COMBINED_MOTION:

@@ -1,32 +1,45 @@
 # License: Apache 2.0. See LICENSE file in root directory.
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
-# Perception streams on D585, over USB and GMSL, in 2C and 3C.
-# Object Detection (PD), Occupancy and the Labeled Point Cloud run on their own, with no Depth or Color capture. The camera builds Occupancy
-# from Depth at 640x360 or 1280x720 at the Occupancy rate; Occupancy started first fixes that source at 640x360.
-# The SDK rejects the depth sensor combinations the camera would refuse or starve before the camera is touched.
+# Perception streams on D555/D585, over USB and GMSL, in 2C and 3C.
+# Object Detection (PD), Occupancy, LPCL and Point Cloud run without host Depth or Color capture.
+# With graph-rebuild firmware, Occupancy/LPCL can share any native Depth size at the Mapping frame rate.
+# Over USB the SDK refuses 2C colors next to Occupancy/LPCL: once stopped, such colors can stay dead until a hardware reset.
+# The camera decides every other combination.
 
+import itertools
 import pytest
 import pyrealsense2 as rs
+import numpy as np
+import cv2
+import os
+import re
 import struct
 import time
+import pyrsutils as rsutils
+from rspy.pytest.device_helpers import require_min_fw_version
 import logging
 log = logging.getLogger(__name__)
 
 
 pytestmark = [
-    pytest.mark.device_each( "D585" ),
+    pytest.mark.device_each( "D555", "D585" ),
+    pytest.mark.device_type_exclude( "DDS" ),   # SDK admission rules are USB/GMSL-only
     pytest.mark.device_exclude( "D585S" ),   # the safety SKU has no perception sensor
     pytest.mark.context( "nightly" ),
 ]
 
 MIN_FRAMES = { rs.stream.object_detection: 8,   # GMSL runs PD at ~15 fps
-               rs.stream.occupancy: 15, rs.stream.labeled_point_cloud: 15, rs.stream.depth: 15, rs.stream.color: 15 }
+               rs.stream.occupancy: 15, rs.stream.labeled_point_cloud: 15, rs.stream.point_cloud: 10,   # PCL 1280x720 runs at 15 fps
+               rs.stream.depth: 15, rs.stream.infrared: 15, rs.stream.color: 15 }
 FRAME_TIMEOUT_S = 5       # first frames of a fresh stream
 QUIET_S = 0.3             # how long a stopped stream must stay silent
 SDK_REJECT_S = 1.0        # a camera refusal takes longer
 ODET_HEADER = 20          # magic, version, type, flags, payload size, spare, crc
 ODET_PAYLOAD_MIN = 23     # payload header of a result with no detections
+XYZRGB = np.dtype( [( 'x', '<f4' ), ( 'y', '<f4' ), ( 'z', '<f4' ), ( 'b', 'u1' ), ( 'g', 'u1' ), ( 'r', 'u1' ), ( 'a', 'u1' )] )
+XYZRGB_FRAMES = 5         # enough to check content at any XYZRGB rate
+COLOR_LEVELS = 8          # the FW and the SDK convert NV12 to RGB separately
 MD = rs.frame_metadata_value
 
 
@@ -34,6 +47,10 @@ MD = rs.frame_metadata_value
 def device(test_device):
     dev, _ = test_device
     yield dev
+    close_sensors( dev )
+
+
+def close_sensors(dev):
     for s in dev.query_sensors():        # never hand the next test an open sensor
         for close in ( s.stop, s.close ):
             try:
@@ -50,17 +67,20 @@ def is_2c(dev):
     return not any( s.get_info( rs.camera_info.name ) == 'RGB Camera' for s in dev.query_sensors() )
 
 
-def perception(dev, stream_type):
-    """(sensor, profile) of a perception stream, skipping when the device does not expose it."""
+def perception(dev, stream_type, fmt=None, width=None):
+    """(sensor, profile) of a Perception sensor stream, skipping when the device does not expose it there."""
     for s in dev.query_sensors():
-        p = next( ( p for p in s.get_stream_profiles() if p.stream_type() == stream_type ), None )
+        if not s.is_perception_sensor():
+            continue   # D585 legacy keeps its Mapping streams on a Depth Mapping Camera
+        p = next( ( p for p in s.get_stream_profiles() if p.stream_type() == stream_type and fmt in ( None, p.format() )
+                    and width in ( None, p.as_video_stream_profile().width() ) ), None )
         if p is not None:
             return s, p
-    pytest.skip( f"Device has no {stream_type} stream" )
+    pytest.skip( f"Device has no {stream_type} {fmt or ''} {width or ''} stream" )
 
 
-def stereo_profile(dev, stream_type, fmt, w, h, fps=30, index=None):
-    for p in dev.first_depth_sensor().get_stream_profiles():
+def stereo_profile(dev, stream_type, fmt, w, h, fps=30, index=None, sensor=None):
+    for p in ( sensor or dev.first_depth_sensor() ).get_stream_profiles():
         vp = p.as_video_stream_profile()
         if p.stream_type() == stream_type and p.format() == fmt and p.fps() == fps and vp \
                 and ( vp.width(), vp.height() ) == ( w, h ) and index in ( None, p.stream_index() ):
@@ -81,30 +101,44 @@ class Collector:
     def __init__(self):
         self.frames = []
     def __call__(self, f):
-        stream_type = f.get_profile().stream_type()
-        info = { 'time': time.monotonic(), 'type': stream_type, 'size': f.get_data_size() }
+        profile = f.get_profile()
+        stream_type = profile.stream_type()
+        info = { 'time': time.monotonic(), 'type': stream_type, 'index': profile.stream_index(), 'size': f.get_data_size(),
+                 'host': f.get_frame_timestamp_domain() == rs.timestamp_domain.system_time }
         if stream_type == rs.stream.object_detection:
             head = bytes( f.get_data() )[:ODET_HEADER]
             info.update( magic=head[:4], payload=struct.unpack_from( '<I', head, 8 )[0], number=f.get_frame_number() )
         else:
             md = lambda m: f.get_frame_metadata( m ) if f.supports_frame_metadata( m ) else None
-            info.update( counter=md( MD.frame_counter ) )
+            info.update( counter=md( MD.frame_counter ), depth=md( MD.depth_frame_counter ) )
             if stream_type == rs.stream.occupancy:
                 info.update( grid=( md( MD.occupancy_grid_rows ), md( MD.occupancy_grid_columns ) ) )
             elif stream_type == rs.stream.labeled_point_cloud:
                 points = f.as_labeled_points()
                 info.update( points=( points.get_width(), points.get_height() ) )
+            elif stream_type == rs.stream.point_cloud:
+                info.update( format=f.get_profile().format(), occlusion=md( MD.pcl_occlusion_removal ) )
+                if f.is_colored_points():
+                    v = np.asanyarray( f.as_colored_points().get_colored_vertices() ).view( XYZRGB )
+                    colored = v['a'] == 255
+                    info.update( points=len( v ), colored=int( colored.sum() ),
+                                 color_counter=md( MD.color_frame_counter ),
+                                 alpha_ok=bool( np.all( colored | ( v['a'] == 0 ) ) ),
+                                 colors_on_depth=bool( np.all( v['z'][colored] > 0 ) ),
+                                 uncolored_black=not any( v[c][~colored].any() for c in 'bgr' ) )
+                else:
+                    info.update( points=f.as_points().size() )
         self.frames.append( info )
-    def of(self, stream_type, since=0.):
-        return [i for i in self.frames if i['type'] == stream_type and i['time'] >= since]
-    def wait(self, stream_type, since, count=None, timeout=FRAME_TIMEOUT_S):
+    def of(self, stream_type, since=0., index=None):
+        return [i for i in self.frames if i['type'] == stream_type and i['time'] >= since and index in ( None, i['index'] )]
+    def wait(self, stream_type, since, count=None, timeout=FRAME_TIMEOUT_S, index=None):
         """The frames since `since`, once at least `count` arrived; fails on timeout."""
         count = count or MIN_FRAMES[stream_type]
         deadline = time.monotonic() + timeout
-        while len( self.of( stream_type, since ) ) < count and time.monotonic() < deadline:
+        while len( self.of( stream_type, since, index ) ) < count and time.monotonic() < deadline:
             time.sleep( 0.05 )
-        frames = self.of( stream_type, since )
-        assert len( frames ) >= count, f"{len( frames )} {stream_type} frames, expected {count}"
+        frames = self.of( stream_type, since, index )
+        assert len( frames ) >= count, f"{len( frames )} {stream_type} frames (index {index}), expected {count}"
         return frames
 
 
@@ -117,8 +151,17 @@ def check_content(dev, profile, frames):
     vp = profile.as_video_stream_profile()
     if profile.stream_type() == rs.stream.labeled_point_cloud:
         assert all( i['points'] == ( vp.width(), vp.height() ) for i in frames )
+    elif profile.stream_type() == rs.stream.point_cloud:
+        assert all( i['points'] == vp.width() * vp.height() and i['format'] == profile.format() for i in frames )
+        if profile.format() == rs.format.xyzrgb32f:
+            assert all( i['size'] == XYZRGB.itemsize * i['points'] for i in frames )
+            assert all( i['alpha_ok'] and i['colors_on_depth'] and i['uncolored_black'] for i in frames ), \
+                "alpha is 0xFF or 0, and only points with depth have a color"
+            assert any( i['colored'] for i in frames ), "no colored point"
+            assert all( i['color_counter'] is not None for i in frames if i['colored'] ), "a colored cloud names its Color frame"
     else:
         assert all( i['grid'] == ( vp.height(), vp.width() ) for i in frames ), "grids need their occupancy metadata"
+    assert all( i['depth'] is not None for i in frames ), "frames need the depth frame counter"
     if is_gmsl( dev ):   # over USB the FW reports counter 0 on every grid until its fix lands
         assert all( i['counter'] is not None for i in frames )
         assert all( b['counter'] > a['counter'] for a, b in zip( frames, frames[1:] ) )
@@ -135,17 +178,52 @@ def stop(sensor):
     sensor.close()
 
 
-def rejected(sensor, profiles, frames):
+def settle_depth(dev):
+    """FW (base too): after Object Detection streamed with Occupancy/LPCL, Point Cloud and the next Depth start stay
+    without frames until Depth streams once. Stream it until it does, so a test does not depend on the one before."""
+    stereo = dev.first_depth_sensor()
+    profile = next( p for p in stereo.get_stream_profiles() if p.stream_type() == rs.stream.depth and p.is_default() )
+    for attempt in range( 2 ):
+        frames = Collector()
+        start( stereo, profile, frames )
+        deadline = time.monotonic() + FRAME_TIMEOUT_S
+        while not frames.of( rs.stream.depth ) and time.monotonic() < deadline:
+            time.sleep( 0.05 )
+        stop( stereo )
+        if frames.of( rs.stream.depth ):
+            return
+    pytest.fail( "Depth gives no frames after two starts" )
+
+
+def first_frames(sensor, profile, count, keep=lambda f: f):
+    """keep(frame) of the first `count` frames of one session; fails when they don't arrive in time."""
+    got = []
+    start( sensor, profile, lambda f: got.append( keep( f ) ) if len( got ) < count else None )
+    deadline = time.monotonic() + FRAME_TIMEOUT_S
+    while len( got ) < count and time.monotonic() < deadline:
+        time.sleep( 0.05 )
+    stop( sensor )
+    assert len( got ) == count, f"{len( got )} frames, expected {count}"
+    return got
+
+
+def rejected(sensor, profiles, frames, match=None):
     """True when the SDK refuses the start quickly, before the camera is involved."""
     begin = time.monotonic()
-    with pytest.raises( RuntimeError ):
+    with pytest.raises( RuntimeError, match=match ):
         start( sensor, profiles, frames )
     return time.monotonic() - begin < SDK_REJECT_S
 
 
-@pytest.mark.parametrize( 'stream', ['object_detection', 'occupancy', 'labeled_point_cloud'] )
+@pytest.mark.parametrize( 'stream', ['object_detection', 'occupancy', 'labeled_point_cloud', 'point_cloud'] )
 def test_standalone_lifecycle(device, stream):
     """Runs with no other capture, resumes after stop, and a second session starts after the first one closed."""
+    if "D555" in device.get_info( rs.camera_info.name ):
+        pytest.skip( "Perception lifecycle metadata checks are D585-only" )
+    if stream == 'labeled_point_cloud':
+        require_min_fw_version( device, rsutils.version( "7.62.0.0" ), "labeled point cloud" )   # older FW has no LPCL stream
+    if stream == 'point_cloud':  # older FW publishes the profiles but delivers no frames
+        require_min_fw_version( device, rsutils.version( "7.61.47150" ), "device point cloud" )
     stream_type = getattr( rs.stream, stream )
     sensor, profile = perception( device, stream_type )
     frames = Collector()
@@ -161,88 +239,417 @@ def test_standalone_lifecycle(device, stream):
     stop( sensor )
 
 
-def test_pd_and_occ_standalone(device):
-    pd, pd_profile = perception( device, rs.stream.object_detection )
-    occ, occ_profile = perception( device, rs.stream.occupancy )
+@pytest.mark.device_exclude( "D555" )
+def test_mapping_stream_switch(device):
+    """One Mapping sensor switches Point Cloud -> Labeled Point Cloud -> Occupancy -> Point Cloud, each with valid frames."""
+    require_min_fw_version( device, rsutils.version( "7.62.0.0" ), "labeled point cloud" )
     frames = Collector()
-    start( pd, pd_profile, frames )
-    since = start( occ, occ_profile, frames )
-    frames.wait( rs.stream.object_detection, since )
-    frames.wait( rs.stream.occupancy, since )
-    stop( occ )
-    stop( pd )
+    for stream_type in ( rs.stream.point_cloud, rs.stream.labeled_point_cloud, rs.stream.occupancy, rs.stream.point_cloud ):
+        sensor, profile = perception( device, stream_type )
+        check_content( device, profile, frames.wait( stream_type, start( sensor, profile, frames ) ) )
+        stop( sensor )
 
 
-@pytest.mark.parametrize( 'source, allowed', [
-    ( ( 640, 360, 30 ), True ),
-    ( ( 1280, 720, 30 ), True ),
-    ( ( 848, 480, 30 ), False ),
-    ( ( 640, 360, 15 ), False ),
-] )
-def test_occ_after_depth(device, source, allowed):
-    """With Depth running, Occupancy starts only when Depth can feed it."""
-    occ, occ_profile = perception( device, rs.stream.occupancy )
+PD, OCC, LPCL, PCL = ( rs.stream.object_detection, rs.stream.occupancy, rs.stream.labeled_point_cloud,
+                       rs.stream.point_cloud )
+MAPPING = { OCC, LPCL, PCL }
+MIN_FW = { LPCL: "7.62.0.0", PCL: "7.61.47150" }   # older FW publishes the profiles but delivers no frames
+CAMERA_OWNED = [ { PD, PCL }, { PD, LPCL } ]   # the camera may refuse the second, or serve only one of them
+# Two Mapping streams are test_one_mapping_stream_at_a_time
+PAIRS = [( a, b ) for a, b in itertools.permutations( ( PD, OCC, LPCL, PCL ), 2 ) if not { a, b } <= MAPPING]
+
+
+@pytest.mark.device_exclude( "D555" )   # concurrent Perception lifecycle checks are D585-only
+@pytest.mark.parametrize( 'first, second', PAIRS, ids=[f"{a}+{b}".replace( 'stream.', '' ) for a, b in PAIRS] )
+def test_add_and_close(device, first, second):
+    """A stream added to the streaming Perception sensor streams beside the first; each then closes on its own."""
+    if { first, second } == { PD, OCC } and is_gmsl( device ):
+        pytest.skip( "pytest-gmsl-perception-mux.py covers PD + Occupancy over GMSL" )
+    for t in ( first, second ):
+        if t in MIN_FW:
+            require_min_fw_version( device, rsutils.version( MIN_FW[t] ), str( t ) )
+    sensor, a = perception( device, first )
+    _, b = perception( device, second )
+    if PCL in ( first, second ):
+        settle_depth( device )
+    frames = Collector()
+    frames.wait( first, start( sensor, a, frames ) )
+    since = time.monotonic()
+    try:
+        sensor.open( b )   # joins the streaming sensor without another start()
+    except RuntimeError as e:
+        assert { first, second } in CAMERA_OWNED, f"adding {second} to {first} was refused: {e}"
+        frames.wait( first, time.monotonic() )   # the first keeps streaming
+        return
+    frames.wait( first, since )
+    if { first, second } in CAMERA_OWNED:
+        return
+    frames.wait( second, since )
+    for t in ( first, second ):   # each keeps its own clock
+        assert len( { i['host'] for i in frames.of( t ) } ) == 1, f"{t} mixes timestamp domains"
+    # FW: closing PD before a Mapping stream leaves the next Depth start without frames
+    closed, kept = ( b, a ) if first == PD else ( a, b )
+    sensor.close( [closed] )
+    stopped = len( frames.of( closed.stream_type() ) )
+    frames.wait( kept.stream_type(), time.monotonic() )
+    assert len( frames.of( closed.stream_type() ) ) == stopped, f"{closed} streams after its close"
+    sensor.close( [kept] )   # the last stream stops and closes the sensor
+    assert sensor.get_active_streams() == []
+    stopped = len( frames.of( kept.stream_type() ) )
+    time.sleep( QUIET_S )
+    assert len( frames.of( kept.stream_type() ) ) == stopped, "no frames after the last close"
+
+@pytest.mark.device_exclude( "D555" )
+@pytest.mark.parametrize( 'width', [640, 1280] )
+def test_xyzrgb_stream(device, width):
+    """XYZRGB arrives as colored points: organized, 16 bytes a point, colors only on points with depth."""
+    sensor, profile = perception( device, rs.stream.point_cloud, rs.format.xyzrgb32f, width )
+    frames = Collector()
+    check_content( device, profile, frames.wait( rs.stream.point_cloud, start( sensor, profile, frames ), XYZRGB_FRAMES ) )
+    stop( sensor )
+
+
+@pytest.mark.device_exclude( "D555" )
+def test_xyzrgb_vertices_and_ply(device, tmp_path):
+    """get_vertices() is an x, y, z view over the colored points, and the PLY carries each point's own color."""
+    sensor, profile = perception( device, rs.stream.point_cloud, rs.format.xyzrgb32f, 640 )
+    cloud = first_frames( sensor, profile, 1 )[0].as_colored_points()
+    v = np.asanyarray( cloud.get_colored_vertices() ).view( XYZRGB )
+    xyz = np.asanyarray( cloud.get_vertices( 2 ) )
+    assert np.shares_memory( xyz, v ), "a view, not a copy"
+    assert np.array_equal( xyz, np.stack( [v['x'], v['y'], v['z']], axis=1 ), equal_nan=True )   # NaN invalid points compare equal
+    vp = profile.as_video_stream_profile()
+    assert np.asanyarray( cloud.get_vertices( 3 ) ).shape == ( vp.height(), vp.width(), 3 )
+
+    path = str( tmp_path / 'cloud.ply' )
+    cloud.export_to_ply( path )
+    header, body = re.split( rb'end_header\r?\n', open( path, 'rb' ).read(), 1 )   # text-mode header: CRLF on Windows
+    assert re.search( rb'property uchar red\r?\nproperty uchar green\r?\nproperty uchar blue', header )
+    kept = v[( np.abs( v['x'] ) >= 1e-6 ) | ( np.abs( v['y'] ) >= 1e-6 ) | ( np.abs( v['z'] ) >= 1e-6 )]
+    ply = np.frombuffer( body, dtype=[( 'x', '<f4' ), ( 'y', '<f4' ), ( 'z', '<f4' ), ( 'r', 'u1' ), ( 'g', 'u1' ), ( 'b', 'u1' )],
+                         count=len( kept ) )   # y and z are flipped in the PLY; faces follow the vertices
+    assert np.array_equal( ply['x'], kept['x'] ) and np.array_equal( ply['y'], -kept['y'] ) and np.array_equal( ply['z'], -kept['z'] )
+    assert all( np.array_equal( ply[c], kept[c] ) for c in 'rgb' )
+
+
+@pytest.mark.device_exclude( "D555" )
+@pytest.mark.known_issue( "RSDEV-16508", reason="FW sends NaN for invalid points instead of 0,0,0" )
+@pytest.mark.parametrize( 'fmt', ['xyz32f', 'xyzrgb32f'] )
+def test_pcl_invalid_points_zero(device, fmt):
+    """Points without depth are 0,0,0 (the D400 convention), never NaN."""
+    require_min_fw_version( device, rsutils.version( MIN_FW[PCL] ), "device point cloud" )
+    sensor, profile = perception( device, rs.stream.point_cloud, getattr( rs.format, fmt ), 640 )
+    verts = lambda f: np.array( ( f.as_colored_points() if f.is_colored_points() else f.as_points() ).get_vertices( 2 ) )
+    xyz = first_frames( sensor, profile, 1, verts )[0]
+    assert not np.isnan( xyz ).any(), "invalid points are 0,0,0"
+    assert ( xyz[:, 2] == 0 ).any(), "the scene has points without depth"
+
+
+@pytest.mark.device_exclude( "D555" )
+def test_pcl_format_switch(device):
+    """XYZ and XYZRGB share 1280x720@15: each start delivers the format it asked for."""
+    xyzrgb = perception( device, rs.stream.point_cloud, rs.format.xyzrgb32f, 1280 )   # skips on FW without XYZRGB
+    xyz = perception( device, rs.stream.point_cloud, rs.format.xyz32f, 1280 )
+    frames = Collector()
+    for sensor, profile in ( xyz, xyzrgb, xyz ):
+        check_content( device, profile, frames.wait( rs.stream.point_cloud, start( sensor, profile, frames ), XYZRGB_FRAMES ) )
+        stop( sensor )
+
+
+@pytest.mark.device_exclude( "D555" )
+def test_xyzrgb_geometry(device, request):
+    """XYZRGB points sit where XYZ puts them, in the same units. Medians over the points valid in both, so noise or
+    someone walking by does not fail it; on failure both clouds are saved as PLY in the test log directory."""
+    rgb_sensor, rgb_profile = perception( device, rs.stream.point_cloud, rs.format.xyzrgb32f, 1280 )   # skips on FW without XYZRGB
+    xyz_sensor, xyz_profile = perception( device, rs.stream.point_cloud, rs.format.xyz32f, 1280 )
+    xyz = first_frames( xyz_sensor, xyz_profile, XYZRGB_FRAMES )[-1].as_points()
+    rgb = first_frames( rgb_sensor, rgb_profile, XYZRGB_FRAMES )[-1].as_colored_points()
+    a, b = np.asanyarray( xyz.get_vertices( 2 ) ), np.asanyarray( rgb.get_vertices( 2 ) )
+    valid = ( a[:, 2] > 0 ) & ( b[:, 2] > 0 )
+    offset = np.linalg.norm( np.median( b[valid] - a[valid], axis=0 ) )
+    ratio = np.median( b[valid, 2] / a[valid, 2] )
+    depth = next( p for p in device.first_depth_sensor().get_stream_profiles() if p.stream_type() == rs.stream.depth )
+    streams = { p.stream_index(): p for s in device.query_sensors() for p in s.get_stream_profiles() if p.stream_type() == rs.stream.color }
+    # a cloud left in a color frame is off by that color's baseline; the widest, since 2C Color 1 shares the depth origin
+    limit = max( np.linalg.norm( depth.get_extrinsics_to( p ).translation ) for p in streams.values() ) / 2
+    if not ( offset < limit and abs( ratio - 1 ) < 0.01 ):
+        base = os.path.join( getattr( request.config, '_test_logdir', os.getcwd() ),
+                             f"xyzrgb-geometry-{device.get_info( rs.camera_info.serial_number )}" )
+        xyz.export_to_ply( base + "-xyz.ply", rs.video_frame( rs.frame() ) )
+        rgb.export_to_ply( base + "-xyzrgb.ply" )
+        log.error( f"Saved the clouds: {base}-xyz.ply, {base}-xyzrgb.ply" )
+    assert offset < limit, f"median XYZRGB - XYZ offset {offset * 1000:.1f} mm over {valid.sum()} points, limit {limit * 1000:.1f} mm"
+    assert abs( ratio - 1 ) < 0.01, f"median XYZRGB / XYZ depth {ratio:.4f}"
+
+
+@pytest.mark.device_exclude( "D555" )
+@pytest.mark.known_issue( "RSDEV-15159", device="Dual RGB", reason="2C Color and XYZRGB don't stream together" )
+@pytest.mark.parametrize( 'width', [640, 1280] )
+def test_xyzrgb_color_mapping(device, request, width):
+    """Colored XYZRGB points carry the color of their projection, within one pixel, into the Color frame captured
+    color_sync_delta before the cloud, at the FW's 640x360 and the XYZRGB rate: the RGB camera in 3C, Color 1 in 2C
+    (it shares the depth origin). On failure the cloud and its Color frame are saved in the test log directory."""
+    pcl_sensor, pcl_profile = perception( device, rs.stream.point_cloud, rs.format.xyzrgb32f, width )
+    color_sensor = device.first_depth_sensor() if is_2c( device ) else sensor_named( device, 'RGB Camera' )
+    color = stereo_profile( device, rs.stream.color, rs.format.rgb8, 640, 360, 15, 1 if is_2c( device ) else None,
+                            color_sensor ).as_video_stream_profile()
+    images, clouds = [], []
+    start( color_sensor, color, lambda f: images.append( ( f.get_timestamp(), f.get_frame_metadata( MD.frame_counter ),
+                                                           np.asanyarray( f.get_data() ).copy() ) ) )
+    start( pcl_sensor, pcl_profile, lambda f: clouds.append( f ) if len( clouds ) < XYZRGB_FRAMES else None )
+    deadline = time.monotonic() + FRAME_TIMEOUT_S
+    while len( clouds ) < XYZRGB_FRAMES and time.monotonic() < deadline:
+        time.sleep( 0.05 )
+    stop( pcl_sensor )
+    stop( color_sensor )
+    assert images and clouds, f"{len( images )} Color frames, {len( clouds )} clouds"
+
+    # Find the Color frame by timestamp, not by color_frame_counter: the FW reports it one lower than the Color frame_counter
+    def color_of(cloud):   # the host timestamps of one capture differ by under 0.5 ms
+        stamp = cloud.get_timestamp() - cloud.get_frame_metadata( MD.color_sync_delta ) / 1000
+        return next( ( i for i in images if abs( i[0] - stamp ) < 5 ), None )
+    paired = [( c, color_of( c ) ) for c in clouds if c.supports_frame_metadata( MD.color_sync_delta )]
+    paired = [p for p in paired if p[1]]   # the host may miss a frame
+    assert paired, f"no Color frame a cloud was colored from arrived: clouds at {clouds[0].get_timestamp():.1f}.." \
+                   f"{clouds[-1].get_timestamp():.1f} ms, Color frames at {images[0][0]:.1f}..{images[-1][0]:.1f} ms"
+    intr, ext = color.get_intrinsics(), pcl_profile.get_extrinsics_to( color )
+    rotation, translation = np.array( ext.rotation ).reshape( 3, 3 ).T, np.array( ext.translation )   # column-major
+    for cloud, ( _, counter, image ) in paired:
+        v = np.asanyarray( cloud.as_colored_points().get_colored_vertices() ).view( XYZRGB )
+        v = v[v['a'] == 255]
+        p = np.stack( [v['x'], v['y'], v['z']], axis=1 ) @ rotation.T + translation
+        u = np.round( p[:, 0] / p[:, 2] * intr.fx + intr.ppx ).astype( int )   # the lens distortion is under 0.1 px
+        w = np.round( p[:, 1] / p[:, 2] * intr.fy + intr.ppy ).astype( int )
+        inside = np.mean( ( u >= -1 ) & ( u <= intr.width ) & ( w >= -1 ) & ( w <= intr.height ) )
+        rgb = np.stack( [v['r'], v['g'], v['b']], axis=1 ).astype( int )
+        diff = np.min( [np.abs( image[np.clip( w + dy, 0, intr.height - 1 ), np.clip( u + dx, 0, intr.width - 1 )] - rgb ).max( axis=1 )
+                        for dy in ( -1, 0, 1 ) for dx in ( -1, 0, 1 )], axis=0 )   # the best match within one pixel
+        matched = np.mean( diff <= COLOR_LEVELS )
+        if not ( inside > 0.99 and matched > 0.98 ):
+            base = os.path.join( getattr( request.config, '_test_logdir', os.getcwd() ),
+                                 f"xyzrgb-color-{device.get_info( rs.camera_info.serial_number )}-{width}" )
+            cloud.as_colored_points().export_to_ply( base + ".ply" )
+            cv2.imwrite( f"{base}-color-{counter}.png", cv2.cvtColor( image, cv2.COLOR_RGB2BGR ) )
+            log.error( f"Saved the cloud and its Color frame: {base}.ply, {base}-color-{counter}.png" )
+        assert inside > 0.99, f"{( 1 - inside ) * 100:.1f}% of the colored points project outside the Color frame"
+        assert matched > 0.98, f"{matched * 100:.1f}% of {len( v )} colored points match the Color frame within one pixel"
+
+
+@pytest.fixture
+def occlusion_removal(device):
+    """The XYZRGB sensor and profile, with the occlusion removal control restored after the test."""
+    sensor, profile = perception( device, rs.stream.point_cloud, rs.format.xyzrgb32f, 640 )
+    if not sensor.supports( rs.option.pcl_occlusion_removal ):
+        assert is_gmsl( device ), "USB FW with XYZRGB has the occlusion removal control"
+        pytest.skip( "GMSL FW with XYZRGB but without the occlusion removal control" )
+    original = sensor.get_option( rs.option.pcl_occlusion_removal )
+    yield sensor, profile
+    close_sensors( device )   # writable only before streaming, including after a failed test
+    sensor.set_option( rs.option.pcl_occlusion_removal, original )
+
+
+@pytest.mark.device_exclude( "D555" )
+def test_pcl_occlusion_removal(device, occlusion_removal):
+    """The XYZRGB occlusion removal control is set before streaming, and the frames report the value set."""
+    sensor, profile = occlusion_removal
+    frames = Collector()
+    for value in ( 0, 1 ):
+        sensor.set_option( rs.option.pcl_occlusion_removal, value )
+        assert sensor.get_option( rs.option.pcl_occlusion_removal ) == value
+        got = frames.wait( rs.stream.point_cloud, start( sensor, profile, frames ), XYZRGB_FRAMES )
+        check_content( device, profile, got )
+        assert all( i['occlusion'] == value for i in got )
+        with pytest.raises( RuntimeError, match="during streaming" ):
+            sensor.set_option( rs.option.pcl_occlusion_removal, 1 - value )
+        stop( sensor )
+
+
+def sensor_named(dev, name):
+    return next( s for s in dev.query_sensors() if s.get_info( rs.camera_info.name ) == name )
+
+
+@pytest.mark.device_exclude( "D555" )
+@pytest.mark.parametrize( 'fmt', ['xyz32f', 'xyzrgb32f'] )
+def test_pcl_record_playback(device, tmp_path, fmt):
+    """A recorded device point cloud plays back byte for byte, in its own frame class."""
+    require_min_fw_version( device, rsutils.version( "7.61.47150" ), "device point cloud" )
+    sensor, profile = perception( device, rs.stream.point_cloud, getattr( rs.format, fmt ), 640 )
+    name, path = sensor.get_info( rs.camera_info.name ), str( tmp_path / 'pcl.db3' )
+    kind = lambda f: 'colored_points' if f.is_colored_points() else 'points' if f.is_points() else 'frame'
+    recorder = rs.recorder( path, device )
+    recorded = first_frames( sensor_named( recorder, name ), profile, XYZRGB_FRAMES, lambda f: bytes( f.get_data() ) )
+    recorder = None   # closes the file
+
+    player = rs.context().load_device( path )
+    player.as_playback().set_real_time( False )
+    play_sensor = sensor_named( player, name )
+    played = first_frames( play_sensor, play_sensor.get_stream_profiles()[0], XYZRGB_FRAMES,
+                           lambda f: ( kind( f ), bytes( f.get_data() ) ) )
+    expected = 'colored_points' if fmt == 'xyzrgb32f' else 'points'
+    assert played == [( expected, data ) for data in recorded]
+
+
+def test_one_mapping_stream_at_a_time(device):
+    """Two Mapping streams are an SDK refusal, together or added to a running one, which keeps streaming."""
+    require_min_fw_version( device, rsutils.version( MIN_FW[LPCL] ), "labeled point cloud" )
+    sensor, occ = perception( device, OCC )
+    _, lpcl = perception( device, LPCL )
+    message = "one of Point Cloud, Labeled Point Cloud, or Occupancy at a time"
+    frames = Collector()
+    assert rejected( sensor, [occ, lpcl], frames, match=message )
+    frames.wait( OCC, start( sensor, occ, frames ) )
+    with pytest.raises( RuntimeError, match=message ):
+        sensor.open( lpcl )
+    frames.wait( OCC, time.monotonic() )
+    stop( sensor )
+
+
+# Both start orders must accept every native source, with either segmentation state.
+DEPTH_SOURCES = [( 640, 360, 30 ), ( 1280, 720, 30 ), ( 848, 480, 30 ),
+                 ( 640, 480, 30 ), ( 1280, 960, 30 ), ( 480, 270, 30 ), ( 424, 240, 30 )]
+
+
+def xfail_fw_starvation(request, device, stream, segmented):
+    """Known FW starvation over USB: not run (xfail NOTRUN), as a starved session can leave the camera stuck for later tests."""
+    params = request.node.callspec.params
+    size = tuple( params.get( 'source', ( 640, 360 ) )[:2] )
+    if is_gmsl( device ):
+        return
+    if segmented and is_2c( device ) and size != ( 640, 360 ):
+        reason = "RSDEV-16467: 2C segmentation starves Occupancy/LPCL unless Depth is 640x360"
+    elif segmented and stream == 'labeled_point_cloud' \
+            and rsutils.version( device.get_info( rs.camera_info.firmware_version ) ) < rsutils.version( "7.62.47495" ):
+        reason = "RSDEV-16828: LPCL with segmentation on delivers no frames before FW 7.62.47495"
+    elif not segmented and not is_2c( device ) and stream == 'labeled_point_cloud' and size == ( 1280, 720 ) \
+            and 'indices' in params:
+        reason = "3C LPCL sometimes stops when Depth + IR join at 1280x720"
+    else:
+        return
+    request.applymarker( pytest.mark.xfail( run=False, reason=reason ) )
+
+
+@pytest.fixture(params=[(stream, segmented) for stream in ('occupancy', 'labeled_point_cloud')
+                       for segmented in (0, 1)],
+                ids=['occupancy-seg-off', 'occupancy-seg-on', 'lpcl-seg-off', 'lpcl-seg-on'])
+def mapping(device, request):
+    require_min_fw_version( device, rsutils.version("7.61.47181"), "Mapping graph rebuild" )
+    stream, segmented = request.param
+    sensor, profile = perception( device, getattr( rs.stream, stream ) )
+    option = rs.option.occupancy_grid_segmentation if stream == 'occupancy' else rs.option.lpcl_segmentation
+    original = sensor.get_option( option ) if sensor.supports( option ) else None
+    if original is None and (stream == 'labeled_point_cloud' or segmented):
+        pytest.skip( "No Mapping segmentation control" )
+    xfail_fw_starvation( request, device, stream, segmented )
+    try:
+        if original is not None:
+            sensor.set_option( option, segmented )
+        settle_depth( device )
+        yield sensor, profile
+    finally:
+        # These controls are writable only before streaming, including after a failed test.
+        close_sensors( device )
+        if original is not None:
+            sensor.set_option( option, original )
+
+
+@pytest.mark.parametrize( 'source', DEPTH_SOURCES, ids=[f"{w}x{h}" for w, h, _ in DEPTH_SOURCES] )
+def test_occ_after_depth(device, mapping, source):
+    """With Depth running, Occupancy/LPCL starts with any native size at its frame rate."""
+    occ, occ_profile = mapping
+    stream_type = occ_profile.stream_type()
     stereo, frames = device.first_depth_sensor(), Collector()
     frames.wait( rs.stream.depth, start( stereo, [depth( device, *source )], frames ) )
-    if allowed:
-        since = start( occ, occ_profile, frames )
-        frames.wait( rs.stream.occupancy, since )
-        frames.wait( rs.stream.depth, since )
-        stop( occ )
-    else:
-        assert rejected( occ, occ_profile, frames )
-        frames.wait( rs.stream.depth, time.monotonic(), MIN_FRAMES[rs.stream.depth] // 2 )   # Depth unaffected
+    since = start( occ, occ_profile, frames )
+    frames.wait( stream_type, since )
+    frames.wait( rs.stream.depth, since )
+    stop( occ )
+    frames.wait( rs.stream.depth, time.monotonic(), MIN_FRAMES[rs.stream.depth] // 2 )   # Depth unaffected
     stop( stereo )
 
 
-@pytest.mark.parametrize( 'join', ['depth 640x360', 'depth 1280x720', 'depth 640x360@15', 'depth+ir 640x360'] )
-def test_depth_joins_occ(device, join):
-    """Occupancy started alone fixes its Depth source at 640x360: only that Depth, alone, can join it."""
-    occ, occ_profile = perception( device, rs.stream.occupancy )
+@pytest.mark.parametrize( 'source', DEPTH_SOURCES, ids=[f"{w}x{h}" for w, h, _ in DEPTH_SOURCES] )
+def test_depth_joins_occ(device, mapping, source):
+    """Native Depth can join either Mapping stream at the same rate."""
+    occ, occ_profile = mapping
+    stream_type = occ_profile.stream_type()
     stereo, frames = device.first_depth_sensor(), Collector()
-    requests = { 'depth 640x360': lambda: [depth( device, 640, 360 )],
-                 'depth 1280x720': lambda: [depth( device, 1280, 720 )],
-                 'depth 640x360@15': lambda: [depth( device, 640, 360, 15 )],
-                 'depth+ir 640x360': lambda: [depth( device, 640, 360 ),
-                                              stereo_profile( device, rs.stream.infrared, rs.format.y8, 640, 360, index=1 )] }[join]()
-    frames.wait( rs.stream.occupancy, start( occ, occ_profile, frames ) )
-    if join == 'depth 640x360':
+    frames.wait( stream_type, start( occ, occ_profile, frames ) )
+    since = start( stereo, [depth( device, *source )], frames )
+    frames.wait( rs.stream.depth, since )
+    frames.wait( stream_type, since )
+    stop( stereo )   # Mapping keeps its own Depth source
+    frames.wait( stream_type, time.monotonic() )
+    stop( occ )
+
+
+@pytest.mark.device_exclude( "D555" )
+@pytest.mark.device_type_exclude( "GMSL" )
+@pytest.mark.parametrize( 'source', [( 640, 360 ), ( 1280, 720 )], ids=['640x360', '1280x720'] )
+@pytest.mark.parametrize( 'indices', [( 1, ), ( 2, ), ( 1, 2 )], ids=['ir1', 'ir2', 'ir1+ir2'] )
+def test_depth_and_ir_join_mapping(device, mapping, source, indices):
+    """D585 USB can add matching stereo profiles while Mapping is already delivering frames."""
+    occ, occ_profile = mapping
+    stream_type = occ_profile.stream_type()
+    stereo, frames = device.first_depth_sensor(), Collector()
+    requests = [depth( device, *source )] + [
+        stereo_profile( device, rs.stream.infrared, rs.format.y8, *source, index=i ) for i in indices
+    ]
+    frames.wait( stream_type, start( occ, occ_profile, frames ) )
+    since = start( stereo, requests, frames )
+    frames.wait( rs.stream.depth, since )
+    frames.wait( stream_type, since )
+    for i in indices:
+        frames.wait( rs.stream.infrared, since, index=i )
+    stop( stereo )
+    frames.wait( stream_type, time.monotonic() )
+    stop( occ )
+
+
+def test_colors_and_occ_2c(device, mapping):
+    """2C colors, with or without Depth, join Mapping over GMSL; over USB the SDK refuses them."""
+    if not is_2c( device ):
+        pytest.skip( "3C colors stream from their own sensor" )
+    occ, occ_profile = mapping
+    stream_type = occ_profile.stream_type()
+    stereo, frames = device.first_depth_sensor(), Collector()
+    frames.wait( stream_type, start( occ, occ_profile, frames ) )
+    for requests in ( colors( device ), [depth( device, 640, 360 )] + colors( device ) ):
+        if not is_gmsl( device ):
+            assert rejected( stereo, requests, frames, match="cannot stream together over USB" )
+            continue
         since = start( stereo, requests, frames )
-        frames.wait( rs.stream.depth, since )
-        frames.wait( rs.stream.occupancy, since )
-        stop( stereo )   # Occupancy keeps its own Depth source
-    else:
-        assert rejected( stereo, requests, frames )
-    frames.wait( rs.stream.occupancy, time.monotonic() )
+        frames.wait( rs.stream.color, since )
+        frames.wait( stream_type, since )
+        stop( stereo )
     stop( occ )
 
 
-def test_colors_and_occ_2c(device):
-    """2C colors stream from the depth sensor: they cannot join Occupancy, nor feed it without Depth."""
+def test_depth_and_colors_then_occ_2c(device, mapping):
+    """Over GMSL Mapping joins Depth and colors; over USB preserve the SDK refusal for the shared sensor."""
     if not is_2c( device ):
         pytest.skip( "3C colors stream from their own sensor" )
-    occ, occ_profile = perception( device, rs.stream.occupancy )
-    stereo, frames = device.first_depth_sensor(), Collector()
-    frames.wait( rs.stream.occupancy, start( occ, occ_profile, frames ) )
-    assert rejected( stereo, colors( device ), frames )
-    stop( occ )
-    frames.wait( rs.stream.color, start( stereo, colors( device ), frames ) )
-    assert rejected( occ, occ_profile, frames )
-    stop( stereo )
-
-
-def test_depth_and_colors_then_occ_2c(device):
-    """Over GMSL Occupancy joins running Depth and colors; over USB the colors would stop, so the SDK refuses it."""
-    if not is_2c( device ):
-        pytest.skip( "3C colors stream from their own sensor" )
-    occ, occ_profile = perception( device, rs.stream.occupancy )
+    occ, occ_profile = mapping
     stereo, frames = device.first_depth_sensor(), Collector()
     frames.wait( rs.stream.color, start( stereo, [depth( device, 640, 360 )] + colors( device ), frames ) )
     if not is_gmsl( device ):
-        assert rejected( occ, occ_profile, frames )
+        assert rejected( occ, occ_profile, frames, match="cannot stream together over USB" )
     else:
         since = start( occ, occ_profile, frames )
-        for stream_type in ( rs.stream.occupancy, rs.stream.depth, rs.stream.color ):
+        for stream_type in ( occ_profile.stream_type(), rs.stream.depth, rs.stream.color ):
             frames.wait( stream_type, since )
         stop( occ )
     stop( stereo )
+
+
+def test_od_refused_with_rectification(device):
+    """Object Detection is an SDK refusal while dual RGB rectification is on."""
+    stereo = device.first_depth_sensor()
+    if not stereo.supports( rs.option.dual_rgb_rectification ):
+        pytest.skip( "No dual RGB rectification" )
+    sensor, od_profile = perception( device, rs.stream.object_detection )
+    original = stereo.get_option( rs.option.dual_rgb_rectification )
+    stereo.set_option( rs.option.dual_rgb_rectification, 1 )
+    try:
+        assert rejected( sensor, od_profile, Collector(), match="Object detection is not supported while dual RGB rectification is on" )
+    finally:
+        stereo.set_option( rs.option.dual_rgb_rectification, original )

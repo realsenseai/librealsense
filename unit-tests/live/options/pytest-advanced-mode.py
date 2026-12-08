@@ -5,10 +5,14 @@ import pytest
 import pyrealsense2 as rs
 import json
 import locale
+import time
+import threading
 import logging
+from rspy.snippets import is_dds_dev, is_d585_dual_rgb
 log = logging.getLogger(__name__)
 
 pytestmark = [
+    pytest.mark.extras_type_exclude("GMSL"),   # the USB dual RGB and GMSL dedicated sensor runs cover it
     pytest.mark.device_each("D400*"),
     pytest.mark.device_each("D500*"),
 ]
@@ -21,8 +25,15 @@ def get_am_dev(dev):
 _module_state = {}
 
 
+def set_preset(dev, preset):
+    dev.first_depth_sensor().set_option(rs.option.visual_preset, int(preset))
+    if is_dds_dev(dev):
+        time.sleep(1)  # Command is handled in the DDS device, not host. It may take some time to be fully handled.
+
+
 def test_advanced_mode_support(test_device_wrapped):
     """Prerequisite: camera must be in advanced mode. All CI cameras should already be enabled."""
+    _module_state.clear()  # flags are per camera - this is the first test on each
     dev, ctx = test_device_wrapped
     am_dev = get_am_dev(dev)
     assert am_dev is not None
@@ -40,13 +51,113 @@ def test_visual_preset_support(test_device_wrapped):
     _module_state['preset_ok'] = True
 
 
-def test_set_default_visual_preset(test_device_wrapped):
+@pytest.mark.known_issue("RSDEV-17283", device="D585 Prototype", device_type="GMSL", reason="preset sometimes not loaded on the first stream")
+def test_default_preset_matches_fw_defaults(test_device_wrapped):
+    """The SDK Default preset must hold the FW default values. Runs before any test changes a control."""
+    if not _module_state.get('preset_ok'):
+        pytest.skip("prerequisite test_visual_preset_support failed")
+    dev, ctx = test_device_wrapped
+    # Skipped at runtime: a per-test device marker lets pytest run this test after controls were changed
+    name = dev.get_info(rs.camera_info.name)
+    if dev.get_info(rs.camera_info.product_line) != "D500" or 'D555' in name or 'D585S' in name:
+        pytest.skip("checked on D5x5 except D555 and D585S (default_585 in presets.cpp)")
+    am_dev = get_am_dev(dev)
+    # FW loads its default preset on the first stream start, not at boot
+    depth_sensor = dev.first_depth_sensor()
+    depth_sensor.open(next(p for p in depth_sensor.get_stream_profiles() if p.stream_type() == rs.stream.depth))
+    first_frame = threading.Event()
+    depth_sensor.start(lambda f: first_frame.set())
+    got_frame = first_frame.wait(5)
+    depth_sensor.stop()
+    depth_sensor.close()
+    assert got_frame, "no depth frame within 5s"
+    fw_values = json.loads(am_dev.serialize_json())['parameters']
+    set_preset(dev, rs.rs400_visual_preset.default)
+    sdk_values = json.loads(am_dev.serialize_json())['parameters']
+    mismatches = {k: (fw_values.get(k), sdk_values.get(k)) for k in fw_values.keys() | sdk_values.keys()
+                  if fw_values.get(k) != sdk_values.get(k)}
+    assert not mismatches, f"(FW default, SDK Default preset) mismatches: {mismatches}"
+
+
+@pytest.mark.context("nightly")
+@pytest.mark.flaky(reruns=2)  # See FW stability issue RSDSO-18908
+def test_set_presets(test_device_wrapped):
     if not _module_state.get('preset_ok'):
         pytest.skip("prerequisite test_visual_preset_support failed")
     dev, ctx = test_device_wrapped
     depth_sensor = dev.first_depth_sensor()
+    for preset in (rs.rs400_visual_preset.high_accuracy, rs.rs400_visual_preset.default):
+        set_preset(dev, preset)
+        assert depth_sensor.get_option(rs.option.visual_preset) == preset
+
+
+@pytest.mark.context("nightly")
+@pytest.mark.flaky(reruns=2)
+def test_save_load_preset(test_device_wrapped):
+    """Editing a control switches the preset to custom; loading the saved JSON restores the control"""
+    if not _module_state.get('preset_ok'):
+        pytest.skip("prerequisite test_visual_preset_support failed")
+    dev, ctx = test_device_wrapped
+    depth_sensor = dev.first_depth_sensor()
+    am_dev = get_am_dev(dev)
+    set_preset(dev, rs.rs400_visual_preset.default)
+    saved_values = am_dev.serialize_json()
+    depth_control_group = am_dev.get_depth_control()
+    saved_threshold = depth_control_group.textureCountThreshold
+    depth_control_group.textureCountThreshold = 250
+    am_dev.set_depth_control(depth_control_group)
+    time.sleep(0.1)  # Give camera time to handle the command
+    assert depth_sensor.get_option(rs.option.visual_preset) == rs.rs400_visual_preset.custom
+
+    am_dev.load_json(saved_values)
+    assert am_dev.get_depth_control().textureCountThreshold == saved_threshold
+
+
+@pytest.mark.context("nightly")
+@pytest.mark.flaky(reruns=2)
+def test_setting_color_options(test_device_wrapped):
+    """Setting visual preset should update color sensor options on D400 but not D500.
+
+    Uses Hue (not Gain/Exposure) to avoid auto-exposure interference.
+    Skipped on cameras without a color sensor or without Hue support (e.g. D457).
+    """
+    if not _module_state.get('preset_ok'):
+        pytest.skip("prerequisite test_visual_preset_support failed")
+    dev, ctx = test_device_wrapped
+    product_line = dev.get_info(rs.camera_info.product_line)
+    product_name = dev.get_info(rs.camera_info.name)
+    if 'D555' in product_name and is_dds_dev(dev):
+        pytest.skip("D555 DDS FW resets color options on a preset change")
+    depth_sensor = dev.first_depth_sensor()
+
+    # Skipped at runtime: a per-test device_exclude lets pytest run this test before the prerequisite tests
+    try:
+        color_sensor = dev.first_color_sensor()
+    except RuntimeError:
+        if 'D401' in product_name or is_d585_dual_rgb(product_name):  # D401 GMSL exposes color through the depth sensor
+            color_sensor = depth_sensor
+        elif 'D405' in product_name:
+            pytest.skip("D405 default preset does not reset hue (see default_405 in presets.cpp)")
+        elif any(m in product_name for m in ('D421', 'D430', 'Dual RGB')):
+            pytest.skip("No color sensor")
+        else:
+            raise
+
+    if not color_sensor.supports(rs.option.hue):
+        pytest.skip("Color sensor does not support hue option")
+
+    color_sensor.set_option(rs.option.hue, 123)
+    assert color_sensor.get_option(rs.option.hue) == 123
+
     depth_sensor.set_option(rs.option.visual_preset, int(rs.rs400_visual_preset.default))
-    assert depth_sensor.get_option(rs.option.visual_preset) == rs.rs400_visual_preset.default
+    if product_line == "D400":
+        # D400 devices set color options as part of preset setting
+        assert color_sensor.get_option(rs.option.hue) != 123
+    elif product_line == "D500":
+        # D500 devices do not set color options as part of preset setting
+        assert color_sensor.get_option(rs.option.hue) == 123
+    else:
+        pytest.fail(f"Unsupported product line: {product_line}")
 
 
 def test_set_depth_control(test_device_wrapped):

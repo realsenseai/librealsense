@@ -12,8 +12,9 @@ Detailed how-to guides for common tasks are maintained as agent skills under `.c
 | `.claude/skills/build/SKILL.md` | Building the project (CMake configure, compile, flags) |
 | `.claude/skills/testing/SKILL.md` | Running, filtering, and debugging unit tests |
 | `.claude/skills/pytest-infra/SKILL.md` | Writing a new pytest test, modifying pytest/hub infrastructure |
+| `.claude/skills/d585-config-mode/SKILL.md` | Switching a D585 between 3C (dedicated color sensor) and 2C (dual RGB) |
 | `.claude/skills/pr-create/SKILL.md` | Opening a pull request, pushing commits to it, updating its description |
-| `.claude/skills/pr-review/SKILL.md` | Replying to review comments on a pull request |
+| `.claude/skills/pr-review/SKILL.md` | Reviewing a pull request, replying to review comments on one |
 
 If a skill exists for the task at hand, follow its instructions precisely. New skills may be added to `.claude/skills/` over time — check its contents before assuming none applies.
 
@@ -49,7 +50,7 @@ These rules apply to all git operations.
 - The core library compiles as **C++14** (`cxx_std_14` — see `CMake/lrs_macros.cmake`)
 - The public interface only requires **C++11** (`cxx_std_11`)
 - Examples and wrappers generally use **C++11**
-- CMake minimum version: **3.10** (3.16.3 when `BUILD_WITH_DDS` is enabled), enforced by the "Minimal CMake version" CI job — CMake changes must keep working with it
+- CMake minimum version: **3.10** (3.20 when `BUILD_WITH_DDS` is enabled), enforced by the "Minimal CMake version" CI job — CMake changes must keep working with it
 - Use the existing code style in surrounding files; the project does not enforce a formatter
 - Logging uses EasyLogging++ (controlled by `BUILD_EASYLOGGINGPP` option)
 
@@ -103,7 +104,7 @@ Key base interfaces:
 
 - **C API**: Functions report failures via `rs2_error*` out-parameters
 - **C++ API**: Wrapper throws `rs2::error` exceptions on failure
-- Public C API maintains **ABI compatibility** within major versions; new C functions must be exported in `src/realsense.def` (see the `add-api` skill)
+- Public C API maintains **ABI compatibility** within a minor version (`2.X`, the library SOVERSION); a break needs a minor version bump and never goes into a patch release. New C functions must be exported in `src/realsense.def` (see the `add-api` skill)
 - Not all stream formats are supported on all platforms/devices
 - Some features require minimum firmware versions on the device
 

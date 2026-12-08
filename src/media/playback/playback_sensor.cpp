@@ -47,6 +47,7 @@ playback_sensor::~playback_sensor()
 
 bool playback_sensor::streams_contains_one_frame_or_more()
 {
+    std::lock_guard<std::mutex> l(m_mutex);
     for (auto&& d : m_dispatchers)
     {
         if (!d.second->empty())

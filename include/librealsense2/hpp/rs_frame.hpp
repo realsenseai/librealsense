@@ -854,6 +854,60 @@ namespace rs2
         size_t _size;
     };
 
+    /** Point of a device colored point cloud: coordinates in meters, then the color (a = 0: no color) */
+    struct colored_vertex {
+        float x, y, z;
+        uint8_t b, g, r, a;
+    };
+
+    /** Device colored point cloud (RS2_FORMAT_XYZRGB32F): each point carries its own color */
+    class colored_points : public frame
+    {
+    public:
+        colored_points() : frame(), _size(0) {}
+
+        colored_points(const frame& f)
+            : frame(f), _size(0)
+        {
+            rs2_error* e = nullptr;
+            if (!f || (rs2_is_frame_extendable_to(f.get(), RS2_EXTENSION_COLORED_POINTS, &e) == 0 && !e))
+            {
+                reset();
+            }
+            error::handle(e);
+
+            if (get())
+            {
+                _size = rs2_get_frame_colored_points_count(get(), &e);
+                error::handle(e);
+            }
+        }
+
+        /** Retrieve the points, each with its color */
+        const colored_vertex* get_colored_vertices() const
+        {
+            rs2_error* e = nullptr;
+            auto res = rs2_get_frame_colored_vertices(get(), &e);
+            error::handle(e);
+            return (const colored_vertex*)res;
+        }
+
+        /** Export the point cloud to a PLY file, each point with its own color (black when it has none) */
+        void export_to_ply(const std::string& fname)
+        {
+            rs2_error* e = nullptr;
+            rs2_export_colored_points_to_ply(get(), fname.c_str(), &e);
+            error::handle(e);
+        }
+
+        size_t size() const
+        {
+            return _size;
+        }
+
+    private:
+        size_t _size;
+    };
 
     class labeled_points : public frame
     {

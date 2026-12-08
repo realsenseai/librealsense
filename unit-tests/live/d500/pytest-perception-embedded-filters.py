@@ -14,7 +14,8 @@ import time
 import pytest
 import pyrealsense2 as rs
 import pyrsutils as rsutils
-from rspy.pytest.device_helpers import require_min_fw_version
+from rspy.pytest.device_helpers import is_d585_on_gmsl, require_min_fw_version
+from rspy.snippets import is_d585_dual_rgb
 import logging
 log = logging.getLogger(__name__)
 
@@ -35,6 +36,7 @@ EMBEDDED_FILTERS = [
 
 ENABLED = rs.option.embedded_filter_enabled
 DPP_MIN_FW = rsutils.version( "7.59.46680" )  # first FW that runs DPP on the CPU by default
+DUAL_RGB_GMSL_DPP_MIN_FW = rsutils.version( "7.62.0.0" )  # older FW cannot read the DPP filters in dual RGB over GMSL
 
 
 @pytest.fixture
@@ -100,8 +102,11 @@ class FilterToggle:
 
 @pytest.fixture
 def embedded_filter(test_device, depth_sensor, filter_type):
+    dev = test_device[0]
     if filter_type in DPP_COMPOSITE:
-        require_min_fw_version( test_device[0], DPP_MIN_FW, "DPP filters with object detection" )
+        require_min_fw_version( dev, DPP_MIN_FW, "DPP filters with object detection" )
+        if is_d585_on_gmsl( dev ) and is_d585_dual_rgb( dev.get_info( rs.camera_info.name ) ):
+            require_min_fw_version( dev, DUAL_RGB_GMSL_DPP_MIN_FW, "DPP filters in dual RGB on GMSL" )
     # get_embedded_filter throws (rather than returning falsy) when the filter is not present.
     try:
         ef = depth_sensor.get_embedded_filter( filter_type )
@@ -110,7 +115,8 @@ def embedded_filter(test_device, depth_sensor, filter_type):
     toggle = FilterToggle( ef, filter_type )
     initial = toggle.get()
     yield toggle
-    toggle.set( initial )
+    if toggle.get() != initial:
+        toggle.set( initial )
 
 
 def start_perception(perception_sensor, perception_profile):
@@ -127,8 +133,15 @@ def stop_perception(perception_sensor):
     perception_sensor.close()
 
 
-@pytest.mark.parametrize( "filter_type", EMBEDDED_FILTERS, ids=lambda t: t.name )
-def test_perception_starts_with_filter_enabled(perception_sensor, perception_profile, embedded_filter):
+# Temporary: remove once the FW accepts the decimation DPP SET with perception open in dual RGB
+decimation_set_rejected = pytest.mark.known_issue( "RSDEV-16969", device="Dual RGB", run=False,
+                                                   reason="the FW rejects the decimation DPP SET while the perception sensor is open" )
+FILTERS_WITH_KNOWN_ISSUES = [pytest.param( t, marks=decimation_set_rejected ) if t == rs.embedded_filter_type.decimation else t
+                             for t in EMBEDDED_FILTERS]
+
+
+@pytest.mark.parametrize( "filter_type", FILTERS_WITH_KNOWN_ISSUES, ids=lambda t: t.name )
+def test_perception_starts_with_filter_enabled(test_device, filter_type, perception_sensor, perception_profile, embedded_filter):
     embedded_filter.set( 1.0 )
     start_perception( perception_sensor, perception_profile )
     try:
@@ -137,8 +150,8 @@ def test_perception_starts_with_filter_enabled(perception_sensor, perception_pro
         stop_perception( perception_sensor )
 
 
-@pytest.mark.parametrize( "filter_type", EMBEDDED_FILTERS, ids=lambda t: t.name )
-def test_filter_toggles_while_perception_streams(perception_sensor, perception_profile, embedded_filter):
+@pytest.mark.parametrize( "filter_type", FILTERS_WITH_KNOWN_ISSUES, ids=lambda t: t.name )
+def test_filter_toggles_while_perception_streams(test_device, filter_type, perception_sensor, perception_profile, embedded_filter):
     embedded_filter.set( 0.0 )
     start_perception( perception_sensor, perception_profile )
     try:
@@ -150,8 +163,8 @@ def test_filter_toggles_while_perception_streams(perception_sensor, perception_p
         stop_perception( perception_sensor )
 
 
-@pytest.mark.parametrize( "filter_type", EMBEDDED_FILTERS, ids=lambda t: t.name )
-def test_filter_enables_while_perception_opened_not_streaming(perception_sensor, perception_profile, embedded_filter):
+@pytest.mark.parametrize( "filter_type", FILTERS_WITH_KNOWN_ISSUES, ids=lambda t: t.name )
+def test_filter_enables_while_perception_opened_not_streaming(test_device, filter_type, perception_sensor, perception_profile, embedded_filter):
     # Covers the open()->start() window: the perception sensor is opened but not yet streaming
     embedded_filter.set( 0.0 )
     perception_sensor.open( perception_profile )

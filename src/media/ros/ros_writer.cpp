@@ -71,10 +71,15 @@ namespace librealsense
             return;
         }
 
-        if (Is<labeled_points>(frame.frame)
-            || (Is<points>(frame.frame) && stream_id.stream_type == RS2_STREAM_POINT_CLOUD))
+        if (Is<labeled_points>(frame.frame))
         {
             write_labeled_points_frame(stream_id, timestamp, std::move(frame));
+            return;
+        }
+
+        if (Is<points>(frame.frame) && stream_id.stream_type == RS2_STREAM_POINT_CLOUD)
+        {
+            write_points_frame(stream_id, timestamp, std::move(frame));
             return;
         }
     }
@@ -344,13 +349,11 @@ namespace librealsense
     {
         sensor_msgs::Image image;
 
-        // Labeled point cloud and device point cloud: the raw frame buffer, no 2D geometry
-        const bool device_points = stream_id.stream_type == RS2_STREAM_POINT_CLOUD;
-        auto labeled_points_frame = device_points ? frame.frame : dynamic_cast<librealsense::labeled_points*>(frame.frame);
-        if (!labeled_points_frame) 
+        auto labeled_points_frame = dynamic_cast<librealsense::labeled_points*>(frame.frame);
+        if (!labeled_points_frame)
             throw invalid_value_exception("null pointer recieved from dynamic pointer casting.");
 
-        convert(device_points ? frame->get_stream()->get_format() : RS2_FORMAT_Y8, image.encoding);
+        convert(RS2_FORMAT_Y8, image.encoding);
         image.is_bigendian = is_big_endian();
         auto size = frame->get_frame_data_size();
         auto p_data = frame->get_frame_data();
@@ -361,6 +364,18 @@ namespace librealsense
         image.header.version = "1"; // the field is unused and therefore assigned for ROSbag versions control
         auto image_topic = ros_topic::frame_data_topic(stream_id);
         write_message(image_topic, timestamp, image);
+        write_additional_frame_messages(stream_id, timestamp, frame);
+    }
+
+    // Device point cloud: a standard organized PointCloud2 carrying the payload as-is
+    void ros_writer::write_points_frame(const stream_identifier& stream_id, const nanoseconds& timestamp, frame_holder&& frame)
+    {
+        sensor_msgs::PointCloud2 cloud;
+        to_point_cloud2(frame.frame, is_big_endian() != 0, cloud);
+        cloud.header.seq = static_cast<uint32_t>(frame->get_frame_number());
+        std::chrono::duration<double, std::milli> timestamp_ms(frame->get_frame_timestamp());
+        cloud.header.stamp = rs2rosinternal::Time(std::chrono::duration<double>(timestamp_ms).count());
+        write_message(ros_topic::frame_data_topic(stream_id), timestamp, cloud);
         write_additional_frame_messages(stream_id, timestamp, frame);
     }
 
