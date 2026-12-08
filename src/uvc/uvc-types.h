@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "types.h"
+#include <src/types.h>
 #include "../small-heap.h"
 #include <src/platform/frame-object.h>
 #include <src/core/frame-data-allocator.h>
