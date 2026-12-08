@@ -104,7 +104,7 @@ Key base interfaces:
 
 - **C API**: Functions report failures via `rs2_error*` out-parameters
 - **C++ API**: Wrapper throws `rs2::error` exceptions on failure
-- Public C API maintains **ABI compatibility** within major versions; new C functions must be exported in `src/realsense.def` (see the `add-api` skill)
+- Public C API maintains **ABI compatibility** within a minor version (`2.X`, the library SOVERSION); a break needs a minor version bump and never goes into a patch release. New C functions must be exported in `src/realsense.def` (see the `add-api` skill)
 - Not all stream formats are supported on all platforms/devices
 - Some features require minimum firmware versions on the device
 
