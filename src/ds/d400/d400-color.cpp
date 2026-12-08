@@ -72,10 +72,23 @@ namespace librealsense
         _color_extrinsic = std::make_shared< rsutils::lazy< rs2_extrinsics > >(
             [this]() { return from_pose( get_d400_color_stream_extrinsic( *_color_calib_table_raw ) ); } );
         auto & ext_graph = environment::get_instance().get_extrinsics_graph();
+        if (_pid == RS401_GMSL_PID)
+        {
+            // D401 GMSL: ISP color (Color 0) is the left imager too
+            ext_graph.register_same_extrinsics( *_color_stream, *_left_ir_stream );
+            register_stream_to_extrinsic_group(*_color_stream, 0);
+        }
+        else
+        {
+            // Calibrated color extrinsics, on a D405 too, so one without the raw FW is unchanged
+            ext_graph.register_extrinsics(*_color_stream, *_depth_stream, _color_extrinsic);
+            register_stream_to_extrinsic_group(*_color_stream, 0);
+        }
+
         // D401/D405 raw dual-RGB: the two raw color streams ARE the two stereo imagers. Tie each one to its
         // imager's pose (left/right IR) so the inter-stream extrinsics carry the real stereo baseline
         // (Color1->Color2 == IR1->IR2) and rectification has correct geometry.
-        auto add_stereo_color_streams = [&]()
+        if( _pid == RS401_GMSL_PID || _pid == RS405_PID )
         {
             _color_stream_1 = std::make_shared< stream >( RS2_STREAM_COLOR, 1 );
             ext_graph.register_same_extrinsics( *_color_stream_1, *_left_ir_stream );
@@ -83,22 +96,6 @@ namespace librealsense
             _color_stream_2 = std::make_shared< stream >( RS2_STREAM_COLOR, 2 );
             ext_graph.register_same_extrinsics( *_color_stream_2, *_right_ir_stream );
             register_stream_to_extrinsic_group( *_color_stream_2, 0 );
-        };
-        if (_pid == RS401_GMSL_PID)
-        {
-            // D401 GMSL: ISP color (Color 0) is the left imager too
-            ext_graph.register_same_extrinsics( *_color_stream, *_left_ir_stream );
-            register_stream_to_extrinsic_group(*_color_stream, 0);
-            add_stereo_color_streams();
-        }
-        else
-        {
-            ext_graph.register_extrinsics(*_color_stream, *_depth_stream, _color_extrinsic);
-            register_stream_to_extrinsic_group(*_color_stream, 0);
-
-            // D401/D405 USB: Color 0 keeps its calibrated extrinsics so a D405 without the raw FW is unchanged
-            if( _pid == RS405_PID )
-                add_stereo_color_streams();
         }
 
         std::vector<platform::uvc_device_info> color_devs_info;
