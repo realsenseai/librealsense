@@ -2,7 +2,7 @@
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
 # Device point cloud (RS2_STREAM_POINT_CLOUD) on the Perception sensor: frame shape, no texture
-# coordinates, and PCL refused by the FW while Depth streams (Depth after PCL is allowed).
+# coordinates, and FW rejection of a point-cloud profile that conflicts with live Depth.
 # Skips when the FW exposes no PCL profile.
 
 import pytest
@@ -69,20 +69,33 @@ def test_pcl_frames( pcl ):
 
 
 def test_pcl_refused_while_depth_streams( pcl ):
-    # The FW refuses the combination; the SDK reports its error at open() or start()
     dev, sensor, profile = pcl
     depth_sensor = dev.first_depth_sensor()
     depth_profile = next( p for p in depth_sensor.profiles
                           if p.stream_type() == rs.stream.depth and p.is_default() )
+    depth_video = depth_profile.as_video_stream_profile()
+    depth_size = ( depth_video.width(), depth_video.height() )
+    # A compatible point cloud can reuse live Depth. Exercise a geometry conflict.
+    for conflicting_profile in sensor.profiles:
+        if ( conflicting_profile.stream_type() != rs.stream.point_cloud
+             or conflicting_profile.format() != profile.format() ):
+            continue
+        video = conflicting_profile.as_video_stream_profile()
+        if ( video.width(), video.height() ) != depth_size:
+            break
+    else:
+        pytest.skip( "no point-cloud profile with a different size from default Depth" )
+
     depth_frames = []
     depth_sensor.open( depth_profile )
     depth_sensor.start( lambda f: depth_frames.append( 1 ) )
     try:
-        deadline = time.time() + TIMEOUT  # the FW refuses PCL once Depth is running, not while it starts
-        while not depth_frames and time.time() < deadline:
+        deadline = time.monotonic() + TIMEOUT
+        while not depth_frames and time.monotonic() < deadline:
             time.sleep( 0.05 )
+        assert depth_frames, "Depth produced no frames before trying to start point cloud"
         with pytest.raises( RuntimeError ):
-            sensor.open( profile )
+            sensor.open( conflicting_profile )
             sensor.start( lambda f: None )
     finally:
         for close in ( sensor.stop, sensor.close, depth_sensor.stop, depth_sensor.close ):
