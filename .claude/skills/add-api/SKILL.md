@@ -8,7 +8,7 @@ description: Add new public API to the librealsense SDK (C/C++ headers, Windows 
 ## Rules
 
 - **Add, don't change.** Never remove or change the signature, struct layout or enum values of existing public API without explicit user approval — the C API keeps ABI compatibility within a minor version (`2.X`, which is also the library SOVERSION).
-- **A break bumps the minor version.** Such a change may ship only in a new minor release (`2.X` → `2.X+1`), never in a patch release (`2.X.Y` → `2.X.Y+1`). If `RS2_API_MINOR_VERSION` in `include/librealsense2/rs.h` still equals the latest released minor (`git tag -l "v2.*"`), bump it in the same PR, reset `RS2_API_PATCH_VERSION` to 0, update `<version>` in `package.xml` to match, and state the break in the PR description. Never cherry-pick such a change to a patch / hotfix branch.
+- **A break bumps the minor version.** Such a change may ship only in a new minor release (`2.X` → `2.X+1`), never in a patch release (`2.X.Y` → `2.X.Y+1`). If `RS2_API_MINOR_VERSION` in `include/librealsense2/rs.h` still equals the latest released minor (`git tag -l "v2.*"`), bump it in the same PR, reset `RS2_API_PATCH_VERSION` to 0, update `<version>` in `package.xml` to match, and state the break in the PR description.
 - **Enums**: add new values just before the `*_COUNT` entry; never renumber existing ones.
 - Add only what was asked. No summary/design files; use an example instead of a doc unless one is really needed (`doc/<feature>.md`).
 - New files get the copyright header with the current year (see the `file-creation` skill).
