@@ -28,7 +28,10 @@ DEPTH_RESOLUTIONS = [
 
 
 @pytest.mark.parametrize("config_idx,config",
-                         list(enumerate(HDR_CONFIGURATIONS)),
+                         [pytest.param(i, c, marks=pytest.mark.xfail(
+                             reason="Auto-HDR sequence-count check has no frame-drop tolerance - RSDEV-6553",
+                             strict=False)) if i == 4 else pytest.param(i, c)
+                          for i, c in enumerate(HDR_CONFIGURATIONS)],
                          ids=[f"cfg{i+1}" for i in range(len(HDR_CONFIGURATIONS))])
 @pytest.mark.parametrize("resolution",
                          DEPTH_RESOLUTIONS,
