@@ -4,16 +4,16 @@ Copyright(c) 2017 RealSense, Inc. All Rights Reserved. */
 #include "pyrealsense2.h"
 #include <librealsense2/rs.h>
 #include <iomanip>
-#include <cctype>
 
 std::string make_pythonic_str(std::string str)
 {
     std::transform(begin(str), end(str), begin(str), ::tolower); //Make lower case
     std::replace(begin(str), end(str), ' ', '_'); //replace spaces with underscore
-    // Python names can't start with a digit
-    if (str == "6dof")
+    if (str == "6dof") // Python names can't start with a digit
+    {
         return "six_dof";
-    if (!str.empty() && isdigit(str[0]) && str.back() == 'g') // accel sensitivity ranges: 3g -> range_3g
+    }
+    if (str == "3g" || str == "6g" || str == "12g" || str == "24g") // accel sensitivity ranges
         return "range_" + str;
     return str;
 }

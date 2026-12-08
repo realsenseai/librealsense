@@ -294,7 +294,7 @@ jobs:
       if: matrix.os == 'ubuntu-22.04'
       shell: bash
       run: |
-        python3 -m pip install pybind11-stubgen==2.5.5 typing_extensions
+        python3 -m pip install -r wrappers/python/requirements.txt
         PYTHONPATH=$(dirname $(find build -name 'pyrealsense2*.so' | head -1)) python3 -m pybind11_stubgen pyrealsense2 --dry-run --exit-code
 
   #--------------------------------------------------------------------------------

@@ -2,11 +2,8 @@
 Copyright(c) 2017 RealSense, Inc. All Rights Reserved. */
 
 #include "pyrealsense2.h"
-#include <librealsense2/hpp/rs_internal.hpp>
 #include <librealsense2/hpp/rs_device.hpp>
 #include <librealsense2/hpp/rs_safety_sensor.hpp>
-#include <librealsense2/hpp/rs_record_playback.hpp> // for downcasts
-#include <librealsense2/hpp/rs_nn.hpp>
 #include <common/metadata-helper.h>
 
 #include <iostream>
