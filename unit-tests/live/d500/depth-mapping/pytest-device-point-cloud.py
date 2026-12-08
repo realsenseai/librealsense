@@ -33,6 +33,19 @@ def pcl_profile( sensor ):
     return next( ( p for p in sensor.profiles if p.stream_type() == rs.stream.point_cloud ), None )
 
 
+def conflicting_depth_and_pcl_profiles( depth_sensor, sensor, pcl_format ):
+    depth = next( p.as_video_stream_profile() for p in depth_sensor.profiles
+                  if p.stream_type() == rs.stream.depth and p.is_default() )
+    depth_size = ( depth.width(), depth.height() )
+    pcl_profiles = ( p.as_video_stream_profile() for p in sensor.profiles
+                     if p.stream_type() == rs.stream.point_cloud and p.format() == pcl_format )
+    # A compatible point cloud can reuse live Depth. Exercise a geometry conflict.
+    conflict = next( ( p for p in pcl_profiles if ( p.width(), p.height() ) != depth_size ), None )
+    if conflict is None:
+        pytest.skip( "no point-cloud profile with a different size from default Depth" )
+    return depth, conflict
+
+
 @pytest.fixture
 def pcl( test_device ):
     dev, _ = test_device
@@ -72,20 +85,7 @@ def test_pcl_frames( pcl ):
 def test_pcl_refused_while_depth_streams( pcl ):
     dev, sensor, profile = pcl
     depth_sensor = dev.first_depth_sensor()
-    depth_profile = next( p for p in depth_sensor.profiles
-                          if p.stream_type() == rs.stream.depth and p.is_default() )
-    depth_video = depth_profile.as_video_stream_profile()
-    depth_size = ( depth_video.width(), depth_video.height() )
-    # A compatible point cloud can reuse live Depth. Exercise a geometry conflict.
-    for conflicting_profile in sensor.profiles:
-        if ( conflicting_profile.stream_type() != rs.stream.point_cloud
-             or conflicting_profile.format() != profile.format() ):
-            continue
-        video = conflicting_profile.as_video_stream_profile()
-        if ( video.width(), video.height() ) != depth_size:
-            break
-    else:
-        pytest.skip( "no point-cloud profile with a different size from default Depth" )
+    depth_profile, conflicting_profile = conflicting_depth_and_pcl_profiles( depth_sensor, sensor, profile.format() )
 
     depth_frames = []
     depth_sensor.open( depth_profile )
@@ -134,13 +134,16 @@ def test_depth_allowed_while_pcl_streams( pcl ):
 
 
 def test_pipeline_depth_and_pcl_refused( pcl ):
-    # The pipeline opens Depth first, so the FW refuses the point cloud and start() reports it
-    dev, _, _ = pcl
+    dev, sensor, profile = pcl
+    depth_profile, conflicting_profile = conflicting_depth_and_pcl_profiles(
+        dev.first_depth_sensor(), sensor, profile.format() )
     cfg = rs.config()
     cfg.enable_device( dev.get_info( rs.camera_info.serial_number ) )
-    cfg.enable_stream( rs.stream.depth )
-    cfg.enable_stream( rs.stream.point_cloud )
+    for p in ( depth_profile, conflicting_profile ):
+        cfg.enable_stream( p.stream_type(), p.stream_index(), p.width(), p.height(), p.format(), p.fps() )
     pipe = rs.pipeline()
+    # Both profiles must resolve before checking that the firmware refuses the conflict.
+    cfg.resolve( rs.pipeline_wrapper( pipe ) )
     try:
         with pytest.raises( RuntimeError ):
             pipe.start( cfg )
