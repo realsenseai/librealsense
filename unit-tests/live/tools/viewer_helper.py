@@ -37,9 +37,11 @@ def viewer_marks( *device_specs ):
     ]
 
 
-def run_viewer_category( dev, category ):
-    """Run one category of realsense-viewer-tests in its own viewer process, minus the tests known
-    to fail on dev. Each category has its own pytest file, so it gets a freshly power-cycled camera."""
+def test_realsense_viewer( module_device_setup, test_device, request ):
+    """Imported by each pytest-realsense-viewer-<category>.py: runs the category its file is named after, in
+    its own viewer process on a freshly power-cycled camera, minus the tests known to fail on this device."""
+    dev = test_device[0]
+    category = request.path.stem.removeprefix( 'pytest-realsense-viewer-' )
     skipped = []
     if dev.get_info( rs.camera_info.product_line ) == 'D500':
         name, conn = dev.get_info( rs.camera_info.name ), dev.get_info( rs.camera_info.connection_type )
@@ -53,11 +55,6 @@ def run_viewer_category( dev, category ):
                 skipped.append( 'restore_factory' )
     # '^x$' matches a test category (or name) exactly; '-' excludes a test
     run_viewer_tests( ','.join( [f'^{category}$'] + ['-' + t for t in skipped] ) )
-
-
-def test_realsense_viewer( module_device_setup, test_device, request ):
-    """Imported by each pytest-realsense-viewer-<category>.py: runs the category its file is named after."""
-    run_viewer_category( test_device[0], request.path.stem.removeprefix( 'pytest-realsense-viewer-' ) )
 
 ansi_escape = re.compile( rb'\x1b\[[0-9;]*m' )
 frame_prefix = re.compile( rb'^\[\d{4}\] ', re.MULTILINE )

@@ -66,6 +66,8 @@ Categories group related tests and allow running subsets independently with -r:
     realsense-viewer-tests --auto -r "controls"
 The --auto flag runs all matching tests sequentially and exits with a nonzero code on failure,
 intended for CI environment.
+CI runs each category from its own unit-tests/live/tools/pytest-realsense-viewer-<category>.py,
+so a new category needs a new pytest file there (copy an existing one).
 
 Assertions are made using the IM_CHECK macro, which will log failures and continue executing the test.
 */
