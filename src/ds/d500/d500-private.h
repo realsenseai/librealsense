@@ -224,7 +224,7 @@ namespace librealsense
         {
             MUX_SET_ENABLE = 1,
             MUX_GET_STATE = 2,
-            MUX_ENABLE_WITH_PROFILE = 6,  // 8-byte profile ( width << 32 ) | ( height << 16 ) | fps, echoed in the reply
+            MUX_ENABLE_WITH_PROFILE = 6,  // 8-byte profile ( format << 48 ) | ( width << 32 ) | ( height << 16 ) | fps, echoed in the reply
         };
         struct d500_mux_state
         {

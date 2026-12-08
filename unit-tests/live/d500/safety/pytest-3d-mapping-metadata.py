@@ -12,7 +12,7 @@ pytestmark = [pytest.mark.device_each("D585S")]
 
 
 occupancy_metadata_values = [rs.frame_metadata_value.frame_counter,
-                             rs.frame_metadata_value.safety_depth_frame_counter,
+                             rs.frame_metadata_value.depth_frame_counter,
                              rs.frame_metadata_value.frame_timestamp,
                              rs.frame_metadata_value.floor_detection,
                              rs.frame_metadata_value.diagnostic_zone_fill_rate,
@@ -54,7 +54,7 @@ occupancy_metadata_values = [rs.frame_metadata_value.frame_counter,
                              rs.frame_metadata_value.occupancy_cell_size]
 
 point_cloud_metadata_values = [rs.frame_metadata_value.frame_counter,
-                               rs.frame_metadata_value.safety_depth_frame_counter,
+                               rs.frame_metadata_value.depth_frame_counter,
                                rs.frame_metadata_value.frame_timestamp,
                                rs.frame_metadata_value.floor_detection,
                                rs.frame_metadata_value.diagnostic_zone_fill_rate,

@@ -52,8 +52,9 @@ TIER_FPS_CAP = {TIER_GATING: 1, TIER_SEMI: 6, TIER_FULL: None}
 TIER_MULTISTREAM_CAP = {TIER_GATING: 1, TIER_SEMI: 6, TIER_FULL: 50}
 
 # Let USB endpoints tear down between stream reconfigurations. Back-to-back stop/close -> open
-# storms can wedge the host USB controller on CI machines.
-SETTLE_DELAY = 0.5  # seconds
+# storms can wedge the host USB controller on CI machines, and on Windows a D405 stream opened
+# under 2 s after a 90 fps stream stops can get no frames (FW).
+SETTLE_DELAY = 2.0  # seconds
 
 
 def resolve_coverage_tier(config):
@@ -1588,6 +1589,11 @@ covered_on_weekly = pytest.mark.skipif("resolve_coverage_tier(config) == TIER_FU
 # Test Functions
 # ============================================================================
 
+# FW: a D405 stereo stream opened after a 90 fps stream can start seconds late or get no frames; not run until fixed
+d405_no_frames = pytest.mark.known_issue("RSDEV-17317", device="D405", run=False, reason="no frames after a 90 fps stream")
+
+
+@d405_no_frames
 @pytest.mark.timeout(14400)
 def test_depth_configurations(settled_device, coverage_tier):
     """Test depth FPS accuracy for all supported configurations"""
@@ -1632,6 +1638,7 @@ def test_color_configurations(settled_device, coverage_tier):
             assert False, "Color sensor expected but no configurations found"
 
 
+@d405_no_frames
 @pytest.mark.timeout(14400)
 def test_ir_configurations(settled_device, coverage_tier):
     """Test IR FPS accuracy for all supported configurations"""
@@ -1736,6 +1743,7 @@ def test_multistream_configurations(settled_device, coverage_tier):
 
 
 @covered_on_weekly
+@d405_no_frames
 @pytest.mark.timeout(14400)
 def test_depth_fps_rates(settled_device, coverage_tier):
     """Test depth FPS accuracy for all supported frame rates"""
@@ -1777,6 +1785,7 @@ def test_color_fps_rates(settled_device, coverage_tier):
 
 
 @covered_on_weekly
+@d405_no_frames
 @pytest.mark.timeout(14400)
 def test_ir_fps_rates(settled_device, coverage_tier):
     """Test IR FPS accuracy for all supported frame rates"""

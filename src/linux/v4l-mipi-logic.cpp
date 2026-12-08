@@ -76,6 +76,7 @@ namespace librealsense
             static constexpr uint32_t RS_CAMERA_CID_ALIGNED_DEPTH           = ( RS_CAMERA_CID_BASE + 55 );
             static constexpr uint32_t RS_CAMERA_CID_PASSIVE_DEPTH           = ( RS_CAMERA_CID_BASE + 17 ); // D500 reuses D400's manual-exposure offset
             static constexpr uint32_t RS_CAMERA_CID_BOOT_PRIORITY           = ( RS_CAMERA_CID_BASE + 76 );
+            static constexpr uint32_t RS_CAMERA_CID_PCL_OCCLUSION_REMOVAL   = ( RS_CAMERA_CID_BASE + 60 );
 
             static constexpr uint8_t GVD_VALID_OPCODE = 0x10;
 
@@ -116,6 +117,10 @@ namespace librealsense
             // D500 inference XU, on subdevice 0 like the depth XU but with its own unit and selectors.
             static constexpr uint8_t RS_INFERENCE_XU_UNIT     = 0x10;
             static constexpr uint8_t RS_DETECTION_DISTANCE    = 0x01;
+
+            // D500 Mapping XU (ds::mapping_xu); over MIPI its controls are on the Depth node
+            static constexpr uint8_t RS_MAPPING_XU_UNIT       = 0x18;
+            static constexpr uint8_t RS_PCL_OCCLUSION_REMOVAL = 0x07;
 
             bool is_auto_exposure_control( uint8_t control )
             {
@@ -415,6 +420,15 @@ namespace librealsense
                 }
             }
 
+            static uint32_t mapping_xu_to_cid( uint8_t control )
+            {
+                switch( control )
+                {
+                case RS_PCL_OCCLUSION_REMOVAL: return RS_CAMERA_CID_PCL_OCCLUSION_REMOVAL;
+                default: throw not_implemented_exception( rsutils::string::from() << "no v4l2 mipi cid for D500 mapping XU control " << std::dec << int( control ) );
+                }
+            }
+
             uint32_t xu_to_cid( const extension_unit & xu, uint8_t control, bool is_d5xx )
             {
                 if( 0 != xu.subdevice )
@@ -422,6 +436,8 @@ namespace librealsense
 
                 if( is_d5xx && xu.unit == RS_INFERENCE_XU_UNIT )
                     return inference_xu_to_cid( control );
+                if( is_d5xx && xu.unit == RS_MAPPING_XU_UNIT )
+                    return mapping_xu_to_cid( control );
                 // Selectors repeat across XUs, so another unit must not be looked up in the depth table
                 if( xu.unit != RS_DEPTH_XU_UNIT )
                     throw not_implemented_exception( rsutils::string::from() << "no v4l2 mipi cid for XU unit " << std::dec << int( xu.unit ) << " control " << int( control ) );
