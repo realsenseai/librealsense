@@ -113,6 +113,20 @@ On the D401 GMSL all controls are exposed on a single **Stereo Module** sensor (
 - **ISP color:** the firmware ISP applies exposure, gain, white balance, saturation, and sharpness to the color image.
 - **Raw dual-RGB color:** white balance is performed automatically on the host, so the hardware `White Balance` / `Auto White Balance` controls do not apply. When streaming color only (depth off), color exposure may be high; streaming depth alongside color lets the depth exposure govern the shared imager.
 
+## Frame metadata
+
+The two modes deliver color through different hardware paths, so the color frames carry different metadata. In ISP mode `Color` carries the RGB (ISP) record. In raw dual-RGB mode `Color 1` and `Color 2` both carry the depth / infrared record, the same one as `Depth` and `Infrared 1/2`.
+
+| Metadata attributes | `Color`, ISP mode | `Color 1` and `Color 2`, raw dual-RGB |
+|---------------------|:-----------------:|:-----------------------------------:|
+| Frame Counter, Frame Timestamp, Sensor Timestamp, Actual Exposure, Gain Level, Auto Exposure, Input Width, Input Height | ✓ | ✓ |
+| Brightness, Contrast, Saturation, Sharpness, Hue, Gamma, Manual White Balance, Auto White Balance Temperature, Backlight Compensation, Power Line Frequency, Low Light Compensation | ✓ | |
+| Frame Laser Power, Frame Emitter Mode, Exposure Priority, Sequence Name, Sequence ID, Sequence Size, Sub Preset Info, Calib Info, CRC | | ✓ |
+
+Measured on firmware 5.17.5.15. The host-side attributes (Time Of Arrival, Backend Timestamp, Raw Frame Size) are on every frame and are not listed.
+
+> On firmware older than 5.17.5.11, `Color 1` (the left imager) carries only Frame Counter and Frame Timestamp.
+
 ## Limitations
 
 - **Color and infrared cannot run together in raw mode.** Both imagers produce Bayer, and `Color 1` / `Color 2` use the infrared imagers. Use the ISP `Color` stream if you need color and infrared together.

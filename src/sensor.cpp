@@ -546,40 +546,6 @@ void log_callback_end( uint32_t fps,
         });
     }
 
-    void synthetic_sensor::register_processing_block_options(const processing_block & pb)
-    {
-        // Register the missing processing block's options to the sensor
-        const auto&& options = pb.get_supported_options();
-
-        for (auto&& opt : options)
-        {
-            const auto&& already_registered_predicate = [&opt](const rs2_option& o) {return o == opt; };
-            if (std::none_of(begin(options), end(options), already_registered_predicate))
-            {
-                this->register_option(opt, std::shared_ptr<option>(const_cast<option*>(&pb.get_option(opt))));
-                _cached_processing_blocks_options.push_back(opt);
-            }
-        }
-    }
-
-    void synthetic_sensor::unregister_processing_block_options(const processing_block & pb)
-    {
-        const auto&& options = pb.get_supported_options();
-
-        // Unregister the cached options related to the processing blocks.
-        for (auto&& opt : options)
-        {
-            const auto&& cached_option_predicate = [&opt](const rs2_option& o) {return o == opt; };
-            auto&& cached_opt = std::find_if(begin(_cached_processing_blocks_options), end(_cached_processing_blocks_options), cached_option_predicate);
-
-            if (cached_opt != end(_cached_processing_blocks_options))
-            {
-                this->unregister_option(*cached_opt);
-                _cached_processing_blocks_options.erase(cached_opt);
-            }
-        }
-    }
-
     stream_profiles synthetic_sensor::init_stream_profiles()
     {
         stream_profiles result_profiles;
@@ -617,9 +583,6 @@ void log_callback_end( uint32_t fps,
         _formats_converter.prepare_to_convert( requests );
 
         const auto & resolved_req = _formats_converter.get_active_source_profiles();
-        std::vector< std::shared_ptr< processing_block > > active_pbs = _formats_converter.get_active_converters();
-        for( auto & pb : active_pbs )
-            register_processing_block_options( *pb );
 
         _raw_sensor->set_source_owner(this);
         try
@@ -649,10 +612,6 @@ void log_callback_end( uint32_t fps,
         std::lock_guard< std::recursive_mutex > lock( _synthetic_configure_lock );
         record_rum_stream_duration();  // closing while still streaming would otherwise drop the interval
         _raw_sensor->close();
-
-        std::vector< std::shared_ptr< processing_block > > active_pbs = _formats_converter.get_active_converters();
-        for( auto & pb : active_pbs )
-            unregister_processing_block_options( *pb );
 
         _formats_converter.set_frames_callback( nullptr );
         set_active_streams({});

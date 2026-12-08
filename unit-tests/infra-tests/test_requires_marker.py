@@ -4,14 +4,15 @@
 """
 Tests for the ``requires(fw=, option=, sensor=)`` marker: FW version parsing, the per-camera evaluation done by
 module_device_setup before it powers the camera (unmet_requirement), and the collection-time marker check.
+Also the ``known_issue(ticket, device=, fw=, device_type=, reason=, run=)`` marker, which shares the FW parsing and camera specs.
 """
 
 import sys
 import types
 import pytest
 from rspy import devices
-from rspy.pytest.device_helpers import parse_fw_version, unmet_requirement
-from rspy.pytest.collection import assert_requires_markers_valid
+from rspy.pytest.device_helpers import parse_fw_version, unmet_requirement, known_issue_xfail
+from rspy.pytest.collection import assert_requires_markers_valid, assert_known_issue_markers_valid
 
 
 @pytest.fixture(autouse=True)
@@ -55,11 +56,11 @@ class FakeHandle:
         return [FakeSensor(n, o) for n, o in self._sensors.items()]
 
 
-def camera(name='D555', fw='7.60.47006.17770', recovery=False):
+def camera(name='D555', fw='7.60.47006.17770', recovery=False, connection_type='USB'):
     """A camera added to the rspy.devices inventory"""
     sensors = {'Stereo Module': {'emitter'}, 'Motion Module': {'gyro'}}
     dev = types.SimpleNamespace(name=name, serial_number=f"sn-{name}", product_line=name[:2] + "00",
-                                handle=FakeHandle(fw, sensors, recovery))
+                                connection_type=connection_type, handle=FakeHandle(fw, sensors, recovery))
     devices._device_by_sn[dev.serial_number] = dev
     return dev
 
@@ -141,7 +142,7 @@ def item_with(marker, module_level=True):
     mark = marker.mark
     module = types.SimpleNamespace(own_markers=[mark] if module_level else [])
     return types.SimpleNamespace(nodeid="live/pytest-x.py::test_x", getparent=lambda cls: module,
-                                 iter_markers=lambda name: iter([mark]))
+                                 iter_markers=lambda name: iter([mark] if mark.name == name else []))
 
 
 class TestRequiresMarkerValidation:
@@ -167,3 +168,68 @@ class TestRequiresMarkerValidation:
     def test_invalid(self, marker, module_level):
         with pytest.raises(pytest.UsageError, match="bad requires marker"):
             assert_requires_markers_valid([item_with(marker, module_level)])
+
+
+def known_issue(dev, *args, **flags):
+    return known_issue_xfail(dev, [pytest.mark.known_issue(*args, **flags).mark])
+
+
+class TestKnownIssue:
+
+    def test_no_filter_matches_any_camera_and_no_camera(self):
+        expected = dict(reason="RSDEV-1", run=True, strict=False)
+        assert known_issue(camera(), "RSDEV-1") == expected
+        assert known_issue(None, "RSDEV-1") == expected
+
+    def test_reason_and_run(self):
+        assert known_issue(camera(), "RSDEV-1", reason="hangs", run=False) == \
+            dict(reason="RSDEV-1 - hangs", run=False, strict=False)
+
+    @pytest.mark.parametrize("name, hit", [("D585S", True), ("D585", False), ("D555", False)])
+    def test_device_spec(self, name, hit):
+        assert bool(known_issue(camera(name), "RSDEV-1", device="D585S")) == hit
+
+    def test_device_spec_without_camera(self):
+        assert known_issue(None, "RSDEV-1", device="D585S") is None
+
+    @pytest.mark.parametrize("connection_type, hit", [("GMSL", True), ("USB", False), (None, False)])
+    def test_device_type(self, connection_type, hit):
+        assert bool(known_issue(camera('D585', connection_type=connection_type), "RSDEV-1", device="D585",
+                                device_type="gmsl")) == hit
+
+    def test_device_type_without_camera(self):
+        assert known_issue(None, "RSDEV-1", device_type="GMSL") is None
+
+    @pytest.mark.parametrize("fw, hit", [("8.62.47519.0", False), ("8.62.47520.0", True), ("8.63.0.0", True)])
+    def test_fw_from(self, fw, hit):
+        assert bool(known_issue(camera('D585S', fw=fw), "RSDEV-1", device="D585S", fw="8.62.47520")) == hit
+
+    @pytest.mark.parametrize("kind", ["recovery", "no FW info", "not enumerated"])
+    def test_fw_unknown_is_not_xfailed(self, kind):
+        dev = {"recovery": lambda: camera(recovery=True), "no FW info": lambda: camera(fw=None),
+               "not enumerated": lambda: None}[kind]()
+        assert known_issue(dev, "RSDEV-1", fw="1.0") is None
+
+    def test_first_matching_marker_wins(self):
+        markers = [pytest.mark.known_issue("RSDEV-1", device="D585S").mark, pytest.mark.known_issue("RSDEV-2").mark]
+        assert known_issue_xfail(camera('D555'), markers)["reason"] == "RSDEV-2"
+
+
+class TestKnownIssueMarkerValidation:
+
+    @pytest.mark.parametrize("marker", [
+        pytest.mark.known_issue("RSDEV-1"),
+        pytest.mark.known_issue("RSDEV-1", device="D585S", fw="8.62.47520", device_type="GMSL", reason="x", run=False),
+    ])
+    def test_valid(self, marker):
+        assert_known_issue_markers_valid([item_with(marker, module_level=False)])
+
+    @pytest.mark.parametrize("marker", [
+        pytest.mark.known_issue(),                            # no ticket
+        pytest.mark.known_issue("RSDEV-1", "RSDEV-2"),        # two tickets
+        pytest.mark.known_issue("RSDEV-1", firmware="8.62"),  # unknown flag
+        pytest.mark.known_issue("RSDEV-1", fw="8.62b"),       # bad version
+    ])
+    def test_invalid(self, marker):
+        with pytest.raises(pytest.UsageError, match="bad known_issue marker"):
+            assert_known_issue_markers_valid([item_with(marker, module_level=False)])

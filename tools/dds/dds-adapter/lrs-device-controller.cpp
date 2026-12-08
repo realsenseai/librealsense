@@ -501,7 +501,7 @@ rs2_stream stream_name_to_type( std::string const & type_string )
     static const std::map< std::string, rs2_stream > type_to_rs2 = {
         { "Depth", RS2_STREAM_DEPTH },
         { "Color", RS2_STREAM_COLOR },
-        { "Color_1", RS2_STREAM_COLOR },  // D401/D405 raw dual-RGB, numbered like IR
+        { "Color_1", RS2_STREAM_COLOR },
         { "Color_2", RS2_STREAM_COLOR },
         { "Infrared", RS2_STREAM_INFRARED },
         { "Infrared_1", RS2_STREAM_INFRARED },

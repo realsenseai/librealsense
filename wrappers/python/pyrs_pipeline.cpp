@@ -25,10 +25,7 @@ void init_pipeline(py::module &m) {
     {
         std::shared_ptr<rs2_pipeline> _ptr;
     };
-    py::class_<pipeline_wrapper>(m, "pipeline_wrapper")
-        .def(py::init([](rs2::pipeline p) { return pipeline_wrapper{ p }; }));
-
-    py::implicitly_convertible<rs2::pipeline, pipeline_wrapper>();
+    py::class_<pipeline_wrapper> pipeline_wrapper_class(m, "pipeline_wrapper");
     
     py::class_<rs2::config> config(m, "config", "The config allows pipeline users to request filters for the pipeline streams and device selection and configuration.\n"
                                    "This is an optional step in pipeline creation, as the pipeline resolves its streaming device internally.\n"
@@ -148,6 +145,8 @@ void init_pipeline(py::module &m) {
              "In case of different frame rates of the streams, the frames set include a matching frame of the slow stream, which may have been included in previous frames set.\n"
              "The method blocks the calling thread, and fetches the latest unread frames set.\n"
              "Device frames, which were produced while the function wasn't called, are dropped. To avoid frame drops, this method should be called as fast as the device frame rate.\n"
+             "When streams run at different frame rates and one stream arrives later than the others, several frames sets can become available at once. Only the latest is kept, so frames of the faster stream are dropped even when called at the device frame rate.\n"
+             "To receive every frames set, start the pipeline with a callback.\n"
              "The application can maintain the frames handles to defer processing. However, if the application maintains too long history, "
              "the device may lack memory resources to produce new frames, and the following call to this method shall fail to retrieve new "
              "frames, until resources become available.", "timeout_ms"_a = 5000, py::call_guard<py::gil_scoped_release>())
@@ -161,6 +160,8 @@ void init_pipeline(py::module &m) {
              "If available, it fetches the latest frames set.\n"
              "Device frames, which were produced while the function wasn't called, are dropped.\n"
              "To avoid frame drops, this method should be called as fast as the device frame rate.\n"
+             "When streams run at different frame rates and one stream arrives later than the others, several frames sets can become available at once. Only the latest is kept, so frames of the faster stream are dropped even when called at the device frame rate.\n"
+             "To receive every frames set, start the pipeline with a callback.\n"
              "The application can maintain the frames handles to defer processing. However, if the application maintains too long "
              "history, the device may lack memory resources to produce new frames, and the following calls to this method shall "
              "return no new frames, until resources become available.", py::call_guard<py::gil_scoped_release>())
@@ -173,5 +174,10 @@ void init_pipeline(py::module &m) {
         .def( "set_device", &rs2::pipeline::set_device,
               "The function is used to assign the device, useful when the user wish to set controls that cannot be set while streaming. ",
               "device"_a );
+
+    // Bound after pipeline is registered, so the generated stubs name Python types
+    pipeline_wrapper_class.def(py::init([](rs2::pipeline p) { return pipeline_wrapper{ p }; }));
+    py::implicitly_convertible<rs2::pipeline, pipeline_wrapper>();
+
     /** end rs_pipeline.hpp **/
 }

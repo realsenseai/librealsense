@@ -45,7 +45,6 @@ namespace librealsense
         stream_profiles remove_from_convert( const stream_profiles & to_profiles );
 
         stream_profiles get_active_source_profiles() const;
-        std::vector< std::shared_ptr< processing_block > > get_active_converters() const;
 
         void set_frames_callback( rs2_frame_callback_sptr callback );
         rs2_frame_callback_sptr get_frames_callback() const;
