@@ -41,6 +41,7 @@ using unique_handle = std::unique_ptr< void, handle_closer >;
 struct hid_caps
 {
     USHORT usage_page = 0;
+    USHORT usage = 0;
     USHORT input_size = 0;    // with the report ID byte
     USHORT feature_size = 0;  // with the report ID byte
 };
@@ -54,7 +55,7 @@ bool get_caps( HANDLE h, hid_caps & caps )
     HIDP_CAPS c = {};
     bool const ok = ::HidP_GetCaps( data, &c ) == HIDP_STATUS_SUCCESS;
     ::HidD_FreePreparsedData( data );
-    caps = { c.UsagePage, c.InputReportByteLength, c.FeatureReportByteLength };
+    caps = { c.UsagePage, c.Usage, c.InputReportByteLength, c.FeatureReportByteLength };
     return ok;
 }
 
@@ -233,7 +234,8 @@ private:
 }  // namespace
 
 
-std::shared_ptr< hid_raw_device > wmf_backend::create_hid_raw_device( const uvc_device_info & uvc, uint16_t usage_page ) const
+std::shared_ptr< hid_raw_device >
+wmf_backend::create_hid_raw_device( const uvc_device_info & uvc, uint16_t usage_page, uint16_t usage ) const
 {
     // The UVC interface (USB\VID_x&PID_y&MI_nn) is under the USB device of the camera
     std::wstring const uvc_path( uvc.device_path.begin(), uvc.device_path.end() );
@@ -265,13 +267,15 @@ std::shared_ptr< hid_raw_device > wmf_backend::create_hid_raw_device( const uvc_
         if( ! is_under( cm_node::from_device_path( path.c_str() ), usb_device.get() ) )
             continue;
 
-        // No access rights are needed to read the capabilities, so this works while another process has it open
+        // Each top-level collection is a HID device of its own. No access rights are needed to read the
+        // capabilities, so this works while another process has it open
         unique_handle h( ::CreateFileW( path.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0,
                                         nullptr ) );
         hid_caps caps;
-        if( h.get() == INVALID_HANDLE_VALUE || ! get_caps( h.get(), caps ) || caps.usage_page != usage_page )
+        if( h.get() == INVALID_HANDLE_VALUE || ! get_caps( h.get(), caps ) || caps.usage_page != usage_page
+            || caps.usage != usage )
             continue;
-        LOG_DEBUG( "HID usage page 0x" << std::hex << usage_page << std::dec << " found on "
+        LOG_DEBUG( "HID usage page 0x" << std::hex << usage_page << " usage 0x" << usage << std::dec << " found on "
                                        << rsutils::string::windows::win_to_utf( path ) );
         return std::make_shared< hid_raw_win >( path, caps );
     }

@@ -258,8 +258,10 @@ private:
 }  // namespace
 
 
-std::shared_ptr< hid_raw_device > v4l_backend::create_hid_raw_device( const uvc_device_info & uvc, uint16_t usage_page ) const
+std::shared_ptr< hid_raw_device >
+v4l_backend::create_hid_raw_device( const uvc_device_info & uvc, uint16_t usage_page, uint16_t /*usage*/ ) const
 {
+    // One hidraw node holds all the top-level collections of a HID interface, so the usage page alone finds it
     // From /sys/devices/.../M-N/M-N:1.0/video4linux/videoX up to the USB device /sys/devices/.../M-N
     std::string const usb_dir = real_path( uvc.device_path + "/../../.." );
     if( usb_dir.empty() )

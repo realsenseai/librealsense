@@ -22,7 +22,10 @@ namespace librealsense
 {
     namespace
     {
+        // The firmware has more than one collection on this vendor page (the health monitor is usage 1); the pose
+        // collection is usage 4
         constexpr uint16_t POSE_HID_USAGE_PAGE = 0xFF00;
+        constexpr uint16_t POSE_HID_USAGE = 0x04;
 
         // The pose feature report (ID 8) has the power-state layout of the HID sensor reports; D0 starts tracker mode
         constexpr size_t POWER_STATE_OFFSET = offsetof( platform::REALSENSE_FEATURE_REPORT, power );
@@ -48,7 +51,7 @@ namespace librealsense
             return;
         }
 
-        auto hid = get_backend()->create_hid_raw_device( uvc_devices.front(), POSE_HID_USAGE_PAGE );
+        auto hid = get_backend()->create_hid_raw_device( uvc_devices.front(), POSE_HID_USAGE_PAGE, POSE_HID_USAGE );
         if( ! hid )
         {
             LOG_DEBUG( "No tracker pose HID collection - pose sensor not created" );
