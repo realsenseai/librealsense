@@ -22,6 +22,12 @@ namespace rs2
         nn_upload_manager( device dev, context ctx, std::vector< uint8_t > package )
             : process_manager( "Load Weights" ), _dev( dev ), _ctx( ctx ), _package( std::move( package ) ) {}
 
+        // Another upload to the same camera, of another package: a failed one is not run again
+        std::shared_ptr< nn_upload_manager > retry( std::vector< uint8_t > package ) const
+        {
+            return std::make_shared< nn_upload_manager >( _dev, _ctx, std::move( package ) );
+        }
+
     protected:
         void process_flow( std::function< void() > cleanup, invoker invoke ) override;
 
@@ -35,6 +41,11 @@ namespace rs2
         nn_upload_notification_model( std::shared_ptr< nn_upload_manager > manager );
 
         void draw_expanded( ux_window & win, std::string & error_message ) override;
+
+    private:
+        // Another package to try after a failure, picked in this dialog
+        std::string _retry_path;
+        std::vector< uint8_t > _retry_package;
     };
 
     // The "Load Weights" dialog of a device that accepts NN weights packages
