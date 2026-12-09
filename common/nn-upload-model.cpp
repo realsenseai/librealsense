@@ -65,7 +65,8 @@ namespace rs2
         }
         log( "Weights loaded, waiting for the camera to restart..." );
 
-        // The camera resets after the install: wait for it to leave, then to come back
+        // The camera resets after the install: wait for it to leave, then to come back. Not seeing it leave is no error:
+        // nn_upload already threw if the reset failed, so it only means the restart was quicker than the polling.
         check_for( [&] { return ! is_connected( _ctx, serial ); }, cleanup, RESTART_TIMEOUT );
         if( ! check_for( [&] { return is_connected( _ctx, serial ); }, cleanup, RESTART_TIMEOUT ) )
         {
