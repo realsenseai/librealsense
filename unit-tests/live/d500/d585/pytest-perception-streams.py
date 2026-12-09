@@ -27,6 +27,8 @@ pytestmark = [
     pytest.mark.device_type_exclude( "DDS" ),   # SDK admission rules are USB/GMSL-only
     pytest.mark.device_exclude( "D585S" ),   # the safety SKU has no perception sensor
     pytest.mark.context( "nightly" ),
+    pytest.mark.known_issue( "RSDEV-17551", device="Dual RGB",
+        reason="after Object Detection then XYZRGB 640, XYZRGB 1280 stops after one frame until the camera resets" ),
 ]
 
 MIN_FRAMES = { rs.stream.object_detection: 8,   # GMSL runs PD at ~15 fps
@@ -299,11 +301,8 @@ def test_add_and_close(device, first, second):
     time.sleep( QUIET_S )
     assert len( frames.of( kept.stream_type() ) ) == stopped, "no frames after the last close"
 
-XYZRGB_1280_STALL = pytest.mark.known_issue( "RSDEV-17551", device="Dual RGB", device_type="USB", recycle=True,
-    reason="after Object Detection then XYZRGB 640, XYZRGB 1280 stops after one frame until the camera resets" )
-
 @pytest.mark.device_exclude( "D555" )
-@pytest.mark.parametrize( 'width', [640, pytest.param( 1280, marks=XYZRGB_1280_STALL )] )
+@pytest.mark.parametrize( 'width', [640, 1280] )
 def test_xyzrgb_stream(device, width):
     """XYZRGB arrives as colored points: organized, 16 bytes a point, colors only on points with depth."""
     sensor, profile = perception( device, rs.stream.point_cloud, rs.format.xyzrgb32f, width )

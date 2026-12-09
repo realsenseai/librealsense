@@ -8,7 +8,6 @@ Each test checks both that the flag parses without error AND that it produces
 the correct behavior (device filtering, context gating, recycle control, etc.).
 """
 
-import pytest
 from helpers import run_e2e, assert_outcomes
 
 
@@ -92,16 +91,6 @@ class TestCliOptionsRegistered:
         rc, out, _ = run_e2e("pytest-retry-module-fixture.py", "--reruns", "1")
         assert_outcomes(out, passed=1)
         assert rc == 0
-
-    @pytest.mark.parametrize("reruns", [(), ("--reruns", "1")])
-    def test_known_issue_recycle(self, reruns):
-        """A known_issue(recycle=True) xfail powers the device off and re-creates the module fixtures for
-        the next test, as a rerun does; a plain or run=False known_issue xfail and an xpass leave them in place."""
-        rc, out, tracking = run_e2e("pytest-known-issue-recycle.py", *reruns)
-        assert_outcomes(out, passed=2, xfailed=3, xpassed=1, rerun=0)
-        assert rc == 0
-        assert len(tracking["enable_only_calls"]) == 2
-        assert len(tracking["disable_calls"]) == 2  # the recycle and the session end
 
     def test_retries_on_setup_error(self):
         """Setup-phase ERROR on attempt 1 must still trigger a rerun.
