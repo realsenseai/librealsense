@@ -7,6 +7,12 @@ include(ExternalProject)
 # (i.e turn off BUILD_SHARED_LIBS which is used on LRS build as well)
 function(get_pybind11)
 
+    # pybind11 (classic mode) reads only PYTHON_EXECUTABLE; also accept FindPython's Python_EXECUTABLE.
+    # Comparing with the last synced value tells which of the two a reconfigure changed.
+    if( Python_EXECUTABLE AND "${PYTHON_EXECUTABLE}" STREQUAL "${_LRS_PYTHON_EXECUTABLE}" )
+        set( PYTHON_EXECUTABLE "${Python_EXECUTABLE}" CACHE FILEPATH "Python interpreter for the Python bindings" FORCE )
+    endif()
+
     message( STATUS #CHECK_START
         "Fetching pybind11..." )
     #list( APPEND CMAKE_MESSAGE_INDENT "  " )  # Indent outputs
@@ -57,6 +63,10 @@ function(get_pybind11)
                       "${CMAKE_BINARY_DIR}/third-party/pybind11/build" )
 
     set_target_properties( pybind11 PROPERTIES FOLDER "3rd Party" )
+
+    # Have FindPython (PYTHON_INSTALL_DIR below) use the interpreter pybind11 resolved
+    set( Python_EXECUTABLE "${PYTHON_EXECUTABLE}" CACHE FILEPATH "Python interpreter for the Python bindings" FORCE )
+    set( _LRS_PYTHON_EXECUTABLE "${PYTHON_EXECUTABLE}" CACHE INTERNAL "" )
 
     # Besides pybind11, any python module will also need to be installed using:
     #     install(

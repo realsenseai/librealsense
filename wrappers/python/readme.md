@@ -57,7 +57,7 @@ Windows users can install the RealSense SDK 2.0 from the release tab to get pre-
   >
   > **Note**: To force compilation with a specific version on a system with a few Python versions installed, add the following flag to CMake command:
   >
-  >`-DPYTHON_EXECUTABLE=[full path to the exact python executable]`
+  >`-DPYTHON_EXECUTABLE=[full path to the exact python executable]` (`-DPython_EXECUTABLE` works too)
   
 5. update your PYTHONPATH environment variable to add the path to the pyrealsense library
   * `export PYTHONPATH=$PYTHONPATH:/usr/local/lib`
