@@ -489,6 +489,19 @@ def test_pcl_record_playback(device, tmp_path, fmt):
     assert played == [( expected, data ) for data in recorded]
 
 
+def test_enable_all_streams_leaves_out_custom_nn(device):
+    """Custom NN can't stream with Object Detection, so only an explicit request opens it."""
+    cfg = rs.config()
+    cfg.enable_device( device.get_info( rs.camera_info.serial_number ) )
+    cfg.enable_all_streams()
+    try:
+        streams = [s.stream_type() for s in cfg.resolve( rs.pipeline_wrapper( rs.pipeline() ) ).get_streams()]
+    except RuntimeError as e:   # the camera may refuse other combinations; never over Custom NN
+        assert 'Custom NN' not in str( e )
+        return
+    assert rs.stream.custom_nn not in streams
+
+
 def test_one_mapping_stream_at_a_time(device):
     """Two Mapping streams are an SDK refusal, together or added to a running one, which keeps streaming."""
     require_min_fw_version( device, rsutils.version( MIN_FW[LPCL] ), "labeled point cloud" )
