@@ -919,6 +919,7 @@ HANDLE_EXCEPTIONS_AND_RETURN(0, options, option)
 int rs2_is_option_owned_by(const rs2_options* options, rs2_option option, rs2_stream stream, rs2_error** error) BEGIN_API_CALL
 {
     VALIDATE_NOT_NULL(options);
+    VALIDATE_ENUM(stream);
     options->options->get_option(option);  // throws if the option isn't supported
     return options->options->is_option_owned_by(option, stream);
 }

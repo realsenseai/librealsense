@@ -150,7 +150,7 @@ extern "C" {
         RS2_OPTION_DUAL_RGB_EXPOSURE, /**< D585 2C: RGB exposure time in 100 microsecond units, like other color sensors. Setting any value disables RGB auto-exposure */
         RS2_OPTION_DUAL_RGB_GAIN, /**< D585 2C: RGB gain. Setting any value disables RGB auto-exposure */
         RS2_OPTION_ACCEL_SENSITIVITY, /**< Control of the accel sensitivity (dynamic range) level, see rs2_accel_sensitivity for values. Selects the saturation point only, the reported unit scale is unchanged */
-        RS2_OPTION_OCCUPANCY_GRID_SEGMENTATION, /**< OccupancyGrid_Segmentation: Off (0) = depth-only labeling, On (1) = OG uses the segmentation mode and classes (not settable while a Mapping stream is open) */
+        RS2_OPTION_OCCUPANCY_GRID_SEGMENTATION, /**< Occupancy grid segmentation: Off (0) = depth-only labeling, On (1) = OG uses the segmentation mode and classes (not settable while a Mapping stream is open) */
         RS2_OPTION_LABELED_POINT_CLOUD_SEGMENTATION, /**< Labeled point cloud segmentation: Off (0) = depth-only labeling, On (1) = Labeled PCL uses the segmentation mode and classes (not settable while a Mapping stream is open) */
         RS2_OPTION_POINT_CLOUD_OCCLUSION_REMOVAL, /**< Device XYZRGB point cloud: Off (0) / On (1) clears the color of points the RGB camera cannot see (not settable while a Mapping stream is open) */
         RS2_OPTION_BOOT_PRIORITY, /**< Preferred boot link (GMSL First or USB First), applied on the next boot. */
