@@ -9,8 +9,9 @@
 
 // Pure-C++ stereo rectification for the D401 GMSL dual-RGB pair. No OpenCV dependency (so it can
 // live in an SDK processing block): the remap tables are built with RealSense's own projection
-// model (rs2_project_point_to_pixel, which handles RS2_DISTORTION_INVERSE_BROWN_CONRADY used by
-// the color imagers), and the per-frame work is a bilinear remap.
+// model (rs2_project_point_to_pixel, which handles the distortion models of the color imagers:
+// RS2_DISTORTION_BROWN_CONRADY from the depth coefficients table, RS2_DISTORTION_INVERSE_BROWN_CONRADY
+// from the RGB table), and the per-frame work is a bilinear remap.
 //
 // Pipeline per eye: for each output (rectified, pinhole) pixel -> back-project to a ray -> apply
 // the rectifying rotation -> project through the source intrinsics (with distortion) -> source

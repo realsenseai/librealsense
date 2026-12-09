@@ -333,8 +333,14 @@ namespace librealsense
             // crop). Compute native, then apply crop-offset + scale-factor consistently with the
             // image path so rectify / deprojection / pointcloud stay correct at every resolution.
             const int native_w = 1288, native_h = 808;
-            rs2_intrinsics in = ds::get_d405_color_stream_intrinsic( *_owner->_color_calib_table_raw,
-                                                                     native_w, native_h );
+            // The raw Color 1 / Color 2 are the stereo imagers themselves: use each imager's own raw calibration
+            // from the depth coefficients table. The single RGB table describes neither of them exactly, and with
+            // the same intrinsics on both eyes the rectification cannot correct their real differences.
+            rs2_intrinsics in;
+            const int idx = profile.index;
+            if( ( idx != 1 && idx != 2 )
+                || ! _owner->try_get_raw_imager_calibration( idx == 2, native_w, native_h, &in, nullptr ) )
+                in = ds::get_d405_color_stream_intrinsic( *_owner->_color_calib_table_raw, native_w, native_h );
             const int out_w = (int)profile.width, out_h = (int)profile.height;
             if( out_w == native_w && out_h == native_h )
                 return in;
@@ -547,6 +553,21 @@ namespace librealsense
         using namespace ds;
         auto table = check_calib<d400_coefficients_table>(*_coefficients_table_raw);
         return fabs(table->baseline);
+    }
+
+    bool d400_device::try_get_raw_imager_calibration( bool right, uint32_t native_w, uint32_t native_h,
+                                                      rs2_intrinsics * intrinsics, float rotation[9] ) const
+    {
+        try
+        {
+            return ds::try_get_d400_raw_imager_calibration( *_coefficients_table_raw, right, native_w, native_h,
+                                                            intrinsics, rotation );
+        }
+        catch( const std::exception & e )   // the table read itself failed
+        {
+            LOG_DEBUG( "No raw imager calibration: " << e.what() );
+            return false;
+        }
     }
 
     std::vector<uint8_t> d400_device::get_d400_raw_calibration_table(ds::d400_calibration_table_id table_id) const

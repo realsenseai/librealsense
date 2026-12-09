@@ -86,15 +86,29 @@ namespace librealsense
         }
 
         // D401/D405 raw dual-RGB: the two raw color streams ARE the two stereo imagers. Tie each one to its
-        // imager's pose (left/right IR) so the inter-stream extrinsics carry the real stereo baseline
-        // (Color1->Color2 == IR1->IR2) and rectification has correct geometry.
+        // imager's pose so the inter-stream extrinsics carry the real stereo geometry and rectification can
+        // correct it. The IR streams are rectified by the ASIC, so an imager differs from its IR by the rotation
+        // from the imager to the rectified frame (depth coefficients table); same position, no translation.
+        // Without that calibration it falls back to identity (the imager taken as already rectified).
         if( _pid == RS401_GMSL_PID || _pid == RS405_PID )
         {
+            auto raw_eye_extrinsic = [this]( bool right )
+            {
+                return std::make_shared< rsutils::lazy< rs2_extrinsics > >(
+                    [this, right]()
+                    {
+                        rs2_extrinsics ext = identity_matrix();
+                        try_get_raw_imager_calibration( right, 1288, 808, nullptr, ext.rotation );
+                        return ext;
+                    } );
+            };
             _color_stream_1 = std::make_shared< stream >( RS2_STREAM_COLOR, 1 );
-            ext_graph.register_same_extrinsics( *_color_stream_1, *_left_ir_stream );
+            _color_1_extrinsic = raw_eye_extrinsic( false );
+            ext_graph.register_extrinsics( *_color_stream_1, *_left_ir_stream, _color_1_extrinsic );
             register_stream_to_extrinsic_group( *_color_stream_1, 0 );
             _color_stream_2 = std::make_shared< stream >( RS2_STREAM_COLOR, 2 );
-            ext_graph.register_same_extrinsics( *_color_stream_2, *_right_ir_stream );
+            _color_2_extrinsic = raw_eye_extrinsic( true );
+            ext_graph.register_extrinsics( *_color_stream_2, *_right_ir_stream, _color_2_extrinsic );
             register_stream_to_extrinsic_group( *_color_stream_2, 0 );
         }
 
