@@ -3,7 +3,23 @@ Copyright(c) 2017 RealSense, Inc. All Rights Reserved. */
 
 #include "pyrealsense2.h"
 #include <librealsense2/hpp/rs_internal.hpp>
+#include <cstring>
 #include <memory>
+
+namespace {
+
+// The SDK takes ownership of the frame data in on_*_frame; drop the Python-side
+// owner first so reusing the frame cannot free the buffer a second time.
+template< typename Frame, typename Call >
+void hand_off_to_sdk( Frame & frame, void * Frame::*data, Call call )
+{
+    Frame copy = frame;
+    frame.*data = nullptr;
+    frame.deleter = nullptr;
+    call( copy );
+}
+
+}  // namespace
 
 void init_internal(py::module &m) {
     /** rs_internal.h **/
@@ -199,16 +215,39 @@ void init_internal(py::module &m) {
             "perception_stream"_a, "is_default"_a = false)
         .def("on_video_frame",
              []( rs2::software_sensor & self, rs2_software_video_frame & frame ) {
-                 // The SDK owns the pixels from here; drop the Python-side owner so
-                 // reusing the frame cannot free the buffer a second time.
-                 rs2_software_video_frame copy = frame;
-                 frame.pixels = nullptr;
-                 frame.deleter = nullptr;
-                 self.on_video_frame( copy );
+                 hand_off_to_sdk( frame, &rs2_software_video_frame::pixels,
+                                  [&]( rs2_software_video_frame & copy ) {
+                                      self.on_video_frame( copy );
+                                  } );
              },
              "Inject video frame into the sensor", "frame"_a)
-        .def("on_motion_frame", &rs2::software_sensor::on_motion_frame, "Inject motion frame into the sensor", "frame"_a)
-        .def("on_pose_frame", &rs2::software_sensor::on_pose_frame, "Inject pose frame into the sensor", "frame"_a)
+        .def("on_motion_frame",
+             []( rs2::software_sensor & self, rs2_software_motion_frame & frame ) {
+                 // The SDK takes ownership of the buffer; hand it a copy so the Python
+                 // frame keeps its own payload for readback and reuse.
+                 rs2_software_motion_frame sdk_frame = frame;
+                 if( frame.data )
+                 {
+                     sdk_frame.data = new float[3];
+                     std::memcpy( sdk_frame.data, frame.data, sizeof( float ) * 3 );
+                     sdk_frame.deleter = []( void * ptr ) { delete[]( float * ) ptr; };
+                 }
+                 self.on_motion_frame( sdk_frame );
+             },
+             "Inject motion frame into the sensor", "frame"_a)
+        .def("on_pose_frame",
+             []( rs2::software_sensor & self, rs2_software_pose_frame & frame ) {
+                 // The SDK takes ownership of the buffer; hand it a copy so the Python
+                 // frame keeps its own payload for readback and reuse.
+                 rs2_software_pose_frame sdk_frame = frame;
+                 if( frame.data )
+                 {
+                     sdk_frame.data = new rs2_pose( *reinterpret_cast< const rs2_pose * >( frame.data ) );
+                     sdk_frame.deleter = []( void * ptr ) { delete( rs2_pose * ) ptr; };
+                 }
+                 self.on_pose_frame( sdk_frame );
+             },
+             "Inject pose frame into the sensor", "frame"_a)
         .def("set_metadata", &rs2::software_sensor::set_metadata, "Set frame metadata for the upcoming frames", "value"_a, "type"_a)
         .def("add_read_only_option", &rs2::software_sensor::add_read_only_option, "Register read-only option that "
              "will be supported by the sensor", "option"_a, "val"_a)
