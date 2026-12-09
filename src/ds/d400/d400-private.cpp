@@ -2,6 +2,8 @@
 //// Copyright(c) 2015 RealSense, Inc. All Rights Reserved.
 
 #include "d400-private.h"
+#include <cmath>
+#include <cstring>
 
 using namespace std;
 
@@ -374,6 +376,72 @@ namespace librealsense
             std::memcpy( rs2_intr.coeffs, table->distortion, sizeof( table->distortion ) );
 
             return rs2_intr;
+        }
+
+        bool try_get_d400_raw_imager_calibration( const std::vector< uint8_t > & coefficients_table, bool right,
+                                                  uint32_t native_w, uint32_t native_h,
+                                                  rs2_intrinsics * intrinsics, float rotation[9] )
+        {
+            const d400_coefficients_table * table = nullptr;
+            try
+            {
+                table = check_calib< d400_coefficients_table >( coefficients_table );
+            }
+            catch( const std::exception & e )
+            {
+                LOG_DEBUG( "No raw imager calibration (coefficients table: " << e.what() << ")" );
+                return false;
+            }
+            if( table->brown_model != 1 )
+            {
+                LOG_DEBUG( "No raw imager calibration (coefficients table distortion model " << table->brown_model << ")" );
+                return false;
+            }
+
+            static_assert( sizeof( float3x3 ) == 9 * sizeof( float ), "float3x3 must be 9 packed floats" );
+            // fx, fy, ppx, ppy normalized, then k1, k2, p1, p2, k3
+            float k[9];
+            std::memcpy( k, right ? &table->intrinsic_right : &table->intrinsic_left, sizeof( k ) );
+            // world -> imager rotation, row-major: (imager ray) = W * (rectified ray)
+            float w[9];
+            std::memcpy( w, right ? &table->world2right_rot : &table->world2left_rot, sizeof( w ) );
+
+            for( float v : k )
+                if( ! std::isfinite( v ) )
+                    return false;
+            if( k[0] <= 0.f || k[1] <= 0.f || k[2] <= 0.f || k[2] >= 1.f || k[3] <= 0.f || k[3] >= 1.f )
+                return false;
+            // W must be a proper rotation: W * W^T == I
+            for( int r = 0; r < 3; ++r )
+                for( int c = 0; c < 3; ++c )
+                {
+                    float dot = w[r * 3] * w[c * 3] + w[r * 3 + 1] * w[c * 3 + 1] + w[r * 3 + 2] * w[c * 3 + 2];
+                    if( ! std::isfinite( dot ) || std::fabs( dot - ( r == c ? 1.f : 0.f ) ) > 1e-3f )
+                        return false;
+                }
+            float det = w[0] * ( w[4] * w[8] - w[5] * w[7] ) - w[1] * ( w[3] * w[8] - w[5] * w[6] )
+                      + w[2] * ( w[3] * w[7] - w[4] * w[6] );
+            if( det <= 0.f )
+                return false;
+
+            if( intrinsics )
+            {
+                rs2_intrinsics in = {};
+                in.width = static_cast< int >( native_w );
+                in.height = static_cast< int >( native_h );
+                in.fx = k[0] * native_w;
+                in.fy = k[1] * native_h;
+                in.ppx = k[2] * native_w;
+                in.ppy = k[3] * native_h;
+                in.model = RS2_DISTORTION_BROWN_CONRADY;   // forward OpenCV model: projecting distorts
+                std::memcpy( in.coeffs, k + 4, sizeof( in.coeffs ) );
+                *intrinsics = in;
+            }
+            // imager -> rectified is W^T. rs2_extrinsics::rotation is column-major, and the column-major W^T is W
+            // row-major, i.e. the table's floats in order.
+            if( rotation )
+                std::memcpy( rotation, w, sizeof( w ) );
+            return true;
         }
 
         // Parse intrinsics from newly added RECPARAMSGET command
