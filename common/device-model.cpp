@@ -2895,6 +2895,10 @@ namespace rs2
                                                  << sub->s->get_info(RS2_CAMERA_INFO_NAME) << "," << id,
                                              false);   // the heading itself is not searchable
                     controls.gap_above = false;
+                    std::map< rs2_stream, control_section * > stream_sections;
+                    std::set< rs2_stream > sub_streams;
+                    for( auto const & p : sub->profiles )
+                        sub_streams.insert( p.stream_type() );
                     for (auto opt : so_ordered)
                     {
                         if( viewer.is_option_skipped( opt ) )
@@ -2907,7 +2911,23 @@ namespace rs2
                             if (serialize && opt == RS2_OPTION_VISUAL_PRESET)
                                 continue;
 
-                            controls.add( std::make_unique< option_control >( it->second ) );
+                            bool owned = false;
+                            for( auto const stream : sub_streams )
+                            {
+                                if( ! sub->s->is_option_owned_by( opt, stream ) )
+                                    continue;
+                                owned = true;
+                                auto & group = stream_sections[stream];
+                                if( ! group )
+                                {
+                                    std::string const title = viewer_stream_name( rs2_stream_to_string( stream ) );
+                                    group = &controls.add_section( title, rsutils::string::from() << title << "##"
+                                                                   << sub->s->get_info(RS2_CAMERA_INFO_NAME) << "," << id );
+                                }
+                                group->add( std::make_unique< option_control >( it->second ) );
+                            }
+                            if( ! owned )
+                                controls.add( std::make_unique< option_control >( it->second ) );
                         }
                     }
 

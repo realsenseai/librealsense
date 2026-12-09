@@ -230,7 +230,7 @@ namespace rs2
             if( RsImGui::CustomComboBox( opt_model.id.c_str(), &selected, labels, 3 ) )
             {
                 objects->distance_source = sources[selected];
-                model.add_log( rsutils::string::from() << "Setting Detection Distance to " << labels[selected] );
+                model.add_log( rsutils::string::from() << "Setting Object Detection Distance to " << labels[selected] );
                 // A recording replays the FW distances it captured; only a live camera takes the control
                 float const control_value = detection_distance_control_value( sources[selected] );
                 if( ! opt_model.dev->dev.is< playback >() && opt_model.value_as_float() != control_value )
@@ -274,7 +274,7 @@ namespace rs2
                 }
             }
 
-            auto distance_opt = options_metadata.find( RS2_OPTION_DETECTION_DISTANCE );
+            auto distance_opt = options_metadata.find( RS2_OPTION_OBJECT_DETECTION_DISTANCE );
             auto const overlay = overlay_objects();
             if( distance_opt != options_metadata.end() && overlay )
             {
@@ -2672,7 +2672,7 @@ namespace rs2
         // is fixed, so there only the combo sets the source.
         if( ! dev.is< playback >() )
         {
-            auto it = options_metadata.find( RS2_OPTION_DETECTION_DISTANCE );
+            auto it = options_metadata.find( RS2_OPTION_OBJECT_DETECTION_DISTANCE );
             auto const overlay = overlay_objects();
             if( overlay && it != options_metadata.end() && it->second.supported )
                 overlay->distance_source
