@@ -254,6 +254,10 @@ namespace librealsense
 
     void d500_pose_sensor::on_report( const uint8_t * data, size_t size )
     {
+        // On Linux the hidraw node also carries the reports of the other collections (e.g. health): not pose errors
+        if( data && size && data[0] != pose_tracker::POSE_REPORT_ID )
+            return;
+
         pose_tracker::tracker_pose pose;
         auto const status = pose_tracker::parse_pose_report( data, size, pose );
         if( status != pose_tracker::parse_status::ok )
