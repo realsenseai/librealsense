@@ -10,8 +10,6 @@ if(Python3_FOUND)
     if( NOT ${rv} EQUAL 0 )
         message(FATAL_ERROR "unit-test-config has failed with status = ${rv}")
     endif()
-    # Where dl_file() puts test data, for C++ tests to read
-    add_definitions( -DUNIT_TESTS_DATA_DIR="${CMAKE_CURRENT_BINARY_DIR}" )
     add_subdirectory( ${CMAKE_CURRENT_BINARY_DIR} ${CMAKE_CURRENT_BINARY_DIR}/build )
 else()
     message(WARNING "Python 3 was not found; Unit tests will be limited!")

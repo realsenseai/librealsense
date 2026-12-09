@@ -66,7 +66,7 @@ def test_custom_nn_record_and_playback( tmp_path ):
     assert len( frames ) == 1
     nn = frames[0].as_custom_nn_frame()
     assert ( nn.get_frame_number(), nn.status(), nn.model_id(), nn.tensor_count() ) == ( 5, rs.nn_status.ok, 7, 3 )
-    # output index, offset and size, as the C++ test reads the same file
+    # output index, offset and size, as pytest-custom-nn-frames.py reads the same file
     for t, ( index, offset, size ) in zip( nn.tensors(), [( 2, 128, 6 ), ( 0, 256, 130 ), ( 1, 512, 64 )] ):
         assert ( t.output_index, t.size ) == ( index, size )
         assert np.asarray( t.data ).view( np.uint8 ).tobytes() == raw[offset:offset + size]
