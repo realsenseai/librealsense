@@ -158,7 +158,7 @@ def check_content(dev, profile, frames):
             assert all( i['alpha_ok'] and i['colors_on_depth'] and i['uncolored_black'] for i in frames ), \
                 "alpha is 0xFF or 0, and only points with depth have a color"
             assert any( i['colored'] for i in frames ), "no colored point"
-            # Cache-only Color has no public frame counter, but its capture delta remains valid (RSDEV-17118).
+            # Cache-only Color has no public frame counter; its capture delta is still reported.
             assert all( i['color_delta'] is not None for i in frames if i['colored'] ), "a colored cloud has its Color capture delta"
     else:
         assert all( i['grid'] == ( vp.height(), vp.width() ) for i in frames ), "grids need their occupancy metadata"
