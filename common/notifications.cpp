@@ -791,6 +791,47 @@ namespace rs2
 
     }
 
+    bool process_manager::check_for(
+        std::function<bool()> action, std::function<void()> cleanup,
+        std::chrono::system_clock::duration delta)
+    {
+        using namespace std;
+        using namespace std::chrono;
+
+        auto start = system_clock::now();
+        auto now = system_clock::now();
+        do
+        {
+            try
+            {
+
+                if (action()) return true;
+            }
+            catch (const error& e)
+            {
+                fail(error_to_string(e));
+                cleanup();
+                return false;
+            }
+            catch (const std::exception& ex)
+            {
+                fail(ex.what());
+                cleanup();
+                return false;
+            }
+            catch (...)
+            {
+                fail( rsutils::string::from() << "Unknown error during " << _process_name << " process!" );
+                cleanup();
+                return false;
+            }
+
+            now = system_clock::now();
+            this_thread::sleep_for(milliseconds(100));
+        } while (now - start < delta);
+        return false;
+    }
+
     void process_manager::start(invoker invoke)
     {
         auto cleanup = [invoke]() {

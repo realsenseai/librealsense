@@ -2839,6 +2839,8 @@ namespace rs2
                 sub->update_running();
             if (ImGui::TreeNodeEx(label.c_str(), flags))
             {
+                // Right edge of the full-width controls in a sensor section, in window coordinates
+                float const controls_right = 295 + panel_width - viewer_model::default_panel_width;
                 ImGui::PopStyleVar();
                 ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, { 2, 2 });
 
@@ -2848,7 +2850,7 @@ namespace rs2
                 if( sub->perception && _nn_upload_model.supported() )
                 {
                     // Same left and right edges as the search box below
-                    float const width = 295 + panel_width - viewer_model::default_panel_width - ImGui::GetCursorPosX();
+                    float const width = controls_right - ImGui::GetCursorPosX();
                     ImGui::Dummy( { 0, 2 } );
                     ImGui::PushStyleVar( ImGuiStyleVar_FrameRounding, 6 );
                     ImGui::PushStyleVar( ImGuiStyleVar_FramePadding, ImVec2( 8, 5 ) );
@@ -2949,7 +2951,7 @@ namespace rs2
                         float clear_button_room = 0.f;
                         if( ! sub->options_filter.empty() )
                             clear_button_room = 18.f + ImGui::GetStyle().ItemSpacing.x;
-                        ImGui::PushItemWidth(295 + panel_width - viewer_model::default_panel_width - ImGui::GetCursorPosX() - clear_button_room);
+                        ImGui::PushItemWidth(controls_right - ImGui::GetCursorPosX() - clear_button_room);
                         if (ImGui::InputTextWithHint("##options_filter", "Search controls...", filter_buf, sizeof(filter_buf)))
                             sub->options_filter = filter_buf;
                         ImGui::PopItemWidth();

@@ -135,6 +135,11 @@ namespace rs2
             std::function<void()> cleanup,
             invoker invoke) = 0;
 
+        // Polls the action until it returns true or delta passes; an exception from it fails the process
+        bool check_for(
+            std::function<bool()> action, std::function<void()> cleanup,
+            std::chrono::system_clock::duration delta);
+
         std::string _log;
         bool _started = false;
         bool _done = false;

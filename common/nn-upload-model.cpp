@@ -14,7 +14,6 @@
 #include <fstream>
 #include <cstdio>
 #include <iterator>
-#include <thread>
 
 namespace rs2
 {
@@ -35,18 +34,24 @@ namespace rs2
         return false;
     }
 
+    // Overall progress: the SDK's upload fills [0, UPLOADED], the camera's restart the rest. The SDK reports above
+    // SDK_WRITING only while the camera writes flash (the last chunk's 0.9 may come as 0.8999999).
+    static const int UPLOADED = 95;
+    static const float SDK_WRITING = 0.9f;
+    static const int WRITING = int( SDK_WRITING * UPLOADED );
+    static const std::chrono::seconds RESTART_TIMEOUT( 15 );
+
     void nn_upload_manager::process_flow( std::function< void() > cleanup, invoker invoke )
     {
         std::string serial = _dev.get_info( RS2_CAMERA_INFO_SERIAL_NUMBER );
         log( rsutils::string::from() << "Uploading " << _package.size() << " bytes to slot 0, flash" );
         bool writing = false;
-        // The last 5% are kept for the camera coming back from its reset
         try
         {
             nn_loader( _dev ).nn_upload( _package, RS2_NN_TARGET_FLASH, 0, true, [&]( float progress )
             {
-                _progress = progress * 95;
-                if( progress >= 0.8999f && ! writing )
+                _progress = progress * UPLOADED;
+                if( progress >= SDK_WRITING - 0.0001f && ! writing )
                 {
                     writing = true;
                     log( "Writing the weights to the camera..." );
@@ -60,18 +65,12 @@ namespace rs2
         }
         log( "Weights loaded, waiting for the camera to restart..." );
 
-        // The camera resets after the install: wait to see it leave and come back
-        bool gone = false;
-        auto const until = std::chrono::steady_clock::now() + std::chrono::seconds( 15 );
-        while( std::chrono::steady_clock::now() < until && ! ( gone && is_connected( _ctx, serial ) ) )
+        // The camera resets after the install: wait for it to leave, then to come back
+        check_for( [&] { return ! is_connected( _ctx, serial ); }, cleanup, RESTART_TIMEOUT );
+        if( ! check_for( [&] { return is_connected( _ctx, serial ); }, cleanup, RESTART_TIMEOUT ) )
         {
-            gone = gone || ! is_connected( _ctx, serial );
-            std::this_thread::sleep_for( std::chrono::milliseconds( 200 ) );
-        }
-        if( ! is_connected( _ctx, serial ) )
-        {
-            fail( "The weights were loaded, but the camera did not reconnect within 15 seconds. "
-                  "Reconnect it to run them" );
+            fail( rsutils::string::from() << "The weights were loaded, but the camera did not reconnect within "
+                                          << RESTART_TIMEOUT.count() << " seconds. Reconnect it to run them" );
             return;
         }
         log( "The camera restarted with your weights" );
@@ -81,6 +80,7 @@ namespace rs2
 
     static const float DIALOG_WIDTH = 480;
     static const float DIALOG_PAD = 15;
+    static const ImVec2 BUTTON_SIZE( 130, 30 );
 
     // The look both Load Weights dialogs share: a centered, rounded modal with rounded controls
     static void push_dialog_style( ux_window & window )
@@ -177,10 +177,10 @@ namespace rs2
                     ImGui::PopStyleColor();
                     ImGui::SameLine( 0, 0 );
                 }
-                ImGui::TextUnformatted( done              ? "The camera restarted with your weights"
-                                        : progress < 85   ? "Sending the package to the camera..."
-                                        : progress < 95   ? "Writing the weights to the camera..."
-                                                          : "Waiting for the camera to restart..." );
+                ImGui::TextUnformatted( done                 ? "The camera restarted with your weights"
+                                        : progress < WRITING  ? "Sending the package to the camera..."
+                                        : progress < UPLOADED ? "Writing the weights to the camera..."
+                                                              : "Waiting for the camera to restart..." );
                 ImGui::Spacing();
                 // The bar draws itself without an item: the percentage goes to its right, then the cursor below both
                 std::string percent = rsutils::string::from() << progress << "%";
@@ -199,12 +199,11 @@ namespace rs2
             ImGui::Spacing();
             ImGui::Separator();
             ImGui::Spacing();
-            const float button_width = 130;
-            ImGui::SetCursorPosX( DIALOG_WIDTH - DIALOG_PAD - button_width );
+            ImGui::SetCursorPosX( DIALOG_WIDTH - DIALOG_PAD - BUTTON_SIZE.x );
             RsImGui::RsImButton(
                 [&]()
                 {
-                    if( ImGui::ButtonEx( "Close", { button_width, 30 } ) )
+                    if( ImGui::ButtonEx( "Close", BUTTON_SIZE ) )
                     {
                         expanded = false;
                         pinned = false;
@@ -262,14 +261,12 @@ namespace rs2
             _open_requested = false;
         }
 
-        const float w = DIALOG_WIDTH;
-        const float pad = DIALOG_PAD;
         push_dialog_style( window );
         if( ImGui::BeginPopupModal( window_name.c_str(), nullptr, DIALOG_FLAGS ) )
         {
             draw_dialog_title( window, "Load Your Weights" );
 
-            ImGui::PushTextWrapPos( w - pad );
+            ImGui::PushTextWrapPos( DIALOG_WIDTH - DIALOG_PAD );
             ImGui::TextUnformatted( "Put the package you converted with RealSense Perception (.hkrp) on the camera. "
                                     "The camera's object detector then runs with your weights and reports each object "
                                     "it finds, with its distance." );
@@ -278,37 +275,7 @@ namespace rs2
             ImGui::Spacing();
             ImGui::Spacing();
 
-            // Package
-            ImGui::TextDisabled( "Package (.hkrp)" );
-            std::string name = _path.empty() ? "No file selected" : get_file_name( _path );
-            ImGui::PushItemWidth( w - pad - ImGui::GetCursorPosX() - 90 );
-            ImGui::InputText( "##nn_package", &name[0], name.size() + 1, ImGuiInputTextFlags_ReadOnly );
-            ImGui::PopItemWidth();
-            if( ! _path.empty() && ImGui::IsItemHovered() )
-                RsImGui::CustomTooltip( "%s", _path.c_str() );
-            ImGui::SameLine();
-            if( ImGui::Button( "Browse...", { w - pad - ImGui::GetCursorPosX(), 0 } ) )
-                browse( error_message );
-            if( ImGui::IsItemHovered() )
-                window.link_hovered();
-
-            // What we know about the package and where it goes
-            auto meta = [&]( const char * key, const std::string & value )
-            {
-                ImGui::TextDisabled( "%s", key );
-                ImGui::SameLine( pad + 75 );
-                ImGui::TextUnformatted( value.c_str() );
-            };
-            ImGui::Spacing();
-            if( ! _path.empty() )
-            {
-                char size[32];
-                snprintf( size, sizeof( size ), "%.1f MB", _package.size() / ( 1024. * 1024. ) );
-                meta( "size", size );
-            }
-            meta( "camera", rsutils::string::from() << _loader.get_info( RS2_CAMERA_INFO_NAME ) << "  S/N " << serial );
-            if( _loader.supports( RS2_CAMERA_INFO_FIRMWARE_VERSION ) )
-                meta( "firmware", _loader.get_info( RS2_CAMERA_INFO_FIRMWARE_VERSION ) );
+            draw_package( window, serial, error_message );
 
             bool const streaming = model.is_streaming();
             if( ! _unsupported_reason.empty() || streaming )
@@ -321,45 +288,82 @@ namespace rs2
             }
             ImGui::PopTextWrapPos();
 
-            // Footer
-            ImGui::Spacing();
-            ImGui::Separator();
-            ImGui::Spacing();
-            const float button_width = 130;
-            ImGui::SetCursorPosX( w - pad - 2 * button_width - ImGui::GetStyle().ItemSpacing.x );
-            if( ImGui::Button( "Cancel", { button_width, 30 } ) )
-                ImGui::CloseCurrentPopup();
-            if( ImGui::IsItemHovered() )
-                window.link_hovered();
-            ImGui::SameLine();
-            bool const disabled = _package.empty() || streaming || ! _unsupported_reason.empty();
-            ImGui::PushStyleColor( ImGuiCol_Button, regular_blue );
-            ImGui::PushStyleColor( ImGuiCol_ButtonHovered, light_blue );
-            ImGui::PushStyleColor( ImGuiCol_ButtonActive, light_blue );
-            ImGui::PushStyleColor( ImGuiCol_Text, white );
-            RsImGui::RsImButton(
-                [&]()
-                {
-                    if( ImGui::ButtonEx( "Load", { button_width, 30 } ) )
-                    {
-                        auto manager = std::make_shared< nn_upload_manager >( _loader, viewer.ctx, std::move( _package ) );
-                        auto n = std::make_shared< nn_upload_notification_model >( manager );
-                        viewer.not_model->add_notification( n );
-                        manager->start( [n]( std::function< void() > action ) { n->invoke( action ); } );
-                        _package.clear();
-                        _path.clear();
-                        ImGui::CloseCurrentPopup();
-                    }
-                },
-                disabled );
-            ImGui::PopStyleColor( 4 );
-            if( ImGui::IsItemHovered() )  // false while disabled
-                window.link_hovered();
-            if( ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
-                RsImGui::CustomTooltip( "%s", _package.empty() ? "Browse for a package first"
-                                                               : "Load the weights and run them in the object detector" );
+            draw_footer( window, viewer, _package.empty() || streaming || ! _unsupported_reason.empty() );
             ImGui::EndPopup();
         }
         pop_dialog_style();
+    }
+
+    // The package field with Browse, then what we know about the package and the camera it goes to
+    void nn_upload_model::draw_package( ux_window & window, const std::string & serial, std::string & error_message )
+    {
+        ImGui::TextDisabled( "Package (.hkrp)" );
+        std::string name = _path.empty() ? "No file selected" : get_file_name( _path );
+        ImGui::PushItemWidth( DIALOG_WIDTH - DIALOG_PAD - ImGui::GetCursorPosX() - 90 );
+        ImGui::InputText( "##nn_package", &name[0], name.size() + 1, ImGuiInputTextFlags_ReadOnly );
+        ImGui::PopItemWidth();
+        if( ! _path.empty() && ImGui::IsItemHovered() )
+            RsImGui::CustomTooltip( "%s", _path.c_str() );
+        ImGui::SameLine();
+        if( ImGui::Button( "Browse...", { DIALOG_WIDTH - DIALOG_PAD - ImGui::GetCursorPosX(), 0 } ) )
+            browse( error_message );
+        if( ImGui::IsItemHovered() )
+            window.link_hovered();
+
+        auto meta = [&]( const char * key, const std::string & value )
+        {
+            ImGui::TextDisabled( "%s", key );
+            ImGui::SameLine( DIALOG_PAD + 75 );
+            ImGui::TextUnformatted( value.c_str() );
+        };
+        ImGui::Spacing();
+        if( ! _path.empty() )
+        {
+            char size[32];
+            snprintf( size, sizeof( size ), "%.1f MB", _package.size() / ( 1024. * 1024. ) );
+            meta( "size", size );
+        }
+        meta( "camera", rsutils::string::from() << _loader.get_info( RS2_CAMERA_INFO_NAME ) << "  S/N " << serial );
+        if( _loader.supports( RS2_CAMERA_INFO_FIRMWARE_VERSION ) )
+            meta( "firmware", _loader.get_info( RS2_CAMERA_INFO_FIRMWARE_VERSION ) );
+    }
+
+    // Cancel and Load; Load hands the package to an upload that outlives this dialog and the camera's reset
+    void nn_upload_model::draw_footer( ux_window & window, viewer_model & viewer, bool load_disabled )
+    {
+        ImGui::Spacing();
+        ImGui::Separator();
+        ImGui::Spacing();
+        ImGui::SetCursorPosX( DIALOG_WIDTH - DIALOG_PAD - 2 * BUTTON_SIZE.x - ImGui::GetStyle().ItemSpacing.x );
+        if( ImGui::Button( "Cancel", BUTTON_SIZE ) )
+            ImGui::CloseCurrentPopup();
+        if( ImGui::IsItemHovered() )
+            window.link_hovered();
+        ImGui::SameLine();
+        ImGui::PushStyleColor( ImGuiCol_Button, regular_blue );
+        ImGui::PushStyleColor( ImGuiCol_ButtonHovered, light_blue );
+        ImGui::PushStyleColor( ImGuiCol_ButtonActive, light_blue );
+        ImGui::PushStyleColor( ImGuiCol_Text, white );
+        RsImGui::RsImButton(
+            [&]()
+            {
+                if( ImGui::ButtonEx( "Load", BUTTON_SIZE ) )
+                {
+                    auto manager = std::make_shared< nn_upload_manager >( _loader, viewer.ctx, std::move( _package ) );
+                    auto n = std::make_shared< nn_upload_notification_model >( manager );
+                    viewer.not_model->add_notification( n );
+                    manager->start( [n]( std::function< void() > action ) { n->invoke( action ); } );
+                    _package.clear();
+                    _path.clear();
+                    ImGui::CloseCurrentPopup();
+                }
+            },
+            load_disabled );
+        ImGui::PopStyleColor( 4 );
+        if( ImGui::IsItemHovered() )  // false while disabled
+            window.link_hovered();
+        if( ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
+            RsImGui::CustomTooltip( "%s", _package.empty() ? "Browse for a package first"
+                                                           : "Load the weights and run them in the object detector" );
     }
 }

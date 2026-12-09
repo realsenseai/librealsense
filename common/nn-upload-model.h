@@ -49,6 +49,8 @@ namespace rs2
 
     private:
         void browse( std::string & error_message );
+        void draw_package( ux_window & window, const std::string & serial, std::string & error_message );
+        void draw_footer( ux_window & window, viewer_model & viewer, bool load_disabled );
 
         nn_loader _loader;
         bool _open_requested = false;
