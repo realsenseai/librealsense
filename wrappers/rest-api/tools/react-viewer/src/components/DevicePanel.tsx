@@ -9,7 +9,7 @@ import {
   applyFormat, applyFps, applyResolution, applyToggle, withStream,
   formatOptions, fpsOptions, resolutionOptions, sharedFps, type Selection,
 } from '../utils/streamSelection'
-import { RefreshCcw, Search, X } from 'lucide-react'
+import { RefreshCcw, Search, Usb, X } from 'lucide-react'
 import { FirmwareProgressModal } from './FirmwareProgressModal'
 import { ToastContainer, type ToastType, type ToastAction } from './Toast'
 import { searchGroup } from '../utils/optionSearch'
@@ -376,6 +376,10 @@ function DeviceCard({
   const controls = deviceState?.controls || {}
   const streamConfigs = deviceState?.streamConfigs || []
 const sensorStreamingStatus = deviceState?.sensorStreamingStatus || {}
+  const usb = device.info.usb_type_descriptor
+  const slowUsb = !!usb && !usb.startsWith('3.')
+  const usbTitle = `The camera was detected by the OS as connected to a USB ${usb} port` +
+    (slowUsb ? '\nResolutions and frame rates are limited: connect it to a USB 3 port for full speed' : '')
 
   // Group stream configs by sensor
   const streamsBySensor: Record<string, StreamConfig[]> = {}
@@ -407,6 +411,18 @@ const sensorStreamingStatus = deviceState?.sensorStreamingStatus || {}
             <p className="text-sm text-rs-muted truncate nums">S/N: {device.info.serial_number ?? 'Unknown'}</p>
           </div>
           <div className="flex items-center gap-2 ml-2">
+            {/* Yellow below USB 3, as the legacy viewer */}
+            {usb && (
+              <span
+                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[11px] ${
+                  slowUsb ? 'text-rs-warn border-rs-warn/60 bg-rs-warn/10' : 'text-rs-muted border-rs-border'}`}
+                title={usbTitle}
+                aria-label={usbTitle}
+              >
+                <Usb className="w-3.5 h-3.5" aria-hidden />
+                {usb}
+              </span>
+            )}
             {streaming && (
               <span className="w-2 h-2 bg-rs-ok rounded-full animate-pulse" title="Streaming" />
             )}
@@ -532,12 +548,9 @@ const sensorStreamingStatus = deviceState?.sensorStreamingStatus || {}
         </div>
 
         {/* Device Details */}
-        <div className="mt-2 grid grid-cols-2 gap-1 text-xs text-rs-muted nums">
-          {device.info.firmware_version && (
-            <span>FW: {device.info.firmware_version}</span>
-          )}
-          {device.info.usb_type_descriptor && <span>USB: {device.info.usb_type_descriptor}</span>}
-        </div>
+        {device.info.firmware_version && (
+          <p className="mt-2 text-xs text-rs-muted nums">FW: {device.info.firmware_version}</p>
+        )}
       </div>
 
       {/* Device Controls - shown once loaded */}
