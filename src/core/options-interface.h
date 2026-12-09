@@ -26,6 +26,18 @@ public:
     virtual bool supports_option( rs2_option id ) const = 0;
     virtual std::vector< rs2_option > get_supported_options() const = 0;
     virtual std::string const & get_option_name( rs2_option ) const = 0;
+    // Whether a stream owns an option: identity and grouping only. Sensor-level options belong to no stream.
+    virtual bool is_option_owned_by( rs2_option option, rs2_stream stream ) const
+    {
+        switch( option )
+        {
+        case RS2_OPTION_OBJECT_DETECTION_DISTANCE: return stream == RS2_STREAM_OBJECT_DETECTION;
+        case RS2_OPTION_OCCUPANCY_GRID_SEGMENTATION: return stream == RS2_STREAM_OCCUPANCY;
+        case RS2_OPTION_LABELED_POINT_CLOUD_SEGMENTATION: return stream == RS2_STREAM_LABELED_POINT_CLOUD;
+        case RS2_OPTION_POINT_CLOUD_OCCLUSION_REMOVAL: return stream == RS2_STREAM_POINT_CLOUD;
+        default: return false;
+        }
+    }
 
     // Composite-option twin of the five methods above - a fully separate identity space, never
     // mixed with the scalar rs2_option accessors: get_supported_options() and

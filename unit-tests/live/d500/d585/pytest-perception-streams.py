@@ -398,8 +398,8 @@ def test_pcl_occlusion_removal(device, occlusion_removal):
         got = frames.wait( rs.stream.point_cloud, start( sensor, profile, frames ), XYZRGB_FRAMES )
         check_content( device, profile, got )
         assert all( i['occlusion'] == value for i in got )
-        with pytest.raises( RuntimeError, match="during streaming" ):
-            sensor.set_option( rs.option.pcl_occlusion_removal, 1 - value )
+        with pytest.raises( RuntimeError, match="Not settable" ):
+            sensor.set_option( rs.option.point_cloud_occlusion_removal, 1 - value )
         stop( sensor )
 
 

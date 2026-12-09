@@ -93,9 +93,12 @@ FW without `GET_PROFILES` is used as before: `get_camera_active_streams()` lists
 | Option | Values | Description |
 | --- | --- | --- |
 | `RS2_OPTION_OCCUPANCY_GRID_SEGMENTATION` | 0 = off, 1 = on | When segmentation is enabled, the occupancy grid flow activates an RGB-D segmentation NN, refining the quality of the floor detection pixels and resulting in a more accurate occupancy grid. |
-| `RS2_OPTION_LPCL_SEGMENTATION` | 0 = off, 1 = on | When segmentation is enabled, the labeled point cloud flow activates an RGB-D segmentation NN, refining the quality of the floor detection labeling. |
+| `RS2_OPTION_LABELED_POINT_CLOUD_SEGMENTATION` | 0 = off, 1 = on | When segmentation is enabled, the labeled point cloud flow activates an RGB-D segmentation NN, refining the quality of the floor detection labeling. |
+| `RS2_OPTION_POINT_CLOUD_OCCLUSION_REMOVAL` | 0 = off, 1 = on | Clears the color of XYZRGB point cloud points the RGB camera cannot see. |
 
-These options cannot be changed while streaming. FW publishes them over USB only, not over GMSL.
+These options can be set while only Object Detection streams, and are blocked while a Mapping stream (Occupancy Grid, Labeled PCL or Point Cloud) is open. FW publishes the segmentation options over USB only, not over GMSL; occlusion removal is on GMSL, and on USB with FW that has XYZRGB.
+
+Each Perception option belongs to one stream: `rs2_is_option_owned_by( options, option, stream )` (`is_option_owned_by()` in C++ / Python) tells which, and the Viewer lists the option under that stream.
 
 ### Depth mapping params
 

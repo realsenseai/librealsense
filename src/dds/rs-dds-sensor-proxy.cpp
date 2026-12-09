@@ -923,6 +923,7 @@ std::string const & sdk_option_name( std::string const & device_name )
 {
     static std::map< std::string, std::string > const renamed = {
         { "Align Depth", "Enable Aligned Depth" },
+        { "Detection Distance", "Object Detection Distance" },
     };
 
     auto it = renamed.find( device_name );

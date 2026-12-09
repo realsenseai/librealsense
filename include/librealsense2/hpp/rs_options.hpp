@@ -391,6 +391,20 @@ namespace rs2
         }
 
         /**
+        * check if a stream owns a particular option (identity and grouping only, it does not affect writability)
+        * \param[in] option     option id to be queried
+        * \param[in] stream     the stream to check
+        * \return true if the stream owns the option, false otherwise (always false for a sensor-level option)
+        */
+        bool is_option_owned_by(rs2_option option, rs2_stream stream) const
+        {
+            rs2_error* e = nullptr;
+            auto res = rs2_is_option_owned_by(_options, option, stream, &e);
+            error::handle(e);
+            return res > 0;
+        }
+
+        /**
          * sets a callback in case an option in this options container value is updated
          * \param[in] callback     the callback function
          */

@@ -200,6 +200,8 @@ void init_options(py::module &m) {
     py::class_<rs2::options> options(m, "options", "Base class for options interface. Should be used via sensor or processing_block."); // No docstring in C++
     options.def("is_option_read_only", &rs2::options::is_option_read_only, "Check if particular option "
                 "is read only.", "option"_a)
+        .def( "is_option_owned_by", &rs2::options::is_option_owned_by, "Check if the stream owns the option "
+              "(identity and grouping only). Always false for a sensor-level option.", "option"_a, "stream"_a )
         .def("get_option", &rs2::options::get_option, "Read option value from the device.", "option"_a, py::call_guard<py::gil_scoped_release>())
         .def( "get_option_value",
               []( rs2::options const & self, rs2_option option_id ) -> option_value

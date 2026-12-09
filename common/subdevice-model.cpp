@@ -189,7 +189,7 @@ namespace rs2
         RsImGui::BetaBadge("Beta feature - still maturing, behavior and output may change");
     }
 
-    // The camera's Detection Distance control only turns the FW calculation on or off; the combo adds the
+    // The camera's Object Detection Distance control only turns the FW calculation on or off; the combo adds the
     // viewer's own estimate as a third choice and drives the overlay from the chosen mode
     static bool draw_detection_distance_combo( option_model & opt_model, std::string & error_message,
                                                notifications_model & model )
@@ -2666,7 +2666,7 @@ namespace rs2
         // `value` stays fresh during the gate via options_watcher -> on_options_changed.
         const bool user_writing = last_user_set_stopwatch.get_elapsed_ms() < 500;
 
-        // Detection Distance can change outside the combo (another app, ROS, a FW reset). Follow it here, every frame,
+        // Object Detection Distance can change outside the combo (another app, ROS, a FW reset). Follow it here, every frame,
         // so the overlay matches the camera even with the panel collapsed. While a combo write is pending,
         // value_as_float() returns the requested value, so this doesn't undo the user's choice. A recording's control
         // is fixed, so there only the combo sets the source.
