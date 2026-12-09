@@ -7,7 +7,7 @@
 #include <cstdint>
 #include <vector>
 
-// Pure-C++ stereo rectification for the D401 GMSL dual-RGB pair. No OpenCV dependency (so it can
+// Pure-C++ stereo rectification for the D401/D405 dual-RGB pair. No OpenCV dependency (so it can
 // live in an SDK processing block): the remap tables are built with RealSense's own projection
 // model (rs2_project_point_to_pixel, which handles the distortion models of the color imagers:
 // RS2_DISTORTION_BROWN_CONRADY from the depth coefficients table, RS2_DISTORTION_INVERSE_BROWN_CONRADY

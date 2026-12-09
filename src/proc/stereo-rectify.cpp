@@ -87,10 +87,7 @@ rectification compute( const rs2_intrinsics & inL, const rs2_intrinsics & inR,
         for( int c = 0; c < 3; ++c )
             R_lr[r * 3 + c] = lr.rotation[c * 3 + r];
 
-    // With x_right = R_lr * x_left + T, each eye turns half of R_lr toward the other: the left by +om/2 and the
-    // right by -om/2 (OpenCV stereoRectify: R1 = Rrect * rodrigues(+om/2), R2 = Rrect * rodrigues(-om/2)). Both
-    // then share one orientation: r_r * x_right = r_l * x_left + r_r * T. Turning them the other way round
-    // leaves them 2 * om apart instead of aligned.
+    // As OpenCV stereoRectify: the left turns +om/2 and the right -om/2, so r_r * x_right = r_l * x_left + r_r * T
     float om[3]; inv_rodrigues( R_lr, om );
     float omh[3] = { om[0] * 0.5f, om[1] * 0.5f, om[2] * 0.5f };
     float omn[3] = { -omh[0], -omh[1], -omh[2] };
