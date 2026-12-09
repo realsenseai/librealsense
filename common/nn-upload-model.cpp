@@ -84,56 +84,9 @@ namespace rs2
     static const float DIALOG_PAD = 15;
     static const ImVec2 BUTTON_SIZE( 130, 30 );
     static const float BROWSE_WIDTH = 82;
-    static const float LABEL_COLUMN = 75;  // where the package details' values start, after their labels
-
-    // The look both Load Weights dialogs share: a centered, rounded modal with rounded controls
-    static void push_dialog_style( ux_window & window )
-    {
-        ImGui::SetNextWindowPos( { window.width() / 2, window.height() / 2 }, ImGuiCond_Always, { 0.5f, 0.5f } );
-        ImGui::SetNextWindowSizeConstraints( { DIALOG_WIDTH, 0 }, { DIALOG_WIDTH, FLT_MAX } );
-        ImGui::PushStyleColor( ImGuiCol_PopupBg, sensor_bg );
-        ImGui::PushStyleColor( ImGuiCol_TextSelectedBg, light_grey );
-        ImGui::PushStyleColor( ImGuiCol_Text, light_grey );
-        ImGui::PushStyleColor( ImGuiCol_FrameBg, dark_sensor_bg );
-        ImGui::PushStyleColor( ImGuiCol_Button, button_color );
-        ImGui::PushStyleColor( ImGuiCol_ButtonHovered, button_color + 0.1f );
-        ImGui::PushStyleColor( ImGuiCol_ButtonActive, button_color + 0.1f );
-        ImGui::PushStyleVar( ImGuiStyleVar_WindowPadding, ImVec2( DIALOG_PAD, 12 ) );
-        ImGui::PushStyleVar( ImGuiStyleVar_WindowRounding, 6 );
-        ImGui::PushStyleVar( ImGuiStyleVar_FrameRounding, 6 );
-        ImGui::PushStyleVar( ImGuiStyleVar_FramePadding, ImVec2( 8, 5 ) );
-    }
-
-    static void pop_dialog_style()
-    {
-        ImGui::PopStyleVar( 4 );
-        ImGui::PopStyleColor( 7 );
-    }
-
-    static const ImGuiWindowFlags DIALOG_FLAGS = ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoTitleBar
-                                               | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings
-                                               | ImGuiWindowFlags_AlwaysAutoResize;
-
-    // Large title with the capability the weights are for as a chip next to it, and a separator below
-    static void draw_dialog_title( ux_window & window, const char * title )
-    {
-        ImGui::PushFont( window.get_large_font() );
-        ImGui::PushStyleColor( ImGuiCol_Text, white );
-        ImGui::Text( "%s", title );
-        ImGui::PopStyleColor();
-        ImGui::PopFont();
-        ImGui::SameLine( 0, 12 );
-        const char * chip = "Object Detection";
-        ImVec2 size = ImGui::CalcTextSize( chip );
-        ImVec2 p = ImGui::GetCursorScreenPos();
-        p.y += 3;
-        ImGui::GetWindowDrawList()->AddRectFilled( p, { p.x + size.x + 12, p.y + size.y + 4 },
-                                                   ImColor( sensor_header_light_blue ), ( size.y + 4 ) / 2 );
-        ImGui::GetWindowDrawList()->AddText( { p.x + 6, p.y + 2 }, ImColor( white ), chip );
-        ImGui::Dummy( { size.x + 12, size.y + 7 } );
-        ImGui::Separator();
-        ImGui::Spacing();
-    }
+    static const float LABEL_COLUMN = 75;  // where the details' values start, after their labels
+    static const int STATUS_LINES = 3;     // room the status keeps for the longest SDK error, so the dialog keeps its size
+    static const float BAR_HEIGHT = 20;
 
     // Asks for an .hkrp file and reads it; keeps the previous one when the user cancels
     static void browse_package( std::string & path, std::vector< uint8_t > & package, std::string & error_message )
@@ -151,46 +104,20 @@ namespace rs2
         path = picked;
     }
 
-    // The package field with Browse, both dialogs' way to pick a package
-    static void draw_package_field( ux_window & window, std::string & path, std::vector< uint8_t > & package,
-                                    std::string & error_message )
+    static std::string info( const device & dev, rs2_camera_info key )
     {
-        ImGui::TextDisabled( "Package (.hkrp)" );
-        std::string name = path.empty() ? "No file selected" : get_file_name( path );
-        ImGui::PushItemWidth( DIALOG_WIDTH - DIALOG_PAD - ImGui::GetCursorPosX() - BROWSE_WIDTH - ImGui::GetStyle().ItemSpacing.x );
-        ImGui::InputText( "##nn_package", &name[0], name.size() + 1, ImGuiInputTextFlags_ReadOnly );
-        ImGui::PopItemWidth();
-        if( ! path.empty() && ImGui::IsItemHovered() )
-            RsImGui::CustomTooltip( "%s", path.c_str() );
-        ImGui::SameLine();
-        if( ImGui::Button( "Browse...", { BROWSE_WIDTH, 0 } ) )
-            browse_package( path, package, error_message );
-        if( ImGui::IsItemHovered() )
-            window.link_hovered();
+        return dev.supports( key ) ? dev.get_info( key ) : "?";
     }
 
-    // The blue Load button, after a Cancel / Close one on the same line; true when clicked
-    static bool draw_load_button( ux_window & window, bool disabled, bool has_package )
+    nn_upload_notification_model::nn_upload_notification_model( device dev, context ctx )
+        : process_notification_model( nullptr )
+        , _dev( dev )
+        , _ctx( ctx )
+        , _camera( rsutils::string::from() << info( dev, RS2_CAMERA_INFO_NAME ) << "  S/N "
+                                           << info( dev, RS2_CAMERA_INFO_SERIAL_NUMBER ) )
+        , _firmware( info( dev, RS2_CAMERA_INFO_FIRMWARE_VERSION ) )
     {
-        bool clicked = false;
-        ImGui::PushStyleColor( ImGuiCol_Button, regular_blue );
-        ImGui::PushStyleColor( ImGuiCol_ButtonHovered, light_blue );
-        ImGui::PushStyleColor( ImGuiCol_ButtonActive, light_blue );
-        ImGui::PushStyleColor( ImGuiCol_Text, white );
-        RsImGui::RsImButton( [&]() { clicked = ImGui::ButtonEx( "Load", BUTTON_SIZE ); }, disabled );
-        ImGui::PopStyleColor( 4 );
-        if( ImGui::IsItemHovered() )  // false while disabled
-            window.link_hovered();
-        if( ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
-            RsImGui::CustomTooltip( "%s", has_package ? "Load the weights and run them in the object detector"
-                                                      : "Browse for a package first" );
-        return clicked;
-    }
-
-    nn_upload_notification_model::nn_upload_notification_model( std::shared_ptr< nn_upload_manager > manager )
-        : process_notification_model( manager )
-    {
-        // Shown only as the progress dialog, which stays up across the camera restart
+        // Shown only as the dialog, which stays up across the camera restart
         expanded = true;
         visible = false;
         enable_expand = false;
@@ -199,117 +126,9 @@ namespace rs2
         severity = RS2_LOG_SEVERITY_INFO;
         pinned = true;
         forced = true;
-        _progress_bar.last_progress_time = std::chrono::system_clock::now();
-    }
-
-    void nn_upload_notification_model::draw_expanded( ux_window & win, std::string & error_message )
-    {
-        bool const done = update_manager->done();
-        bool const failed = update_manager->failed();
-        int const progress = update_manager->get_progress();
-
-        push_dialog_style( win );
-        const char * popup_name = "##nn_load_progress";
-        ImGui::OpenPopup( popup_name );
-        if( ImGui::BeginPopupModal( popup_name, nullptr, DIALOG_FLAGS ) )
-        {
-            draw_dialog_title( win, failed ? "Loading Failed" : done ? "Weights Loaded" : "Loading Weights" );
-            ImGui::PushTextWrapPos( DIALOG_WIDTH - DIALOG_PAD );
-
-            if( failed )
-            {
-                std::string error;
-                update_manager->check_error( error );
-                ImGui::PushStyleColor( ImGuiCol_Text, light_red );
-                ImGui::TextUnformatted( ( rsutils::string::from() << textual_icons::exclamation_triangle << "  " << error ).str().c_str() );
-                ImGui::PopStyleColor();
-                ImGui::Spacing();
-                ImGui::Spacing();
-                draw_package_field( win, _retry_path, _retry_package, error_message );
-            }
-            else
-            {
-                if( done )
-                {
-                    ImGui::PushStyleColor( ImGuiCol_Text, greenish );
-                    ImGui::Text( "%s", ( rsutils::string::from() << textual_icons::check << "  " ).str().c_str() );
-                    ImGui::PopStyleColor();
-                    ImGui::SameLine( 0, 0 );
-                }
-                ImGui::TextUnformatted( done                 ? "The camera restarted with your weights"
-                                        : progress < WRITING  ? "Sending the package to the camera..."
-                                        : progress < UPLOADED ? "Writing the weights to the camera..."
-                                                              : "Waiting for the camera to restart..." );
-                ImGui::Spacing();
-                // The bar draws itself without an item: the percentage goes to its right, then the cursor below both
-                std::string percent = rsutils::string::from() << progress << "%";
-                float const bar_w = DIALOG_WIDTH - 2 * DIALOG_PAD - ImGui::CalcTextSize( "100%" ).x - 10;
-                ImVec2 const bar_pos = ImGui::GetCursorScreenPos();
-                if( done )  // a full green bar, in the frame the progress bar draws
-                {
-                    ImGui::GetWindowDrawList()->AddRectFilled( bar_pos, { bar_pos.x + bar_w, bar_pos.y + 20 }, ImColor( black ) );
-                    ImGui::GetWindowDrawList()->AddRectFilled( { bar_pos.x + 3, bar_pos.y + 3 },
-                                                               { bar_pos.x + bar_w - 4, bar_pos.y + 17 }, ImColor( greenish ) );
-                }
-                else
-                    draw_progress_bar( win, int( bar_w ) );
-                ImGui::SetCursorScreenPos( { bar_pos.x + bar_w + 10, bar_pos.y + 2 } );
-                ImGui::TextUnformatted( percent.c_str() );
-                ImGui::SetCursorScreenPos( { bar_pos.x, bar_pos.y + 25 } );
-                ImGui::Dummy( { 0, 0 } );
-                if( ! done )
-                    ImGui::TextDisabled( "Keep the camera connected while it loads." );
-            }
-            ImGui::PopTextWrapPos();
-
-            ImGui::Spacing();
-            ImGui::Separator();
-            ImGui::Spacing();
-            int const buttons = failed ? 2 : 1;
-            ImGui::SetCursorPosX( DIALOG_WIDTH - DIALOG_PAD - buttons * BUTTON_SIZE.x - ( buttons - 1 ) * ImGui::GetStyle().ItemSpacing.x );
-            RsImGui::RsImButton(
-                [&]()
-                {
-                    if( ImGui::ButtonEx( "Close", BUTTON_SIZE ) )
-                    {
-                        expanded = false;
-                        pinned = false;
-                        to_close = true;
-                        ImGui::CloseCurrentPopup();
-                    }
-                },
-                ! done && ! failed );
-            if( ImGui::IsItemHovered() )  // false while disabled
-                win.link_hovered();
-            if( ! done && ! failed && ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
-                RsImGui::CustomTooltip( "%s", "Wait for the weights to load" );
-            if( failed )
-            {
-                ImGui::SameLine();
-                if( draw_load_button( win, _retry_package.empty(), ! _retry_package.empty() ) )
-                {
-                    auto manager = std::static_pointer_cast< nn_upload_manager >( update_manager )->retry( std::move( _retry_package ) );
-                    _retry_package.clear();
-                    _retry_path.clear();
-                    update_manager = manager;
-                    _progress_bar = progress_bar();
-                    _progress_bar.last_progress_time = std::chrono::system_clock::now();
-                    auto self = shared_from_this();
-                    manager->start( [self]( std::function< void() > action ) { self->invoke( action ); } );
-                }
-            }
-            ImGui::EndPopup();
-        }
-        pop_dialog_style();
-    }
-
-    void nn_upload_model::open()
-    {
-        _open_requested = true;
-        _unsupported_reason.clear();
         try
         {
-            _loader.is_upload_supported( &_unsupported_reason );
+            nn_loader( dev ).is_upload_supported( &_unsupported_reason );
         }
         catch( const std::exception & e )
         {
@@ -317,22 +136,36 @@ namespace rs2
         }
     }
 
-
-
-    void nn_upload_model::render( ux_window & window, viewer_model & viewer, device_model & model, std::string & error_message )
+    // One modal for the whole load, from picking the package to the result: only its title, status, bar and buttons'
+    // states change, so it keeps its place and size
+    void nn_upload_notification_model::draw_expanded( ux_window & win, std::string & error_message )
     {
-        std::string serial = _loader.supports( RS2_CAMERA_INFO_SERIAL_NUMBER ) ? _loader.get_info( RS2_CAMERA_INFO_SERIAL_NUMBER ) : "";
-        std::string window_name = "Load Weights##" + serial;
-        if( _open_requested )
-        {
-            ImGui::OpenPopup( window_name.c_str() );
-            _open_requested = false;
-        }
+        bool const started = update_manager != nullptr;
+        bool const done = started && update_manager->done();
+        bool const failed = started && update_manager->failed();
+        bool const busy = started && ! done && ! failed;
 
-        push_dialog_style( window );
-        if( ImGui::BeginPopupModal( window_name.c_str(), nullptr, DIALOG_FLAGS ) )
+        ImGui::SetNextWindowPos( { win.width() / 2, win.height() / 2 }, ImGuiCond_Always, { 0.5f, 0.5f } );
+        ImGui::SetNextWindowSizeConstraints( { DIALOG_WIDTH, 0 }, { DIALOG_WIDTH, FLT_MAX } );
+        ImGui::PushStyleColor( ImGuiCol_PopupBg, sensor_bg );
+        ImGui::PushStyleColor( ImGuiCol_TextSelectedBg, light_grey );
+        ImGui::PushStyleColor( ImGuiCol_Text, light_grey );
+        ImGui::PushStyleColor( ImGuiCol_FrameBg, dark_sensor_bg );
+        ImGui::PushStyleColor( ImGuiCol_Button, button_color );
+        ImGui::PushStyleColor( ImGuiCol_ButtonHovered, button_color + 0.1f );
+        ImGui::PushStyleColor( ImGuiCol_ButtonActive, button_color + 0.1f );
+        ImGui::PushStyleVar( ImGuiStyleVar_WindowPadding, ImVec2( DIALOG_PAD, 12 ) );
+        ImGui::PushStyleVar( ImGuiStyleVar_WindowRounding, 6 );
+        ImGui::PushStyleVar( ImGuiStyleVar_FrameRounding, 6 );
+        ImGui::PushStyleVar( ImGuiStyleVar_FramePadding, ImVec2( 8, 5 ) );
+
+        const char * popup_name = "##nn_load_weights";
+        ImGui::OpenPopup( popup_name );
+        auto flags = ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse
+                   | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize;
+        if( ImGui::BeginPopupModal( popup_name, nullptr, flags ) )
         {
-            draw_dialog_title( window, "Load Your Weights" );
+            draw_title( win, failed ? "Loading Failed" : done ? "Weights Loaded" : busy ? "Loading Weights" : "Load Your Weights" );
 
             ImGui::PushTextWrapPos( DIALOG_WIDTH - DIALOG_PAD );
             ImGui::TextUnformatted( "Put the package you converted with RealSense Perception (.hkrp) on the camera. "
@@ -340,32 +173,58 @@ namespace rs2
                                     "it finds, with its distance." );
             ImGui::Spacing();
             ImGui::TextDisabled( "The camera restarts once the weights are loaded. Keep it connected while it loads." );
-            ImGui::Spacing();
-            ImGui::Spacing();
-
-            draw_package( window, serial, error_message );
-
-            bool const streaming = model.is_streaming();
-            if( ! _unsupported_reason.empty() || streaming )
-            {
-                ImGui::Spacing();
-                ImGui::PushStyleColor( ImGuiCol_Text, yellow );
-                ImGui::TextUnformatted( ! _unsupported_reason.empty() ? _unsupported_reason.c_str()
-                                                                      : "Stop streaming to load weights" );
-                ImGui::PopStyleColor();
-            }
             ImGui::PopTextWrapPos();
+            ImGui::Spacing();
+            ImGui::Spacing();
 
-            draw_footer( window, viewer, _package.empty() || streaming || ! _unsupported_reason.empty() );
+            // Another package can be picked before a load and after a failed one
+            ImGui::BeginDisabled( busy || done );
+            draw_package( win, error_message );
+            ImGui::EndDisabled();
+            draw_status( win, started, done, failed );
+            draw_footer( win, busy, done );
             ImGui::EndPopup();
         }
-        pop_dialog_style();
+        ImGui::PopStyleVar( 4 );
+        ImGui::PopStyleColor( 7 );
     }
 
-    // The package field with Browse, then what we know about the package and the camera it goes to
-    void nn_upload_model::draw_package( ux_window & window, const std::string & serial, std::string & error_message )
+    // Large title with the capability the weights are for as a chip next to it, and a separator below
+    void nn_upload_notification_model::draw_title( ux_window & win, const char * title )
     {
-        draw_package_field( window, _path, _package, error_message );
+        ImGui::PushFont( win.get_large_font() );
+        ImGui::PushStyleColor( ImGuiCol_Text, white );
+        ImGui::Text( "%s", title );
+        ImGui::PopStyleColor();
+        ImGui::PopFont();
+        ImGui::SameLine( 0, 12 );
+        const char * chip = "Object Detection";
+        ImVec2 size = ImGui::CalcTextSize( chip );
+        ImVec2 p = ImGui::GetCursorScreenPos();
+        p.y += 3;
+        ImGui::GetWindowDrawList()->AddRectFilled( p, { p.x + size.x + 12, p.y + size.y + 4 },
+                                                   ImColor( sensor_header_light_blue ), ( size.y + 4 ) / 2 );
+        ImGui::GetWindowDrawList()->AddText( { p.x + 6, p.y + 2 }, ImColor( white ), chip );
+        ImGui::Dummy( { size.x + 12, size.y + 7 } );
+        ImGui::Separator();
+        ImGui::Spacing();
+    }
+
+    // The package field with Browse, then the package's size and the camera it goes to
+    void nn_upload_notification_model::draw_package( ux_window & win, std::string & error_message )
+    {
+        ImGui::TextDisabled( "Package (.hkrp)" );
+        std::string name = _path.empty() ? "No file selected" : get_file_name( _path );
+        ImGui::PushItemWidth( DIALOG_WIDTH - DIALOG_PAD - ImGui::GetCursorPosX() - BROWSE_WIDTH - ImGui::GetStyle().ItemSpacing.x );
+        ImGui::InputText( "##nn_package", &name[0], name.size() + 1, ImGuiInputTextFlags_ReadOnly );
+        ImGui::PopItemWidth();
+        if( ! _path.empty() && ImGui::IsItemHovered() )
+            RsImGui::CustomTooltip( "%s", _path.c_str() );
+        ImGui::SameLine();
+        if( ImGui::Button( "Browse...", { BROWSE_WIDTH, 0 } ) )
+            browse_package( _path, _package, error_message );
+        if( ImGui::IsItemHovered() )  // false while disabled
+            win.link_hovered();
 
         auto meta = [&]( const char * key, const std::string & value )
         {
@@ -374,38 +233,120 @@ namespace rs2
             ImGui::TextUnformatted( value.c_str() );
         };
         ImGui::Spacing();
+        char size[32] = "-";  // a line either way, so picking a package keeps the dialog's size
         if( ! _path.empty() )
-        {
-            char size[32];
             snprintf( size, sizeof( size ), "%.1f MB", _package.size() / ( 1024. * 1024. ) );
-            meta( "size", size );
-        }
-        meta( "camera", rsutils::string::from() << _loader.get_info( RS2_CAMERA_INFO_NAME ) << "  S/N " << serial );
-        if( _loader.supports( RS2_CAMERA_INFO_FIRMWARE_VERSION ) )
-            meta( "firmware", _loader.get_info( RS2_CAMERA_INFO_FIRMWARE_VERSION ) );
+        meta( "size", size );
+        meta( "camera", _camera );
+        meta( "firmware", _firmware );
     }
 
-    // Cancel and Load; Load hands the package to an upload that outlives this dialog and the camera's reset
-    void nn_upload_model::draw_footer( ux_window & window, viewer_model & viewer, bool load_disabled )
+    // What is happening, in a fixed-height area, then the bar: animated while loading, full and green once loaded
+    void nn_upload_notification_model::draw_status( ux_window & win, bool started, bool done, bool failed )
+    {
+        int const progress = started ? update_manager->get_progress() : 0;
+        ImGui::Spacing();
+        ImGui::Separator();
+        ImGui::Spacing();
+        ImGui::BeginChild( "##nn_status", { 0, STATUS_LINES * ImGui::GetTextLineHeightWithSpacing() }, false,
+                           ImGuiWindowFlags_NoScrollbar );
+        ImGui::PushTextWrapPos( ImGui::GetContentRegionAvail().x );
+        auto text = [&]( const ImVec4 & color, const std::string & s )
+        {
+            ImGui::PushStyleColor( ImGuiCol_Text, color );
+            ImGui::TextUnformatted( s.c_str() );
+            ImGui::PopStyleColor();
+        };
+        if( failed )
+        {
+            std::string error;
+            update_manager->check_error( error );
+            text( light_red, rsutils::string::from() << textual_icons::exclamation_triangle << "  " << error );
+        }
+        else if( done )
+            text( greenish, rsutils::string::from() << textual_icons::check << "  The camera restarted with your weights" );
+        else if( started )
+            text( light_grey, progress < WRITING    ? "Sending the package to the camera..."
+                              : progress < UPLOADED ? "Writing the weights to the camera..."
+                                                    : "Waiting for the camera to restart..." );
+        else if( ! _unsupported_reason.empty() )
+            text( yellow, _unsupported_reason );
+        else
+            text( grey, _path.empty() ? "Browse for a package, then Load." : "Ready to load." );
+        ImGui::PopTextWrapPos();
+        ImGui::EndChild();
+
+        // The bar draws itself without an item: the percentage goes to its right, then the cursor below both
+        float const bar_w = DIALOG_WIDTH - 2 * DIALOG_PAD - ImGui::CalcTextSize( "100%" ).x - 10;
+        ImVec2 const bar_pos = ImGui::GetCursorScreenPos();
+        if( started && ! done && ! failed )
+            draw_progress_bar( win, int( bar_w ) );
+        else  // in the frame the progress bar draws: empty, or full and green
+        {
+            ImGui::GetWindowDrawList()->AddRectFilled( bar_pos, { bar_pos.x + bar_w, bar_pos.y + BAR_HEIGHT }, ImColor( black ) );
+            if( done )
+                ImGui::GetWindowDrawList()->AddRectFilled( { bar_pos.x + 3, bar_pos.y + 3 },
+                                                           { bar_pos.x + bar_w - 4, bar_pos.y + BAR_HEIGHT - 3 },
+                                                           ImColor( greenish ) );
+        }
+        ImGui::SetCursorScreenPos( { bar_pos.x + bar_w + 10, bar_pos.y + 2 } );
+        ImGui::Text( "%d%%", done ? 100 : failed ? 0 : progress );
+        ImGui::SetCursorScreenPos( { bar_pos.x, bar_pos.y + BAR_HEIGHT + 5 } );
+        ImGui::Dummy( { 0, 0 } );
+    }
+
+    // Close, and the blue Load, which starts a load or, after a failed one, another
+    void nn_upload_notification_model::draw_footer( ux_window & win, bool busy, bool done )
     {
         ImGui::Spacing();
         ImGui::Separator();
         ImGui::Spacing();
         ImGui::SetCursorPosX( DIALOG_WIDTH - DIALOG_PAD - 2 * BUTTON_SIZE.x - ImGui::GetStyle().ItemSpacing.x );
-        if( ImGui::Button( "Cancel", BUTTON_SIZE ) )
-            ImGui::CloseCurrentPopup();
-        if( ImGui::IsItemHovered() )
-            window.link_hovered();
+        RsImGui::RsImButton(
+            [&]()
+            {
+                if( ImGui::ButtonEx( "Close", BUTTON_SIZE ) )
+                {
+                    expanded = false;
+                    pinned = false;
+                    to_close = true;
+                    ImGui::CloseCurrentPopup();
+                }
+            },
+            busy );
+        if( ImGui::IsItemHovered() )  // false while disabled
+            win.link_hovered();
+        if( busy && ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
+            RsImGui::CustomTooltip( "%s", "Wait for the weights to load" );
+
         ImGui::SameLine();
-        if( draw_load_button( window, load_disabled, ! _package.empty() ) )
+        // Once loaded, the camera restarted as a new device: loading again goes through its panel
+        bool const load_disabled = busy || done || _package.empty() || ! _unsupported_reason.empty();
+        bool clicked = false;
+        ImGui::PushStyleColor( ImGuiCol_Button, regular_blue );
+        ImGui::PushStyleColor( ImGuiCol_ButtonHovered, light_blue );
+        ImGui::PushStyleColor( ImGuiCol_ButtonActive, light_blue );
+        ImGui::PushStyleColor( ImGuiCol_Text, white );
+        RsImGui::RsImButton( [&]() { clicked = ImGui::ButtonEx( "Load", BUTTON_SIZE ); }, load_disabled );
+        ImGui::PopStyleColor( 4 );
+        if( ImGui::IsItemHovered() )  // false while disabled
+            win.link_hovered();
+        if( ! busy && ! done && ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
+            RsImGui::CustomTooltip( "%s", _package.empty() ? "Browse for a package first"
+                                                           : "Load the weights and run them in the object detector" );
+        if( clicked )
         {
-            auto manager = std::make_shared< nn_upload_manager >( _loader, viewer.ctx, std::move( _package ) );
-            auto n = std::make_shared< nn_upload_notification_model >( manager );
-            viewer.not_model->add_notification( n );
-            manager->start( [n]( std::function< void() > action ) { n->invoke( action ); } );
-            _package.clear();
-            _path.clear();
-            ImGui::CloseCurrentPopup();
+            auto manager = std::make_shared< nn_upload_manager >( _dev, _ctx, _package );
+            update_manager = manager;
+            _progress_bar = progress_bar();
+            _progress_bar.last_progress_time = std::chrono::system_clock::now();
+            auto self = shared_from_this();
+            manager->start( [self]( std::function< void() > action ) { self->invoke( action ); } );
         }
+    }
+
+    void nn_upload_model::open( viewer_model & viewer ) const
+    {
+        viewer.not_model->add_notification( std::make_shared< nn_upload_notification_model >( _loader, viewer.ctx ) );
     }
 }

@@ -1573,9 +1573,6 @@ namespace rs2
             _dds_model.render_dds_config_window( window, error_message );
         }
 
-        if( _nn_upload_model.supported() )
-            _nn_upload_model.render( window, viewer, *this, error_message );
-
 
         ////////////////////////////////////////
         // Draw icons names
@@ -2856,7 +2853,7 @@ namespace rs2
                     ImGui::PushStyleVar( ImGuiStyleVar_FramePadding, ImVec2( 8, 5 ) );
                     RsImGui::RsImButton( [&]() {
                         if( ImGui::ButtonEx( "Load Weights...", { width, 0 } ) )
-                            _nn_upload_model.open();
+                            _nn_upload_model.open( viewer );
                     }, is_streaming );
                     ImGui::PopStyleVar( 2 );
                     if( ImGui::IsItemHovered() )  // false while disabled

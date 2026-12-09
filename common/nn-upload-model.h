@@ -22,12 +22,6 @@ namespace rs2
         nn_upload_manager( device dev, context ctx, std::vector< uint8_t > package )
             : process_manager( "Load Weights" ), _dev( dev ), _ctx( ctx ), _package( std::move( package ) ) {}
 
-        // Another upload to the same camera, of another package: a failed one is not run again
-        std::shared_ptr< nn_upload_manager > retry( std::vector< uint8_t > package ) const
-        {
-            return std::make_shared< nn_upload_manager >( _dev, _ctx, std::move( package ) );
-        }
-
     protected:
         void process_flow( std::function< void() > cleanup, invoker invoke ) override;
 
@@ -36,36 +30,38 @@ namespace rs2
         std::vector< uint8_t > _package;
     };
 
+    // The Load Weights dialog, from picking the package to the result. A notification, so it stays up while the camera
+    // restarts with the new weights and its panel is rebuilt
     struct nn_upload_notification_model : public process_notification_model
     {
-        nn_upload_notification_model( std::shared_ptr< nn_upload_manager > manager );
+        nn_upload_notification_model( device dev, context ctx );
 
         void draw_expanded( ux_window & win, std::string & error_message ) override;
 
     private:
-        // Another package to try after a failure, picked in this dialog
-        std::string _retry_path;
-        std::vector< uint8_t > _retry_package;
+        void draw_title( ux_window & win, const char * title );
+        void draw_package( ux_window & win, std::string & error_message );
+        void draw_status( ux_window & win, bool started, bool done, bool failed );
+        void draw_footer( ux_window & win, bool busy, bool done );
+
+        device _dev;
+        context _ctx;
+        std::string _camera, _firmware;  // as the camera reported them when opened: it restarts during a load
+        std::string _unsupported_reason;
+        std::string _path;
+        std::vector< uint8_t > _package;
     };
 
-    // The "Load Weights" dialog of a device that accepts NN weights packages
+    // Whether a device accepts NN weights packages, and opening its Load Weights dialog
     class nn_upload_model
     {
     public:
         nn_upload_model( device dev ) : _loader( dev ) {}
 
         bool supported() const { return bool( _loader ); }
-        void open();
-        void render( ux_window & window, viewer_model & viewer, device_model & model, std::string & error_message );
+        void open( viewer_model & viewer ) const;
 
     private:
-        void draw_package( ux_window & window, const std::string & serial, std::string & error_message );
-        void draw_footer( ux_window & window, viewer_model & viewer, bool load_disabled );
-
         nn_loader _loader;
-        bool _open_requested = false;
-        std::string _unsupported_reason;
-        std::string _path;
-        std::vector< uint8_t > _package;
     };
 }
