@@ -3,7 +3,6 @@ Copyright(c) 2017 RealSense, Inc. All Rights Reserved. */
 
 #include "pyrealsense2.h"
 #include <librealsense2/hpp/rs_internal.hpp>
-#include <cstring>
 #include <memory>
 
 void init_internal(py::module &m) {
