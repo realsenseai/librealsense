@@ -332,14 +332,11 @@ namespace librealsense
             // calibration (which get_d405_color_stream_intrinsic would give and which ignores the
             // crop). Compute native, then apply crop-offset + scale-factor consistently with the
             // image path so rectify / deprojection / pointcloud stay correct at every resolution.
-            const int native_w = 1288, native_h = 808;
-            // The raw Color 1 / Color 2 are the stereo imagers themselves: use each imager's own raw calibration
-            // from the depth coefficients table. The single RGB table describes neither of them exactly, and with
-            // the same intrinsics on both eyes the rectification cannot correct their real differences.
+            const int native_w = ds::dual_rgb_raw_width, native_h = ds::dual_rgb_raw_height;
+            // Color 1 / Color 2 are the stereo imagers: each has its own calibration, the RGB table only one
             rs2_intrinsics in;
             const int idx = profile.index;
-            if( ( idx != 1 && idx != 2 )
-                || ! _owner->try_get_raw_imager_calibration( idx == 2, native_w, native_h, &in, nullptr ) )
+            if( ( idx != 1 && idx != 2 ) || ! _owner->try_get_raw_imager_intrinsics( idx == 2, in ) )
                 in = ds::get_d405_color_stream_intrinsic( *_owner->_color_calib_table_raw, native_w, native_h );
             const int out_w = (int)profile.width, out_h = (int)profile.height;
             if( out_w == native_w && out_h == native_h )
@@ -555,15 +552,26 @@ namespace librealsense
         return fabs(table->baseline);
     }
 
-    bool d400_device::try_get_raw_imager_calibration( bool right, uint32_t native_w, uint32_t native_h,
-                                                      rs2_intrinsics * intrinsics, float rotation[9] ) const
+    bool d400_device::try_get_raw_imager_intrinsics( bool right, rs2_intrinsics & intrinsics ) const
     {
         try
         {
-            return ds::try_get_d400_raw_imager_calibration( *_coefficients_table_raw, right, native_w, native_h,
-                                                            intrinsics, rotation );
+            return ds::try_get_d400_raw_imager_intrinsics( *_coefficients_table_raw, right, intrinsics );
         }
-        catch( const std::exception & e )   // the table read itself failed
+        catch( const std::exception & e )
+        {
+            LOG_DEBUG( "No raw imager calibration: " << e.what() );
+            return false;
+        }
+    }
+
+    bool d400_device::try_get_raw_imager_rotation( bool right, float rotation[9] ) const
+    {
+        try
+        {
+            return ds::try_get_d400_raw_imager_rotation( *_coefficients_table_raw, right, rotation );
+        }
+        catch( const std::exception & e )
         {
             LOG_DEBUG( "No raw imager calibration: " << e.what() );
             return false;

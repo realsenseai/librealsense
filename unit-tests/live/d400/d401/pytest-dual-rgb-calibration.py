@@ -4,7 +4,7 @@
 # The raw Color 1 / Color 2 are the two stereo imagers themselves, and Infrared 1 / 2 are the same imagers rectified
 # by the ASIC. So rectifying a raw color eye into its IR's geometry with the SDK's calibration (the color
 # intrinsics and its extrinsics to that IR) must put every feature on the IR's pixel. This is the calibration the
-# dual-RGB rectification filter runs on; a wrong one leaves pixels of row offset between the eyes (RSDEV-17592).
+# dual-RGB rectification filter runs on; a wrong one leaves pixels of row offset between the eyes.
 # Needs a static scene with some texture, which the camera sees in both IR and color.
 
 import time

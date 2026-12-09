@@ -331,18 +331,17 @@ namespace librealsense
         rs2_intrinsics get_d400_color_stream_intrinsic(const std::vector<uint8_t>& raw_data, uint32_t width, uint32_t height);
         rs2_intrinsics get_d405_color_stream_intrinsic(const std::vector<uint8_t>& raw_data, uint32_t width, uint32_t height);
 
-        // D401/D405 raw dual-RGB: the raw Color 1 / Color 2 streams come straight off the two stereo imagers, so their
-        // real calibration is each imager's raw calibration in the depth coefficients table (the RGB table holds one
-        // calibration only). From that table, for the left (right == false) or right imager:
-        //   intrinsics - the raw (unrectified) intrinsics at the native raw resolution native_w x native_h; the
-        //                table normalizes fx, ppx by the width and fy, ppy by the height, Brown-Conrady distortion
-        //   rotation   - imager -> rectified frame (the frame of the ASIC-rectified IR of that imager), as the
-        //                column-major rotation of rs2_extrinsics
-        // Either output may be null. Returns false, leaving them untouched, when the table is unreadable or holds no
-        // usable Brown-model calibration.
-        bool try_get_d400_raw_imager_calibration( const std::vector< uint8_t > & coefficients_table, bool right,
-                                                  uint32_t native_w, uint32_t native_h,
-                                                  rs2_intrinsics * intrinsics, float rotation[9] );
+        // D401/D405 raw dual-RGB: the native size of the raw imagers; other resolutions are crop + scale of it
+        constexpr int dual_rgb_raw_width = 1288;
+        constexpr int dual_rgb_raw_height = 808;
+        // The raw calibration of the left / right stereo imager from the depth coefficients table, for the raw
+        // Color 1 / Color 2 (which are those imagers). Intrinsics are at the native raw size; the rotation is
+        // imager -> rectified (IR) frame, column-major as in rs2_extrinsics. Return false, with the reason logged,
+        // when the table holds no usable Brown-model calibration; throw when the table itself is invalid.
+        bool try_get_d400_raw_imager_intrinsics( const std::vector< uint8_t > & coefficients_table, bool right,
+                                                 rs2_intrinsics & intrinsics );
+        bool try_get_d400_raw_imager_rotation( const std::vector< uint8_t > & coefficients_table, bool right,
+                                               float rotation[9] );
         bool try_get_d400_intrinsic_by_resolution_new(const std::vector<uint8_t>& raw_data,
             uint32_t width, uint32_t height, rs2_intrinsics* result);
 
