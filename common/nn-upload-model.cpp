@@ -35,9 +35,10 @@ namespace rs2
     }
 
     // Overall progress: the SDK's upload fills [0, UPLOADED], the camera's restart the rest. The SDK reports above
-    // SDK_WRITING only while the camera writes flash (the last chunk's 0.9 may come as 0.8999999).
+    // SDK_WRITING only while the camera writes flash; the last chunk's 0.9 may come as 0.8999999, hence the tolerance.
     static const int UPLOADED = 95;
     static const float SDK_WRITING = 0.9f;
+    static const float SDK_PROGRESS_TOLERANCE = 0.0001f;
     static const int WRITING = int( SDK_WRITING * UPLOADED );
     static const std::chrono::seconds RESTART_TIMEOUT( 15 );
 
@@ -51,7 +52,7 @@ namespace rs2
             nn_loader( _dev ).nn_upload( _package, RS2_NN_TARGET_FLASH, 0, true, [&]( float progress )
             {
                 _progress = progress * UPLOADED;
-                if( progress >= SDK_WRITING - 0.0001f && ! writing )
+                if( progress >= SDK_WRITING - SDK_PROGRESS_TOLERANCE && ! writing )
                 {
                     writing = true;
                     log( "Writing the weights to the camera..." );
@@ -82,6 +83,8 @@ namespace rs2
     static const float DIALOG_WIDTH = 480;
     static const float DIALOG_PAD = 15;
     static const ImVec2 BUTTON_SIZE( 130, 30 );
+    static const float BROWSE_WIDTH = 82;
+    static const float LABEL_COLUMN = 75;  // where the package details' values start, after their labels
 
     // The look both Load Weights dialogs share: a centered, rounded modal with rounded controls
     static void push_dialog_style( ux_window & window )
@@ -300,13 +303,13 @@ namespace rs2
     {
         ImGui::TextDisabled( "Package (.hkrp)" );
         std::string name = _path.empty() ? "No file selected" : get_file_name( _path );
-        ImGui::PushItemWidth( DIALOG_WIDTH - DIALOG_PAD - ImGui::GetCursorPosX() - 90 );
+        ImGui::PushItemWidth( DIALOG_WIDTH - DIALOG_PAD - ImGui::GetCursorPosX() - BROWSE_WIDTH - ImGui::GetStyle().ItemSpacing.x );
         ImGui::InputText( "##nn_package", &name[0], name.size() + 1, ImGuiInputTextFlags_ReadOnly );
         ImGui::PopItemWidth();
         if( ! _path.empty() && ImGui::IsItemHovered() )
             RsImGui::CustomTooltip( "%s", _path.c_str() );
         ImGui::SameLine();
-        if( ImGui::Button( "Browse...", { DIALOG_WIDTH - DIALOG_PAD - ImGui::GetCursorPosX(), 0 } ) )
+        if( ImGui::Button( "Browse...", { BROWSE_WIDTH, 0 } ) )
             browse( error_message );
         if( ImGui::IsItemHovered() )
             window.link_hovered();
@@ -314,7 +317,7 @@ namespace rs2
         auto meta = [&]( const char * key, const std::string & value )
         {
             ImGui::TextDisabled( "%s", key );
-            ImGui::SameLine( DIALOG_PAD + 75 );
+            ImGui::SameLine( DIALOG_PAD + LABEL_COLUMN );
             ImGui::TextUnformatted( value.c_str() );
         };
         ImGui::Spacing();
