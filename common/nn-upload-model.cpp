@@ -41,15 +41,23 @@ namespace rs2
         log( rsutils::string::from() << "Uploading " << _package.size() << " bytes to slot 0, flash" );
         bool writing = false;
         // The last 5% are kept for the camera coming back from its reset
-        nn_loader( _dev ).nn_upload( _package, RS2_NN_TARGET_FLASH, 0, true, [&]( float progress )
+        try
         {
-            _progress = progress * 95;
-            if( progress >= 0.8999f && ! writing )
+            nn_loader( _dev ).nn_upload( _package, RS2_NN_TARGET_FLASH, 0, true, [&]( float progress )
             {
-                writing = true;
-                log( "Writing the weights to the camera..." );
-            }
-        } );
+                _progress = progress * 95;
+                if( progress >= 0.8999f && ! writing )
+                {
+                    writing = true;
+                    log( "Writing the weights to the camera..." );
+                }
+            } );
+        }
+        catch( const error & e )
+        {
+            fail( e.what() );  // the SDK's message only, without the C API call it came from
+            return;
+        }
         log( "Weights loaded, waiting for the camera to restart..." );
 
         // The camera resets after the install: wait to see it leave and come back
