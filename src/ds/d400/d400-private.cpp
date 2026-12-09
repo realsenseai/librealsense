@@ -2,8 +2,9 @@
 //// Copyright(c) 2015 RealSense, Inc. All Rights Reserved.
 
 #include "d400-private.h"
+#include <algorithm>
 #include <cmath>
-#include <cstring>
+#include <iterator>
 
 using namespace std;
 
@@ -378,69 +379,71 @@ namespace librealsense
             return rs2_intr;
         }
 
-        bool try_get_d400_raw_imager_calibration( const std::vector< uint8_t > & coefficients_table, bool right,
-                                                  uint32_t native_w, uint32_t native_h,
-                                                  rs2_intrinsics * intrinsics, float rotation[9] )
+        static const d400_coefficients_table * raw_imager_table( const std::vector< uint8_t > & raw_data )
         {
-            const d400_coefficients_table * table = nullptr;
-            try
-            {
-                table = check_calib< d400_coefficients_table >( coefficients_table );
-            }
-            catch( const std::exception & e )
-            {
-                LOG_DEBUG( "No raw imager calibration (coefficients table: " << e.what() << ")" );
-                return false;
-            }
+            auto table = check_calib< d400_coefficients_table >( raw_data );
             if( table->brown_model != 1 )
             {
-                LOG_DEBUG( "No raw imager calibration (coefficients table distortion model " << table->brown_model << ")" );
-                return false;
+                LOG_DEBUG( "No raw imager calibration: coefficients table distortion model " << table->brown_model );
+                return nullptr;
             }
+            return table;
+        }
 
-            static_assert( sizeof( float3x3 ) == 9 * sizeof( float ), "float3x3 must be 9 packed floats" );
-            // fx, fy, ppx, ppy normalized, then k1, k2, p1, p2, k3
-            float k[9];
-            std::memcpy( k, right ? &table->intrinsic_right : &table->intrinsic_left, sizeof( k ) );
-            // world -> imager rotation, row-major: (imager ray) = W * (rectified ray)
-            float w[9];
-            std::memcpy( w, right ? &table->world2right_rot : &table->world2left_rot, sizeof( w ) );
-
-            for( float v : k )
-                if( ! std::isfinite( v ) )
-                    return false;
-            if( k[0] <= 0.f || k[1] <= 0.f || k[2] <= 0.f || k[2] >= 1.f || k[3] <= 0.f || k[3] >= 1.f )
+        bool try_get_d400_raw_imager_intrinsics( const std::vector< uint8_t > & coefficients_table, bool right,
+                                                 rs2_intrinsics & intrinsics )
+        {
+            auto table = raw_imager_table( coefficients_table );
+            if( ! table )
                 return false;
-            // W must be a proper rotation: W * W^T == I
-            for( int r = 0; r < 3; ++r )
-                for( int c = 0; c < 3; ++c )
-                {
-                    float dot = w[r * 3] * w[c * 3] + w[r * 3 + 1] * w[c * 3 + 1] + w[r * 3 + 2] * w[c * 3 + 2];
-                    if( ! std::isfinite( dot ) || std::fabs( dot - ( r == c ? 1.f : 0.f ) ) > 1e-3f )
-                        return false;
-                }
-            float det = w[0] * ( w[4] * w[8] - w[5] * w[7] ) - w[1] * ( w[3] * w[8] - w[5] * w[6] )
-                      + w[2] * ( w[3] * w[7] - w[4] * w[6] );
-            if( det <= 0.f )
-                return false;
-
-            if( intrinsics )
+            // fx, fy, ppx, ppy normalized by the native size, then k1, k2, p1, p2, k3
+            const float3x3 & k = right ? table->intrinsic_right : table->intrinsic_left;
+            const float fx = k.x.x, fy = k.x.y, ppx = k.x.z, ppy = k.y.x;
+            const float coeffs[5] = { k.y.y, k.y.z, k.z.x, k.z.y, k.z.z };
+            bool finite = std::isfinite( fx ) && std::isfinite( fy ) && std::isfinite( ppx ) && std::isfinite( ppy );
+            for( float c : coeffs )
+                finite = finite && std::isfinite( c );
+            if( ! finite || fx <= 0.f || fy <= 0.f || ppx <= 0.f || ppx >= 1.f || ppy <= 0.f || ppy >= 1.f )
             {
-                rs2_intrinsics in = {};
-                in.width = static_cast< int >( native_w );
-                in.height = static_cast< int >( native_h );
-                in.fx = k[0] * native_w;
-                in.fy = k[1] * native_h;
-                in.ppx = k[2] * native_w;
-                in.ppy = k[3] * native_h;
-                in.model = RS2_DISTORTION_BROWN_CONRADY;   // forward OpenCV model: projecting distorts
-                std::memcpy( in.coeffs, k + 4, sizeof( in.coeffs ) );
-                *intrinsics = in;
+                LOG_DEBUG( "No raw imager calibration: invalid " << ( right ? "right" : "left" )
+                                                                 << " intrinsics in the coefficients table" );
+                return false;
             }
-            // imager -> rectified is W^T. rs2_extrinsics::rotation is column-major, and the column-major W^T is W
-            // row-major, i.e. the table's floats in order.
-            if( rotation )
-                std::memcpy( rotation, w, sizeof( w ) );
+            rs2_intrinsics in = {};
+            in.width = dual_rgb_raw_width;
+            in.height = dual_rgb_raw_height;
+            in.fx = fx * dual_rgb_raw_width;
+            in.fy = fy * dual_rgb_raw_height;
+            in.ppx = ppx * dual_rgb_raw_width;
+            in.ppy = ppy * dual_rgb_raw_height;
+            in.model = RS2_DISTORTION_BROWN_CONRADY;   // forward OpenCV model: projecting distorts
+            std::copy( std::begin( coeffs ), std::end( coeffs ), in.coeffs );
+            intrinsics = in;
+            return true;
+        }
+
+        bool try_get_d400_raw_imager_rotation( const std::vector< uint8_t > & coefficients_table, bool right,
+                                               float rotation[9] )
+        {
+            auto table = raw_imager_table( coefficients_table );
+            if( ! table )
+                return false;
+            // The table holds world -> imager row-major, so read as a column-major float3x3 it is imager -> world
+            const float3x3 & r = right ? table->world2right_rot : table->world2left_rot;
+            const float3x3 rrt = r * transpose( r );
+            auto close_to = []( const float3 & a, const float3 & b )   // false for NaN too
+            { return std::fabs( a.x - b.x ) < 1e-3f && std::fabs( a.y - b.y ) < 1e-3f && std::fabs( a.z - b.z ) < 1e-3f; };
+            const bool orthonormal = close_to( rrt.x, { 1, 0, 0 } ) && close_to( rrt.y, { 0, 1, 0 } ) && close_to( rrt.z, { 0, 0, 1 } );
+            const float det = r.x.x * ( r.y.y * r.z.z - r.z.y * r.y.z ) - r.y.x * ( r.x.y * r.z.z - r.z.y * r.x.z )
+                            + r.z.x * ( r.x.y * r.y.z - r.y.y * r.x.z );
+            if( ! orthonormal || ! ( det > 0.f ) )
+            {
+                LOG_DEBUG( "No raw imager calibration: the " << ( right ? "right" : "left" )
+                                                             << " rotation in the coefficients table is not a rotation" );
+                return false;
+            }
+            const float m[9] = { r.x.x, r.x.y, r.x.z, r.y.x, r.y.y, r.y.z, r.z.x, r.z.y, r.z.z };
+            std::copy( std::begin( m ), std::end( m ), rotation );
             return true;
         }
 
