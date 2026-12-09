@@ -2,7 +2,8 @@
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
 # A known_issue(recycle=True) xfail recycles the device like a rerun does: the module fixtures are torn down,
-# so the next test re-creates them. Without recycle=, or when the known issue passes, the next test reuses them.
+# so the next test re-creates them. Without recycle=, with run=False, or when the known issue passes, the next test
+# reuses them.
 import pytest
 
 pytestmark = [pytest.mark.device("D455")]
@@ -36,5 +37,10 @@ def test_d_known_issue_passes(counted_module_fixture):
     pass
 
 
-def test_e_no_recycle(counted_module_fixture):
-    assert counted_module_fixture == 2, "an xfail without recycle= and an xpass keep the module fixtures"
+@pytest.mark.known_issue("RSDEV-4", run=False, recycle=True)
+def test_e_known_issue_not_run(counted_module_fixture):
+    assert False, "not run"
+
+
+def test_f_no_recycle(counted_module_fixture):
+    assert counted_module_fixture == 2, "an xfail without recycle=, a run=False xfail and an xpass keep the module fixtures"

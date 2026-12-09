@@ -493,7 +493,7 @@ def _known_issue(request, module_device_setup, _test_device_serial):
     sn = _test_device_serial if isinstance(module_device_setup, str) else None  # keeps the dual RGB suffix
     xfail = markers and known_issue_xfail(devices.get(d585_config.real_serial(sn)) if sn else None, markers, sn)
     if xfail:
-        request.node._known_issue_recycle = xfail.pop('recycle')
+        request.node._known_issue_recycle = xfail.pop('recycle') and xfail['run']
         request.applymarker(pytest.mark.xfail(**xfail))
 
 
