@@ -1,7 +1,7 @@
 # License: Apache 2.0. See LICENSE file in root directory.
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
-# NN model upload (nn_loader): reported only on the D585 over USB, the checks done before any transfer, and the device
+# NN model upload (nn_loader): reported only on the D585 and D555 over USB, the checks done before any transfer, and the device
 # rejecting a bad package.
 # Uploads of a real model package (then detecting with it) need a valid model package and are not covered yet.
 
@@ -22,7 +22,7 @@ pytestmark = [
 ]
 
 NN_UPLOAD_MIN_FW = rsutils.version( 7, 61, 0, 0 )   # as in d500-nn-loader.cpp
-NN_UPLOAD_PIDS = { "0C04", "0C05", "0C06", "0C07", "0C08" }   # D585 only, as nn_upload_pids in d500-private.h
+NN_UPLOAD_PIDS = { "0B56", "0C04", "0C05", "0C06", "0C07", "0C08" }   # D555 and D585, as nn_upload_pids in d500-private.h
 MAX_FILE_SIZE = ( 1 << 16 ) * 1000 - 16
 GARBAGE = bytes( range( 256 ) ) * 16                 # not a package: no package magic
 
@@ -31,15 +31,15 @@ def is_locked( dev ):
     return dev.get_info( rs.camera_info.camera_locked ) == "YES"
 
 
-def is_d585( dev ):
+def has_nn_upload( dev ):
     return dev.get_info( rs.camera_info.product_id ).upper() in NN_UPLOAD_PIDS
 
 
 @pytest.fixture
 def loader( test_device ):
     dev, _ = test_device
-    if not is_d585( dev ):
-        pytest.skip( "NN upload is D585 only" )
+    if not has_nn_upload( dev ):
+        pytest.skip( "NN upload is D585 and D555 only" )
     require_min_fw_version( dev, NN_UPLOAD_MIN_FW, "NN upload" )
     assert dev.is_nn_loader()
     return dev.as_nn_loader()
@@ -86,15 +86,15 @@ def frames_for( sensor, profile, seconds, action=None ):
     return len( frames )
 
 
-def test_reported_only_on_d585( test_device ):
+def test_reported_only_on_d585_and_d555( test_device ):
     dev, _ = test_device
-    assert dev.is_nn_loader() == is_d585( dev )
+    assert dev.is_nn_loader() == has_nn_upload( dev )
 
 
 def test_old_firmware_refused( test_device ):
     dev, _ = test_device
-    if not is_d585( dev ) or rsutils.version( dev.get_info( rs.camera_info.firmware_version ) ) >= NN_UPLOAD_MIN_FW:
-        pytest.skip( "Needs a D585 with FW older than the NN upload" )
+    if not has_nn_upload( dev ) or rsutils.version( dev.get_info( rs.camera_info.firmware_version ) ) >= NN_UPLOAD_MIN_FW:
+        pytest.skip( "Needs a D585 or D555 with FW older than the NN upload" )
     loader = dev.as_nn_loader()
     supported, reason = loader.is_upload_supported()
     assert not supported and "not supported by this camera's firmware" in reason

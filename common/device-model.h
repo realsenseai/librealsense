@@ -12,6 +12,7 @@
 #include "calibration-model.h"
 #include "objects-in-frame.h"
 #include "dds-model.h"
+#include "nn-upload-model.h"
 #include "hdr-model.h"
 #include "textual-icons.h"
 
@@ -455,6 +456,7 @@ namespace rs2
         std::shared_ptr<sw_update::dev_updates_profile::update_profile >_updates_profile;
         calibration_model _calib_model;
         dds_model _dds_model;
+        nn_upload_model _nn_upload_model;
         hdr_model _hdr_model;
 
         bool _is_d500_device;

@@ -4719,7 +4719,9 @@ namespace rs2
                 float const mean_depth
                     = minz_violation ? 0.f : pick_detection_distance( distance_source, hkr_depth_m, viewer_depth_m );
 
-                std::string name = object_type_to_string( static_cast< object_type >( det.class_id ) );
+                // No class label on the boxes: an uploaded model keeps the built-in class ids, so the built-in
+                // names (Person) would be wrong for it, and a one-class model needs no label
+                std::string name;
                 new_objects.emplace_back( obj_id++, name, normalized_color_bbox, mean_depth,
                                           hkr_depth_m, det.score,
                                           static_cast< object_type >( det.class_id ) );

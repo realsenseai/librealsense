@@ -289,6 +289,7 @@ namespace rs2
         _updates_profile(std::make_shared<dev_updates_profile::update_profile>()),
         _allow_remove(remove),
         _dds_model(dev),
+        _nn_upload_model(dev),
         _hdr_model(dev)
     {
         auto name = get_device_name(dev);
@@ -1572,6 +1573,9 @@ namespace rs2
             _dds_model.render_dds_config_window( window, error_message );
         }
 
+        if( _nn_upload_model.supported() )
+            _nn_upload_model.render( window, viewer, *this, error_message );
+
 
         ////////////////////////////////////////
         // Draw icons names
@@ -2840,6 +2844,26 @@ namespace rs2
 
                 if (show_stream_selection)
                     sub->draw_stream_selection(error_message);
+
+                if( sub->perception && _nn_upload_model.supported() )
+                {
+                    // Same left and right edges as the search box below
+                    float const width = 295 + panel_width - viewer_model::default_panel_width - ImGui::GetCursorPosX();
+                    ImGui::Dummy( { 0, 2 } );
+                    ImGui::PushStyleVar( ImGuiStyleVar_FrameRounding, 6 );
+                    ImGui::PushStyleVar( ImGuiStyleVar_FramePadding, ImVec2( 8, 5 ) );
+                    RsImGui::RsImButton( [&]() {
+                        if( ImGui::ButtonEx( "Load Weights...", { width, 0 } ) )
+                            _nn_upload_model.open();
+                    }, is_streaming );
+                    ImGui::PopStyleVar( 2 );
+                    if( ImGui::IsItemHovered() )  // false while disabled
+                        window.link_hovered();
+                    if( ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
+                        RsImGui::CustomTooltip( "%s", is_streaming ? "Load your trained weights into the camera's object detector (Disabled while streaming)"
+                                                                     : "Load your trained weights into the camera's object detector" );
+                    ImGui::Dummy( { 0, 2 } );
+                }
 
                 const std::vector<rs2_option> drawing_order = serialize ?
                     std::vector<rs2_option>{                           RS2_OPTION_ENABLE_ALIGNED_DEPTH, RS2_OPTION_EMITTER_ENABLED, RS2_OPTION_ENABLE_AUTO_EXPOSURE, RS2_OPTION_DEPTH_AUTO_EXPOSURE_MODE }
