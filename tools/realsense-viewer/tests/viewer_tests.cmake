@@ -24,6 +24,9 @@ file(GLOB TE_SOURCES ${TE_DIR}/*.cpp)
 add_executable(realsense-viewer-tests
     ${RS_VIEWER_CPP} ${VIEWER_TEST_SOURCES} ${TE_SOURCES})
 tools_target_config(realsense-viewer-tests)
+if(WIN32)
+    target_link_libraries(realsense-viewer-tests cfgmgr32)
+endif()
 set_target_properties(realsense-viewer-tests PROPERTIES FOLDER "Tools/Tests")
 
 target_compile_definitions(realsense-viewer-tests PRIVATE

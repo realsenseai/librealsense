@@ -97,6 +97,34 @@ namespace librealsense
         return _hw_monitor->build_command(opcode, param1, param2, param3, param4, data, dataLength);
     }
 
+    void d500_device::attach_rgb_session()
+    {
+        if( _is_mipi_device || ! ds::d5x5_dual_rgb_mode_pids.count( _pid ) )
+            return;
+        for( size_t i = 0; i < get_sensors_count(); ++i )
+            if( auto sensor = dynamic_cast< synthetic_sensor * >( &get_sensor( i ) ) )
+                sensor->set_configuration_guard( _rgb_session );
+        if( _perception_source_option )
+        {
+            std::weak_ptr< device_interface > owner = shared_from_this();
+            _perception_source_option->add_observer( [owner]( float )
+                {
+                    if( auto device = owner.lock() )
+                        if( auto d500 = dynamic_cast< d500_device * >( device.get() ) )
+                            d500->notify_calibration_change();
+                } );
+        }
+    }
+
+    bool d500_device::perception_uses_dual_left() const
+    {
+        if( ! ds::is_trio_rgb_pid( _pid ) )
+            return ds::is_dual_rgb_pid( _pid );
+        auto const & sensor = get_sensor( _depth_device_idx );
+        return sensor.supports_option( RS2_OPTION_PERCEPTION_RGB_SOURCE )
+            && sensor.get_option( RS2_OPTION_PERCEPTION_RGB_SOURCE ).query() == 1.f;
+    }
+
     void d500_device::hardware_reset()
     {
         _ds_device_common->hardware_reset( std::chrono::seconds( 5 ) );
@@ -146,7 +174,7 @@ namespace librealsense
         // rectified color intrinsics scaled and cropped to the depth dimensions - not with depth's own.
         // In Dual RGB the aligned-to color is Color 1, the left imager, which shares depth's own intrinsics.
         if( profile.stream == RS2_STREAM_DEPTH && _owner->_aligned_depth_option
-            && _owner->_aligned_depth_option->is_aligned() && ! ds::is_dual_rgb_pid( _owner->_pid ) )
+            && _owner->_aligned_depth_option->is_aligned() && ! _owner->perception_uses_dual_left() )
             return get_color_intrinsics( profile );
 
         return get_d500_intrinsic_by_resolution(
@@ -166,6 +194,7 @@ namespace librealsense
 
     void d500_depth_sensor::open( const stream_profiles & requests )
     {
+        auto configuration_lease = acquire_configuration();
         if( ! _owner )
             throw std::runtime_error( "d500_depth_sensor has no owner device" );
         _owner->stream_combination_allowed_or_throw( requests );
@@ -361,7 +390,18 @@ namespace librealsense
         std::vector<std::shared_ptr<platform::uvc_device>> depth_devices;
         auto depth_devs_info = filter_by_mi( all_device_infos, 0 );
 
-        for (auto&& info : depth_devs_info) // Filter just mi=0, DEPTH
+        if( ! all_device_infos.empty() && ds::is_trio_rgb_pid( all_device_infos.front().pid ) )
+        {
+            auto const roles = ds::trio_rgb_control_interfaces( all_device_infos );
+            for( auto mi : { roles.first, roles.second } )
+            {
+                auto color = filter_by_mi( all_device_infos, mi );
+                depth_devs_info.insert( depth_devs_info.end(), color.begin(), color.end() );
+            }
+        }
+
+        // The depth sensor groups MI0 with the appended stereo color interfaces on Triple RGB.
+        for (auto&& info : depth_devs_info)
         {
             auto depth_uvc_device = get_backend()->create_uvc_device(info);
             if (depth_uvc_device)
@@ -635,16 +675,38 @@ namespace librealsense
             if( d5x5_dual_rgb_mode_pids.count( _pid )
                 && _fw_version >= firmware_version( "7.58.40897.13078" ) )
             {
-                // The camera rejects a reset sent right after the write, so wait for the new mode to read back
+                // The camera rejects a reset sent right after the write, so wait
+                // up to 250 ms for the new mode to read back before resetting.
+                bool const prototype = _pid == D585_2C_PROTO_PID || _pid == D585_3C_PROTO_PID
+                    || _pid == D585_3RGB_PROTO_PID;
+                auto mode = std::make_shared< ensure_set_xu_option< uint8_t > >(
+                    raw_depth_sensor, depth_xu, d500_xu_id::DUAL_RGB_MODE,
+                    "Sensors configuration. Requires reset and re-enumeration.",
+                    prototype
+                        ? std::map< float, std::string >{ { 0.f, "3C" }, { 1.f, "2C" },
+                                                          { 2.f, "Triple RGB" } }
+                        : std::map< float, std::string >{ { 0.f, "3C" }, { 1.f, "2C" } },
+                    std::chrono::milliseconds( 250 ), false );
+                float const active = ds::is_trio_rgb_pid( _pid ) ? 2.f
+                    : ds::is_dual_rgb_pid( _pid ) ? 1.f : 0.f;
                 depth_sensor.register_option( RS2_OPTION_SENSORS_CONFIG_MODE,
-                    std::make_shared< ensure_set_xu_option< uint8_t > >(
-                        raw_depth_sensor,
-                        depth_xu,
-                        d500_xu_id::DUAL_RGB_MODE,
-                        "Dedicated color sensor (0) vs dual RGB (1). Requires a hardware reset to take effect.",
-                        std::map< float, std::string >{ { 0.f, "Dedicated Color Sensor" }, { 1.f, "Dual RGB" } },
-                        std::chrono::milliseconds( 250 ),
-                        false /* not settable while streaming */ ) );
+                    std::make_shared< d500_preconfiguration_option >(
+                        mode, _rgb_session, true, true, active ) );
+            }
+
+            if( ! _is_mipi_device && ds::d5x5_family_pids.count( _pid )
+                && is_xu_published( raw_depth_sensor, depth_xu, d500_xu_id::PERCEPTION_RGB_SOURCE,
+                                    sizeof( uint8_t ), RS2_OPTION_PERCEPTION_RGB_SOURCE ) )
+            {
+                auto source = std::make_shared< uvc_xu_option< uint8_t > >(
+                    raw_depth_sensor, depth_xu, d500_xu_id::PERCEPTION_RGB_SOURCE,
+                    "Perception RGB input. Configure before open; fixed until the last sensor closes.",
+                    std::map< float, std::string >{ { 0.f, "Middle RGB" }, { 1.f, "Dual Left RGB" } }, false );
+                // Keep the raw option for read-only session checks; no construction-time SET.
+                _rgb_session->set_source( source );
+                _perception_source_option = std::make_shared< d500_preconfiguration_option >(
+                    source, _rgb_session, ds::is_trio_rgb_pid( _pid ), false );
+                depth_sensor.register_option( RS2_OPTION_PERCEPTION_RGB_SOURCE, _perception_source_option );
             }
 
             auto error_control = std::make_shared< uvc_xu_option< uint8_t > >( raw_depth_sensor,

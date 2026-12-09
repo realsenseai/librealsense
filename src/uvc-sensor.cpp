@@ -321,12 +321,17 @@ void uvc_sensor::open( const stream_profiles & requests )
                     }
 
                     pin_stream * stream = &streams.front();
+                    // Metadata readers retain state between these three calls. Concurrent
+                    // pins must not replace it before this frame gets its counter/domain.
+                    std::unique_lock< std::mutex > timestamp_lock( _timestamp_lock );
                     auto && fr = generate_frame_from_data( f,
                                                            system_time,
                                                            _timestamp_reader.get(),
                                                            stream->last_timestamp,
                                                            stream->last_frame_number,
                                                            stream->base );
+                    auto timestamp_domain = _timestamp_reader->get_frame_timestamp_domain( fr );
+                    timestamp_lock.unlock();
                     // fr only holds the metadata; attribute it before alloc_frame below takes the frame from its
                     // stream's pool, and re-stamp it with that stream's history
                     if( resolver )
@@ -343,7 +348,6 @@ void uvc_sensor::open( const stream_profiles & requests )
                     auto & last_frame_number = stream->last_frame_number;
                     auto & last_timestamp = stream->last_timestamp;
 
-                    auto timestamp_domain = _timestamp_reader->get_frame_timestamp_domain( fr );
                     auto bpp = get_image_bpp( req_profile_base->get_format() );
                     auto & frame_counter = fr->additional_data.frame_number;
                     auto & timestamp = fr->additional_data.timestamp;

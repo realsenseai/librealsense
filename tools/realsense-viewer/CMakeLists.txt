@@ -168,6 +168,7 @@ endif()
 target_sources( ${PROJECT_NAME} PRIVATE ${RS_VIEWER_CPP} viewer-main.cpp )
 if(WIN32)
     target_sources( ${PROJECT_NAME} PRIVATE ../../common/windows-app-bootstrap.cpp )
+    target_link_libraries( ${PROJECT_NAME} cfgmgr32 )
 
     source_group("3rd Party" FILES
         ../../third-party/tinyfiledialogs/tinyfiledialogs.c

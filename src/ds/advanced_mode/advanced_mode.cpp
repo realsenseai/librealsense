@@ -189,6 +189,7 @@ namespace librealsense
             case ds::D585_3C_PID:
             case ds::D585F_PID:
             case ds::D585_3C_PROTO_PID:
+            case ds::D585_3RGB_PROTO_PID:
                 default_585( p );
                 break;
             case ds::RS405U_PID:

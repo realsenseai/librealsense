@@ -4432,6 +4432,16 @@ namespace rs2
         int index = std::numeric_limits< int >::max();
         if( ! dev_model )
             return index;
+        // The control is cached by the option poller; never issue a per-render XU read.
+        for( auto const & sub : dev_model->subdevices )
+        {
+            auto it = sub->options_metadata.find( RS2_OPTION_PERCEPTION_RGB_SOURCE );
+            if( it != sub->options_metadata.end() )
+            {
+                float const source = it->second.value_as_float();
+                return source == 0.f ? 0 : source == 1.f ? 1 : index;
+            }
+        }
         for( auto const & sub : dev_model->subdevices )
             for( auto const & p : sub->profiles )
                 if( p.stream_type() == RS2_STREAM_COLOR )

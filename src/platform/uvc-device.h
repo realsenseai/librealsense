@@ -180,6 +180,7 @@ public:
     virtual bool get_xu( const extension_unit & xu, uint8_t ctrl, uint8_t * data, int len ) const = 0;
     virtual control_range get_xu_range( const extension_unit & xu, uint8_t ctrl, int len ) const = 0;
 
+
     virtual bool get_pu( rs2_option opt, int32_t & value ) const = 0;
     virtual bool set_pu( rs2_option opt, int32_t value ) = 0;
     virtual control_range get_pu_range( rs2_option opt ) const = 0;
@@ -282,6 +283,7 @@ public:
     {
         return _dev->get_xu_range( xu, ctrl, len );
     }
+
 
     bool get_pu( rs2_option opt, int32_t & value ) const override
     {
@@ -456,6 +458,7 @@ public:
     {
         return on_xu_owner( xu, [&]( uvc_device & dev ) { return dev.get_xu_range( xu, ctrl, len ); } );
     }
+
 
     bool get_pu( rs2_option opt, int32_t & value ) const override { return _dev.front()->get_pu( opt, value ); }
 
