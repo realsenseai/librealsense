@@ -72,9 +72,9 @@ void init_sensor(py::module &m) {
         .def("stop", &rs2::sensor::stop, "Stop streaming.", py::call_guard<py::gil_scoped_release>())
         .def("get_stream_profiles", &rs2::sensor::get_stream_profiles, "Retrieves the list of stream profiles supported by the sensor.")
         .def("get_active_streams", &rs2::sensor::get_active_streams, "Retrieves the list of stream profiles currently streaming on the sensor.")
-        .def("get_sensor_active_streams", &rs2::sensor::get_sensor_active_streams,
-             "Retrieves the profiles running on the camera for this sensor; on sensors whose camera reports it, this "
-             "includes streams activated on behalf of another stream.")
+        .def("get_camera_active_streams", &rs2::sensor::get_camera_active_streams,
+             "Retrieves every stream the camera is streaming for this sensor; on cameras that report it, this includes streams it started internally "
+             "as a dependency of another stream (e.g. Depth for Occupancy Grid), with their profiles; elsewhere it returns the same as get_active_streams.")
         .def_property_readonly("profiles", &rs2::sensor::get_stream_profiles, "The list of stream profiles supported by the sensor. Identical to calling get_stream_profiles")
         .def("get_recommended_filters", &rs2::sensor::get_recommended_filters, "Return the recommended list of filters by the sensor.")
 		.def("query_embedded_filters", &rs2::sensor::query_embedded_filters, "Return the list of embedded filters in the sensor.")

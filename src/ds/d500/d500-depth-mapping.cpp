@@ -77,14 +77,15 @@ namespace librealsense
         {pcl_xyzrgb_mux_fourcc, RS2_FORMAT_XYZRGB32F}
     };
     // Device point-cloud profiles: formats may share a resolution, so format + resolution pick one.
-    // pcl_format is both the requested PCL format and the metadata point_format.
+    // pcl_code( format ) is both the requested PCL format and the metadata point_format.
     namespace {
 
-    struct pcl_profile { rs2_format format; uint32_t width, height, fps; uint16_t profile_id; uint8_t pcl_format, point_stride; };
-    const pcl_profile pcl_profiles[] = { { RS2_FORMAT_XYZ32F, 640, 480, 30, 0x0001, ds::MAPPING_PCL_FORMAT_XYZ, 12 },
-                                         { RS2_FORMAT_XYZ32F, 1280, 720, 15, 0x0002, ds::MAPPING_PCL_FORMAT_XYZ, 12 },
-                                         { RS2_FORMAT_XYZRGB32F, 640, 480, 15, 0x0003, ds::MAPPING_PCL_FORMAT_XYZRGB, 16 },
-                                         { RS2_FORMAT_XYZRGB32F, 1280, 720, 15, 0x0004, ds::MAPPING_PCL_FORMAT_XYZRGB, 16 } };
+    struct pcl_profile { rs2_format format; uint32_t width, height, fps; uint16_t profile_id; uint8_t point_stride; };
+    uint8_t pcl_code( rs2_format format ) { return ds::stream_format_code( ds::MUX_POINT_CLOUD_STREAM, format ); }
+    const pcl_profile pcl_profiles[] = { { RS2_FORMAT_XYZ32F, 640, 480, 30, 0x0001, 12 },
+                                         { RS2_FORMAT_XYZ32F, 1280, 720, 15, 0x0002, 12 },
+                                         { RS2_FORMAT_XYZRGB32F, 640, 480, 15, 0x0003, 16 },
+                                         { RS2_FORMAT_XYZRGB32F, 1280, 720, 15, 0x0004, 16 } };
 
     // The table entry for a requested Point Cloud profile or nullptr
     const pcl_profile * find_pcl_profile( const stream_profile_interface & profile )
@@ -155,7 +156,7 @@ namespace librealsense
                     {
                         _expected.profile_id = p->profile_id;
                         _expected.point_stride = p->point_stride;
-                        _expected.point_format = p->pcl_format;
+                        _expected.point_format = pcl_code( p->format );
                     }
                 }
             }
@@ -232,7 +233,7 @@ namespace librealsense
     // block of 136+ bytes) and the 320x256 grid; 80 KB, so reserved on every capture
     const platform::muxed_stream occupancy_muxed_stream
         = { "Occupancy",
-            7,
+            ds::MUX_OCCUPANCY_STREAM,
             { uint32_t( md_type::META_DATA_INTEL_OCCUPANCY_ID ), uint32_t( md_type::META_DATA_INTEL_OCCUPANCY_ID ), 136, true },
             { 320, 256, rs_fourcc( 'G', 'R', 'E', 'Y' ), 320 * 256, true } };
 
@@ -240,7 +241,7 @@ namespace librealsense
     // block: 640x360 headerless XYZ + label points. PAL8 as the USB backends tag it. About 3 MB, so not reserved
     const platform::muxed_stream labeled_point_cloud_muxed_stream
         = { "Labeled Point Cloud",
-            8,
+            ds::MUX_LPCL_STREAM,
             { 0x80000043, uint32_t( md_type::META_DATA_INTEL_POINT_CLOUD_ID ), sizeof( md_point_cloud ), true },
             { 640, 360, rs_fourcc( 'P', 'A', 'L', '8' ), 640 * 360 * ( 3 * sizeof( float ) + 1 ), false } };
 
@@ -275,7 +276,7 @@ namespace librealsense
         {
             if( *alive )  // sensors outlive the device's HW monitor
                 enable_muxed_stream( stream_id, on, p.width, p.height, p.fps,
-                                     p.format == pcl_xyzrgb_mux_fourcc ? MAPPING_PCL_FORMAT_XYZRGB : MAPPING_PCL_FORMAT_XYZ );
+                                     pcl_code( p.format == pcl_xyzrgb_mux_fourcc ? RS2_FORMAT_XYZRGB32F : RS2_FORMAT_XYZ32F ) );
         };
         std::vector< std::shared_ptr< platform::uvc_device > > perception_devs;
         std::vector< platform::muxed_stream > descs = { occupancy_muxed_stream, labeled_point_cloud_muxed_stream };
@@ -499,13 +500,21 @@ namespace librealsense
 
         _supports_stream_selection = is_xu_published( raw_mapping_sensor, ds::mapping_xu, ds::d500_mapping_xu_id::STREAM_SELECT,
                                                       sizeof( uint8_t ) );
+        try  // GMSL: a "not supported" answer clears it later. USB: the read-only control has no range, so read it once
+        {
+            _profiles_supported = _is_mipi_device || ! read_profiles_xu().empty();
+        }
+        catch( const std::exception & e )
+        {
+            LOG_DEBUG( "GET_PROFILES not published: " << e.what() );
+        }
         platform::control_range pcl_format;
         _supports_pcl_format = _supports_stream_selection
                             && is_xu_published( raw_mapping_sensor, ds::mapping_xu, ds::d500_mapping_xu_id::PCL_FORMAT,
                                                 sizeof( uint8_t ), RS2_OPTION_COUNT, &pcl_format );
         // The PCL format maximum tells whether the USB FW produces XYZRGB
         _xyzrgb_format_control = _supports_pcl_format && ! pcl_format.max.empty()
-                              && pcl_format.max[0] >= ds::MAPPING_PCL_FORMAT_XYZRGB;
+                              && pcl_format.max[0] >= pcl_code( RS2_FORMAT_XYZRGB32F );
         // Over MIPI the control is reached through the depth node, but it applies to the Mapping streams,
         // so it locks while the Mapping sensor streams. Over USB it is on the Mapping sensor, and only FW with XYZRGB has it.
         auto const xu_host = _is_mipi_device ? get_raw_depth_sensor() : raw_mapping_sensor;
@@ -1050,9 +1059,9 @@ void d500_depth_mapping::register_processing_blocks( std::shared_ptr< d500_depth
             return;
         auto const pcl = _supports_pcl_format ? find_pcl_profile( *requests.front() ) : nullptr;
         LOG_DEBUG( "Mapping XU stream select " << int( it->second ) << " for " << rs2_stream_to_string( type )
-                                               << ( pcl ? ", PCL format " + std::to_string( pcl->pcl_format ) : std::string() ) );
+                                               << ( pcl ? ", PCL format " + std::to_string( pcl_code( pcl->format ) ) : std::string() ) );
         // Writable copies: on Windows the KS SET buffer is in/out, and a read-only one faults
-        uint8_t select = it->second, format = pcl ? pcl->pcl_format : 0;
+        uint8_t select = it->second, format = pcl ? pcl_code( pcl->format ) : 0;
         _raw_depth_mapping_ep->invoke_powered( [&]( platform::uvc_device & dev )
         {
             if( ! dev.set_xu( ds::mapping_xu, ds::STREAM_SELECT, &select, sizeof( select ) )
@@ -1100,6 +1109,19 @@ void d500_depth_mapping::register_processing_blocks( std::shared_ptr< d500_depth
         if( it == j.end() )
             throw io_exception( rsutils::string::from() << "Depth mapping params reply is missing '" << key << "'" );
         return *it;
+    }
+
+    std::vector< uint8_t > d500_depth_mapping::read_profiles_xu() const
+    {
+        std::vector< uint8_t > reply( ds::GET_PROFILES_XU_LEN, 0 );
+        bool ok = false;
+        _raw_depth_mapping_ep->invoke_powered( [&]( platform::uvc_device & dev )
+        {
+            ok = dev.get_xu( ds::mapping_xu, ds::GET_PROFILES, reply.data(), ds::GET_PROFILES_XU_LEN );
+        } );
+        if( ! ok )
+            throw invalid_value_exception( "GET_PROFILES read failed" );
+        return reply;
     }
 
     std::string d500_depth_mapping::get_depth_mapping_params() const
