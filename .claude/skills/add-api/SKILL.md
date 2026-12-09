@@ -7,7 +7,8 @@ description: Add new public API to the librealsense SDK (C/C++ headers, Windows 
 
 ## Rules
 
-- **Add, don't change.** Never remove or change the signature, struct layout or enum values of existing public API without explicit user approval — the C API keeps ABI compatibility within a major version.
+- **Add, don't change.** Never remove or change the signature, struct layout or enum values of existing public API without explicit user approval — the C API keeps ABI compatibility within a minor version (`2.X`, which is also the library SOVERSION).
+- **A break bumps the minor version.** Such a change may ship only in a new minor release (`2.X` → `2.X+1`), never in a patch release (`2.X.Y` → `2.X.Y+1`). If `RS2_API_MINOR_VERSION` in `include/librealsense2/rs.h` still equals the latest released minor (`git tag -l "v2.*" --sort=-v:refname | head -1`, after fetching tags), bump it in the same PR, reset `RS2_API_PATCH_VERSION` to 0, update `<version>` in `package.xml` to match, and state the break in the PR description.
 - **Enums**: add new values just before the `*_COUNT` entry; never renumber existing ones.
 - Add only what was asked. No summary/design files; use an example instead of a doc unless one is really needed (`doc/<feature>.md`).
 - New files get the copyright header with the current year (see the `file-creation` skill).
@@ -27,6 +28,7 @@ description: Add new public API to the librealsense SDK (C/C++ headers, Windows 
 3. **Export** the symbol in `src/realsense.def` next to related functions. Windows exports only what is listed there — a missing entry builds fine but fails to link for users.
 4. **C++ wrapper**: add the method/class in `include/librealsense2/hpp/rs_*.hpp`, calling the C function and `error::handle(e)`.
 5. **Python**: bind it in the matching `wrappers/python/pyrs_*.cpp` (e.g. `pyrs_processing.cpp`, `pyrs_device.cpp`, `pyrs_sensor.cpp`, `pyrs_frame.cpp`) with snake_case names and a docstring.
+   Name every argument (`"x"_a`), and bind methods that return a class (e.g. `as_*` downcasts) after that class's `py::class_` is registered — otherwise the generated stubs show `arg0` and raw C++ names, and the CI stubgen check (`--exit-code`) fails on the latter.
 6. **Example / test**: a short C++ example in `examples/<feature>/` (with `CMakeLists.txt`) when the feature is user-facing, and/or a pytest test (see the `pytest-infra` skill).
 7. **Build** the library and `pyrealsense2`, and try the new API from Python.
 
@@ -39,6 +41,6 @@ description: Add new public API to the librealsense SDK (C/C++ headers, Windows 
 
 ## Before Finishing
 
-- `git diff` shows no changed signatures, struct layouts or enum values in `include/librealsense2/`.
+- `git diff` shows no changed signatures, struct layouts or enum values in `include/librealsense2/`, or, for an approved break, the same PR bumps the minor version.
 - Every new C function is in `src/realsense.def`.
 - Library and Python bindings build; the new API was exercised.
