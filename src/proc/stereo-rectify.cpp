@@ -87,17 +87,21 @@ rectification compute( const rs2_intrinsics & inL, const rs2_intrinsics & inR,
         for( int c = 0; c < 3; ++c )
             R_lr[r * 3 + c] = lr.rotation[c * 3 + r];
 
+    // With x_right = R_lr * x_left + T, each eye turns half of R_lr toward the other: the left by +om/2 and the
+    // right by -om/2 (OpenCV stereoRectify: R1 = Rrect * rodrigues(+om/2), R2 = Rrect * rodrigues(-om/2)). Both
+    // then share one orientation: r_r * x_right = r_l * x_left + r_r * T. Turning them the other way round
+    // leaves them 2 * om apart instead of aligned.
     float om[3]; inv_rodrigues( R_lr, om );
     float omh[3] = { om[0] * 0.5f, om[1] * 0.5f, om[2] * 0.5f };
-    float r_r[9]; rodrigues( omh, r_r );               // right rotated +half
     float omn[3] = { -omh[0], -omh[1], -omh[2] };
-    float r_l[9]; rodrigues( omn, r_l );               // left rotated -half
+    float r_l[9]; rodrigues( omh, r_l );               // left rotated +half
+    float r_r[9]; rodrigues( omn, r_r );               // right rotated -half
 
-    // baseline in the half-rotated left frame: t = r_l * (lr.translation)
+    // baseline in the common half-rotated frame: t = r_r * (lr.translation)
     float T[3] = { lr.translation[0], lr.translation[1], lr.translation[2] };
-    float t[3] = { r_l[0] * T[0] + r_l[1] * T[1] + r_l[2] * T[2],
-                   r_l[3] * T[0] + r_l[4] * T[1] + r_l[5] * T[2],
-                   r_l[6] * T[0] + r_l[7] * T[1] + r_l[8] * T[2] };
+    float t[3] = { r_r[0] * T[0] + r_r[1] * T[1] + r_r[2] * T[2],
+                   r_r[3] * T[0] + r_r[4] * T[1] + r_r[5] * T[2],
+                   r_r[6] * T[0] + r_r[7] * T[1] + r_r[8] * T[2] };
     float tn = std::sqrt( t[0] * t[0] + t[1] * t[1] + t[2] * t[2] );
     if( tn < 1e-9f ) tn = 1.f;
     // rectified basis: e1 along baseline, e2 = z x e1, e3 = e1 x e2

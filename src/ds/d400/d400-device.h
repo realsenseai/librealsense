@@ -116,6 +116,10 @@ namespace librealsense
         std::shared_ptr<ds_device_common> _ds_device_common;
 
         std::vector<uint8_t> get_d400_raw_calibration_table(ds::d400_calibration_table_id table_id) const;
+        // D401/D405 raw dual-RGB: the raw calibration of the left / right stereo imager (see
+        // ds::try_get_d400_raw_imager_calibration); false when the device has none
+        bool try_get_raw_imager_calibration( bool right, uint32_t native_w, uint32_t native_h,
+                                             rs2_intrinsics * intrinsics, float rotation[9] ) const;
         std::vector<uint8_t> get_new_calibration_table() const;
 
         bool is_camera_in_advanced_mode() const;
@@ -154,6 +158,9 @@ namespace librealsense
         std::shared_ptr<stream_interface> _color_stream;
         std::shared_ptr<stream_interface> _color_stream_1;   // D401/D405 raw dual-RGB: Color 1 (left imager)
         std::shared_ptr<stream_interface> _color_stream_2;   // D401/D405 raw dual-RGB: Color 2 (right imager)
+        // D401/D405 raw dual-RGB: Color 1 -> left IR and Color 2 -> right IR (the imager's rotation to its rectified frame)
+        std::shared_ptr< rsutils::lazy< rs2_extrinsics > > _color_1_extrinsic;
+        std::shared_ptr< rsutils::lazy< rs2_extrinsics > > _color_2_extrinsic;
 
         uint8_t _depth_device_idx;
 
