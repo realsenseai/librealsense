@@ -35,6 +35,7 @@
 #include <rsutils/number/stabilized-value.h>
 #include <rsutils/concurrency/concurrency.h>
 #include "option-model.h"
+#include "control-model.h"
 
 namespace rs2
 {
@@ -130,6 +131,7 @@ namespace rs2
         bool is_stopping();
         bool open_pending = false;  // a Start waits for a sensor's background stop
         bool stop_requested = false;  // the last stream was unticked
+        int clicked_stream = -1;  // the unique id of the Perception stream whose section toggle was clicked
 
         void update_ui(std::vector<stream_profile> profiles_vec);
         void get_sorted_profiles(std::vector<stream_profile>& profiles);
@@ -294,13 +296,19 @@ namespace rs2
         void close_unticked();  // closes the running streams that are no longer ticked
         void draw_module_dot( ImVec2 center ) const;  // a dot at `center` while the camera runs a stream type for this module
         void update_running();  // reads the sensor's get_camera_active_streams() in the background, once a second for a few seconds after a stream opens or closes
+        // A Perception stream is a section of the device model: its on/off toggle (the click is handled with the other
+        // stream selections) and its resolution, format and rate
+        void draw_stream_toggle( int uid, std::string const & title, ImVec2 pos, float windows_width, ux_window & window );
+        void draw_stream_body( int uid, control_draw_context & ctx );
 
     private:
+        stream_profile const * pick_perception_profile( int uid );
         void keep_offered_pair( int uid, bool keep_format );
         std::set< rs2_stream > _running;  // the stream types the last good read found
         std::future< std::set< rs2_stream > > _running_read;  // off the UI thread: on USB a read powers the Mapping interface up and down
         rsutils::time::periodic_timer _running_timer{ std::chrono::seconds( 1 ) };
         size_t _opened = 0;  // streams the Viewer had open at the last update_running()
+        int _body_uid = -1;  // the Perception stream whose section body draws_streams_and_formats is drawing
         std::vector<int> get_common_fps() const;
         bool draw_resolutions(std::string& error_message, std::string& label, std::function<void()> streaming_tooltip, float col0, float col1);
         bool draw_fps(std::string& error_message, std::string& label, std::function<void()> streaming_tooltip, float col0, float col1);

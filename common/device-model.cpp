@@ -2890,15 +2890,30 @@ namespace rs2
                                            so_ordered.push_back( opt );
                                    } );
 
-                    control_section controls("Controls",
+                    control_section controls(sub->perception ? "SENSOR CONTROLS" : "Controls",
                                              rsutils::string::from() << "Controls ##"
                                                  << sub->s->get_info(RS2_CAMERA_INFO_NAME) << "," << id,
                                              false);   // the heading itself is not searchable
-                    controls.gap_above = false;
-                    std::map< rs2_stream, control_section * > stream_sections;
-                    std::set< rs2_stream > sub_streams;
-                    for( auto const & p : sub->profiles )
-                        sub_streams.insert( p.stream_type() );
+                    controls.gap_above = sub->perception;  // as tall as the stream sections
+                    controls.static_heading = sub->perception;
+                    // A Perception sensor shows each stream as a section, like a post-processing filter
+                    std::vector< std::pair< rs2_stream, std::unique_ptr< control_section > > > stream_rows;
+                    if( sub->perception )
+                        for( auto const & f : sub->formats )
+                        {
+                            if( f.second.empty() )
+                                continue;
+                            auto const uid = f.first;
+                            std::string const title = sub->stream_display_names[uid];
+                            auto row = std::make_unique< control_section >( title, rsutils::string::from() << title << "##" << uid << "," << id );
+                            row->toggle = [sub, uid, title, &window, windows_width]( ImVec2 pos )
+                            {
+                                sub->draw_stream_toggle( uid, title, pos, windows_width, window );
+                            };
+                            row->content = [sub, uid]( control_draw_context & ctx ) { sub->draw_stream_body( uid, ctx ); };
+                            row->content_first = true;
+                            stream_rows.emplace_back( sub->stream_type_of( uid ), std::move( row ) );
+                        }
                     for (auto opt : so_ordered)
                     {
                         if( viewer.is_option_skipped( opt ) )
@@ -2912,26 +2927,18 @@ namespace rs2
                                 continue;
 
                             bool owned = false;
-                            for( auto const stream : sub_streams )
-                            {
-                                if( ! sub->s->is_option_owned_by( opt, stream ) )
-                                    continue;
-                                owned = true;
-                                auto & group = stream_sections[stream];
-                                if( ! group )
+                            for( auto & row : stream_rows )
+                                if( sub->s->is_option_owned_by( opt, row.first ) )
                                 {
-                                    std::string const title = viewer_stream_name( rs2_stream_to_string( stream ) );
-                                    group = &controls.add_section( title, rsutils::string::from() << title << "##"
-                                                                   << sub->s->get_info(RS2_CAMERA_INFO_NAME) << "," << id );
+                                    owned = true;
+                                    row.second->add( std::make_unique< option_control >( it->second ) );
                                 }
-                                group->add( std::make_unique< option_control >( it->second ) );
-                            }
                             if( ! owned )
                                 controls.add( std::make_unique< option_control >( it->second ) );
                         }
                     }
 
-                    bool const anything_to_search = ! controls.empty() || ! sub->post_processing.empty()
+                    bool const anything_to_search = ! controls.empty() || ! stream_rows.empty() || ! sub->post_processing.empty()
                                                  || ! sub->embedded_filters.empty()
                                                  || has_advanced_controls;
 
@@ -2971,6 +2978,8 @@ namespace rs2
                                               dev.is< playback >() || update_read_only_options,
                                               sub->streaming,
                                               rsutils::string::to_lower(sub->options_filter) };
+                    for( auto & row : stream_rows )
+                        row.second->draw( ctx );
                     controls.draw( ctx );
                     if( ctx.changed )
                     {
