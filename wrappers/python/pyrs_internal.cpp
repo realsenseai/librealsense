@@ -197,7 +197,16 @@ void init_internal(py::module &m) {
             "pose_stream"_a, "is_default"_a = false)
         .def("add_perception_stream", &rs2::software_sensor::add_perception_stream, "Add perception stream to software sensor",
             "perception_stream"_a, "is_default"_a = false)
-        .def("on_video_frame", &rs2::software_sensor::on_video_frame, "Inject video frame into the sensor", "frame"_a)
+        .def("on_video_frame",
+             []( rs2::software_sensor & self, rs2_software_video_frame & frame ) {
+                 // The SDK owns the pixels from here; drop the Python-side owner so
+                 // reusing the frame cannot free the buffer a second time.
+                 rs2_software_video_frame copy = frame;
+                 frame.pixels = nullptr;
+                 frame.deleter = nullptr;
+                 self.on_video_frame( copy );
+             },
+             "Inject video frame into the sensor", "frame"_a)
         .def("on_motion_frame", &rs2::software_sensor::on_motion_frame, "Inject motion frame into the sensor", "frame"_a)
         .def("on_pose_frame", &rs2::software_sensor::on_pose_frame, "Inject pose frame into the sensor", "frame"_a)
         .def("set_metadata", &rs2::software_sensor::set_metadata, "Set frame metadata for the upcoming frames", "value"_a, "type"_a)
