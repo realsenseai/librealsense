@@ -321,4 +321,15 @@ namespace librealsense
     {
         return get_color_recommended_proccesing_blocks();
     }
+
+    void d500_color_sensor::open( const stream_profiles & requests )
+    {
+        _owner->profile_allowed_or_throw( requests );
+        synthetic_sensor::open( requests );
+    }
+
+    stream_profiles d500_color_sensor::get_camera_active_streams() const
+    {
+        return _owner->camera_active_streams( *this );
+    }
 }

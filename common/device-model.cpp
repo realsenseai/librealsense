@@ -418,6 +418,11 @@ namespace rs2
         return nullptr;
     }
 
+    bool device_model::has_perception() const
+    {
+        return std::any_of( subdevices.begin(), subdevices.end(), []( const std::shared_ptr< subdevice_model > & sub ) { return sub->perception; } );
+    }
+
     void device_model::stop_perception_if_video_stopped( viewer_model & viewer, std::string & error_message )
     {
         bool const color_active = is_stream_active( RS2_STREAM_COLOR );
@@ -2791,6 +2796,9 @@ namespace rs2
                         }
                     }
 
+                    auto const toggle_min = ImGui::GetItemRectMin(), toggle_max = ImGui::GetItemRectMax();
+                    sub->draw_module_dot( { toggle_min.x - 12.f, ( toggle_min.y + toggle_max.y ) / 2 + 3.f } );  // left of the toggle; the icon sits 3 px below the button rect center
+
                     if (is_recording && stop_recording)
                     {
                         this->stop_recording(viewer);
@@ -2823,6 +2831,8 @@ namespace rs2
             ImGuiTreeNodeFlags flags{};
             ImGui::AlignTextToFramePadding();//Ensures that text aligns visually with UI elements that have padding (for the TreeNode visual alignment)
             if (show_depth_only) flags = ImGuiTreeNodeFlags_DefaultOpen;
+            if( has_perception() )
+                sub->update_running();
             if (ImGui::TreeNodeEx(label.c_str(), flags))
             {
                 ImGui::PopStyleVar();
