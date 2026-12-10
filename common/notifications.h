@@ -113,7 +113,7 @@ namespace rs2
     {
     public:
         process_manager(std::string name)
-            : _process_name(name) {}
+            : _process_name(name), _unknown_error("Unknown error during " + name + " process!") {}
 
         virtual ~process_manager() = default;
 
@@ -149,6 +149,7 @@ namespace rs2
         mutable std::mutex _log_lock;
         std::string _last_error;
         std::string _process_name;
+        std::string _unknown_error;  // what check_for reports for an error it doesn't know
     };
 
     struct progress_bar

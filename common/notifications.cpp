@@ -821,7 +821,7 @@ namespace rs2
             }
             catch (...)
             {
-                fail( rsutils::string::from() << "Unknown error during " << _process_name << " process!" );
+                fail( _unknown_error );
                 cleanup();
                 return false;
             }

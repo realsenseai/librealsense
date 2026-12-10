@@ -1,8 +1,8 @@
 # License: Apache 2.0. See LICENSE file in root directory.
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
-# NN model upload (nn_loader): reported only on the D585 and D555 over USB, the checks done before any transfer, and the device
-# rejecting a bad package.
+# NN model upload (nn_loader), on the D585 over USB: reported (and not on the D535), the checks done before any transfer,
+# and the device rejecting a bad package.
 # Uploads of a real model package (then detecting with it) need a valid model package and are not covered yet.
 
 import pytest
@@ -20,7 +20,7 @@ pytestmark = [
     pytest.mark.device_type_exclude( "GMSL" ),   # uploads go over the USB HW monitor only
     pytest.mark.device_type_exclude( "DDS" ),
 ]
-nn_upload_cameras = pytest.mark.device_each( "D555", "D585" )   # as nn_upload_pids in d500-private.h
+nn_upload_cameras = pytest.mark.device_each( "D585" )   # LibCI has no D555 on USB: its D555s run over DDS, excluded above
 
 NN_UPLOAD_MIN_FW = rsutils.version( 7, 61, 0, 0 )   # as in d500-nn-loader.cpp
 MAX_FILE_SIZE = ( 1 << 16 ) * 1000 - 16
@@ -96,7 +96,7 @@ def test_not_reported_on_d535( test_device ):
 def test_old_firmware_refused( test_device ):
     dev, _ = test_device
     if rsutils.version( dev.get_info( rs.camera_info.firmware_version ) ) >= NN_UPLOAD_MIN_FW:
-        pytest.skip( "Needs a D585 or D555 with FW older than the NN upload" )
+        pytest.skip( "Needs a D585 with FW older than the NN upload" )
     loader = dev.as_nn_loader()
     supported, reason = loader.is_upload_supported()
     assert not supported and "not supported by this camera's firmware" in reason

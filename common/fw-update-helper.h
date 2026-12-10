@@ -17,7 +17,10 @@ namespace rs2
     public:
         firmware_update_manager(std::shared_ptr<notifications_model> not_model, device_model& model, device dev, context ctx, std::vector<uint8_t> fw, bool is_signed)
             : process_manager("Firmware Update"), _not_model(not_model), _model(model),
-              _fw(fw), _is_signed(is_signed), _dev(dev), _ctx(ctx) {}
+              _fw(fw), _is_signed(is_signed), _dev(dev), _ctx(ctx)
+        {
+            _unknown_error = "Unknown error during update.\nPlease reconnect the camera to exit recovery mode";
+        }
 
         const device_model& get_device_model() const { return _model; }
         std::shared_ptr<notifications_model> get_protected_notification_model() { return _not_model.lock(); };

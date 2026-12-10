@@ -2852,7 +2852,7 @@ namespace rs2
                     ImGui::PushStyleVar( ImGuiStyleVar_FrameRounding, 6 );
                     ImGui::PushStyleVar( ImGuiStyleVar_FramePadding, ImVec2( 8, 5 ) );
                     RsImGui::RsImButton( [&]() {
-                        if( ImGui::ButtonEx( "Load Weights...", { width, 0 } ) )
+                        if( ImGui::ButtonEx( "Load NN Weights", { width, 0 } ) )
                             _nn_upload_model.open( viewer );
                     }, is_streaming );
                     ImGui::PopStyleVar( 2 );
