@@ -83,7 +83,7 @@ class Collector:
                     v = np.asanyarray( f.as_colored_points().get_colored_vertices() ).view( XYZRGB )
                     colored = v['a'] == 255
                     info.update( points=len( v ), colored=int( colored.sum() ),
-                                 color_counter=md( MD.color_frame_counter ),
+                                 color_delta=md( MD.color_sync_delta ),
                                  alpha_ok=bool( np.all( colored | ( v['a'] == 0 ) ) ),
                                  colors_on_depth=bool( np.all( v['z'][colored] > 0 ) ),
                                  uncolored_black=not any( v[c][~colored].any() for c in 'bgr' ) )
@@ -119,7 +119,8 @@ def check_content(dev, profile, frames):
             assert all( i['alpha_ok'] and i['colors_on_depth'] and i['uncolored_black'] for i in frames ), \
                 "alpha is 0xFF or 0, and only points with depth have a color"
             assert any( i['colored'] for i in frames ), "no colored point"
-            assert all( i['color_counter'] is not None for i in frames if i['colored'] ), "a colored cloud names its Color frame"
+            # Cache-only Color has no public frame counter; its capture delta is still reported.
+            assert all( i['color_delta'] is not None for i in frames if i['colored'] ), "a colored cloud has its Color capture delta"
     else:
         assert all( i['grid'] == ( vp.height(), vp.width() ) for i in frames ), "grids need their occupancy metadata"
     assert all( i['depth'] is not None for i in frames ), "frames need the depth frame counter"

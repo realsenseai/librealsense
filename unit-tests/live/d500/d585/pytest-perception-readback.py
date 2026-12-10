@@ -47,6 +47,8 @@ def test_running_follows_open_and_close(device):
     assert PD not in running( sensor ), "gone when close(p) returns"
 
 
+@pytest.mark.known_issue("RSDEV-17593", device="D585 Prototype", device_type="GMSL",
+                         reason="the Color dependency of Object Detection is not listed over GMSL in 3C")
 def test_dependency_color_for_object_detection(device, readback):
     """Object Detection makes the camera run Color on its own: it is listed as running on the Color sensor, not the Perception one."""
     sensor, od = perception( device, PD )

@@ -51,7 +51,7 @@ def test_visual_preset_support(test_device_wrapped):
     _module_state['preset_ok'] = True
 
 
-@pytest.mark.known_issue("RSDEV-17283", device="D585 Prototype", device_type="GMSL", reason="preset sometimes not loaded on the first stream")
+@pytest.mark.known_issue("RSDEV-17283", device="D585 Prototype", reason="preset sometimes not loaded on the first stream")
 def test_default_preset_matches_fw_defaults(test_device_wrapped):
     """The SDK Default preset must hold the FW default values. Runs before any test changes a control."""
     if not _module_state.get('preset_ok'):
