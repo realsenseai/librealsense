@@ -79,71 +79,40 @@ namespace librealsense
 
             constexpr uint8_t ms_header_size = sizeof(ms_metadata_header);
 
-            bool try_read_metadata(IMFSample *pSample, uint8_t& metadata_size, uint8_t ** bytes)
+            // UsbVideo.sys replaces the UVC header with two timestamps. Keep the vendor bytes at their UVC offsets.
+            static uint8_t unpack_uvc_metadata( const uint8_t * data, DWORD size, uint8_t ( &out )[UINT8_MAX] )
             {
-                CComPtr<IUnknown>       spUnknown;
-                CComPtr<IMFAttributes>  spSample;
-                HRESULT hr = S_OK;
+                if( ! data || size < ms_header_size )
+                    return 0;
+                auto const * header = reinterpret_cast< const ms_metadata_header * >( data );
+                auto const length = header->ms_header.Size;
+                if( header->ms_header.MetadataId != MetadataId_UsbVideoHeader || length < ms_header_size
+                    || length > size || length - ms_header_size > sizeof( out ) - uvc_header_size )
+                    return 0;
 
-                LOG_HR(hr = pSample->QueryInterface(IID_PPV_ARGS(&spSample)));
-                if (SUCCEEDED(hr))
-                    LOG_HR(hr = spSample->GetUnknown(MFSampleExtension_CaptureMetadata, IID_PPV_ARGS(&spUnknown)));
+                auto const payload = length - ms_header_size;
+                out[0] = static_cast< uint8_t >( uvc_header_size + payload );
+                out[1] = 0;  // UVC flags are unavailable from Media Foundation.
+                memcpy( out + 2, &header->ms_blobs[0], uvc_header_size - 2 );
+                memcpy( out + uvc_header_size, data + ms_header_size, payload );
+                return out[0];
+            }
 
-                if (SUCCEEDED(hr))
-                {
-                    CComPtr<IMFAttributes>          spMetadata;
-                    CComPtr<IMFMediaBuffer>         spBuffer;
-                    PKSCAMERA_METADATA_ITEMHEADER   pMetadata = nullptr;
-                    DWORD                           dwMaxLength = 0;
-                    DWORD                           dwCurrentLength = 0;
+            static uint8_t try_read_metadata( IMFSample * sample, uint8_t ( &out )[UINT8_MAX] )
+            {
+                CComPtr< IMFAttributes > attributes;
+                CComPtr< IMFMediaBuffer > buffer;
+                if( FAILED( sample->GetUnknown( MFSampleExtension_CaptureMetadata, IID_PPV_ARGS( &attributes ) ) )
+                    || FAILED( attributes->GetUnknown( MF_CAPTURE_METADATA_FRAME_RAWSTREAM, IID_PPV_ARGS( &buffer ) ) ) )
+                    return 0;
 
-                    LOG_HR(hr = spUnknown->QueryInterface(IID_PPV_ARGS(&spMetadata)));
-                    if (SUCCEEDED(hr))
-                        LOG_HR(hr = spMetadata->GetUnknown(MF_CAPTURE_METADATA_FRAME_RAWSTREAM, IID_PPV_ARGS(&spBuffer)));
-                    if (SUCCEEDED(hr))
-                        LOG_HR(hr = spBuffer->Lock((BYTE**)&pMetadata, &dwMaxLength, &dwCurrentLength));
-                    if (FAILED(hr))
-                        return false;
-
-                    if (nullptr == pMetadata) // Bail, no data.
-                        return false;
-
-                    if (pMetadata->MetadataId != MetadataId_UsbVideoHeader) // Wrong metadata type, bail.
-                        return false;
-
-                    // Microsoft converts the standard UVC (12-byte) header into MS proprietary 40-bytes struct
-                    // Therefore we revert it to the original structure for uniform handling
-                    static const uint8_t md_lenth_max = 0xff;
-                    auto md_raw = reinterpret_cast<uint8_t *>(pMetadata);
-                    ms_metadata_header *ms_hdr = reinterpret_cast<ms_metadata_header*>(md_raw);
-                    uvc_header *uvc_hdr = reinterpret_cast<uvc_header*>(md_raw + ms_header_size - uvc_header_size);
-                    try
-                    {        // restore the original timestamp and source clock fields
-                        memcpy(&(uvc_hdr->timestamp), &ms_hdr->ms_blobs[0], 10);
-                    }
-                    catch (...)
-                    {
-                        return false;
-                    }
-
-                    // Metadata for Bulk endpoints is limited to 255 bytes by design
-                    auto payload_length = ms_hdr->ms_header.Size - ms_header_size;
-                    if ((int)payload_length > (md_lenth_max - uvc_header_size))
-                    {
-                        LOG_WARNING("Invalid metadata payload, length"
-                            << payload_length << ", expected [0-" << int(md_lenth_max - uvc_header_size) << "]");
-                        return false;
-                    }
-                    uvc_hdr->length = static_cast<uint8_t>(payload_length);
-                    uvc_hdr->info = 0x0; // TODO - currently not available
-                    metadata_size = static_cast<uint8_t>(uvc_hdr->length + uvc_header_size);
-
-                    *bytes = (uint8_t *)uvc_hdr;
-
-                    return true;
-                }
-                else
-                    return false;
+                BYTE * data = nullptr;
+                DWORD size = 0;
+                if( FAILED( buffer->Lock( &data, nullptr, &size ) ) )
+                    return 0;
+                auto const result = unpack_uvc_metadata( data, size, out );
+                buffer->Unlock();
+                return result;
             }
 #endif // METADATA_SUPPORT
 
@@ -224,7 +193,10 @@ namespace librealsense
                             uint8_t * metadata = nullptr;
                             uint8_t metadata_size = 0;
 #ifdef METADATA_SUPPORT
-                            try_read_metadata(sample, metadata_size, &metadata);
+                            uint8_t uvc_metadata[UINT8_MAX];
+                            metadata_size = try_read_metadata( sample, uvc_metadata );
+                            if( metadata_size )
+                                metadata = uvc_metadata;
 #endif
                             try
                             {
