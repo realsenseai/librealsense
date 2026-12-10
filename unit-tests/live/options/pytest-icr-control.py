@@ -89,7 +89,7 @@ def test_icr_mode_is_a_single_tri_state(icr):
     ('downscale_ratio', (2, 1)),
     ('high_res_mode', (1, 2, 0)),
     ('high_res_offset', (0, 64, 256)),
-    ('smoothing_offset_mm', (0, 300, 10000)),
+    ('smoothing_offset_mm', (0, 300, 1000)),
     ('completion_offset_mm', (0, 200, 10000)),
 ])
 def test_icr_writable_field_round_trip(icr, field, values):

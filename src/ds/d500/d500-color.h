@@ -74,6 +74,9 @@ namespace librealsense
         rs2_intrinsics get_intrinsics(const stream_profile& profile) const override;
         stream_profiles init_stream_profiles() override;
         processing_blocks get_recommended_processing_blocks() const override;
+        // A Color the camera already runs opens only at that profile
+        void open( const stream_profiles & requests ) override;
+        stream_profiles get_camera_active_streams() const override;
 
     protected:
         const d500_color* _owner;

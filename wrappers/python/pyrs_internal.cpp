@@ -3,7 +3,7 @@ Copyright(c) 2017 RealSense, Inc. All Rights Reserved. */
 
 #include "pyrealsense2.h"
 #include <librealsense2/hpp/rs_internal.hpp>
-#include <cstring>
+#include <memory>
 
 void init_internal(py::module &m) {
     /** rs_internal.h **/
@@ -78,25 +78,23 @@ void init_internal(py::module &m) {
                                     { vp.width() * upp * size, upp * size, size } );
             },
             []( rs2_software_video_frame & self, py::buffer buf ) {
+                // Copy in C order, honoring strides
+                // (a non-contiguous view copies elements, not raw memory)
+                Py_buffer view;
+                if( PyObject_GetBuffer( buf.ptr(), &view, PyBUF_FULL_RO ) != 0 )
+                    throw py::error_already_set();
+                std::unique_ptr< uint8_t[] > pixels(
+                    view.len ? new uint8_t[view.len] : nullptr );
+                int err = pixels ? PyBuffer_ToContiguous( pixels.get(), &view, view.len, 'C' ) : 0;
+                PyBuffer_Release( &view );
+                if( err )
+                    throw py::error_already_set();
                 if( self.deleter )
                     self.deleter( self.pixels );
-                auto data = buf.request();
-                if( ! data.size || ! data.itemsize )
-                {
-                    self.pixels = nullptr;
-                    self.deleter = nullptr;
-                }
-                else
-                {
-                    self.pixels
-                        = new uint8_t[data.size
-                                      * data.itemsize];  // fwiw, might be possible to convert
-                                                         // data.format -> underlying data type
-                    std::memcpy( self.pixels, data.ptr, data.size * data.itemsize );
-                    self.deleter = []( void * ptr ) {
-                        delete[]( uint8_t * ) ptr;
-                    };
-                }
+                self.pixels = pixels.release();
+                self.deleter = nullptr;
+                if( self.pixels )
+                    self.deleter = []( void * ptr ) { delete[]( uint8_t * ) ptr; };
             } )
         .def_readwrite("stride", &rs2_software_video_frame::stride)
         .def_readwrite("bpp", &rs2_software_video_frame::bpp)

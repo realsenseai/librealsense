@@ -17,7 +17,7 @@ pytestmark = [
 
 
 safety_metadata_values = [rs.frame_metadata_value.frame_counter,
-                          rs.frame_metadata_value.safety_depth_frame_counter,
+                          rs.frame_metadata_value.depth_frame_counter,
                           rs.frame_metadata_value.frame_timestamp,
                           rs.frame_metadata_value.safety_level1,
                           rs.frame_metadata_value.safety_level2,

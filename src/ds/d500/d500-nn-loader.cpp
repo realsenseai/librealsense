@@ -4,9 +4,8 @@
 #include "d500-nn-loader.h"
 #include "d500-info.h"
 #include "d500-private.h"
-#include "d500-depth-mapping.h"
 
-#include <src/perception-sensor.h>
+#include <src/core/stream-profile-interface.h>
 #include <src/uvc-sensor.h>
 #include <src/nn/nn-transport-hwm.h>
 
@@ -64,9 +63,10 @@ namespace librealsense
 
     std::string d500_nn_loader::locked_reason() const
     {
-        return rsutils::string::from() << nn::error_message( ds::d500_hwmon_response::UNAUTHORIZED_USER_ACTION ) << ". ("
-                                       << get_info( RS2_CAMERA_INFO_NAME ) << ", S/N "
-                                       << get_info( RS2_CAMERA_INFO_SERIAL_NUMBER ) << ", FW " << _fw_version << ")";
+        return rsutils::string::from()
+            << nn::error_message( ds::d500_hwmon_response::UNAUTHORIZED_USER_ACTION, nn::DETECTION_SLOT ) << ". ("
+            << get_info( RS2_CAMERA_INFO_NAME ) << ", S/N " << get_info( RS2_CAMERA_INFO_SERIAL_NUMBER ) << ", FW "
+            << _fw_version << ")";
     }
 
     void d500_nn_loader::nn_upload( const uint8_t * file, size_t size, rs2_nn_target target, int slot, bool activate,
@@ -78,13 +78,14 @@ namespace librealsense
             throw not_implemented_exception( unsupported );
 
         std::lock_guard< std::mutex > lock( _nn_upload_mutex );
+        // Only a stream that runs a network blocks the upload: Occupancy, depth and the rest may keep streaming
         for( size_t i = 0; i < get_sensors_count(); ++i )
-        {
-            auto & sensor = get_sensor( i );
-            if( dynamic_cast< perception_sensor * >( &sensor ) && sensor.is_streaming()
-                && find_stream( sensor.get_active_streams(), RS2_STREAM_OBJECT_DETECTION ) )
-                throw wrong_api_call_sequence_exception( "NN upload: stop Object Detection before uploading" );
-        }
+            for( auto const & profile : get_sensor( i ).get_active_streams() )
+                if( is_nn_stream( profile->get_stream_type() ) )
+                    throw wrong_api_call_sequence_exception( rsutils::string::from()
+                                                             << "NN upload: stop the "
+                                                             << rs2_stream_to_string( profile->get_stream_type() )
+                                                             << " stream before uploading" );
         if( is_locked_now() )
             throw not_implemented_exception( locked_reason() );
 
@@ -94,7 +95,7 @@ namespace librealsense
             nn::status status;
             if( is_unsupported_firmware( transport.read_status( status ) ) )
                 throw not_implemented_exception( firmware_reason() );
-            transport.send_table( nn::PACKAGE_TABLE_ID, nn::target_param( target ), nn::slot_param( slot, activate ),
+            transport.send_table( nn::PACKAGE_TABLE_ID, nn::target_param( target ), slot, activate,
                                   nn::build_table( nn::PACKAGE_TABLE_ID, file, size ),
                                   [&]( float progress ) { if( callback ) callback->on_update_progress( progress ); } );
         }
@@ -148,7 +149,8 @@ namespace librealsense
             if( is_locked_now() )
                 reason = locked_reason();
             else if( auto const err = nn_transport_hwm( _hw_monitor ).read_status( status ) )
-                reason = is_unsupported_firmware( err ) ? firmware_reason() : nn::error_message( err );
+                reason = is_unsupported_firmware( err ) ? firmware_reason()
+                                                        : nn::error_message( err, nn::DETECTION_SLOT );
         }
         catch( std::exception const & e )
         {

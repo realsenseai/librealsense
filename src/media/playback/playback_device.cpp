@@ -85,7 +85,8 @@ std::map<uint32_t, std::shared_ptr<playback_sensor>> playback_device::create_pla
             {
                 std::lock_guard<std::mutex> locker(_active_sensors_mutex);
                 auto it = m_active_sensors.find(id);
-                if (it == m_active_sensors.end())
+                // The sensor may have been stopped before this ran; activating it then would leave it active for good
+                if (it == m_active_sensors.end() && m_sensors[id]->is_streaming())
                 {
                     m_active_sensors[id] = m_sensors[id];
 

@@ -545,10 +545,10 @@ rs2_stream_profile_list* rs2_get_active_streams(rs2_sensor* sensor, rs2_error** 
 }
 HANDLE_EXCEPTIONS_AND_RETURN(nullptr, sensor)
 
-rs2_stream_profile_list* rs2_get_sensor_active_streams(const rs2_sensor* sensor, rs2_error** error) BEGIN_API_CALL
+rs2_stream_profile_list* rs2_get_camera_active_streams(const rs2_sensor* sensor, rs2_error** error) BEGIN_API_CALL
 {
     VALIDATE_NOT_NULL(sensor);
-    return new rs2_stream_profile_list{ sensor->sensor->get_sensor_active_streams() };
+    return new rs2_stream_profile_list{ sensor->sensor->get_camera_active_streams() };
 }
 HANDLE_EXCEPTIONS_AND_RETURN(nullptr, sensor)
 

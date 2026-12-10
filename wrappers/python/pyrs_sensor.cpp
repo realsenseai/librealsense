@@ -72,9 +72,9 @@ void init_sensor(py::module &m) {
         .def("stop", &rs2::sensor::stop, "Stop streaming.", py::call_guard<py::gil_scoped_release>())
         .def("get_stream_profiles", &rs2::sensor::get_stream_profiles, "Retrieves the list of stream profiles supported by the sensor.")
         .def("get_active_streams", &rs2::sensor::get_active_streams, "Retrieves the list of stream profiles currently streaming on the sensor.")
-        .def("get_sensor_active_streams", &rs2::sensor::get_sensor_active_streams,
-             "Retrieves the profiles running on the camera for this sensor; on sensors whose camera reports it, this "
-             "includes streams activated on behalf of another stream.")
+        .def("get_camera_active_streams", &rs2::sensor::get_camera_active_streams,
+             "Retrieves every stream the camera is streaming for this sensor; on cameras that report it, this includes streams it started internally "
+             "as a dependency of another stream (e.g. Depth for Occupancy Grid), with their profiles; elsewhere it returns the same as get_active_streams.")
         .def_property_readonly("profiles", &rs2::sensor::get_stream_profiles, "The list of stream profiles supported by the sensor. Identical to calling get_stream_profiles")
         .def("get_recommended_filters", &rs2::sensor::get_recommended_filters, "Return the recommended list of filters by the sensor.")
 		.def("query_embedded_filters", &rs2::sensor::query_embedded_filters, "Return the list of embedded filters in the sensor.")
@@ -99,18 +99,6 @@ void init_sensor(py::module &m) {
         .def(py::init<>())
         .def("__nonzero__", &rs2::sensor::operator bool) // Called to implement truth value testing in Python 2
         .def("__bool__", &rs2::sensor::operator bool)    // Called to implement truth value testing in Python 3
-        .def(BIND_DOWNCAST(sensor, roi_sensor))
-        .def(BIND_DOWNCAST(sensor, depth_sensor))
-        .def(BIND_DOWNCAST(sensor, color_sensor))
-        .def(BIND_DOWNCAST(sensor, motion_sensor))
-        .def(BIND_DOWNCAST(sensor, fisheye_sensor))
-        .def(BIND_DOWNCAST(sensor, safety_sensor))
-        .def(BIND_DOWNCAST(sensor, pose_sensor))
-        .def(BIND_DOWNCAST(sensor, wheel_odometer))
-        .def(BIND_DOWNCAST(sensor, max_usable_range_sensor))
-        .def(BIND_DOWNCAST(sensor, debug_stream_sensor))
-        .def(BIND_DOWNCAST(sensor, perception_sensor))
-        .def(BIND_DOWNCAST(sensor, depth_mapping_sensor))
         .def_property_readonly( "name",
                                 []( const rs2::sensor & self ) {
                                     std::string name;
@@ -172,7 +160,7 @@ void init_sensor(py::module &m) {
         .def("set_safety_preset", &rs2::safety_sensor::set_safety_preset, "set safety preset at index", "index"_a, "safety_preset"_a, py::call_guard<py::gil_scoped_release>())
         .def("get_safety_interface_config", 
             &rs2::safety_sensor::get_safety_interface_config,
-            "get safety interface config", "calib_location"_a = RS2_CALIB_LOCATION_RAM, py::call_guard<py::gil_scoped_release>())
+            "get safety interface config", py::arg_v("calib_location", RS2_CALIB_LOCATION_RAM, "calib_location.ram"), py::call_guard<py::gil_scoped_release>())
         .def("set_safety_interface_config", &rs2::safety_sensor::set_safety_interface_config,
             "set safety interface config", "safety_interface_config"_a, py::call_guard<py::gil_scoped_release>())
         .def("get_application_config", &rs2::safety_sensor::get_application_config, "get application config", py::call_guard<py::gil_scoped_release>())
@@ -237,5 +225,18 @@ void init_sensor(py::module &m) {
         .def("send_wheel_odometry", &rs2::wheel_odometer::send_wheel_odometry,
             "Send wheel odometry data for each individual sensor (wheel)",
             "wo_sensor_id"_a, "frame_num"_a, "translational_velocity"_a);
+    // Bound after every sensor class is registered, so the generated stubs name Python types
+    sensor.def(BIND_DOWNCAST(sensor, roi_sensor))
+        .def(BIND_DOWNCAST(sensor, depth_sensor))
+        .def(BIND_DOWNCAST(sensor, color_sensor))
+        .def(BIND_DOWNCAST(sensor, motion_sensor))
+        .def(BIND_DOWNCAST(sensor, fisheye_sensor))
+        .def(BIND_DOWNCAST(sensor, safety_sensor))
+        .def(BIND_DOWNCAST(sensor, pose_sensor))
+        .def(BIND_DOWNCAST(sensor, wheel_odometer))
+        .def(BIND_DOWNCAST(sensor, max_usable_range_sensor))
+        .def(BIND_DOWNCAST(sensor, debug_stream_sensor))
+        .def(BIND_DOWNCAST(sensor, perception_sensor))
+        .def(BIND_DOWNCAST(sensor, depth_mapping_sensor));
     /** end rs_sensor.hpp **/
 }

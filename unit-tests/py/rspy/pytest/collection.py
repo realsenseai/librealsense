@@ -104,7 +104,7 @@ def assert_known_issue_markers_valid(items):
         for marker in item.iter_markers("known_issue"):
             try:
                 if len(marker.args) != 1 or set(marker.kwargs) - set(KNOWN_ISSUE_FLAGS):
-                    raise ValueError("use pytest.mark.known_issue('RSDEV-123', device=..., fw=..., reason=..., run=...)")
+                    raise ValueError("use pytest.mark.known_issue('RSDEV-123', device=..., fw=..., device_type=..., reason=..., run=...)")
                 if marker.kwargs.get("fw"):
                     parse_fw_version(marker.kwargs["fw"])
             except ValueError as e:

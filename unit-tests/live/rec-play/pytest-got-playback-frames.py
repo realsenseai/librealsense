@@ -261,6 +261,7 @@ def test_sensor_interface_with_syncer( test_device, tmp_path ):
     recorder = None
 
     playback = ctx.load_device( file_name )
+    sync = rs.syncer()  # the recording's syncer still holds live frames, which would satisfy the wait below
     with streaming( matching_picks( playback, picks ), sync ):
         # if the record-playback worked we will get frames, otherwise the next line will timeout and throw
         sync.wait_for_frames()

@@ -25,10 +25,7 @@ void init_pipeline(py::module &m) {
     {
         std::shared_ptr<rs2_pipeline> _ptr;
     };
-    py::class_<pipeline_wrapper>(m, "pipeline_wrapper")
-        .def(py::init([](rs2::pipeline p) { return pipeline_wrapper{ p }; }));
-
-    py::implicitly_convertible<rs2::pipeline, pipeline_wrapper>();
+    py::class_<pipeline_wrapper> pipeline_wrapper_class(m, "pipeline_wrapper");
     
     py::class_<rs2::config> config(m, "config", "The config allows pipeline users to request filters for the pipeline streams and device selection and configuration.\n"
                                    "This is an optional step in pipeline creation, as the pipeline resolves its streaming device internally.\n"
@@ -177,5 +174,10 @@ void init_pipeline(py::module &m) {
         .def( "set_device", &rs2::pipeline::set_device,
               "The function is used to assign the device, useful when the user wish to set controls that cannot be set while streaming. ",
               "device"_a );
+
+    // Bound after pipeline is registered, so the generated stubs name Python types
+    pipeline_wrapper_class.def(py::init([](rs2::pipeline p) { return pipeline_wrapper{ p }; }));
+    py::implicitly_convertible<rs2::pipeline, pipeline_wrapper>();
+
     /** end rs_pipeline.hpp **/
 }

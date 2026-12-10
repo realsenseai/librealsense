@@ -65,7 +65,8 @@ namespace librealsense
         // FW that supports it takes the requested stream and format from the host; other FW picks it by the profile alone
         bool _supports_stream_selection = false;
         bool _supports_pcl_format = false;
-        bool _supports_xyzrgb = false;
+        bool _xyzrgb_format_control = false;  // USB: the PCL format control offers XYZRGB, which then arrives as Y8
+        std::vector< uint8_t > read_profiles_xu() const override;
 
     protected:
         std::shared_ptr<stream_interface> _occupancy_stream;

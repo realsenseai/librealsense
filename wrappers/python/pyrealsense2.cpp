@@ -4,6 +4,7 @@ Copyright(c) 2017 RealSense, Inc. All Rights Reserved. */
 #include "pyrealsense2.h"
 #include <librealsense2/rs.hpp>
 #include <librealsense2/hpp/rs_export.hpp>
+#include <librealsense2/hpp/rs_internal.hpp>
 #include <src/types.h>
 
 #if defined( BUILD_EASYLOGGINGPP ) && defined( BUILD_SHARED_LIBS ) && ! defined( __linux__ )
@@ -39,10 +40,23 @@ PYBIND11_MODULE(NAME, m) {
     init_eth_config(m);
     init_nn(m);
     init_rum(m);
+
+    // Bound after every device extension is registered (some in later init_* calls), so the generated stubs name Python types
+    py::class_<rs2::device, py_holder<rs2::device>>(m.attr("device"))
+        .def(BIND_DOWNCAST(device, debug_protocol))
+        .def(BIND_DOWNCAST(device, playback))
+        .def(BIND_DOWNCAST(device, recorder))
+        .def(BIND_DOWNCAST(device, updatable))
+        .def(BIND_DOWNCAST(device, update_device))
+        .def(BIND_DOWNCAST(device, auto_calibrated_device))
+        .def(BIND_DOWNCAST(device, device_calibration))
+        .def(BIND_DOWNCAST(device, calibration_change_device))
+        .def(BIND_DOWNCAST(device, firmware_logger))
+        .def(BIND_DOWNCAST(device, nn_loader));
     
     /** rs_export.hpp **/
     py::class_<rs2::save_to_ply, rs2::filter>(m, "save_to_ply")
-        .def(py::init<std::string, rs2::pointcloud>(), "filename"_a = "RealSense Pointcloud ", "pc"_a = rs2::pointcloud())
+        .def(py::init<std::string, rs2::pointcloud>(), "filename"_a = "RealSense Pointcloud ", py::arg_v("pc", rs2::pointcloud(), "pointcloud()"))
         .def_property_readonly_static("option_ignore_color", [](py::object) { return rs2::save_to_ply::OPTION_IGNORE_COLOR; })
         .def_property_readonly_static("option_ply_mesh", [](py::object) { return rs2::save_to_ply::OPTION_PLY_MESH; })
         .def_property_readonly_static("option_ply_binary", [](py::object) { return rs2::save_to_ply::OPTION_PLY_BINARY; })

@@ -415,7 +415,7 @@ def by_product_line( product_line, ignored_products ):
     """
     :param product_line: The product line we're interested in, as a string ("L500", etc.)
     :param ignored_products: List of products we want to ignore. e.g. ['D455', 'D457', etc.]
-    :return: A set of device serial-numbers
+    :return: The matching serial-numbers, sorted so a device() marker picks the same camera on every run
     """
     global _device_by_sn
     result = set()
@@ -426,14 +426,14 @@ def by_product_line( product_line, ignored_products ):
                     break
             else:
                 result.add(device.serial_number)
-    return result
+    return sorted(result)
 
 
 def by_name( name, ignored_products ):
     """
     :param name: Part of the product name to search for ("L515" would match "Intel RealSense L515")
     :param ignored_products: List of products we want to ignore. e.g. ['D455', 'D457', etc.]
-    :return: A set of device serial-numbers
+    :return: The matching serial-numbers, sorted so a device() marker picks the same camera on every run
     """
     global _device_by_sn
     result = set()
@@ -442,7 +442,7 @@ def by_name( name, ignored_products ):
         for device in _device_by_sn.values():
             if device.name and device.name.upper().find( name.upper() ) >= 0:
                 result.add(device.serial_number)
-    return result
+    return sorted(result)
 
 def by_spec( spec, ignored_products ):
     """
