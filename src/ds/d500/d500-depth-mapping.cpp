@@ -495,8 +495,11 @@ namespace librealsense
         if( _is_d585s )
             return;
 
-        _raw_depth_mapping_ep = raw_mapping_sensor;  // the depth mapping params share the Mapping XU
+        _raw_depth_mapping_ep = raw_mapping_sensor;  // stream selection goes through the Mapping interface
+        _params_xu_host = _is_mipi_device ? get_raw_depth_sensor() : raw_mapping_sensor;
         raw_mapping_sensor->register_xu( ds::mapping_xu ); // make sure the XU is initialized every time we power the camera
+        if( _params_xu_host != raw_mapping_sensor )
+            _params_xu_host->register_xu( ds::mapping_xu );
 
         _supports_stream_selection = is_xu_published( raw_mapping_sensor, ds::mapping_xu, ds::d500_mapping_xu_id::STREAM_SELECT,
                                                       sizeof( uint8_t ) );
@@ -517,14 +520,13 @@ namespace librealsense
                               && pcl_format.max[0] >= pcl_code( RS2_FORMAT_XYZRGB32F );
         // Over MIPI the control is reached through the depth node, but it applies to the Mapping streams,
         // so it locks while the Mapping sensor streams. Over USB it is on the Mapping sensor, and only FW with XYZRGB has it.
-        auto const xu_host = _is_mipi_device ? get_raw_depth_sensor() : raw_mapping_sensor;
         std::weak_ptr< uvc_sensor > const mapping = raw_mapping_sensor;
         if( ( _is_mipi_device || _xyzrgb_format_control )
-            && is_xu_published( xu_host, ds::mapping_xu, ds::d500_mapping_xu_id::PCL_OCCLUSION_REMOVAL,
+            && is_xu_published( _params_xu_host, ds::mapping_xu, ds::d500_mapping_xu_id::PCL_OCCLUSION_REMOVAL,
                                 sizeof( uint8_t ), RS2_OPTION_PCL_OCCLUSION_REMOVAL ) )
             occupancy_ep->register_option( RS2_OPTION_PCL_OCCLUSION_REMOVAL,
                 std::make_shared< locked_option >(
-                    std::make_shared< uvc_xu_option< uint8_t > >( xu_host,
+                    std::make_shared< uvc_xu_option< uint8_t > >( _params_xu_host,
                                                                   ds::mapping_xu,
                                                                   ds::d500_mapping_xu_id::PCL_OCCLUSION_REMOVAL,
                                                                   "PCL_Occlusion_Removal: On = XYZRGB points hidden from the RGB camera get no color" ),
@@ -1126,16 +1128,28 @@ void d500_depth_mapping::register_processing_blocks( std::shared_ptr< d500_depth
 
     std::string d500_depth_mapping::get_depth_mapping_params() const
     {
-        if( ! _raw_depth_mapping_ep )
+        if( ! _params_xu_host )
             throw not_implemented_exception( "Depth mapping params are not supported on this device" );
         std::lock_guard< std::mutex > lock( _depth_mapping_params_mutex );
-        auto reply = read_depth_mapping_reply( *_raw_depth_mapping_ep );
+        rsutils::json reply;
+        try
+        {
+            reply = read_depth_mapping_reply( *_params_xu_host );
+        }
+        catch( std::exception const & e )
+        {
+            // Over GMSL the params are a V4L2 control that older FW or driver do not publish
+            if( _is_mipi_device )
+                throw not_implemented_exception( rsutils::string::from() << "Depth mapping params are not supported over GMSL by this FW or driver version ("
+                                                                         << e.what() << ")" );
+            throw;
+        }
         return depth_mapping_reply_field( reply, "params" ).dump();
     }
 
     void d500_depth_mapping::set_depth_mapping_params( const std::string & params_json_str ) const
     {
-        if( ! _raw_depth_mapping_ep )
+        if( ! _params_xu_host )
             throw not_implemented_exception( "Depth mapping params are not supported on this device" );
 
         ds::depth_mapping_params_header header;
@@ -1151,7 +1165,7 @@ void d500_depth_mapping::register_processing_blocks( std::shared_ptr< d500_depth
 
         // Held across SET_CUR and the GET that explains a failure, so that GET reads this call's result
         std::lock_guard< std::mutex > lock( _depth_mapping_params_mutex );
-        auto & raw_ep = *_raw_depth_mapping_ep;
+        auto & raw_ep = *_params_xu_host;
         std::vector< uint8_t > data( ds::DEPTH_MAPPING_PARAMS_LEN, 0 );
         std::memcpy( data.data(), &header, sizeof( header ) );
         std::copy( params_json_str.begin(), params_json_str.end(), data.begin() + sizeof( header ) );
@@ -1183,6 +1197,10 @@ void d500_depth_mapping::register_processing_blocks( std::shared_ptr< d500_depth
         }
         catch( std::exception const & )
         {
+            // Neither the write nor the read reached the control: over GMSL, a FW or driver that does not publish it
+            if( _is_mipi_device && ! transfer_error.empty() )
+                throw not_implemented_exception( rsutils::string::from() << "Depth mapping params are not supported over GMSL by this FW or driver version ("
+                                                                         << transfer_error << ")" );
             throw io_exception( failed );
         }
         auto & result = depth_mapping_reply_field( reply, "result" );
