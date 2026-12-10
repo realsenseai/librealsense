@@ -222,7 +222,8 @@ namespace librealsense
     {
         auto res = get_ds_depth_recommended_proccesing_blocks();
         // D401 dual-RGB: rectify the two color streams (default-on, toggleable in the viewer's
-        // Post-Processing). The filter self-configures from the color profiles' SDK calibration.
+        // Post-Processing). The filter self-configures from the color profiles' SDK calibration and
+        // rectifies into the IR Krect at the stream's resolution.
         if( is_dual_rgb() )
             res.push_back( std::make_shared< dual_rgb_rectify_filter >() );
         return res;
