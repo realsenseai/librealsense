@@ -74,29 +74,28 @@ namespace librealsense
         auto & ext_graph = environment::get_instance().get_extrinsics_graph();
         if (_pid == RS401_GMSL_PID)
         {
-            // D401 GMSL dual-RGB: the two color streams ARE the two stereo imagers. Tie each color
-            // stream to its imager's pose (left/right IR) so the inter-stream extrinsics carry the
-            // real stereo baseline (Color0->Color1 == IR1->IR2) and rectification has correct geometry.
-            // (Otherwise both colors share one pose and Color0->Color1 is zero.)
+            // D401 GMSL: ISP color (Color 0) is the left imager too
             ext_graph.register_same_extrinsics( *_color_stream, *_left_ir_stream );
             register_stream_to_extrinsic_group(*_color_stream, 0);
-            _color_stream2 = std::make_shared< stream >( RS2_STREAM_COLOR );
-            ext_graph.register_same_extrinsics( *_color_stream2, *_right_ir_stream );
-            register_stream_to_extrinsic_group(*_color_stream2, 0);
         }
         else
         {
+            // Calibrated color extrinsics, on a D405 too, so one without the raw FW is unchanged
             ext_graph.register_extrinsics(*_color_stream, *_depth_stream, _color_extrinsic);
             register_stream_to_extrinsic_group(*_color_stream, 0);
+        }
 
-            // D401/D405 USB dual-RGB: Color 1 is the right imager, as on GMSL. Color 0 keeps its
-            // calibrated extrinsics so a D405 without the raw FW is unchanged.
-            if( _pid == RS405_PID )
-            {
-                _color_stream2 = std::make_shared< stream >( RS2_STREAM_COLOR );
-                ext_graph.register_same_extrinsics( *_color_stream2, *_right_ir_stream );
-                register_stream_to_extrinsic_group( *_color_stream2, 0 );
-            }
+        // D401/D405 raw dual-RGB: the two raw color streams ARE the two stereo imagers. Tie each one to its
+        // imager's pose (left/right IR) so the inter-stream extrinsics carry the real stereo baseline
+        // (Color1->Color2 == IR1->IR2) and rectification has correct geometry.
+        if( _pid == RS401_GMSL_PID || _pid == RS405_PID )
+        {
+            _color_stream_1 = std::make_shared< stream >( RS2_STREAM_COLOR, 1 );
+            ext_graph.register_same_extrinsics( *_color_stream_1, *_left_ir_stream );
+            register_stream_to_extrinsic_group( *_color_stream_1, 0 );
+            _color_stream_2 = std::make_shared< stream >( RS2_STREAM_COLOR, 2 );
+            ext_graph.register_same_extrinsics( *_color_stream_2, *_right_ir_stream );
+            register_stream_to_extrinsic_group( *_color_stream_2, 0 );
         }
 
         std::vector<platform::uvc_device_info> color_devs_info;
@@ -392,9 +391,9 @@ namespace librealsense
             }
         }
 
-        // D401 raw dual-RGB: register the raw->RGB8 debayer AFTER the ISP blocks so ISP wins the tie
-        // for a lone Color 0 RGB8 (registration order breaks ties in find_pbf_matching_most_profiles); raw
-        // wins only when Color 1 is also requested. Per-pin routing is set in d400_device::init().
+        // D401 raw dual-RGB: the raw->RGB8 debayer produces Color 1 (left) and Color 2 (right); the ISP blocks
+        // above produce Color 0, so the requested index alone picks the path. Per-pin routing is set in
+        // d400_device::init().
         if( is_d401_raw_dual_rgb() )
         {
             // Native color 1288x808; raw payload is packed MIPI RAW10 (SBGGR10P/pBAA on 1.0.6.10+, or the
@@ -421,8 +420,8 @@ namespace librealsense
                 {
                     color_ep.register_processing_block(
                         { { src_fmt, RS2_STREAM_COLOR } },
-                        { { RS2_FORMAT_RGB8, RS2_STREAM_COLOR, 0, 0, 0, 0, r.xf },
-                          { RS2_FORMAT_RGB8, RS2_STREAM_COLOR, 1, 0, 0, 0, r.xf } },
+                        { { RS2_FORMAT_RGB8, RS2_STREAM_COLOR, 1, 0, 0, 0, r.xf },
+                          { RS2_FORMAT_RGB8, RS2_STREAM_COLOR, 2, 0, 0, 0, r.xf } },
                         [rw, rh]() {
                             rggb::isp_params isp;
                             isp.swap_rb = true;   // OV9782 is BGGR (driver declares SBGGR8 / SBGGR10P); base

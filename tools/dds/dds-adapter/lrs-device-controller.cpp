@@ -501,6 +501,8 @@ rs2_stream stream_name_to_type( std::string const & type_string )
     static const std::map< std::string, rs2_stream > type_to_rs2 = {
         { "Depth", RS2_STREAM_DEPTH },
         { "Color", RS2_STREAM_COLOR },
+        { "Color_1", RS2_STREAM_COLOR },
+        { "Color_2", RS2_STREAM_COLOR },
         { "Infrared", RS2_STREAM_INFRARED },
         { "Infrared_1", RS2_STREAM_INFRARED },
         { "Infrared_2", RS2_STREAM_INFRARED },
@@ -524,6 +526,8 @@ int stream_name_to_index( std::string const & type_string )
     static const std::map< std::string, int > type_to_index = {
         { "Infrared_1", 1 },
         { "Infrared_2", 2 },
+        { "Color_1", 1 },
+        { "Color_2", 2 },
     };
     auto it = type_to_index.find( type_string );
     if( it != type_to_index.end() )
