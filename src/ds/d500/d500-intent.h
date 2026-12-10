@@ -27,8 +27,8 @@ namespace librealsense
             uint8_t sensor_id;                  // RS_INTENT_SENSOR_*
             uint8_t kind;                       // RS_INTENT_CONTROL_SCALAR / COMPOSITE_DPP / HWMC
             uint16_t id;                        // RS_INTENT_CONTROL_*
-            rs2_option option;                  // RS2_OPTION_COUNT for a composite option
-            rs2_composite_option_id composite;  // RS2_COMPOSITE_OPTION_COUNT for an option; its first parameter is the state
+            int option;                         // rs2_composite_option_id for a COMPOSITE_DPP control (its first
+                                                // parameter is the state), else rs2_option
         };
 
         struct declaration;
@@ -64,6 +64,7 @@ namespace librealsense
         void throw_if_streaming( const char * what );
         void write_intent( uint8_t op, const std::vector< uint8_t > & records, const char * what );
         void declare( const intent::declaration & decl, uint8_t op );
+        void declare_json( const std::string & json, uint8_t op );
         intent::declaration parse_declaration( const std::string & json );
         sensor_interface * control_sensor( uint8_t sensor_id );
         bool current_state( const intent::bound_control & control, uint8_t & state );

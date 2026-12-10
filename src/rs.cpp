@@ -4073,19 +4073,11 @@ int rs2_nn_is_upload_supported( const rs2_device * device, char * reason, int re
 }
 HANDLE_EXCEPTIONS_AND_RETURN( 0, device, reason_size )
 
-static librealsense::intent_device_interface * intent_device_of( const rs2_device * device )
-{
-    auto intent = VALIDATE_INTERFACE_NO_THROW( device->device, librealsense::intent_device_interface );
-    if( ! intent )
-        throw librealsense::not_implemented_exception( "Global Intent is not supported by this device" );
-    return intent;
-}
-
 void rs2_set_intent( const rs2_device * device, const char * json, rs2_error ** error ) BEGIN_API_CALL
 {
     VALIDATE_NOT_NULL( device );
     VALIDATE_NOT_NULL( json );
-    intent_device_of( device )->set_intent( std::string( json ) );
+    VALIDATE_INTERFACE( device->device, librealsense::intent_device_interface )->set_intent( std::string( json ) );
 }
 HANDLE_EXCEPTIONS_AND_RETURN( , device, json )
 
@@ -4093,28 +4085,28 @@ void rs2_validate_intent( const rs2_device * device, const char * json, rs2_erro
 {
     VALIDATE_NOT_NULL( device );
     VALIDATE_NOT_NULL( json );
-    intent_device_of( device )->validate_intent( json );
+    VALIDATE_INTERFACE( device->device, librealsense::intent_device_interface )->validate_intent( json );
 }
 HANDLE_EXCEPTIONS_AND_RETURN( , device, json )
 
 void rs2_clear_intent( const rs2_device * device, rs2_error ** error ) BEGIN_API_CALL
 {
     VALIDATE_NOT_NULL( device );
-    intent_device_of( device )->clear_intent();
+    VALIDATE_INTERFACE( device->device, librealsense::intent_device_interface )->clear_intent();
 }
 HANDLE_EXCEPTIONS_AND_RETURN( , device )
 
 int rs2_is_intent_set( const rs2_device * device, rs2_error ** error ) BEGIN_API_CALL
 {
     VALIDATE_NOT_NULL( device );
-    return intent_device_of( device )->is_intent_set();
+    return VALIDATE_INTERFACE( device->device, librealsense::intent_device_interface )->is_intent_set();
 }
 HANDLE_EXCEPTIONS_AND_RETURN( 0, device )
 
 const rs2_raw_data_buffer * rs2_get_intent( const rs2_device * device, rs2_error ** error ) BEGIN_API_CALL
 {
     VALIDATE_NOT_NULL( device );
-    auto json = intent_device_of( device )->get_intent();
+    auto json = VALIDATE_INTERFACE( device->device, librealsense::intent_device_interface )->get_intent();
     return new rs2_raw_data_buffer{ std::vector< uint8_t >( json.begin(), json.end() ) };
 }
 HANDLE_EXCEPTIONS_AND_RETURN( nullptr, device )

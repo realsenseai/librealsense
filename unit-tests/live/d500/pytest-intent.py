@@ -37,7 +37,7 @@ def ir_profiles( dev ):   # Infrared 1 and 2 Y8 profiles of the same size and ra
     return ir1, ir2
 
 
-# Until the FW takes native formats and native control states (RSDEV-15834), it rejects the SDK's declarations
+# Until the FW takes native formats and native control states, it rejects the SDK's declarations
 fw_takes_native = pytest.mark.known_issue( "RSDEV-15834", reason="FW expects SDK format names and boolean Sync states" )
 
 
@@ -123,7 +123,7 @@ def test_pipeline_as_intent( intent_dev ):
     cfg = rs.config()
     cfg.enable_device( intent_dev.get_info( rs.camera_info.serial_number ) )
     cfg.enable_stream( rs.stream.depth )
-    cfg.as_intent = True
+    cfg.set_as_intent( True )
     profile = pipe.start( cfg )
     try:
         assert intent_dev.is_intent_set()

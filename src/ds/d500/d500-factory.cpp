@@ -137,21 +137,16 @@ namespace librealsense
     // Adds the controls every D585 / D535 Intent binds to the variant's own
     static std::vector< intent::bound_control > add_d5x5_common_intent_controls( std::vector< intent::bound_control > controls )
     {
-        auto const no_option = RS2_OPTION_COUNT;
-        auto const no_composite = RS2_COMPOSITE_OPTION_COUNT;
         controls.insert( controls.end(),
-            { { RS_INTENT_SENSOR_STEREO, RS_INTENT_CONTROL_COMPOSITE_DPP, RS_INTENT_CONTROL_DECIMATION_FILTER_DPP, no_option,
+            { { RS_INTENT_SENSOR_STEREO, RS_INTENT_CONTROL_COMPOSITE_DPP, RS_INTENT_CONTROL_DECIMATION_FILTER_DPP,
                 RS2_COMPOSITE_OPTION_DECIMATION_FILTER_DPP },
-              { RS_INTENT_SENSOR_STEREO, RS_INTENT_CONTROL_COMPOSITE_DPP, RS_INTENT_CONTROL_TEMPORAL_FILTER_DPP, no_option,
+              { RS_INTENT_SENSOR_STEREO, RS_INTENT_CONTROL_COMPOSITE_DPP, RS_INTENT_CONTROL_TEMPORAL_FILTER_DPP,
                 RS2_COMPOSITE_OPTION_TEMPORAL_FILTER_DPP },
-              { RS_INTENT_SENSOR_STEREO, RS_INTENT_CONTROL_COMPOSITE_DPP, RS_INTENT_CONTROL_IMPROVED_CLOSE_RANGE, no_option,
+              { RS_INTENT_SENSOR_STEREO, RS_INTENT_CONTROL_COMPOSITE_DPP, RS_INTENT_CONTROL_IMPROVED_CLOSE_RANGE,
                 RS2_COMPOSITE_OPTION_ICR_CONTROL },
-              { RS_INTENT_SENSOR_STEREO, RS_INTENT_CONTROL_SCALAR, RS_INTENT_CONTROL_ENABLE_ALIGNED_DEPTH,
-                RS2_OPTION_ENABLE_ALIGNED_DEPTH, no_composite },
-              { RS_INTENT_SENSOR_STEREO, RS_INTENT_CONTROL_HWMC, RS_INTENT_CONTROL_EMITTER_ON_OFF, RS2_OPTION_EMITTER_ON_OFF,
-                no_composite },
-              { RS_INTENT_SENSOR_STEREO, RS_INTENT_CONTROL_SCALAR, RS_INTENT_CONTROL_INTER_CAM_SYNC_MODE,
-                RS2_OPTION_INTER_CAM_SYNC_MODE, no_composite } } );
+              { RS_INTENT_SENSOR_STEREO, RS_INTENT_CONTROL_SCALAR, RS_INTENT_CONTROL_ENABLE_ALIGNED_DEPTH, RS2_OPTION_ENABLE_ALIGNED_DEPTH },
+              { RS_INTENT_SENSOR_STEREO, RS_INTENT_CONTROL_HWMC, RS_INTENT_CONTROL_EMITTER_ON_OFF, RS2_OPTION_EMITTER_ON_OFF },
+              { RS_INTENT_SENSOR_STEREO, RS_INTENT_CONTROL_SCALAR, RS_INTENT_CONTROL_INTER_CAM_SYNC_MODE, RS2_OPTION_INTER_CAM_SYNC_MODE } } );
         return controls;
     }
 
@@ -182,9 +177,9 @@ namespace librealsense
                                                      { RS2_STREAM_COLOR, 2, RS_INTENT_SENSOR_STEREO, RS_INTENT_BRANCH_RGB_R } } ),
                   add_d5x5_common_intent_controls(
                       { { RS_INTENT_SENSOR_STEREO, RS_INTENT_CONTROL_SCALAR, RS_INTENT_CONTROL_PASSIVE_DEPTH_MODE,
-                          RS2_OPTION_PASSIVE_DEPTH_MODE, RS2_COMPOSITE_OPTION_COUNT },
+                          RS2_OPTION_PASSIVE_DEPTH_MODE },
                         { RS_INTENT_SENSOR_STEREO, RS_INTENT_CONTROL_HWMC, RS_INTENT_CONTROL_DUAL_RGB_RECTIFICATION,
-                          RS2_OPTION_DUAL_RGB_RECTIFICATION, RS2_COMPOSITE_OPTION_COUNT } } ) )
+                          RS2_OPTION_DUAL_RGB_RECTIFICATION } } ) )
             , ds_advanced_mode_base()
             , extended_firmware_logger_device( dev_info, d500_device::_hw_monitor, get_firmware_logs_command() )
         {
@@ -293,7 +288,7 @@ namespace librealsense
                   dev_info,
                   add_d5x5_common_intent_branches( { { RS2_STREAM_COLOR, 0, RS_INTENT_SENSOR_COLOR, RS_INTENT_BRANCH_RGB } } ),
                   add_d5x5_common_intent_controls( { { RS_INTENT_SENSOR_COLOR, RS_INTENT_CONTROL_SCALAR, RS_INTENT_CONTROL_AE_PRIORITY,
-                                                       RS2_OPTION_AUTO_EXPOSURE_PRIORITY, RS2_COMPOSITE_OPTION_COUNT } } ) )
+                                                       RS2_OPTION_AUTO_EXPOSURE_PRIORITY } } ) )
             , ds_advanced_mode_base()
             , extended_firmware_logger_device( dev_info, d500_device::_hw_monitor, get_firmware_logs_command() )
         {
