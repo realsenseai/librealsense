@@ -2,7 +2,9 @@
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
 import os
+import sys
 import json
+import subprocess
 import pytest
 import pyrealsense2 as rs
 
@@ -46,3 +48,22 @@ def rum_report():
     if not report.get( "sdk", {} ).get( "cmake_flags", {} ).get( "ENABLE_STATS", False ):
         pytest.skip( "SDK built with ENABLE_STATS=OFF" )
     return _read_report
+
+
+@pytest.fixture
+def run_child():
+    """A callable running code in a fresh process: the saved report is folded in once per process, so
+    cross-session behavior needs one. The child gets the very module this process loaded."""
+    def run( code ):
+        env = dict( os.environ, PYTHONPATH=os.path.dirname( rs.__file__ ) + os.pathsep + os.environ.get( "PYTHONPATH", "" ) )
+        subprocess.run( [ sys.executable, "-c", "import pyrealsense2 as rs\n" + code ], check=True, env=env )
+    return run
+
+
+@pytest.fixture
+def saved_report():
+    """A callable reading the report as a child left it - flushing from this process would overwrite it."""
+    def read():
+        with open( rs.rum.get_report_path(), encoding="utf-8" ) as f:
+            return json.load( f )
+    return read
