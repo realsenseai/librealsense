@@ -4,7 +4,7 @@
 #include "stereo-rectify.h"
 #include <librealsense2/rsutil.h>   // rs2_project_point_to_pixel (handles RS distortion models)
 
-#include <algorithm>   // std::min / std::max (used in inv_rodrigues)
+#include <algorithm>   // std::min / std::max / std::copy
 #include <cmath>
 #include <cstddef>
 
@@ -49,19 +49,18 @@ void inv_rodrigues( const float R[9], float v[3] )   // 3x3 -> rotation vector
 
 }  // namespace
 
-remap_table build_table( const rs2_intrinsics & src, const float R[9], float new_f, int out_w, int out_h )
+remap_table build_table( const rs2_intrinsics & src, const float R[9], const pinhole & out, int out_w, int out_h )
 {
     remap_table t;
     t.w = out_w; t.h = out_h;
     t.sx.resize( (size_t)out_w * out_h );
     t.sy.resize( (size_t)out_w * out_h );
-    const float cx = out_w * 0.5f, cy = out_h * 0.5f;
     for( int v = 0; v < out_h; ++v )
     {
         for( int u = 0; u < out_w; ++u )
         {
             // rectified pinhole ray
-            float x = ( u - cx ) / new_f, y = ( v - cy ) / new_f, z = 1.f;
+            float x = ( u - out.ppx ) / out.fx, y = ( v - out.ppy ) / out.fy, z = 1.f;
             // orig = R^T * rect   (R: orig -> rectified, row-major)
             float pt[3] = { R[0] * x + R[3] * y + R[6] * z,
                             R[1] * x + R[4] * y + R[7] * z,
@@ -76,10 +75,8 @@ remap_table build_table( const rs2_intrinsics & src, const float R[9], float new
 }
 
 rectification compute( const rs2_intrinsics & inL, const rs2_intrinsics & inR,
-                       const rs2_extrinsics & lr, int out_w, int out_h )
+                       const rs2_extrinsics & lr, int out_w, int out_h, const pinhole * out_k )
 {
-    rectification rc;
-
     // Bouguet: rotate each camera halfway to a common (coplanar) orientation, then rotate so the
     // baseline lies along x (rows become epipolar lines). lr.rotation is column-major (left->right).
     float R_lr[9];
@@ -87,17 +84,18 @@ rectification compute( const rs2_intrinsics & inL, const rs2_intrinsics & inR,
         for( int c = 0; c < 3; ++c )
             R_lr[r * 3 + c] = lr.rotation[c * 3 + r];
 
+    // As OpenCV stereoRectify: the left turns +om/2 and the right -om/2, so r_r * x_right = r_l * x_left + r_r * T
     float om[3]; inv_rodrigues( R_lr, om );
     float omh[3] = { om[0] * 0.5f, om[1] * 0.5f, om[2] * 0.5f };
-    float r_r[9]; rodrigues( omh, r_r );               // right rotated +half
     float omn[3] = { -omh[0], -omh[1], -omh[2] };
-    float r_l[9]; rodrigues( omn, r_l );               // left rotated -half
+    float r_l[9]; rodrigues( omh, r_l );               // left rotated +half
+    float r_r[9]; rodrigues( omn, r_r );               // right rotated -half
 
-    // baseline in the half-rotated left frame: t = r_l * (lr.translation)
+    // baseline in the common half-rotated frame: t = r_r * (lr.translation)
     float T[3] = { lr.translation[0], lr.translation[1], lr.translation[2] };
-    float t[3] = { r_l[0] * T[0] + r_l[1] * T[1] + r_l[2] * T[2],
-                   r_l[3] * T[0] + r_l[4] * T[1] + r_l[5] * T[2],
-                   r_l[6] * T[0] + r_l[7] * T[1] + r_l[8] * T[2] };
+    float t[3] = { r_r[0] * T[0] + r_r[1] * T[1] + r_r[2] * T[2],
+                   r_r[3] * T[0] + r_r[4] * T[1] + r_r[5] * T[2],
+                   r_r[6] * T[0] + r_r[7] * T[1] + r_r[8] * T[2] };
     float tn = std::sqrt( t[0] * t[0] + t[1] * t[1] + t[2] * t[2] );
     if( tn < 1e-9f ) tn = 1.f;
     // rectified basis: e1 along baseline, e2 = z x e1, e3 = e1 x e2
@@ -112,12 +110,26 @@ rectification compute( const rs2_intrinsics & inL, const rs2_intrinsics & inR,
     float e3[3] = { e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0] };
     float Rrect[9] = { e1[0], e1[1], e1[2], e2[0], e2[1], e2[2], e3[0], e3[1], e3[2] };
 
-    mat_mul( Rrect, r_l, rc.R_left );
-    mat_mul( Rrect, r_r, rc.R_right );
+    float R_left[9], R_right[9];
+    mat_mul( Rrect, r_l, R_left );
+    mat_mul( Rrect, r_r, R_right );
+    return compute_with_rotations( inL, inR, R_left, R_right, out_w, out_h, out_k );
+}
 
-    rc.new_f = inL.fx;   // inL is expected already at the output resolution
-    rc.left  = build_table( inL, rc.R_left,  rc.new_f, out_w, out_h );
-    rc.right = build_table( inR, rc.R_right, rc.new_f, out_w, out_h );
+rectification compute_with_rotations( const rs2_intrinsics & inL, const rs2_intrinsics & inR,
+                                      const float R_left[9], const float R_right[9],
+                                      int out_w, int out_h, const pinhole * out_k )
+{
+    rectification rc;
+    std::copy( R_left, R_left + 9, rc.R_left );
+    std::copy( R_right, R_right + 9, rc.R_right );
+
+    if( out_k )
+        rc.out = *out_k;
+    else   // inL is expected already at the output resolution
+        rc.out = { inL.fx, inL.fx, out_w * 0.5f, out_h * 0.5f };
+    rc.left  = build_table( inL, rc.R_left,  rc.out, out_w, out_h );
+    rc.right = build_table( inR, rc.R_right, rc.out, out_w, out_h );
     return rc;
 }
 
