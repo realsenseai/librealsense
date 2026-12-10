@@ -328,7 +328,8 @@ namespace intent
                 n.wire = source->get_format();
                 n.width = wire.width;
                 n.height = wire.height;
-                n.fps = wire.fps;
+                // A shared USB carrier runs at twice the rate declared for each RGB producer.
+                n.fps = ( n.branch_id == RS_INTENT_BRANCH_RGB_L || n.branch_id == RS_INTENT_BRANCH_RGB_R ) ? p.fps : wire.fps;
             }
             catch( std::exception const & e )
             {

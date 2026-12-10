@@ -30,6 +30,18 @@ namespace librealsense
         {
         }
 
+        bool v4l_uvc_meta_device::is_vendor_metadata_unavailable(stream_profile) const
+        {
+            v4l2_format fmt{};
+            fmt.type = _md_type;
+            if (_md_fd < 0 || xioctl(_md_fd, VIDIOC_G_FMT, &fmt) < 0)
+                return true;
+
+            uint32_t format;
+            memcpy(&format, fmt.fmt.raw_data, sizeof(format));
+            return format != V4L2_META_FMT_D4XX;
+        }
+
         void v4l_uvc_meta_device::streamon() const
         {
             bool jetson_platform = is_platform_jetson();

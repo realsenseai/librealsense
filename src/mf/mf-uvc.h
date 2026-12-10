@@ -69,6 +69,7 @@ namespace librealsense
             ~wmf_uvc_device();
 
             void probe_and_commit(stream_profile profile, frame_callback callback, int buffers) override;
+            bool is_vendor_metadata_unavailable( stream_profile ) const override;
             void stream_on(std::function<void(const notification& n)> error_handler = [](const notification& n){}) override;
             void start_callbacks() override;
             void stop_callbacks() override;
