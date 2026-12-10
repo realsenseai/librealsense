@@ -658,8 +658,9 @@ def enable_only( serial_numbers, recycle = False, timeout = MAX_ENUMERATION_TIME
             hub.enable_ports( wanted_ports, disable_other_ports = disable_other_ports )
         #
         if not _wait_for( serial_numbers, timeout = timeout ):
-            log.w( 'hub ports:', { port: hub.port_state( port ) for port in wanted_ports }, '; context sees:',
-                   [d.get_info( rs.camera_info.serial_number ) for d in _context.query_devices() if d.supports( rs.camera_info.serial_number )] )
+            if _context:  # a missing context must not hide the timeout
+                log.w( 'hub ports:', { port: hub.port_state( port ) for port in wanted_ports }, '; context sees:',
+                       [d.get_info( rs.camera_info.serial_number ) for d in _context.query_devices() if d.supports( rs.camera_info.serial_number )] )
             raise TimeoutError( f'devices did not enumerate within {timeout}s after hub enable: {serial_numbers}' )
         #
     elif recycle:
