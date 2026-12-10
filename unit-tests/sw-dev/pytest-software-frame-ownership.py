@@ -158,7 +158,7 @@ def _sanitizer_allocated_bytes():
             return None
         fn.restype = ctypes.c_size_t
         return fn()
-    except OSError:
+    except Exception:
         return None
 
 
