@@ -72,7 +72,6 @@ namespace librealsense
                                                   { resolve_color_stream( all, p, type, indexes ); } );
         raw_depth_sensor->set_frame_stream_resolver( [this]( const frame_interface * f, int & index )
                                                      { return resolve_color_frame( f, index ); } );
-
         // NV12 registered before M420 so RGB targets resolve to NV12 when present, and to M420 when it is not
         // (converter breaks ties by registration order).
         for( auto target : { RS2_FORMAT_RGB8, RS2_FORMAT_RGBA8, RS2_FORMAT_BGR8, RS2_FORMAT_BGRA8 } )
@@ -254,7 +253,7 @@ namespace librealsense
 
     void d500_dual_color::register_color_options( std::shared_ptr< const d500_info > const & dev_info )
     {
-        // Route RGB controls via the RGB PU: node-based routing on WMF, a dedicated raw sensor on V4L2.
+        // Reuse the raw sensor when its backend can address the RGB entity.
         static const platform::processing_unit rgb_pu = { 0, D585_2C_RGB_PU_UNIT_ID, D585_2C_RGB_PU_KS_NODE };
 
         auto raw_ep = pick_rgb_pu_raw_endpoint( dev_info, rgb_pu );
@@ -325,10 +324,9 @@ namespace librealsense
         std::shared_ptr< const d500_info > const & dev_info,
         const platform::processing_unit & rgb_pu )
     {
-#if defined(_WIN32)
-        // WMF: any depth-function pin resolves to the same IMFMediaSource and node routing picks the PU.
-        return get_raw_depth_sensor();
-#else
+        auto raw_depth = get_raw_depth_sensor();
+        if( is_pu_published( raw_depth, rgb_pu, RS2_OPTION_BRIGHTNESS ) )
+            return raw_depth;
         // V4L2: each /dev/videoN's fd only exposes its own PU chain's CIDs; probe MI-0 siblings to find
         // the one whose fd hosts the RGB PU. Skip the depth pin - the multi_pins depth sensor already
         // holds it and opening a second fd there just adds startup latency.
@@ -361,7 +359,6 @@ namespace librealsense
 
         LOG_WARNING( "Dual-color RGB PU pin not found on MI 0; RGB controls will not be registered" );
         return nullptr;
-#endif
     }
 
     void d500_dual_color::register_color_metadata()
@@ -451,19 +448,28 @@ namespace librealsense
         // A single pin carries both sources multiplexed; resolve_color_frame assigns Color 1 / 2 per frame.
         // Separate pins are assigned in descending order so the highest pin -> Color 1, matching infrared 1 / 2.
         int const pin_count = static_cast< int >( color_pins.size() );
+        if( ! _is_mipi_device )
+        {
+            // The same firmware version can expose either layout; use the actual native color pins.
+            auto raw_depth_sensor = get_raw_depth_sensor();
+            _usb_shared_rgb_carrier = pin_count == 1
+                && raw_depth_sensor->get_usb_specification() >= platform::usb_spec::usb3_type;
+            raw_depth_sensor->set_multiplexed_frame_rate_division( _usb_shared_rgb_carrier );
+        }
         if( pin_count == 1 )
             indexes = { 1, 2 };
         else
             indexes = { pin_count - rank };
     }
 
-    // Configuration metadata v4 names the source of every frame on a multiplexed pin; without it such a pin
-    // carries the left source only. Only the multiplexed pin is resolved; separate pins keep their enumerated identity.
+    // Legacy GMSL pins without source metadata carry only Left, so they fall back to Color 1.
+    // USB shared pins carry both sources; missing metadata must drop the frame to avoid swapping eyes.
     bool d500_dual_color::resolve_color_frame( const frame_interface * f, int & index )
     {
         constexpr size_t configuration_offset = metadata_raw_mode_offset + offsetof( md_rgb_mode, rgb_mode )
                                               + offsetof( md_rgb_normal_mode, intel_configuration );
         constexpr uint32_t source_index_version = 4;
+        constexpr uint32_t usb_source_index_max_version = 5;
 
         const md_configuration * configuration = nullptr;
         if( auto frame = dynamic_cast< const librealsense::frame * >( f ) )
@@ -471,14 +477,21 @@ namespace librealsense
             {
                 auto candidate = reinterpret_cast< const md_configuration * >( frame->additional_data.metadata_blob.data() + configuration_offset );
                 if( candidate->header.md_type_id == md_type::META_DATA_INTEL_CONFIGURATION_ID
-                    && candidate->version >= source_index_version )
+                    && candidate->header.md_size >= sizeof( md_configuration )
+                    && candidate->header.md_size <= frame->additional_data.metadata_size - configuration_offset
+                    && candidate->version >= source_index_version
+                    // USB shared-carrier layouts beyond v5 require explicit validation.
+                    && ( ! _usb_shared_rgb_carrier || candidate->version <= usb_source_index_max_version ) )
                     configuration = candidate;
             }
 
         if( ! configuration )
         {
             if( ! _warned_no_source_index.exchange( true ) )
-                LOG_WARNING( "Color metadata carries no source index; delivering Color 1 only" );
+                LOG_WARNING( _usb_shared_rgb_carrier ? "Dropping USB color frame without valid source metadata"
+                                                    : "Color metadata carries no source index; delivering Color 1 only" );
+            if( _usb_shared_rgb_carrier )
+                return false;
             index = 1;
             return true;
         }

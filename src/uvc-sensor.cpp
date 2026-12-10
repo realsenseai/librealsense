@@ -913,8 +913,15 @@ stream_profiles uvc_sensor::init_stream_profiles()
                            << p.pin_index << "; using index 0" );
                 stream_indexes = { 0 };
             }
+            uint32_t logical_fps = p.fps;
             if( stream_indexes.size() > 1 )
+            {
+                const auto divisor = _divide_multiplexed_frame_rate ? stream_indexes.size() : 1;
+                if( p.fps % divisor )
+                    throw invalid_value_exception( "Multiplexed capture rate must be divisible by the number of sources" );
+                logical_fps = static_cast< uint32_t >( logical_fps / divisor );
                 _multiplexed_pins.insert( p.pin_index );
+            }
 
             // A multiplexed pin gets a profile per stream it carries, all opening the same backend profile
             for( int stream_index : stream_indexes )
@@ -927,7 +934,7 @@ stream_profiles uvc_sensor::init_stream_profiles()
                 profile->set_stream_type( stream_type );
                 profile->set_stream_index( stream_index );
                 profile->set_format( rs2_fmt );
-                profile->set_framerate( p.fps );
+                profile->set_framerate( logical_fps );
                 video_profiles.insert( profile );
             }
         }

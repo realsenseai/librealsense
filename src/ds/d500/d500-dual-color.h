@@ -17,7 +17,7 @@ namespace librealsense
 {
     class frame_interface;
 
-    // Supports two color streams over USB endpoints (pins) of the depth interface, instead of through a dedicated sensor
+    // Supports two color streams on separate USB pins or a shared USB/GMSL carrier in the depth sensor.
     class d500_dual_color : public virtual d500_device
     {
     public:
@@ -27,8 +27,7 @@ namespace librealsense
     protected:
         std::shared_ptr< stream_interface > _color_stream_1;
         std::shared_ptr< stream_interface > _color_stream_2;
-        // Endpoint bound to the pin that hosts the RGB PU. Null when the backend routes by
-        // topology node instead (WMF) - RGB options then use the depth raw endpoint.
+        // Optional sibling pin when the depth raw endpoint cannot address the RGB PU.
         std::shared_ptr< uvc_sensor > _raw_rgb_ep;
         // Dual RGB Passive Depth mode; null when the firmware does not publish the control.
         std::shared_ptr< passive_depth_mode_option > _passive_depth_mode;
@@ -57,5 +56,6 @@ namespace librealsense
         static bool is_color_pin( const std::vector< platform::stream_profile > & all, uint32_t pin );
 
         std::atomic< bool > _warned_no_source_index{ false };
+        bool _usb_shared_rgb_carrier = false;
     };
 }

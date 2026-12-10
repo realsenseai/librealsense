@@ -269,6 +269,7 @@ namespace librealsense
                 return;
             }
 
+            _input_terminal = {};
             _input_terminal.bTerminalID = block[3];
             _input_terminal.wTerminalType = (uvc_it_type) as<uint16_t>(block, 4);
             _input_terminal.wObjectiveFocalLengthMin = as<uint16_t>(block, 8);
@@ -277,6 +278,7 @@ namespace librealsense
 
             for (size_t i = 14 + block[14]; i >= 15; --i)
                 _input_terminal.bmControls = block[i] + (_input_terminal.bmControls << 8);
+            _input_terminals[_input_terminal.bTerminalID] = _input_terminal;
         }
 
         void uvc_parser::parse_video_control_selector_unit(const std::vector<uint8_t>& block)
@@ -286,11 +288,13 @@ namespace librealsense
 
         void uvc_parser::parse_video_control_processing_unit(const std::vector<uint8_t>& block)
         {
+            _processing_unit = {};
             _processing_unit.bUnitID = block[3];
             _processing_unit.bSourceID = block[4];
 
             for (size_t i = 7 + block[7]; i >= 8; --i)
                 _processing_unit.bmControls = block[i] + (_processing_unit.bmControls << 8);
+            _processing_units[_processing_unit.bUnitID] = _processing_unit;
         }
 
         void uvc_parser::parse_video_control_extension_unit(const std::vector<uint8_t>& block)

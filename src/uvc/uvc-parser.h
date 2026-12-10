@@ -29,6 +29,8 @@ namespace librealsense
 
             uvc_processing_unit_t get_processing_unit() { return _processing_unit; }
             uvc_input_terminal_t get_input_terminal() { return _input_terminal; }
+            uvc_processing_unit_t get_processing_unit(uint8_t unit) const { return _processing_units.at(unit); }
+            uvc_input_terminal_t get_input_terminal(uint8_t unit) const { return _input_terminals.at(unit); }
             uint16_t get_bcd_uvc() { return _bcd_uvc; }
             int get_clock_frequency() { return _clock_frequency; }
             const std::map<int,std::vector<uvc_format_desc_t>>& get_formats() { return _formats; }
@@ -70,6 +72,8 @@ namespace librealsense
             uvc_selector_unit_t                     _selector_unit;
             uvc_processing_unit_t                   _processing_unit;
             uvc_extension_unit_t                    _extension_unit;
+            std::map<uint8_t, uvc_processing_unit_t> _processing_units;
+            std::map<uint8_t, uvc_input_terminal_t> _input_terminals;
 
             std::map<int,std::vector<uvc_format_desc_t>>    _formats;
         };

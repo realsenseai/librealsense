@@ -262,9 +262,14 @@ namespace librealsense
 
         bool rs_uvc_device::get_pu(rs2_option option, int32_t& value) const
         {
+            return get_pu(processing_unit{}, option, value);
+        }
+
+        bool rs_uvc_device::get_pu(const processing_unit & pu, rs2_option option, int32_t& value) const
+        {
             int unit;
-            int control = rs2_option_to_ctrl_selector(option, unit);
-            unsigned int length = get_data_usb(UVC_GET_LEN, control, unit);
+            int control = rs2_option_to_ctrl_selector(option, unit, pu.unit);
+            const auto length = get_control_length(control, unit);
 
             value = get_data_usb(UVC_GET_CUR, control, unit, length);
             value = rs2_value_translate(UVC_GET_CUR, option, value);
@@ -274,31 +279,42 @@ namespace librealsense
 
         bool rs_uvc_device::set_pu(rs2_option option, int32_t value)
         {
+            return set_pu(processing_unit{}, option, value);
+        }
+
+        bool rs_uvc_device::set_pu(const processing_unit & pu, rs2_option option, int32_t value)
+        {
             int unit;
-            int control = rs2_option_to_ctrl_selector(option, unit);
+            int control = rs2_option_to_ctrl_selector(option, unit, pu.unit);
 
             value = rs2_value_translate(UVC_SET_CUR, option, value);
-            set_data_usb(UVC_SET_CUR, control, unit, value);
+            set_data_usb(UVC_SET_CUR, control, unit, value, get_control_length(control, unit));
 
             return true;
         }
 
         control_range rs_uvc_device::get_pu_range(rs2_option option) const
         {
+            return get_pu_range(processing_unit{}, option);
+        }
+
+        control_range rs_uvc_device::get_pu_range(const processing_unit & pu, rs2_option option) const
+        {
             int unit = 0;
             int min, max, step, def;
-            int control = rs2_option_to_ctrl_selector(option, unit);
+            int control = rs2_option_to_ctrl_selector(option, unit, pu.unit);
+            const auto length = get_control_length(control, unit);
 
-            min = get_data_usb(UVC_GET_MIN, control, unit);
+            min = get_data_usb(UVC_GET_MIN, control, unit, length);
             min = rs2_value_translate(UVC_GET_MIN, option, min);
 
-            max = get_data_usb(UVC_GET_MAX, control, unit);
+            max = get_data_usb(UVC_GET_MAX, control, unit, length);
             max = rs2_value_translate(UVC_GET_MAX, option, max);
 
-            step = get_data_usb(UVC_GET_RES, control, unit);
+            step = get_data_usb(UVC_GET_RES, control, unit, length);
             step = rs2_value_translate(UVC_GET_RES, option, step);
 
-            def = get_data_usb(UVC_GET_DEF, control, unit);
+            def = get_data_usb(UVC_GET_DEF, control, unit, length);
             def = rs2_value_translate(UVC_GET_DEF, option, def);
 
             control_range result(min, max, step, def);
@@ -498,6 +514,14 @@ namespace librealsense
             }
         }
 
+        unsigned int rs_uvc_device::get_control_length(int control, int unit) const
+        {
+            const auto length = get_data_usb(UVC_GET_LEN, control, unit, sizeof(uint16_t));
+            if (length != 1 && length != 2 && length != 4)
+                throw std::runtime_error("unsupported UVC control length");
+            return length;
+        }
+
         // Retreive USB data, sign bit is calculated according to length
         int32_t rs_uvc_device::get_data_usb(uvc_req_code action, int control, int unit,
                                                  unsigned int length) const {
@@ -516,7 +540,7 @@ namespace librealsense
                             control << 8,
                             unit << 8 | (_info.mi),
                             buffer,
-                            sizeof(int32_t),
+                            length,
                             transferred,
                             0);
                 }
@@ -526,7 +550,7 @@ namespace librealsense
             if (sts != RS2_USB_STATUS_SUCCESS)
                 throw std::runtime_error("get_data_usb failed, error: " + usb_status_to_string.at(sts));
 
-            if (transferred != sizeof(int32_t)) 
+            if (transferred != length)
                 throw std::runtime_error("insufficient data read from USB");
 
             // Converting byte array buffer (with length 8/16/32) to int32
@@ -547,10 +571,14 @@ namespace librealsense
             return ret;
         }
 
-        int rs_uvc_device::rs2_option_to_ctrl_selector(rs2_option option, int &unit) const {
+        int rs_uvc_device::rs2_option_to_ctrl_selector(rs2_option option, int &unit, uint8_t pu) const {
             // chances are that we will need to adjust some of these operation to the
             // processing unit and some to the camera terminal.
-            unit = _parser->get_processing_unit().bUnitID;
+            const auto processing = pu ? _parser->get_processing_unit(pu) : _parser->get_processing_unit();
+            unit = processing.bUnitID;
+            // An explicitly addressed PU has its own camera terminal. Do not
+            // route RGB exposure to the last terminal in a composite function.
+            const auto terminal = pu ? _parser->get_input_terminal(processing.bSourceID) : _parser->get_input_terminal();
             switch (option) {
                 case RS2_OPTION_BACKLIGHT_COMPENSATION:
                     return UVC_PU_BACKLIGHT_COMPENSATION_CONTROL;
@@ -559,7 +587,7 @@ namespace librealsense
                 case RS2_OPTION_CONTRAST:
                     return UVC_PU_CONTRAST_CONTROL;
                 case RS2_OPTION_EXPOSURE:
-                    unit = _parser->get_input_terminal().bTerminalID;
+                    unit = terminal.bTerminalID;
                     return UVC_CT_EXPOSURE_TIME_ABSOLUTE_CONTROL;
                 case RS2_OPTION_GAIN:
                     return UVC_PU_GAIN_CONTROL;
@@ -574,14 +602,14 @@ namespace librealsense
                 case RS2_OPTION_WHITE_BALANCE:
                     return UVC_PU_WHITE_BALANCE_TEMPERATURE_CONTROL;
                 case RS2_OPTION_ENABLE_AUTO_EXPOSURE:
-                    unit = _parser->get_input_terminal().bTerminalID;
+                    unit = terminal.bTerminalID;
                     return UVC_CT_AE_MODE_CONTROL; // Automatic gain/exposure control
                 case RS2_OPTION_ENABLE_AUTO_WHITE_BALANCE:
                     return UVC_PU_WHITE_BALANCE_TEMPERATURE_AUTO_CONTROL;
                 case RS2_OPTION_POWER_LINE_FREQUENCY:
                     return UVC_PU_POWER_LINE_FREQUENCY_CONTROL;
                 case RS2_OPTION_AUTO_EXPOSURE_PRIORITY:
-                    unit = _parser->get_input_terminal().bTerminalID;
+                    unit = terminal.bTerminalID;
                     return UVC_CT_AE_PRIORITY_CONTROL;
                 default:
                     throw linux_backend_exception(rsutils::string::from() << "invalid option : " << option);
@@ -589,7 +617,7 @@ namespace librealsense
         }
 
         void rs_uvc_device::set_data_usb(uvc_req_code action, int control, int unit,
-                                              int value) const {
+                                              int value, unsigned int length) const {
             unsigned char buffer[4];
             INT_TO_DW(value, buffer);
 
@@ -606,7 +634,7 @@ namespace librealsense
                           control << 8,
                           unit << 8 | (_info.mi),
                           buffer,
-                          sizeof(int32_t),
+                          length,
                           transferred,
                           0);
                 }
@@ -616,7 +644,7 @@ namespace librealsense
             if (sts != RS2_USB_STATUS_SUCCESS)
                 throw std::runtime_error("set_data_usb failed, error: " + usb_status_to_string.at(sts));
 
-            if (transferred != sizeof(int32_t))
+            if (transferred != static_cast<uint32_t>(length))
                 throw std::runtime_error("insufficient data writen to USB");
         }
 
@@ -765,6 +793,8 @@ namespace librealsense
         {
             for(auto&& s : _parser->get_formats())
             {
+                if( s.first != format.interfaceNumber )
+                    continue;
                 for(auto&& curr_format : s.second)
                 {
                     auto val = SWAP_UINT32(*(const uint32_t *) curr_format.guidFormat);

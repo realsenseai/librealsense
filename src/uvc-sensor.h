@@ -51,6 +51,9 @@ public:
                                                      std::vector< int > & indexes ) >;
     void set_stream_id_resolver( stream_id_resolver resolver ) { _stream_id_resolver = std::move( resolver ); }
 
+    // Keep the physical backend rate while exposing the per-source rate of a multiplexed pin.
+    void set_multiplexed_frame_rate_division( bool enabled ) { _divide_multiplexed_frame_rate = enabled; }
+
     // A multiplexed pin is enumerated once per stream it carries and opened once for all of them. The resolver
     // sets the stream index of each captured frame (from its metadata), or returns false to drop the frame. It is
     // called only for multiplexed pins (several indexes from the stream-id resolver), never for ordinary pins.
@@ -153,6 +156,7 @@ private:
 
     std::shared_ptr< platform::uvc_device > _device;
     stream_id_resolver _stream_id_resolver;
+    bool _divide_multiplexed_frame_rate = false;
     frame_stream_resolver _frame_stream_resolver;
     std::set< uint32_t > _multiplexed_pins;  // pins the stream-id resolver gave several indexes
     std::vector< platform::stream_profile > _internal_config;

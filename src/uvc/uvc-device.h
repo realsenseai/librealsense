@@ -59,6 +59,9 @@ namespace librealsense
             virtual bool get_pu(rs2_option opt, int32_t& value) const override;
             virtual bool set_pu(rs2_option opt, int32_t value) override;
             virtual control_range get_pu_range(rs2_option opt) const override;
+            bool get_pu(const processing_unit & pu, rs2_option opt, int32_t & value) const override;
+            bool set_pu(const processing_unit & pu, rs2_option opt, int32_t value) override;
+            control_range get_pu_range(const processing_unit & pu, rs2_option opt) const override;
 
             virtual std::vector<stream_profile> get_profiles() const override;
 
@@ -88,9 +91,10 @@ namespace librealsense
             void stop_stream_cleanup(const stream_profile& profile, std::vector<profile_and_callback>::iterator& elem);
             void check_connection() const;
 
-            int rs2_option_to_ctrl_selector(rs2_option option, int &unit) const;
-            int32_t get_data_usb(uvc_req_code action, int control, int unit, unsigned int length = sizeof(uint32_t)) const;
-            void set_data_usb(uvc_req_code action, int control, int unit, int value) const;
+            int rs2_option_to_ctrl_selector(rs2_option option, int &unit, uint8_t pu = 0) const;
+            unsigned int get_control_length(int control, int unit) const;
+            int32_t get_data_usb(uvc_req_code action, int control, int unit, unsigned int length) const;
+            void set_data_usb(uvc_req_code action, int control, int unit, int value, unsigned int length) const;
 
             void listen_to_interrupts();
 
