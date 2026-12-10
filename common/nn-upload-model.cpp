@@ -88,20 +88,21 @@ namespace rs2
     static const int STATUS_LINES = 3;     // room the status keeps for the longest SDK error, so the dialog keeps its size
     static const float BAR_HEIGHT = 20;
 
-    // Asks for an .hkrp file and reads it; keeps the previous one when the user cancels
-    static void browse_package( std::string & path, std::vector< uint8_t > & package, std::string & error_message )
+    // Asks for an .hkrp file and reads it; keeps the previous one when the user cancels. True when one was read
+    static bool browse_package( std::string & path, std::vector< uint8_t > & package, std::string & error_message )
     {
         auto picked = file_dialog_open( open_file, "Weights Package\0*.hkrp\0", NULL, NULL );
         if( ! picked )
-            return;
+            return false;
         std::ifstream file( picked, std::ios::binary );
         if( ! file )
         {
             error_message = rsutils::string::from() << "Could not open file '" << picked << "'";
-            return;
+            return false;
         }
         package.assign( std::istreambuf_iterator< char >( file ), std::istreambuf_iterator< char >() );
         path = picked;
+        return true;
     }
 
     static std::string info( const device & dev, rs2_camera_info key )
@@ -221,8 +222,9 @@ namespace rs2
         if( ! _path.empty() && ImGui::IsItemHovered() )
             RsImGui::CustomTooltip( "%s", _path.c_str() );
         ImGui::SameLine();
-        if( ImGui::Button( "Browse...", { BROWSE_WIDTH, 0 } ) )
-            browse_package( _path, _package, error_message );
+        // A package picked after a failed load starts over: the failure was about the previous one
+        if( ImGui::Button( "Browse...", { BROWSE_WIDTH, 0 } ) && browse_package( _path, _package, error_message ) )
+            update_manager = nullptr;
         if( ImGui::IsItemHovered() )  // false while disabled
             win.link_hovered();
 
@@ -234,7 +236,9 @@ namespace rs2
         };
         ImGui::Spacing();
         char size[32] = "-";  // a line either way, so picking a package keeps the dialog's size
-        if( ! _path.empty() )
+        if( ! _path.empty() && _package.size() < 100 * 1024 )
+            snprintf( size, sizeof( size ), "%.1f KB", _package.size() / 1024. );
+        else if( ! _path.empty() )
             snprintf( size, sizeof( size ), "%.1f MB", _package.size() / ( 1024. * 1024. ) );
         meta( "size", size );
         meta( "camera", _camera );
@@ -323,7 +327,8 @@ namespace rs2
         // Once loaded, the camera restarted as a new device: loading again goes through its panel
         bool const load_disabled = busy || done || _package.empty() || ! _unsupported_reason.empty();
         bool clicked = false;
-        ImGui::PushStyleColor( ImGuiCol_Button, regular_blue );
+        // Blue only when it can be clicked: dimmed blue reads as enabled
+        ImGui::PushStyleColor( ImGuiCol_Button, load_disabled ? button_color : regular_blue );
         ImGui::PushStyleColor( ImGuiCol_ButtonHovered, light_blue );
         ImGui::PushStyleColor( ImGuiCol_ButtonActive, light_blue );
         ImGui::PushStyleColor( ImGuiCol_Text, white );
