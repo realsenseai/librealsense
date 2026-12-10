@@ -4,7 +4,7 @@
 #include "stereo-rectify.h"
 #include <librealsense2/rsutil.h>   // rs2_project_point_to_pixel (handles RS distortion models)
 
-#include <algorithm>   // std::min / std::max (used in inv_rodrigues)
+#include <algorithm>   // std::min / std::max / std::copy
 #include <cmath>
 #include <cstddef>
 
@@ -77,8 +77,6 @@ remap_table build_table( const rs2_intrinsics & src, const float R[9], const pin
 rectification compute( const rs2_intrinsics & inL, const rs2_intrinsics & inR,
                        const rs2_extrinsics & lr, int out_w, int out_h, const pinhole * out_k )
 {
-    rectification rc;
-
     // Bouguet: rotate each camera halfway to a common (coplanar) orientation, then rotate so the
     // baseline lies along x (rows become epipolar lines). lr.rotation is column-major (left->right).
     float R_lr[9];
@@ -112,8 +110,19 @@ rectification compute( const rs2_intrinsics & inL, const rs2_intrinsics & inR,
     float e3[3] = { e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0] };
     float Rrect[9] = { e1[0], e1[1], e1[2], e2[0], e2[1], e2[2], e3[0], e3[1], e3[2] };
 
-    mat_mul( Rrect, r_l, rc.R_left );
-    mat_mul( Rrect, r_r, rc.R_right );
+    float R_left[9], R_right[9];
+    mat_mul( Rrect, r_l, R_left );
+    mat_mul( Rrect, r_r, R_right );
+    return compute_with_rotations( inL, inR, R_left, R_right, out_w, out_h, out_k );
+}
+
+rectification compute_with_rotations( const rs2_intrinsics & inL, const rs2_intrinsics & inR,
+                                      const float R_left[9], const float R_right[9],
+                                      int out_w, int out_h, const pinhole * out_k )
+{
+    rectification rc;
+    std::copy( R_left, R_left + 9, rc.R_left );
+    std::copy( R_right, R_right + 9, rc.R_right );
 
     if( out_k )
         rc.out = *out_k;

@@ -33,8 +33,9 @@ struct pinhole
     float fx, fy, ppx, ppy;
 };
 
-// Rectifying rotations + the output camera for a stereo pair, computed from the two intrinsics
-// and the left->right extrinsics (Bouguet). R_left/R_right are 3x3 row-major (orig -> rectified).
+// Rectifying rotations + the output camera for a stereo pair: the firmware's per-eye rotations
+// (compute_with_rotations), or Bouguet from the left->right extrinsics (compute). R_left/R_right are
+// 3x3 row-major (orig -> rectified).
 struct rectification
 {
     float R_left[9];
@@ -53,6 +54,16 @@ rectification compute( const rs2_intrinsics & inL,
                        const rs2_extrinsics & lr,
                        int out_w, int out_h,
                        const pinhole * out_k = nullptr );
+
+// The same with each eye's rectifying rotation given (3x3 row-major, orig -> rectified), e.g. the
+// firmware's: each imager's rotation to the IR's rectified frame, from the coefficients table. Both eyes
+// then land in the frame the ASIC rectifies the IR into, by construction.
+rectification compute_with_rotations( const rs2_intrinsics & inL,
+                                      const rs2_intrinsics & inR,
+                                      const float R_left[9],
+                                      const float R_right[9],
+                                      int out_w, int out_h,
+                                      const pinhole * out_k = nullptr );
 
 // Build one eye's table directly (used internally / for undistort-only with R = identity).
 remap_table build_table( const rs2_intrinsics & src, const float R[9], const pinhole & out, int out_w, int out_h );
