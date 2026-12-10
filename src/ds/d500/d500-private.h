@@ -124,8 +124,10 @@ namespace librealsense
             D585_3C_PROTO_PID
         };
 
-        // The products the FW implements the NN upload for; others sharing the FW (D535 in the same device classes) never report it
+        // The products the FW implements the NN upload for; others sharing the FW (D535 in the same device classes) never report it.
+        // D555 over Ethernet is a DDS device, not one of these, and has no NN upload.
         static const std::set<std::uint16_t> nn_upload_pids = {
+            D555_PID,
             D585_2C_PID,
             D585_3C_PID,
             D585F_PID,

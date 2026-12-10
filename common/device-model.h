@@ -12,6 +12,7 @@
 #include "calibration-model.h"
 #include "objects-in-frame.h"
 #include "dds-model.h"
+#include "nn-upload-model.h"
 #include "hdr-model.h"
 #include "textual-icons.h"
 
@@ -155,6 +156,7 @@ namespace rs2
             static const char* hwlogger_xml{ "viewer_model.hwlogger_xml" };
 
             static const char* last_ip{ "viewer_model.last_ip" };
+            static const char* nn_weights_folder{ "viewer_model.nn_weights_folder" };
             static const char* assistant_disclaimer_accepted{ "viewer_model.assistant_disclaimer_accepted" };
 
             static const char* lpc_point_size{ "viewer_model.lpc_point_size" };
@@ -455,6 +457,7 @@ namespace rs2
         std::shared_ptr<sw_update::dev_updates_profile::update_profile >_updates_profile;
         calibration_model _calib_model;
         dds_model _dds_model;
+        nn_upload_model _nn_upload_model;
         hdr_model _hdr_model;
 
         bool _is_d500_device;

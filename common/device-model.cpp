@@ -289,6 +289,7 @@ namespace rs2
         _updates_profile(std::make_shared<dev_updates_profile::update_profile>()),
         _allow_remove(remove),
         _dds_model(dev),
+        _nn_upload_model(dev),
         _hdr_model(dev)
     {
         auto name = get_device_name(dev);
@@ -2835,11 +2836,33 @@ namespace rs2
                 sub->update_running();
             if (ImGui::TreeNodeEx(label.c_str(), flags))
             {
+                // Right edge of the full-width controls in a sensor section, in window coordinates
+                float const controls_right = 295 + panel_width - viewer_model::default_panel_width;
                 ImGui::PopStyleVar();
                 ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, { 2, 2 });
 
                 if (show_stream_selection)
                     sub->draw_stream_selection(error_message);
+
+                if( sub->perception && _nn_upload_model.supported() )
+                {
+                    // Same left and right edges as the search box below
+                    float const width = controls_right - ImGui::GetCursorPosX();
+                    ImGui::Dummy( { 0, 2 } );
+                    ImGui::PushStyleVar( ImGuiStyleVar_FrameRounding, 6 );
+                    ImGui::PushStyleVar( ImGuiStyleVar_FramePadding, ImVec2( 8, 5 ) );
+                    RsImGui::RsImButton( [&]() {
+                        if( ImGui::ButtonEx( "Load NN Weights", { width, 0 } ) )
+                            _nn_upload_model.open( viewer );
+                    }, is_streaming );
+                    ImGui::PopStyleVar( 2 );
+                    if( ImGui::IsItemHovered() )  // false while disabled
+                        window.link_hovered();
+                    if( ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
+                        RsImGui::CustomTooltip( "%s", is_streaming ? "Load your trained weights into the camera's object detector (Disabled while streaming)"
+                                                                     : "Load your trained weights into the camera's object detector" );
+                    ImGui::Dummy( { 0, 2 } );
+                }
 
                 const std::vector<rs2_option> drawing_order = serialize ?
                     std::vector<rs2_option>{                           RS2_OPTION_ENABLE_ALIGNED_DEPTH, RS2_OPTION_EMITTER_ENABLED, RS2_OPTION_ENABLE_AUTO_EXPOSURE, RS2_OPTION_DEPTH_AUTO_EXPOSURE_MODE }
@@ -2925,7 +2948,7 @@ namespace rs2
                         float clear_button_room = 0.f;
                         if( ! sub->options_filter.empty() )
                             clear_button_room = 18.f + ImGui::GetStyle().ItemSpacing.x;
-                        ImGui::PushItemWidth(295 + panel_width - viewer_model::default_panel_width - ImGui::GetCursorPosX() - clear_button_room);
+                        ImGui::PushItemWidth(controls_right - ImGui::GetCursorPosX() - clear_button_room);
                         if (ImGui::InputTextWithHint("##options_filter", "Search controls...", filter_buf, sizeof(filter_buf)))
                             sub->options_filter = filter_buf;
                         ImGui::PopItemWidth();
