@@ -14,6 +14,12 @@
 #include <fstream>
 #include <cstdio>
 #include <iterator>
+#include <mutex>
+#include <thread>
+
+#ifdef _WIN32
+#include <objbase.h>
+#endif
 
 namespace rs2
 {
@@ -88,20 +94,61 @@ namespace rs2
     static const int STATUS_LINES = 3;     // room the status keeps for the longest SDK error, so the dialog keeps its size
     static const float BAR_HEIGHT = 20;
 
-    // Asks for an .hkrp file and reads it; keeps the previous one when the user cancels. True when one was read
-    static bool browse_package( std::string & path, std::vector< uint8_t > & package, std::string & error_message )
+    // The file the OS dialog returned, once it closed: empty when cancelled
+    struct nn_upload_notification_model::package_pick
     {
-        auto picked = file_dialog_open( open_file, "Weights Package\0*.hkrp\0", NULL, NULL );
-        if( ! picked )
-            return false;
+        std::mutex m;
+        bool done = false;
+        std::string path;
+    };
+
+    // The OS file dialog runs on its own thread, a COM single-threaded apartment as the Windows dialog needs. On the
+    // main thread it would block the viewer while the notifications are locked, and could hang there after streaming
+    // had set up COM for Media Foundation
+    void nn_upload_notification_model::start_pick()
+    {
+        auto pick = std::make_shared< package_pick >();
+        _pick = pick;
+        std::thread( [pick]
+        {
+#ifdef _WIN32
+            HRESULT const com = CoInitializeEx( nullptr, COINIT_APARTMENTTHREADED );
+#endif
+            auto picked = file_dialog_open( open_file, "Weights Package\0*.hkrp\0", NULL, NULL );
+            {
+                std::lock_guard< std::mutex > lock( pick->m );
+                pick->path = picked ? picked : "";
+                pick->done = true;
+            }
+#ifdef _WIN32
+            if( SUCCEEDED( com ) )
+                CoUninitialize();
+#endif
+        } ).detach();
+    }
+
+    // Reads the package the dialog returned, if it closed; true when one was read
+    bool nn_upload_notification_model::finish_pick( std::string & error_message )
+    {
+        auto pick = _pick;
+        std::string picked;
+        {
+            std::lock_guard< std::mutex > lock( pick->m );
+            if( ! pick->done )
+                return false;
+            picked = pick->path;
+        }
+        _pick.reset();
+        if( picked.empty() )
+            return false;  // cancelled: the previous package stays
         std::ifstream file( picked, std::ios::binary );
         if( ! file )
         {
             error_message = rsutils::string::from() << "Could not open file '" << picked << "'";
             return false;
         }
-        package.assign( std::istreambuf_iterator< char >( file ), std::istreambuf_iterator< char >() );
-        path = picked;
+        _package.assign( std::istreambuf_iterator< char >( file ), std::istreambuf_iterator< char >() );
+        _path = picked;
         return true;
     }
 
@@ -222,11 +269,16 @@ namespace rs2
         if( ! _path.empty() && ImGui::IsItemHovered() )
             RsImGui::CustomTooltip( "%s", _path.c_str() );
         ImGui::SameLine();
-        // A package picked after a failed load starts over: the failure was about the previous one
-        if( ImGui::Button( "Browse...", { BROWSE_WIDTH, 0 } ) && browse_package( _path, _package, error_message ) )
-            update_manager = nullptr;
+        // Disabled while the file dialog is open. A package picked after a failed load starts over: the failure was
+        // about the previous one
+        ImGui::BeginDisabled( _pick != nullptr );
+        if( ImGui::Button( "Browse...", { BROWSE_WIDTH, 0 } ) )
+            start_pick();
+        ImGui::EndDisabled();
         if( ImGui::IsItemHovered() )  // false while disabled
             win.link_hovered();
+        if( _pick && finish_pick( error_message ) )
+            update_manager = nullptr;
 
         auto meta = [&]( const char * key, const std::string & value )
         {

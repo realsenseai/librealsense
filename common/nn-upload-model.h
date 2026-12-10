@@ -43,6 +43,11 @@ namespace rs2
         void draw_package( ux_window & win, std::string & error_message );
         void draw_status( ux_window & win, bool started, bool done, bool failed );
         void draw_footer( ux_window & win, bool busy, bool done );
+        void start_pick();
+        bool finish_pick( std::string & error_message );
+
+        struct package_pick;
+        std::shared_ptr< package_pick > _pick;  // while the file dialog is open
 
         device _dev;
         context _ctx;
