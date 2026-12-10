@@ -10,11 +10,14 @@
 
 namespace librealsense {
 
-// D401 GMSL dual-RGB rectification, as a recommended post-processing filter (shows up in the
-// viewer's Post-Processing with an on/off toggle, on by default). It self-configures from the two
-// color frames' own profiles (intrinsics + the left->right extrinsics, both provided by the SDK):
-// once it has seen both color streams it computes the stereo-rectify maps once, then remaps each
-// color frame to a rectified image. Pure C++ (no OpenCV) via the stereo-rectify module.
+// D401/D405 dual-RGB rectification, as a recommended post-processing filter (shows up in the
+// viewer's Post-Processing with an on/off toggle, on by default). It self-configures: the source
+// calibration comes from the two color frames' own profiles (intrinsics + the left->right
+// extrinsics, both provided by the SDK), and the output camera is the firmware's rectified camera
+// (Krect), i.e. the frame sensor's Infrared 1 intrinsics at the same resolution, so the result lines
+// up with the IR / depth; without such an IR profile it falls back to the left fx and the image
+// center. Once it has seen both color streams it computes the stereo-rectify maps once, then remaps
+// each color frame to a rectified image. Pure C++ (no OpenCV) via the stereo-rectify module.
 class LRS_EXTENSION_API dual_rgb_rectify_filter : public stream_filter_processing_block
 {
 public:
