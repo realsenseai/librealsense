@@ -658,6 +658,7 @@ def enable_only( serial_numbers, recycle = False, timeout = MAX_ENUMERATION_TIME
             hub.enable_ports( wanted_ports, disable_other_ports = disable_other_ports )
         #
         if not _wait_for( serial_numbers, timeout = timeout ):
+            _log_enumeration_timeout( serial_numbers, wanted_ports )
             raise TimeoutError( f'devices did not enumerate within {timeout}s after hub enable: {serial_numbers}' )
         #
     elif recycle:
@@ -758,6 +759,28 @@ def _wait_until_removed( serial_numbers, timeout = PORTS_DISABLED_TIMEOUT ):
             return False
         timeout -= POLL_INTERVAL
         time.sleep( POLL_INTERVAL )
+
+
+def _log_enumeration_timeout( serial_numbers, ports ):
+    """
+    Log what a fresh process sees (stale session context vs. a camera that is really gone), then the
+    DDS discovery lines of one more power cycle (why this context does not see the camera)
+    """
+    import subprocess
+    try:
+        log.w( 'a fresh context sees:', subprocess.run( [sys.executable, '-c', 'import pyrealsense2 as rs; print([d.get_info(rs.camera_info.serial_number) for d in rs.context({"dds":{"enabled":True}}).devices])'],
+            capture_output = True, text = True, timeout = 60, env = dict( os.environ, PYTHONPATH = os.pathsep.join( sys.path ) ) ).stdout.strip() )
+        lines = []  # the callback stays installed (inert once we're done): reset_logger() would drop --rslog's
+        rs.log_to_callback( rs.log_severity.debug, lambda severity, msg: lines is not None and any(
+            k in str( msg ) for k in ( 'DDS device', 'device (from', 'Device connected', 'Device disconnected' ) ) and lines.append( str( msg ) ),
+            asynchronous = True )
+        hub.disable_ports( ports )
+        _wait_until_removed( serial_numbers, timeout = 15 )
+        hub.enable_ports( ports )
+        log.w( 'after one more power cycle, enumerated:', _wait_for( serial_numbers, timeout = MAX_ENUMERATION_TIME ), '; DDS discovery:\n' + '\n'.join( lines ) )
+        lines = None
+    except Exception as e:
+        log.w( 'enumeration timeout diagnostics failed:', e )
 
 
 def _wait_for( serial_numbers, timeout = MAX_ENUMERATION_TIME ):
