@@ -75,11 +75,6 @@ namespace intent
         return name.empty() ? "branch " + std::to_string( id ) : name;
     }
 
-    static std::string describe( const native_stream & n )
-    {
-        return rsutils::string::from() << rsutils::type::fourcc( n.format ) << " " << n.width << "x" << n.height << " @ " << n.fps;
-    }
-
     static std::string describe( const stream_profile & p )
     {
         return rsutils::string::from() << stream_name( p.stream, p.index ) << " " << rs2_format_to_string( p.format ) << " "
@@ -90,6 +85,21 @@ namespace intent
     static uint32_t reverse_bytes( uint32_t v )
     {
         return v >> 24 | ( v >> 8 & 0xFF00 ) | ( v & 0xFF00 ) << 8 | v << 24;
+    }
+
+    // The device takes its own UVC FourCC; the backends rename some (Y8 as GREY, or PAL8 on the mapping node;
+    // YUY2 as YUYV on Linux; RW16 as BYR2 on Windows, or as BA10 / GR16)
+    static uint32_t uvc_fourcc( uint32_t f )
+    {
+        using rsutils::type::fourcc;
+        static const std::map< uint32_t, uint32_t > aliases = { { fourcc( 'G', 'R', 'E', 'Y' ), fourcc( 'Y', '8', ' ', ' ' ) },
+                                                                { fourcc( 'P', 'A', 'L', '8' ), fourcc( 'Y', '8', ' ', ' ' ) },
+                                                                { fourcc( 'Y', 'U', 'Y', 'V' ), fourcc( 'Y', 'U', 'Y', '2' ) },
+                                                                { fourcc( 'B', 'Y', 'R', '2' ), fourcc( 'R', 'W', '1', '6' ) },
+                                                                { fourcc( 'B', 'A', '1', '0' ), fourcc( 'R', 'W', '1', '6' ) },
+                                                                { fourcc( 'G', 'R', '1', '6' ), fourcc( 'R', 'W', '1', '6' ) } };
+        auto it = aliases.find( f );
+        return it != aliases.end() ? it->second : f;
     }
 
     static bool is_composite( const bound_control & c )
@@ -250,7 +260,7 @@ namespace intent
                 auto const sources = sensor.get_source_profiles( sp );
                 auto & source = sources.at( 0 );
                 auto & wire = dynamic_cast< backend_stream_profile & >( *source ).get_backend_profile();
-                n.format = wire.format;
+                n.format = uvc_fourcc( wire.format );
                 n.width = wire.width;
                 n.height = wire.height;
                 n.fps = wire.fps;
@@ -809,8 +819,8 @@ namespace intent
         return rsutils::json( { { "streams", streams }, { "controls", controls } } ).dump( 4 );
     }
 
-    // Matches the requests against the Intent set on the device by any application; the device checks them again at
-    // stream start, but sees one stream for Infrared 1 and 2 and so cannot refuse an undeclared eye.
+    // The device checks the requests at stream start (see throw_if_start_refused), but sees one stream for Infrared 1
+    // and 2, so only the SDK can refuse an undeclared eye. Also tells this application another one replaced its Intent.
     void d500_intent_device::intent_allows_or_throw( const stream_profiles & requests )
     {
         std::lock_guard< std::mutex > lock( _intent_mutex );
@@ -834,28 +844,28 @@ namespace intent
         {
             auto const p = to_profile( sp.get() );
             native_stream n;
-            if( ! find_native( *this, _branches, p, n ) || ! n.branch_id )
-                continue;
-            auto declared = declared_stream( records, n.sensor_id, n.branch_id );
-            if( ! declared )
+            if( p.stream == RS2_STREAM_INFRARED && find_native( *this, _branches, p, n ) && n.branch_id
+                && ! declared_stream( records, n.sensor_id, n.branch_id ) )
                 throw invalid_value_exception( stream_name( p.stream, p.index ) + " is not declared in the Intent" );
-            auto const d = native_of( n.sensor_id, *declared );
-            if( ! ( d == n ) )
-                throw invalid_value_exception( describe( p ) + " (" + describe( n ) + ") differs from the declared " + describe( d ) );
         }
+    }
 
-        // On the first start the device checks the bound controls; say which one is off
-        for( size_t i = 0; i < get_sensors_count(); ++i )
-            if( get_sensor( i ).is_streaming() )
+    void d500_intent_device::throw_if_start_refused()
+    {
+        std::lock_guard< std::mutex > lock( _intent_mutex );
+        status s;
+        try
+        {
+            if( ! intent_unsupported_reason().empty() )
                 return;
-        for( auto & sensor : records )
-            for( auto & r : sensor.children )
-            {
-                uint8_t state = 0;
-                auto c = r.type == RS_INTENT_RECORD_CONTROL ? find_bound( _bound_controls, sensor_id_of( sensor ), r ) : nullptr;
-                if( c && current_state( *c, state ) && state != r.value[1] )
-                    throw wrong_api_call_sequence_exception( rsutils::string::from() << control_name( *c ) << " is in state " << int( state )
-                                                                                     << ", the Intent declares " << int( r.value[1] ) );
-            }
+            s = read_intent_status();
+        }
+        catch( std::exception const & e )
+        {
+            LOG_DEBUG( "Intent: no status after the failed start: " << e.what() );
+            return;
+        }
+        if( s.result == RS_INTENT_RESULT_ADMISSION_REJECT )
+            throw invalid_value_exception( "Stream start refused by the device" + describe( s, _branches, _bound_controls ) );
     }
 }

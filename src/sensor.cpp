@@ -590,7 +590,7 @@ void log_callback_end( uint32_t fps,
         _raw_sensor->set_source_owner(this);
         try
         {
-            _raw_sensor->open( resolved_req );
+            open_raw( resolved_req );
         }
         catch (const std::runtime_error& e)
         {
@@ -608,6 +608,21 @@ void log_callback_end( uint32_t fps,
         set_active_streams(requests);
 
         rum::hooks::on_open( get_device(), requests );
+    }
+
+    // Opening starts the raw streams; a device that admits them under an Intent says why it refused
+    void synthetic_sensor::open_raw( const stream_profiles & profiles )
+    {
+        try
+        {
+            _raw_sensor->open( profiles );
+        }
+        catch( const backend_exception & )
+        {
+            if( auto intent = As< intent_device_interface >( &get_device() ) )
+                intent->throw_if_start_refused();
+            throw;
+        }
     }
 
     void synthetic_sensor::close()
@@ -641,7 +656,7 @@ void log_callback_end( uint32_t fps,
         try
         {
             if( ! sources.empty() )
-                _raw_sensor->open( sources );
+                open_raw( sources );
         }
         catch( ... )
         {

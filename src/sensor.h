@@ -299,6 +299,7 @@ namespace librealsense
 
     private:
         void add_streams( const stream_profiles & requests );
+        void open_raw( const stream_profiles & profiles );
         void update_active_streams( const stream_profiles & streams );
 
         rs2_frame_callback_sptr _post_process_callback;

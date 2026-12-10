@@ -27,6 +27,9 @@ public:
 
     // Throws if the Intent set on the device does not allow opening these profiles
     virtual void intent_allows_or_throw( const stream_profiles & requests ) = 0;
+
+    // After a stream failed to start: throws the device's reason if it refused the start under the Intent
+    virtual void throw_if_start_refused() = 0;
 };
 
 MAP_EXTENSION( RS2_EXTENSION_INTENT_DEVICE, intent_device_interface );

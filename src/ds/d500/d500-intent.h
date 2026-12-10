@@ -54,6 +54,7 @@ namespace librealsense
         void set_intent( const stream_profiles & profiles ) override;
 
         void intent_allows_or_throw( const stream_profiles & requests ) override;
+        void throw_if_start_refused() override;
 
     private:
         std::vector< uint8_t > read_intent_control( uint8_t control );

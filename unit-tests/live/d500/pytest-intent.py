@@ -99,8 +99,25 @@ def test_undeclared_stream_rejected( intent_dev ):
     ir = next( q for q in depth.get_stream_profiles() if q.stream_type() == rs.stream.infrared )
     with pytest.raises( RuntimeError, match="not declared" ):
         depth.open( ir )
+    # The device refuses the other undeclared streams itself, at stream start, and the SDK reports why
+    sensor, color = next( ( s, q ) for s in intent_dev.query_sensors() for q in s.get_stream_profiles()
+                          if q.stream_type() == rs.stream.color and q.format() == rs.format.rgb8 )
+    with pytest.raises( RuntimeError, match=r"refused by the device.*\(Color" ):
+        sensor.open( color )
     depth.open( p )
     depth.close()
+
+
+@fw_takes_native
+def test_control_state_refused( intent_dev ):
+    # A bound control in another state than declared: the device refuses the first start and names the control
+    depth = intent_dev.first_depth_sensor()
+    p = next( q for q in depth.get_stream_profiles() if q.stream_type() == rs.stream.depth and q.format() == rs.format.z16 and q.fps() == 30 )
+    emitter = depth.get_option( rs.option.emitter_on_off )
+    intent_dev.set_intent( json.dumps( { "streams": [ stream_entry( p.as_video_stream_profile() ) ],
+                                         "controls": [ { "sensor": "Stereo Module", "option": "Emitter On Off", "value": not emitter } ] } ) )
+    with pytest.raises( RuntimeError, match=r"refused by the device.*\(Emitter On Off\)" ):
+        depth.open( p )
 
 
 @fw_takes_native
