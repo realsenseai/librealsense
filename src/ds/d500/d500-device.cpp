@@ -175,6 +175,10 @@ namespace librealsense
             _depth_units = get_option(RS2_OPTION_DEPTH_UNITS).query();
             set_frame_metadata_modifier([&](frame_additional_data& data) {data.depth_units = _depth_units.load(); });
 
+            // The FW keeps the last value any device object or process wrote; stream with the one this object reports
+            if( _owner->_rectification_option )
+                _owner->_rectification_option->apply();
+
             synthetic_sensor::open(requests);
 
             if( _owner && _owner->_thermal_monitor )
