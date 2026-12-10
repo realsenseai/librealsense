@@ -69,7 +69,7 @@ float max_row_error( const rect::rectification & rc, const rs2_extrinsics & lr )
                 float l[3], r[3];
                 apply( rc.R_left, pl, l );
                 apply( rc.R_right, pr, r );
-                float row_l = rc.new_f * l[1] / l[2], row_r = rc.new_f * r[1] / r[2];
+                float row_l = rc.out.fy * l[1] / l[2], row_r = rc.out.fy * r[1] / r[2];
                 worst = std::max( worst, std::fabs( row_l - row_r ) );
             }
     return worst;
@@ -120,24 +120,44 @@ TEST_CASE( "remap table samples the source pixel of each rectified ray" )
     float om[3] = { 0.001f, -0.002f, 0.0101f };
     float t[3] = { -0.018f, 0.0002f, 0.0001f };
     auto lr = left_to_right( om, t );
-    auto rc = rect::compute( inL, inR, lr, 1280, 720 );
+    // Default output camera (left fx, center), and a given one (as the firmware's rectified IR Krect at 1280x720)
+    const rect::pinhole fw_krect = { 644.76f, 645.9f, 643.53f, 358.64f };   // fx != fy: catches a swap
+    for( const rect::pinhole * out_k : { (const rect::pinhole *)nullptr, &fw_krect } )
+    {
+        auto rc = rect::compute( inL, inR, lr, 1280, 720, out_k );
+        CAPTURE( out_k != nullptr );
+        if( out_k )
+        {
+            CHECK( rc.out.fx == out_k->fx );
+            CHECK( rc.out.fy == out_k->fy );
+            CHECK( rc.out.ppx == out_k->ppx );
+            CHECK( rc.out.ppy == out_k->ppy );
+        }
+        else
+        {
+            CHECK( rc.out.fx == inL.fx );
+            CHECK( rc.out.fy == inL.fx );
+            CHECK( rc.out.ppx == 640.f );
+            CHECK( rc.out.ppy == 360.f );
+        }
 
-    // A 3D point seen by both eyes: its source pixel in each eye is what that eye's table holds at the point's
-    // rectified pixel. Pick the point on an integer rectified pixel of the left eye so no interpolation is needed.
-    const int u = 900, v = 200;
-    const float cx = 640.f, cy = 360.f, depth = 1.2f;
-    float ray[3] = { ( u - cx ) / rc.new_f, ( v - cy ) / rc.new_f, 1.f };
-    float pl[3];
-    for( int r = 0; r < 3; ++r )   // R_left^T * ray
-        pl[r] = ( rc.R_left[r] * ray[0] + rc.R_left[3 + r] * ray[1] + rc.R_left[6 + r] * ray[2] ) * depth;
-    float src[2];
-    rs2_project_point_to_pixel( src, &inL, pl );
-    CHECK( std::fabs( rc.left.sx[v * 1280 + u] - src[0] ) < 1e-3f );
-    CHECK( std::fabs( rc.left.sy[v * 1280 + u] - src[1] ) < 1e-3f );
+        // A 3D point seen by both eyes: its source pixel in each eye is what that eye's table holds at the point's
+        // rectified pixel. Pick the point on an integer rectified pixel of the left eye so no interpolation is needed.
+        const int u = 900, v = 200;
+        const float depth = 1.2f;
+        float ray[3] = { ( u - rc.out.ppx ) / rc.out.fx, ( v - rc.out.ppy ) / rc.out.fy, 1.f };
+        float pl[3];
+        for( int r = 0; r < 3; ++r )   // R_left^T * ray
+            pl[r] = ( rc.R_left[r] * ray[0] + rc.R_left[3 + r] * ray[1] + rc.R_left[6 + r] * ray[2] ) * depth;
+        float src[2];
+        rs2_project_point_to_pixel( src, &inL, pl );
+        CHECK( std::fabs( rc.left.sx[v * 1280 + u] - src[0] ) < 1e-3f );
+        CHECK( std::fabs( rc.left.sy[v * 1280 + u] - src[1] ) < 1e-3f );
 
-    // The same point in the right eye lands on the same rectified row
-    float pr[3], r[3];
-    rs2_transform_point_to_point( pr, &lr, pl );
-    apply( rc.R_right, pr, r );
-    CHECK( std::fabs( rc.new_f * r[1] / r[2] + cy - v ) < 0.01f );
+        // The same point in the right eye lands on the same rectified row
+        float pr[3], r[3];
+        rs2_transform_point_to_point( pr, &lr, pl );
+        apply( rc.R_right, pr, r );
+        CHECK( std::fabs( rc.out.fy * r[1] / r[2] + rc.out.ppy - v ) < 0.01f );
+    }
 }

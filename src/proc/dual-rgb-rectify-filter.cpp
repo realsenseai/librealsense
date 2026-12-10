@@ -3,6 +3,9 @@
 
 #include "dual-rgb-rectify-filter.h"
 #include <librealsense2/hpp/rs_processing.hpp>
+#include "core/frame-interface.h"
+#include "core/sensor-interface.h"
+#include "core/video.h"
 #include <algorithm>
 #include <cstring>
 
@@ -41,7 +44,44 @@ void dual_rgb_rectify_filter::free_device_maps()
 #endif
 }
 
-void dual_rgb_rectify_filter::ensure_maps()
+namespace {
+
+// The firmware's rectified camera (Krect) at w x h: the intrinsics of the left IR, which the ASIC
+// rectifies into, from the sensor that produced the color frame. False when there is no IR profile at
+// that size (e.g. a recording without IR, or a color size the firmware has no Krect for).
+bool find_ir_krect( const rs2::frame & f, int w, int h, rect::pinhole & krect )
+{
+    try
+    {
+        // Internal API: the frame's sensor may be gone (frames kept past the device), and the C API would
+        // dereference it
+        auto sensor = reinterpret_cast< frame_interface * >( f.get() )->get_sensor();
+        if( ! sensor )
+            return false;
+        for( auto & p : sensor->get_stream_profiles() )
+        {
+            if( p->get_stream_type() != RS2_STREAM_INFRARED || p->get_stream_index() != 1 )
+                continue;
+            auto vp = std::dynamic_pointer_cast< video_stream_profile_interface >( p );
+            if( ! vp || (int)vp->get_width() != w || (int)vp->get_height() != h )
+                continue;
+            auto k = vp->get_intrinsics();
+            if( ! ( k.fx > 0.f && k.fy > 0.f ) )
+                continue;
+            krect = { k.fx, k.fy, k.ppx, k.ppy };
+            return true;
+        }
+    }
+    catch( const std::exception & e )
+    {
+        LOG_DEBUG( "RGB Rectification: no IR Krect: " << e.what() );
+    }
+    return false;
+}
+
+}  // namespace
+
+void dual_rgb_rectify_filter::ensure_maps( const rs2::frame & f )
 {
     if( ! _p0 || ! _p1 )
         return;
@@ -61,20 +101,27 @@ void dual_rgb_rectify_filter::ensure_maps()
 
     rs2_extrinsics lr = _p0.get_extrinsics_to( _p1 );   // left -> right (carries the baseline)
 
-    _rc = rect::compute( inL, inR, lr, out_w, out_h );
+    // Rectify into the firmware's Krect, so the result lines up with the IR / depth at this resolution
+    rect::pinhole krect;
+    const bool has_krect = find_ir_krect( f, out_w, out_h, krect );
+    if( ! has_krect )   // e.g. a recording without IR: the output geometry then differs from live
+        LOG_INFO( "RGB Rectification: no IR at " << out_w << "x" << out_h
+                                                 << "; rectifying to the left fx and the image center" );
+    _rc = rect::compute( inL, inR, lr, out_w, out_h, has_krect ? &krect : nullptr );
     _maps_w = out_w;   // remember the geometry these tables were built for, so a resolution change
     _maps_h = out_h;   // invalidates them (see process_frame) instead of cutting the frame.
     _ready = true;
 
-    // The rectified image is a pinhole projection with a new common focal and the principal point at
-    // the image center (see rect::build_table), and the source distortion has been remapped out. Clone
+    // The rectified image is a pinhole projection with the rectified camera _rc.out (see
+    // rect::build_table), and the source distortion has been remapped out. Clone
     // each eye's profile with those intrinsics so consumers that deproject (rs2_deproject_pixel_to_point,
     // pointcloud, align) get the geometry of the image we actually hand them.
     auto rectified_intrinsics = [&]( const rs2::video_stream_profile & src ) {
         rs2_intrinsics in = src.get_intrinsics();
-        in.fx = in.fy = _rc.new_f;
-        in.ppx = out_w * 0.5f;
-        in.ppy = out_h * 0.5f;
+        in.fx = _rc.out.fx;
+        in.fy = _rc.out.fy;
+        in.ppx = _rc.out.ppx;
+        in.ppy = _rc.out.ppy;
         in.model = RS2_DISTORTION_NONE;
         for( auto & c : in.coeffs )
             c = 0.f;
@@ -133,7 +180,7 @@ rs2::frame dual_rgb_rectify_filter::process_frame( const rs2::frame_source & sou
 
     if( ! _ready )
     {
-        ensure_maps();
+        ensure_maps( f );
         if( ! _ready )
             return f;   // pass through until both eyes' calibration is available
     }
