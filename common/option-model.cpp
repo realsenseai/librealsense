@@ -19,15 +19,10 @@ namespace rs2
     // The option's name, less its owning stream's name (as its section title or the SDK names the stream)
     static std::string name_in_section( options const & endpoint, rs2_option opt, std::string const & full )
     {
-        for( int s = 0; s < RS2_STREAM_COUNT; ++s )
-        {
-            auto const stream = static_cast< rs2_stream >( s );
-            if( ! endpoint.is_option_owned_by( opt, stream ) )
-                continue;
-            for( std::string const & name : { viewer_stream_name( rs2_stream_to_string( stream ) ), std::string( rs2_stream_to_string( stream ) ) } )
-                if( full.size() > name.size() + 1 && full.compare( 0, name.size(), name ) == 0 && full[name.size()] == ' ' )
-                    return full.substr( name.size() + 1 );
-        }
+        auto const stream = endpoint.get_option_stream( opt );
+        for( std::string const & name : { viewer_stream_name( rs2_stream_to_string( stream ) ), std::string( rs2_stream_to_string( stream ) ) } )
+            if( full.size() > name.size() + 1 && full.compare( 0, name.size(), name ) == 0 && full[name.size()] == ' ' )
+                return full.substr( name.size() + 1 );
         return full;
     }
 

@@ -631,7 +631,7 @@ PERCEPTION_OPTIONS = { rs.option.object_detection_distance: ( 'Object Detection 
 
 @pytest.mark.device_exclude( "D555" )
 def test_option_owner_streams(device):
-    """A stream-owned control is owned by its stream and by no other; a sensor-level one by none."""
+    """A stream-owned control gives its stream; a sensor-level one gives stream.any."""
     require_min_fw_version( device, rsutils.version( "7.58.40802.12738" ), "Object Detection Distance" )
     sensor, _ = perception( device, PD )
     supported = [o for o in PERCEPTION_OPTIONS if sensor.supports( o )]
@@ -640,8 +640,7 @@ def test_option_owner_streams(device):
     for option in supported:
         name, stream = PERCEPTION_OPTIONS[option]
         assert str( option ) == name
-        for candidate in ( PD, OCC, LPCL, PCL ):
-            assert sensor.is_option_owned_by( option, candidate ) == ( candidate == stream ), ( name, candidate )
+        assert sensor.get_option_stream( option ) == stream, name
 
 
 @pytest.mark.device_exclude( "D555" )

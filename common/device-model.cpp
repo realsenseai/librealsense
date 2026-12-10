@@ -2926,15 +2926,11 @@ namespace rs2
                             if (serialize && opt == RS2_OPTION_VISUAL_PRESET)
                                 continue;
 
-                            bool owned = false;
-                            for( auto & row : stream_rows )
-                                if( sub->s->is_option_owned_by( opt, row.first ) )
-                                {
-                                    owned = true;
-                                    row.second->add( std::make_unique< option_control >( it->second ) );
-                                }
-                            if( ! owned )
-                                controls.add( std::make_unique< option_control >( it->second ) );
+                            auto const owner = sub->s->get_option_stream( opt );
+                            auto row = std::find_if( stream_rows.begin(), stream_rows.end(),
+                                                     [owner]( auto const & r ) { return r.first == owner; } );
+                            ( row != stream_rows.end() ? *row->second : controls )
+                                .add( std::make_unique< option_control >( it->second ) );
                         }
                     }
 

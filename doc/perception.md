@@ -98,7 +98,7 @@ FW without `GET_PROFILES` is used as before: `get_camera_active_streams()` lists
 
 These options can be set while only Object Detection streams, and are blocked while a Mapping stream (Occupancy Grid, Labeled PCL or Point Cloud) is open. FW publishes the segmentation options over USB only, not over GMSL; occlusion removal is on GMSL, and on USB with FW that has XYZRGB.
 
-Each Perception option belongs to one stream: `rs2_is_option_owned_by( options, option, stream )` (`is_option_owned_by()` in C++ / Python) tells which, and the Viewer lists the option under that stream.
+Each Perception option belongs to one stream: `rs2_get_option_stream( options, option )` (`get_option_stream()` in C++ / Python) returns it (`RS2_STREAM_ANY` for a sensor-level option), and the Viewer lists the option under that stream.
 
 ### Depth mapping params
 

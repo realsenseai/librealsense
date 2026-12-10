@@ -916,14 +916,13 @@ int rs2_is_option_read_only(const rs2_options* options, rs2_option option, rs2_e
 }
 HANDLE_EXCEPTIONS_AND_RETURN(0, options, option)
 
-int rs2_is_option_owned_by(const rs2_options* options, rs2_option option, rs2_stream stream, rs2_error** error) BEGIN_API_CALL
+rs2_stream rs2_get_option_stream(const rs2_options* options, rs2_option option, rs2_error** error) BEGIN_API_CALL
 {
     VALIDATE_NOT_NULL(options);
-    VALIDATE_ENUM(stream);
     options->options->get_option(option);  // throws if the option isn't supported
-    return options->options->is_option_owned_by(option, stream);
+    return options->options->get_option_stream(option);
 }
-HANDLE_EXCEPTIONS_AND_RETURN(0, options, option, stream)
+HANDLE_EXCEPTIONS_AND_RETURN(RS2_STREAM_ANY, options, option)
 
 float rs2_get_option(const rs2_options* options, rs2_option option_id, rs2_error** error) BEGIN_API_CALL
 {

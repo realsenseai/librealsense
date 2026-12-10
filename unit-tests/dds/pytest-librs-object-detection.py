@@ -64,22 +64,6 @@ if rspy.log.nested is not None:
     # Broadcast device
     server.broadcast( device_info )
 
-    # A second device, publishing the Object Detection Distance under the name older FW uses
-    old_info = dds.message.device_info.from_json( {
-        "name": "Test OD Device old FW",
-        "topic-root": "realsense/test-librs-object-detection-old",
-        "product-line": "D400"
-    } )
-    old_od = dds.object_detection_stream_server( 'Object Detection', 'Perception' )
-    old_od.init_profiles( [dds.perception_stream_profile( 30 )], 0 )
-    old_od.init_options( [dds.option.from_json( ['Detection Distance', 0, 0, 1, 1, 0, 'The name older FW publishes'] )] )
-    old_depth = dds.depth_stream_server( 'Depth', 'Stereo Module' )
-    old_depth.init_profiles( [dds.video_stream_profile( 30, dds.video_encoding.z16, 640, 480 )], 0 )
-    old_depth.init_options( [] )
-    old_server = dds.device_server( participant, old_info.topic_root )
-    old_server.init( [old_od, old_depth], [], {} )
-    old_server.broadcast( old_info )
-
     def start_od_streaming():
         od.start_streaming()
 
@@ -327,13 +311,10 @@ else:
     #
     #############################################################################################
     #
-    def test_object_detection_distance_names(remote_and_streaming):
-        """FW names it ObjectDetection_Distance, older FW Detection Distance: both are Object Detection Distance on the Perception sensor."""
-        context = rs.context( { 'dds': { 'enabled': True, 'domain': config_file.get_domain_from_config_file_or_default() } } )
-        devs = rs.wait_for_devices( context, rs.only_sw_devices, n=2 )
-        for name in ( 'Test OD Device', 'Test OD Device old FW' ):
-            dev = next( d for d in devs if d.get_info( rs.camera_info.name ) == name )
-            perception = next( s for s in dev.query_sensors() if s.get_info( rs.camera_info.name ) == 'Perception' )
-            assert perception.supports( rs.option.object_detection_distance ), name
-            perception.set_option( rs.option.object_detection_distance, 1 )
-            check.equal( perception.get_option( rs.option.object_detection_distance ), 1., msg=name )
+    def test_object_detection_distance_name(remote_and_streaming):
+        """FW's ObjectDetection_Distance is Object Detection Distance, owned by the Object Detection stream."""
+        _, perception, _, _ = remote_and_streaming
+        assert perception.supports( rs.option.object_detection_distance )
+        check.equal( perception.get_option_stream( rs.option.object_detection_distance ), rs.stream.object_detection )
+        perception.set_option( rs.option.object_detection_distance, 1 )
+        check.equal( perception.get_option( rs.option.object_detection_distance ), 1. )

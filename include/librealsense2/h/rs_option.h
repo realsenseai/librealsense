@@ -418,14 +418,13 @@ extern "C" {
     int rs2_is_option_read_only(const rs2_options* options, rs2_option option, rs2_error** error);
 
     /**
-    * check if a stream owns an option (identity and grouping only, it does not affect writability)
+    * get the stream that owns an option (identity and grouping only, it does not affect writability)
     * \param[in] options  the options container
     * \param[in] option   option id to be queried
-    * \param[in] stream   the stream to check
     * \param[out] error   if non-null, receives any error that occurs during this call, otherwise, errors are ignored
-    * \return non-zero if the stream owns the option, zero otherwise (always zero for a sensor-level option)
+    * \return the owning stream, or RS2_STREAM_ANY for a sensor-level option
     */
-    int rs2_is_option_owned_by(const rs2_options* options, rs2_option option, rs2_stream stream, rs2_error** error);
+    rs2_stream rs2_get_option_stream(const rs2_options* options, rs2_option option, rs2_error** error);
 
     /**
     * read option value from the sensor
