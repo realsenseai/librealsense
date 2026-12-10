@@ -109,12 +109,14 @@ namespace rs2
     {
         auto pick = std::make_shared< package_pick >();
         _pick = pick;
-        std::thread( [pick]
+        // Where the last package came from, ending in its separator, so the dialog opens in it and not on a file named so
+        std::string const folder = config_file::instance().get( configurations::viewer::nn_weights_folder );
+        std::thread( [pick, folder]
         {
 #ifdef _WIN32
             HRESULT const com = CoInitializeEx( nullptr, COINIT_APARTMENTTHREADED );
 #endif
-            auto picked = file_dialog_open( open_file, "Weights Package\0*.hkrp\0", NULL, NULL );
+            auto picked = file_dialog_open( open_file, "Weights Package\0*.hkrp\0", folder.empty() ? NULL : folder.c_str(), NULL );
             {
                 std::lock_guard< std::mutex > lock( pick->m );
                 pick->path = picked ? picked : "";
@@ -149,6 +151,8 @@ namespace rs2
         }
         _package.assign( std::istreambuf_iterator< char >( file ), std::istreambuf_iterator< char >() );
         _path = picked;
+        config_file::instance().set( configurations::viewer::nn_weights_folder,
+                                     picked.substr( 0, picked.find_last_of( "/\\" ) + 1 ) );
         return true;
     }
 
