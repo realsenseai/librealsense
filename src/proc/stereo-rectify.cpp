@@ -49,19 +49,18 @@ void inv_rodrigues( const float R[9], float v[3] )   // 3x3 -> rotation vector
 
 }  // namespace
 
-remap_table build_table( const rs2_intrinsics & src, const float R[9], float new_f, int out_w, int out_h )
+remap_table build_table( const rs2_intrinsics & src, const float R[9], const pinhole & out, int out_w, int out_h )
 {
     remap_table t;
     t.w = out_w; t.h = out_h;
     t.sx.resize( (size_t)out_w * out_h );
     t.sy.resize( (size_t)out_w * out_h );
-    const float cx = out_w * 0.5f, cy = out_h * 0.5f;
     for( int v = 0; v < out_h; ++v )
     {
         for( int u = 0; u < out_w; ++u )
         {
             // rectified pinhole ray
-            float x = ( u - cx ) / new_f, y = ( v - cy ) / new_f, z = 1.f;
+            float x = ( u - out.ppx ) / out.fx, y = ( v - out.ppy ) / out.fy, z = 1.f;
             // orig = R^T * rect   (R: orig -> rectified, row-major)
             float pt[3] = { R[0] * x + R[3] * y + R[6] * z,
                             R[1] * x + R[4] * y + R[7] * z,
@@ -76,7 +75,7 @@ remap_table build_table( const rs2_intrinsics & src, const float R[9], float new
 }
 
 rectification compute( const rs2_intrinsics & inL, const rs2_intrinsics & inR,
-                       const rs2_extrinsics & lr, int out_w, int out_h )
+                       const rs2_extrinsics & lr, int out_w, int out_h, const pinhole * out_k )
 {
     rectification rc;
 
@@ -116,9 +115,12 @@ rectification compute( const rs2_intrinsics & inL, const rs2_intrinsics & inR,
     mat_mul( Rrect, r_l, rc.R_left );
     mat_mul( Rrect, r_r, rc.R_right );
 
-    rc.new_f = inL.fx;   // inL is expected already at the output resolution
-    rc.left  = build_table( inL, rc.R_left,  rc.new_f, out_w, out_h );
-    rc.right = build_table( inR, rc.R_right, rc.new_f, out_w, out_h );
+    if( out_k )
+        rc.out = *out_k;
+    else   // inL is expected already at the output resolution
+        rc.out = { inL.fx, inL.fx, out_w * 0.5f, out_h * 0.5f };
+    rc.left  = build_table( inL, rc.R_left,  rc.out, out_w, out_h );
+    rc.right = build_table( inR, rc.R_right, rc.out, out_w, out_h );
     return rc;
 }
 

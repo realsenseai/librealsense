@@ -25,13 +25,13 @@ protected:
     rs2::frame process_frame( const rs2::frame_source & source, const rs2::frame & f ) override;
 
 private:
-    void ensure_maps();
+    void ensure_maps( const rs2::frame & f );   // f: any frame of the pair, to find its sensor's IR Krect
     void free_device_maps();               // release the uploaded CUDA remap tables (no-op w/o CUDA)
 
     rs2::video_stream_profile _p0, _p1;   // captured per-eye color profiles (for calibration)
     // Output profiles carrying the *rectified* pinhole intrinsics (indexed by eye, 0=left/1=right).
     // The rectified image no longer matches the source calibration, so deprojection / pointcloud /
-    // align must see fx=fy=new_f, principal point at the image center and no distortion.
+    // align must see the rectified camera (_rc.out: the IR Krect at this resolution) and no distortion.
     rs2::stream_profile       _tgt_p[2];
     bool                      _ready = false;
     int                       _maps_w = 0; // output geometry the current maps were built for; a frame
