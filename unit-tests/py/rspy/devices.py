@@ -658,14 +658,8 @@ def enable_only( serial_numbers, recycle = False, timeout = MAX_ENUMERATION_TIME
             hub.enable_ports( wanted_ports, disable_other_ports = disable_other_ports )
         #
         if not _wait_for( serial_numbers, timeout = timeout ):
-            try:  # tells apart: hub port off, a context that missed the device, the device really gone
-                import subprocess
-                log.w( 'ports:', { port: hub.port_state( port ) for port in wanted_ports }, '; this context sees:',
-                       [d.get_info( rs.camera_info.serial_number ) for d in _context.query_devices() if d.supports( rs.camera_info.serial_number )] )
-                log.w( 'a fresh process sees:', subprocess.run( [sys.executable, '-c', 'import pyrealsense2 as rs; print([d.get_info(rs.camera_info.serial_number) for d in rs.context({"dds":{"enabled":True}}).devices])'],
-                    capture_output = True, text = True, timeout = 60, env = dict( os.environ, PYTHONPATH = os.pathsep.join( sys.path ) ) ).stdout.strip() )
-            except Exception as e:
-                log.w( 'enumeration timeout diagnostics failed:', e )
+            log.w( 'hub ports:', { port: hub.port_state( port ) for port in wanted_ports }, '; context sees:',
+                   [d.get_info( rs.camera_info.serial_number ) for d in _context.query_devices() if d.supports( rs.camera_info.serial_number )] )
             raise TimeoutError( f'devices did not enumerate within {timeout}s after hub enable: {serial_numbers}' )
         #
     elif recycle:
