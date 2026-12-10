@@ -92,7 +92,10 @@ namespace intent
         return v >> 24 | ( v >> 8 & 0xFF00 ) | ( v & 0xFF00 ) << 8 | v << 24;
     }
 
-    const auto NO_COMPOSITE = RS2_COMPOSITE_OPTION_COUNT;
+    static bool is_composite( const bound_control & c )
+    {
+        return c.kind == RS_INTENT_CONTROL_COMPOSITE_DPP;
+    }
 
     static const bound_control * find_bound( const std::vector< bound_control > & controls, uint8_t sensor_id, uint16_t id,
                                              int kind = -1 )
@@ -113,7 +116,8 @@ namespace intent
 
     static std::string control_name( const bound_control & c )
     {
-        return c.composite != NO_COMPOSITE ? rs2_composite_option_id_to_string( c.composite ) : rs2_option_to_string( c.option );
+        return is_composite( c ) ? rs2_composite_option_id_to_string( rs2_composite_option_id( c.option ) )
+                                 : rs2_option_to_string( rs2_option( c.option ) );
     }
 
     struct declaration
@@ -122,24 +126,29 @@ namespace intent
         std::map< const bound_control *, uint8_t > controls;   // declared states
     };
 
+    static size_t aligned( size_t length )
+    {
+        return ( length + RS_INTENT_RECORD_ALIGNMENT - 1 ) & ~size_t( RS_INTENT_RECORD_ALIGNMENT - 1 );
+    }
+
     static std::vector< record > parse_records( const uint8_t * data, size_t size )
     {
         std::vector< record > records;
-        for( size_t pos = 0; pos + 4 <= size; )
+        for( size_t pos = 0; pos + RS_INTENT_RECORD_HEADER_SIZE <= size; )
         {
             record r;
-            r.type = data[pos];
-            r.flags = data[pos + 1];
-            size_t length = data[pos + 2] | data[pos + 3] << 8;
-            if( pos + 4 + length > size )
+            r.type = data[pos + RS_INTENT_RECORD_TYPE_OFFSET];
+            r.flags = data[pos + RS_INTENT_RECORD_FLAGS_OFFSET];
+            size_t length = data[pos + RS_INTENT_RECORD_LENGTH_OFFSET] | data[pos + RS_INTENT_RECORD_LENGTH_OFFSET + 1] << 8;
+            if( pos + RS_INTENT_RECORD_HEADER_SIZE + length > size )
                 throw io_exception( "Intent record overruns its container" );
-            auto value = data + pos + 4;
+            auto value = data + pos + RS_INTENT_RECORD_HEADER_SIZE;
             if( r.flags & RS_INTENT_FLAG_CONTAINER )
                 r.children = parse_records( value, length );
             else
                 r.value.assign( value, value + length );
             records.push_back( std::move( r ) );
-            pos += 4 + ( ( length + 3 ) & ~size_t( 3 ) );
+            pos += RS_INTENT_RECORD_HEADER_SIZE + aligned( length );
         }
         return records;
     }
@@ -156,7 +165,7 @@ namespace intent
             }
             out.insert( out.end(), { r.type, r.flags, uint8_t( value.size() ), uint8_t( value.size() >> 8 ) } );
             out.insert( out.end(), value.begin(), value.end() );
-            out.resize( ( out.size() + 3 ) & ~size_t( 3 ), 0 );
+            out.resize( aligned( out.size() ), 0 );
         }
     }
 
@@ -284,9 +293,10 @@ namespace intent
         if( s.reasons.empty() )
             return message;
         auto & r = s.reasons.front();  // kind, sensor, record index, branch, id u16, detail u16
-        if( r[3] )
-            return message << " (" << branch_name( branches, r[3] ) << ")";
-        if( auto c = find_bound( controls, r[1], uint16_t( r[4] | r[5] << 8 ) ) )
+        if( r[RS_INTENT_REASON_BRANCH_OFFSET] )
+            return message << " (" << branch_name( branches, r[RS_INTENT_REASON_BRANCH_OFFSET] ) << ")";
+        uint16_t const id = r[RS_INTENT_REASON_ID_OFFSET] | r[RS_INTENT_REASON_ID_OFFSET + 1] << 8;
+        if( auto c = find_bound( controls, r[RS_INTENT_REASON_SENSOR_OFFSET], id ) )
             return message << " (" << control_name( *c ) << ")";
         return message;
     }
@@ -417,9 +427,10 @@ namespace intent
     std::vector< uint8_t > d500_intent_device::read_intent_records()
     {
         auto raw = read_intent_control( RS_INTENT_XU_INTENT );
-        size_t size = raw[4] | raw[5] << 8;
-        if( raw[0] != RS_INTENT_VERSION_MAJOR || size > raw.size() - RS_INTENT_ENVELOPE_SIZE )
-            throw io_exception( rsutils::string::from() << "Unsupported Intent record: version " << int( raw[0] ) << ", size " << size );
+        size_t size = raw[RS_INTENT_ENVELOPE_TLV_SIZE_OFFSET] | raw[RS_INTENT_ENVELOPE_TLV_SIZE_OFFSET + 1] << 8;
+        auto const major = raw[RS_INTENT_ENVELOPE_MAJOR_OFFSET];
+        if( major != RS_INTENT_VERSION_MAJOR || size > RS_INTENT_MAX_TLV_SIZE )
+            throw io_exception( rsutils::string::from() << "Unsupported Intent record: version " << int( major ) << ", size " << size );
         return std::vector< uint8_t >( raw.begin() + RS_INTENT_ENVELOPE_SIZE, raw.begin() + RS_INTENT_ENVELOPE_SIZE + size );
     }
 
@@ -430,7 +441,7 @@ namespace intent
         {
             try
             {
-                auto major = read_intent_control( RS_INTENT_XU_STATUS )[0];
+                auto major = read_intent_control( RS_INTENT_XU_STATUS )[RS_INTENT_STATUS_MAJOR_OFFSET];
                 if( major != RS_INTENT_VERSION_MAJOR )
                     _intent_unsupported = rsutils::string::from() << "Global Intent version " << int( major ) << " is not supported";
             }
@@ -462,11 +473,16 @@ namespace intent
 
     void d500_intent_device::write_intent( uint8_t op, const std::vector< uint8_t > & records, const char * what )
     {
-        if( records.size() > RS_INTENT_WIRE_SIZE - RS_INTENT_ENVELOPE_SIZE )
+        if( records.size() > RS_INTENT_MAX_TLV_SIZE )
             throw invalid_value_exception( rsutils::string::from() << "Intent is " << records.size() << " bytes; the device takes "
-                                                                   << RS_INTENT_WIRE_SIZE - RS_INTENT_ENVELOPE_SIZE );
-        std::vector< uint8_t > data = { RS_INTENT_VERSION_MAJOR, RS_INTENT_VERSION_MINOR, RS_INTENT_VERSION_PATCH, op,
-                                        uint8_t( records.size() ), uint8_t( records.size() >> 8 ), 0, 0 };
+                                                                   << RS_INTENT_MAX_TLV_SIZE );
+        std::vector< uint8_t > data( RS_INTENT_ENVELOPE_SIZE, 0 );
+        data[RS_INTENT_ENVELOPE_MAJOR_OFFSET] = RS_INTENT_VERSION_MAJOR;
+        data[RS_INTENT_ENVELOPE_MINOR_OFFSET] = RS_INTENT_VERSION_MINOR;
+        data[RS_INTENT_ENVELOPE_PATCH_OFFSET] = RS_INTENT_VERSION_PATCH;
+        data[RS_INTENT_ENVELOPE_OPERATION_OFFSET] = op;
+        data[RS_INTENT_ENVELOPE_TLV_SIZE_OFFSET] = uint8_t( records.size() );
+        data[RS_INTENT_ENVELOPE_TLV_SIZE_OFFSET + 1] = uint8_t( records.size() >> 8 );
         data.insert( data.end(), records.begin(), records.end() );
         data.resize( RS_INTENT_WIRE_SIZE, 0 );
 
@@ -508,6 +524,8 @@ namespace intent
     // The template keeps every record the SDK does not set; streams not declared are disabled
     void d500_intent_device::declare( const declaration & decl, uint8_t op )
     {
+        char const * const what = op == RS_INTENT_OP_SET ? "Set Intent" : "Validate Intent";
+        throw_if_streaming( what );
         auto const template_records = read_intent_records();
         auto records = parse_records( template_records.data(), template_records.size() );
         std::set< uint8_t > placed;
@@ -561,7 +579,7 @@ namespace intent
 
         std::vector< uint8_t > encoded;
         encode_records( records, encoded );
-        write_intent( op, encoded, op == RS_INTENT_OP_SET ? "Set Intent" : "Validate Intent" );
+        write_intent( op, encoded, what );
         if( op == RS_INTENT_OP_SET )
             _own_intent = read_intent_records();
     }
@@ -585,16 +603,16 @@ namespace intent
             return false;
         try
         {
-            if( c.composite != NO_COMPOSITE )
+            if( is_composite( c ) )
             {
-                auto composite = find_composite( *sensor, c.composite );
+                auto composite = find_composite( *sensor, rs2_composite_option_id( c.option ) );
                 if( composite )
                     state = composite_state( *composite );
                 return composite != nullptr;
             }
-            if( ! sensor->supports_option( c.option ) )
+            if( ! sensor->supports_option( rs2_option( c.option ) ) )
                 return false;
-            state = uint8_t( sensor->get_option( c.option ).query() );
+            state = uint8_t( sensor->get_option( rs2_option( c.option ) ).query() );
             return true;
         }
         catch( std::exception const & e )
@@ -656,23 +674,22 @@ namespace intent
                     sensor = &get_sensor( k );
             if( ! sensor )
                 throw invalid_value_exception( "Intent " + path + ".sensor: unknown sensor " + sensor_name.dump() );
-            bool const is_composite = c.contains( "composite_option" );
-            if( is_composite == c.contains( "option" ) )
+            bool const composite = c.contains( "composite_option" );
+            if( composite == c.contains( "option" ) )
                 throw invalid_value_exception( "Intent " + path + ": expected one of 'option' or 'composite_option'" );
-            auto option_id = is_composite ? RS2_OPTION_COUNT : enum_field( c, "option", path, RS2_OPTION_COUNT, &rs2_option_to_string );
-            auto composite_id = is_composite ? enum_field( c, "composite_option", path, RS2_COMPOSITE_OPTION_COUNT,
-                                                           &rs2_composite_option_id_to_string )
-                                             : NO_COMPOSITE;
+            int const option_id = composite ? int( enum_field( c, "composite_option", path, RS2_COMPOSITE_OPTION_COUNT,
+                                                               &rs2_composite_option_id_to_string ) )
+                                            : int( enum_field( c, "option", path, RS2_OPTION_COUNT, &rs2_option_to_string ) );
             const bound_control * bound = nullptr;
             for( auto & bc : _bound_controls )
-                if( bc.option == option_id && bc.composite == composite_id && control_sensor( bc.sensor_id ) == sensor )
+                if( is_composite( bc ) == composite && bc.option == option_id && control_sensor( bc.sensor_id ) == sensor )
                     bound = &bc;
             if( ! bound )
                 throw invalid_value_exception( "Intent " + path + ": not a control bound by the Intent" );
 
             auto & value = field( c, "value", path );
             uint8_t state = 0;
-            if( is_composite )
+            if( composite )
             {
                 if( ! value.is_number_unsigned() || value.get< uint32_t >() > 0xFF )
                     throw invalid_value_exception( "Intent " + path + ".value: expected the first parameter, an integer 0..255" );
@@ -680,9 +697,9 @@ namespace intent
             }
             else
             {
-                if( ! sensor->supports_option( option_id ) )
+                if( ! sensor->supports_option( rs2_option( option_id ) ) )
                     throw invalid_value_exception( "Intent " + path + ": " + control_name( *bound ) + " is not available on this device" );
-                auto & opt = sensor->get_option( option_id );
+                auto & opt = sensor->get_option( rs2_option( option_id ) );
                 auto range = opt.get_range();
                 float v = 0;
                 bool found = value.is_boolean() || value.is_number();
@@ -712,22 +729,21 @@ namespace intent
         return decl;
     }
 
-    void d500_intent_device::set_intent( const std::string & json )
+    void d500_intent_device::declare_json( const std::string & json, uint8_t op )
     {
         std::lock_guard< std::mutex > lock( _intent_mutex );
         check_intent_supported();
-        auto decl = parse_declaration( json );
-        throw_if_streaming( "Set Intent" );
-        declare( decl, RS_INTENT_OP_SET );
+        declare( parse_declaration( json ), op );
+    }
+
+    void d500_intent_device::set_intent( const std::string & json )
+    {
+        declare_json( json, RS_INTENT_OP_SET );
     }
 
     void d500_intent_device::validate_intent( const std::string & json )
     {
-        std::lock_guard< std::mutex > lock( _intent_mutex );
-        check_intent_supported();
-        auto decl = parse_declaration( json );
-        throw_if_streaming( "Validate Intent" );
-        declare( decl, RS_INTENT_OP_VALIDATE_ONLY );
+        declare_json( json, RS_INTENT_OP_VALIDATE_ONLY );
     }
 
     void d500_intent_device::set_intent( const stream_profiles & profiles )
@@ -743,7 +759,6 @@ namespace intent
                 throw invalid_value_exception( "Intent: " + describe( p ) + " cannot be declared" );
             add_stream( decl, _branches, n, "Intent: " + describe( p ) );
         }
-        throw_if_streaming( "Set Intent" );
         declare( decl, RS_INTENT_OP_SET );
     }
 
@@ -783,19 +798,19 @@ namespace intent
                 auto const c = r.type == RS_INTENT_RECORD_CONTROL ? find_bound( _bound_controls, sensor_id, r ) : nullptr;
                 auto const s = c ? control_sensor( c->sensor_id ) : nullptr;
                 uint8_t state = r.type == RS_INTENT_RECORD_CONTROL && r.value.size() > 1 ? r.value[1] : 0;
-                if( ! s || ( c->composite == NO_COMPOSITE && ! s->supports_option( c->option ) )
+                if( ! s || ( ! is_composite( *c ) && ! s->supports_option( rs2_option( c->option ) ) )
                     || ( ! is_set && ! current_state( *c, state ) ) )
                     continue;
                 controls.push_back( { { "sensor", s->get_info( RS2_CAMERA_INFO_NAME ) },
-                                      { c->composite != NO_COMPOSITE ? "composite_option" : "option", control_name( *c ) },
+                                      { is_composite( *c ) ? "composite_option" : "option", control_name( *c ) },
                                       { "value", state } } );
             }
         }
         return rsutils::json( { { "streams", streams }, { "controls", controls } } ).dump( 4 );
     }
 
-    // Matches the requests against the Intent set on the device by any application; the device checks them again
-    // at stream start, and like it this cannot tell apart SDK streams one device stream serves (Infrared 1 / 2).
+    // Matches the requests against the Intent set on the device by any application; the device checks them again at
+    // stream start, but sees one stream for Infrared 1 and 2 and so cannot refuse an undeclared eye.
     void d500_intent_device::intent_allows_or_throw( const stream_profiles & requests )
     {
         std::lock_guard< std::mutex > lock( _intent_mutex );

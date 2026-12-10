@@ -14,7 +14,7 @@ namespace rs2
      * \brief Device that takes a Global Intent: the streams and bound-control values it will be used with.
      * The Intent is set, replaced or cleared only while no stream of the device runs, and is shared by every application
      * using the device. While set, only declared streams open and bound controls cannot be written while streaming.
-     * A pipeline started with config::as_intent sets an Intent of its streams and clears it on stop.
+     * A pipeline started with config::set_as_intent( true ) sets an Intent of its streams and clears it on stop.
      */
     class intent_device : public device
     {
