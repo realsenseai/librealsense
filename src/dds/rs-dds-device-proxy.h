@@ -34,6 +34,8 @@ class stream;
 class dds_sensor_proxy;
 class stream_profile_interface;
 
+rs2_stream to_rs2_stream_type( std::string const & type_string );
+
 
 // This is the rs2 device; it proxies to an actual DDS device that does all the actual
 // work. For example:

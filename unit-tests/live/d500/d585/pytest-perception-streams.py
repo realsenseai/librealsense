@@ -378,13 +378,25 @@ def test_xyzrgb_color_mapping(device, request, width):
 def occlusion_removal(device):
     """The XYZRGB sensor and profile, with the occlusion removal control restored after the test."""
     sensor, profile = perception( device, rs.stream.point_cloud, rs.format.xyzrgb32f, 640 )
-    if not sensor.supports( rs.option.pcl_occlusion_removal ):
+    if not sensor.supports( rs.option.point_cloud_occlusion_removal ):
         assert is_gmsl( device ), "USB FW with XYZRGB has the occlusion removal control"
         pytest.skip( "GMSL FW with XYZRGB but without the occlusion removal control" )
-    original = sensor.get_option( rs.option.pcl_occlusion_removal )
+    original = sensor.get_option( rs.option.point_cloud_occlusion_removal )
     yield sensor, profile
     close_sensors( device )   # writable only before streaming, including after a failed test
-    sensor.set_option( rs.option.pcl_occlusion_removal, original )
+    sensor.set_option( rs.option.point_cloud_occlusion_removal, original )
+
+
+@pytest.fixture
+def mapping_option(device, option):
+    """The Mapping control's value before the test, restored after it."""
+    sensor, _ = perception( device, PD )
+    if not sensor.supports( option ):
+        pytest.skip( "No such control on this camera or transport" )
+    original = sensor.get_option( option )
+    yield original
+    close_sensors( device )   # writable only before streaming, including after a failed test
+    sensor.set_option( option, original )
 
 
 @pytest.mark.device_exclude( "D555" )
@@ -393,13 +405,13 @@ def test_pcl_occlusion_removal(device, occlusion_removal):
     sensor, profile = occlusion_removal
     frames = Collector()
     for value in ( 0, 1 ):
-        sensor.set_option( rs.option.pcl_occlusion_removal, value )
-        assert sensor.get_option( rs.option.pcl_occlusion_removal ) == value
+        sensor.set_option( rs.option.point_cloud_occlusion_removal, value )
+        assert sensor.get_option( rs.option.point_cloud_occlusion_removal ) == value
         got = frames.wait( rs.stream.point_cloud, start( sensor, profile, frames ), XYZRGB_FRAMES )
         check_content( device, profile, got )
         assert all( i['occlusion'] == value for i in got )
-        with pytest.raises( RuntimeError, match="during streaming" ):
-            sensor.set_option( rs.option.pcl_occlusion_removal, 1 - value )
+        with pytest.raises( RuntimeError, match="Not settable" ):
+            sensor.set_option( rs.option.point_cloud_occlusion_removal, 1 - value )
         stop( sensor )
 
 
@@ -474,7 +486,7 @@ def mapping(device, request):
     require_min_fw_version( device, rsutils.version("7.61.47181"), "Mapping graph rebuild" )
     stream, segmented = request.param
     sensor, profile = perception( device, getattr( rs.stream, stream ) )
-    option = rs.option.occupancy_grid_segmentation if stream == 'occupancy' else rs.option.lpcl_segmentation
+    option = rs.option.occupancy_grid_segmentation if stream == 'occupancy' else rs.option.labeled_point_cloud_segmentation
     original = sensor.get_option( option ) if sensor.supports( option ) else None
     if original is None and (stream == 'labeled_point_cloud' or segmented):
         pytest.skip( "No Mapping segmentation control" )
@@ -608,3 +620,47 @@ def test_od_refused_with_rectification(device):
         assert rejected( sensor, od_profile, Collector(), match="Object detection is not supported while dual RGB rectification is on" )
     finally:
         stereo.set_option( rs.option.dual_rgb_rectification, original )
+
+
+PERCEPTION_OPTIONS = { rs.option.object_detection_distance: ( 'Object Detection Distance', PD ),
+                       rs.option.occupancy_grid_segmentation: ( 'Occupancy Grid Segmentation', OCC ),
+                       rs.option.labeled_point_cloud_segmentation: ( 'Labeled Point Cloud Segmentation', LPCL ),
+                       rs.option.point_cloud_occlusion_removal: ( 'Point Cloud Occlusion Removal', PCL ),
+                       rs.option.global_time_enabled: ( 'Global Time Enabled', rs.stream.any ) }
+
+
+@pytest.mark.device_exclude( "D555" )
+def test_option_owner_streams(device):
+    """A stream-owned control gives its stream; a sensor-level one gives stream.any."""
+    require_min_fw_version( device, rsutils.version( "7.58.40802.12738" ), "Object Detection Distance" )
+    sensor, _ = perception( device, PD )
+    supported = [o for o in PERCEPTION_OPTIONS if sensor.supports( o )]
+    assert rs.option.global_time_enabled in supported
+    assert rs.option.object_detection_distance in supported
+    for option in supported:
+        name, stream = PERCEPTION_OPTIONS[option]
+        assert str( option ) == name
+        assert sensor.get_option_stream( option ) == stream, name
+
+
+@pytest.mark.device_exclude( "D555" )
+@pytest.mark.parametrize( 'option', [rs.option.occupancy_grid_segmentation, rs.option.labeled_point_cloud_segmentation,
+                                     rs.option.point_cloud_occlusion_removal], ids=['occupancy', 'lpcl', 'point_cloud'] )
+@pytest.mark.parametrize( 'stream', [OCC, LPCL, PCL], ids=['occupancy', 'lpcl', 'point_cloud'] )
+def test_mapping_option_writable_unless_a_mapping_stream_streams(device, option, stream, mapping_option):
+    """A Mapping control takes a value while only Object Detection streams, and refuses one while a Mapping stream streams."""
+    if stream in MIN_FW:
+        require_min_fw_version( device, rsutils.version( MIN_FW[stream] ), str( stream ) )
+    sensor, od = perception( device, PD )
+    _, mapping = perception( device, stream )
+    original = mapping_option
+    frames = Collector()
+    frames.wait( PD, start( sensor, od, frames ) )
+    sensor.set_option( option, 1 - original )
+    assert sensor.get_option( option ) == 1 - original
+    sensor.set_option( option, original )   # the Mapping stream below starts from the original value
+    stop( sensor )
+    frames.wait( stream, start( sensor, mapping, frames ) )
+    with pytest.raises( RuntimeError, match="Mapping stream" ):
+        sensor.set_option( option, original )
+    stop( sensor )

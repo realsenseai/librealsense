@@ -391,6 +391,19 @@ namespace rs2
         }
 
         /**
+        * get the stream that owns a particular option (identity and grouping only, it does not affect writability)
+        * \param[in] option     option id to be queried
+        * \return the owning stream, or RS2_STREAM_ANY for a sensor-level option
+        */
+        rs2_stream get_option_stream(rs2_option option) const
+        {
+            rs2_error* e = nullptr;
+            auto res = rs2_get_option_stream(_options, option, &e);
+            error::handle(e);
+            return res;
+        }
+
+        /**
          * sets a callback in case an option in this options container value is updated
          * \param[in] callback     the callback function
          */

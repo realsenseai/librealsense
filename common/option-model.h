@@ -85,6 +85,7 @@ namespace rs2
         // can't freeze the UI and it reads the value back, so the control reflects what was
         // applied. FW/sensor options keep the async path that avoids blocking the render loop.
         bool write_synchronously = false;
+        std::string shown_name;  // the option's name, less its stream's name inside a Perception stream's section
         bool is_all_integers() const;
         bool is_enum() const;
         bool is_checkbox() const;

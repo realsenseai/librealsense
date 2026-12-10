@@ -162,7 +162,7 @@ namespace librealsense
                                                                                    ds::inference_xu,
                                                                                    ds::d500_xu_id::DETECTION_DISTANCE,
                                                                                    "Enable firmware distance calculation for detections" );
-            od_ep->register_option( RS2_OPTION_DETECTION_DISTANCE, detection_distance );
+            od_ep->register_option( RS2_OPTION_OBJECT_DETECTION_DISTANCE, detection_distance );
         }
 
         od_ep->register_info( RS2_CAMERA_INFO_PHYSICAL_PORT, physical_port );
