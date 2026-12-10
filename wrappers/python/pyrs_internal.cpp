@@ -3,7 +3,39 @@ Copyright(c) 2017 RealSense, Inc. All Rights Reserved. */
 
 #include "pyrealsense2.h"
 #include <librealsense2/hpp/rs_internal.hpp>
+#include <cstring>
 #include <memory>
+
+namespace {
+
+// The SDK takes ownership of the frame data in on_*_frame; drop the Python-side
+// owner first so reusing the frame cannot free the buffer a second time.
+template< typename Frame, typename Call >
+void hand_off_to_sdk( Frame & frame, void * Frame::*data, Call call )
+{
+    Frame copy = frame;
+    frame.*data = nullptr;
+    frame.deleter = nullptr;
+    call( copy );
+}
+
+// Free whatever payload the Python object still owns when it is destroyed, so a
+// frame that is copied for the SDK (or never published) does not leak its buffer.
+template< typename Frame, void * Frame::*Data >
+struct owned_payload_deleter
+{
+    void operator()( Frame * frame ) const
+    {
+        if( frame->deleter && frame->*Data )
+            frame->deleter( frame->*Data );
+        delete frame;
+    }
+};
+
+template< typename Frame, void * Frame::*Data >
+using sw_frame_holder = std::unique_ptr< Frame, owned_payload_deleter< Frame, Data > >;
+
+}  // namespace
 
 void init_internal(py::module &m) {
     /** rs_internal.h **/
@@ -48,35 +80,37 @@ void init_internal(py::module &m) {
         .def_readwrite("fps",   &rs2_perception_stream::fps)
         .def_readwrite("fmt",   &rs2_perception_stream::fmt);
 
-    py::class_< rs2_software_video_frame >( m,
-                                            "software_video_frame",
-                                            "All the parameters required to define a video frame" )
+    py::class_< rs2_software_video_frame,
+                sw_frame_holder< rs2_software_video_frame, &rs2_software_video_frame::pixels > >(
+        m, "software_video_frame", "All the parameters required to define a video frame" )
         .def( py::init( []() { return rs2_software_video_frame{ 0 }; } ) )
         .def_property(
             "pixels",
-            []( const rs2_software_video_frame & self ) {
-                if( ! self.profile || ! self.pixels )
-                    return BufData( nullptr, 1, "b", 0 );
-                // TODO: Not all formats (e.g. RAW10) are properly handled (see struct FmtToType in
-                // python.hpp)
-                auto vp = rs2::stream_profile( self.profile ).as< rs2::video_stream_profile >();
-                size_t size = fmt_to_value< itemsize >( vp.format() );
-                size_t upp = self.bpp / size;
-                if( upp == 1 )
-                    return BufData( self.pixels,
-                                    size,
-                                    fmt_to_value< fmtstring >( vp.format() ),
-                                    2,
-                                    { (size_t)vp.height(), (size_t)vp.width() },
-                                    { vp.width() * size, size } );
-                else
-                    return BufData( self.pixels,
-                                    size,
-                                    fmt_to_value< fmtstring >( vp.format() ),
-                                    3,
-                                    { (size_t)vp.height(), (size_t)vp.width(), upp },
-                                    { vp.width() * upp * size, upp * size, size } );
-            },
+            py::cpp_function(
+                []( const rs2_software_video_frame & self ) {
+                    if( ! self.profile || ! self.pixels )
+                        return BufData( nullptr, 1, "b", 0 );
+                    // TODO: Not all formats (e.g. RAW10) are properly handled (see
+                    // struct FmtToType in python.hpp)
+                    auto vp = rs2::stream_profile( self.profile ).as< rs2::video_stream_profile >();
+                    size_t size = fmt_to_value< itemsize >( vp.format() );
+                    size_t upp = self.bpp / size;
+                    if( upp == 1 )
+                        return BufData( self.pixels,
+                                        size,
+                                        fmt_to_value< fmtstring >( vp.format() ),
+                                        2,
+                                        { (size_t)vp.height(), (size_t)vp.width() },
+                                        { vp.width() * size, size } );
+                    else
+                        return BufData( self.pixels,
+                                        size,
+                                        fmt_to_value< fmtstring >( vp.format() ),
+                                        3,
+                                        { (size_t)vp.height(), (size_t)vp.width(), upp },
+                                        { vp.width() * upp * size, upp * size, size } );
+                },
+                py::keep_alive< 0, 1 >() ),
             []( rs2_software_video_frame & self, py::buffer buf ) {
                 // Copy in C order, honoring strides
                 // (a non-contiguous view copies elements, not raw memory)
@@ -127,8 +161,10 @@ void init_internal(py::module &m) {
             return ss.str();
         } );
 
-    py::class_<rs2_software_motion_frame> software_motion_frame(m, "software_motion_frame", "All the parameters "
-                                                                "required to define a motion frame.");
+    py::class_< rs2_software_motion_frame,
+                sw_frame_holder< rs2_software_motion_frame, &rs2_software_motion_frame::data > >
+        software_motion_frame( m, "software_motion_frame",
+                               "All the parameters required to define a motion frame." );
     software_motion_frame  //
         .def( py::init( []() { return rs2_software_motion_frame{ 0 }; } ) )
         .def_property("data", [](const rs2_software_motion_frame& self) -> rs2_vector {
@@ -149,8 +185,10 @@ void init_internal(py::module &m) {
         .def_property("profile", [](const rs2_software_motion_frame& self) { return rs2::stream_profile(self.profile).as<rs2::motion_stream_profile>(); },
                       [](rs2_software_motion_frame& self, rs2::motion_stream_profile profile) { self.profile = profile.get(); });
 
-    py::class_<rs2_software_pose_frame> software_pose_frame(m, "software_pose_frame", "All the parameters "
-                                                            "required to define a pose frame.");
+    py::class_< rs2_software_pose_frame,
+                sw_frame_holder< rs2_software_pose_frame, &rs2_software_pose_frame::data > >
+        software_pose_frame( m, "software_pose_frame",
+                             "All the parameters required to define a pose frame." );
     software_pose_frame  //
         .def( py::init( []() { return rs2_software_pose_frame{ 0 }; } ) )
         .def_property(
@@ -197,9 +235,41 @@ void init_internal(py::module &m) {
             "pose_stream"_a, "is_default"_a = false)
         .def("add_perception_stream", &rs2::software_sensor::add_perception_stream, "Add perception stream to software sensor",
             "perception_stream"_a, "is_default"_a = false)
-        .def("on_video_frame", &rs2::software_sensor::on_video_frame, "Inject video frame into the sensor", "frame"_a)
-        .def("on_motion_frame", &rs2::software_sensor::on_motion_frame, "Inject motion frame into the sensor", "frame"_a)
-        .def("on_pose_frame", &rs2::software_sensor::on_pose_frame, "Inject pose frame into the sensor", "frame"_a)
+        .def("on_video_frame",
+             []( rs2::software_sensor & self, rs2_software_video_frame & frame ) {
+                 hand_off_to_sdk( frame, &rs2_software_video_frame::pixels,
+                                  [&]( rs2_software_video_frame & copy ) {
+                                      self.on_video_frame( copy );
+                                  } );
+             },
+             "Inject video frame into the sensor", "frame"_a)
+        .def("on_motion_frame",
+             []( rs2::software_sensor & self, rs2_software_motion_frame & frame ) {
+                 // The SDK takes ownership of the buffer; hand it a copy so the Python
+                 // frame keeps its own payload for readback and reuse.
+                 rs2_software_motion_frame sdk_frame = frame;
+                 if( frame.data )
+                 {
+                     sdk_frame.data = new float[3];
+                     std::memcpy( sdk_frame.data, frame.data, sizeof( float ) * 3 );
+                     sdk_frame.deleter = []( void * ptr ) { delete[]( float * ) ptr; };
+                 }
+                 self.on_motion_frame( sdk_frame );
+             },
+             "Inject motion frame into the sensor", "frame"_a)
+        .def("on_pose_frame",
+             []( rs2::software_sensor & self, rs2_software_pose_frame & frame ) {
+                 // The SDK takes ownership of the buffer; hand it a copy so the Python
+                 // frame keeps its own payload for readback and reuse.
+                 rs2_software_pose_frame sdk_frame = frame;
+                 if( frame.data )
+                 {
+                     sdk_frame.data = new rs2_pose( *reinterpret_cast< const rs2_pose * >( frame.data ) );
+                     sdk_frame.deleter = []( void * ptr ) { delete( rs2_pose * ) ptr; };
+                 }
+                 self.on_pose_frame( sdk_frame );
+             },
+             "Inject pose frame into the sensor", "frame"_a)
         .def("set_metadata", &rs2::software_sensor::set_metadata, "Set frame metadata for the upcoming frames", "value"_a, "type"_a)
         .def("add_read_only_option", &rs2::software_sensor::add_read_only_option, "Register read-only option that "
              "will be supported by the sensor", "option"_a, "val"_a)
