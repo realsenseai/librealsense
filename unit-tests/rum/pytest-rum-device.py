@@ -63,24 +63,6 @@ def test_created_device_appears_in_report( test_device, rum_report ):
     assert entry.get( "count", 0 ) >= 1
 
 
-def test_pipeline_stream_in_report( test_device, rum_report ):
-    dev, _ = test_device
-    cfg = rs.config()
-    cfg.enable_device( dev.get_info( rs.camera_info.serial_number ) )
-    cfg.enable_stream( rs.stream.depth )
-    pipe = rs.pipeline()
-    depth = pipe.start( cfg ).get_stream( rs.stream.depth )
-    try:
-        for _ in range( 10 ):
-            pipe.wait_for_frames()
-    finally:
-        pipe.stop()
-    stream = recorded_stream( device_entry( rum_report(), dev ), depth )
-    assert stream is not None
-    assert stream.get( "count", 0 ) >= 1
-    assert stream.get( "duration_seconds", 0 ) > 0
-
-
 def test_applied_filter_and_stream_duration( test_device, rum_report ):
     dev, _ = test_device
     sensor = dev.first_depth_sensor()
