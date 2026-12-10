@@ -1032,7 +1032,10 @@ namespace librealsense
             {
                 case RS2_OPTION_TYPE_FLOAT: // USB visual preset type is float
                     custom = RS2_RS400_VISUAL_PRESET_CUSTOM;
-                    high_accuracy = RS2_RS400_VISUAL_PRESET_HIGH_ACCURACY;
+                    // Devices that offer only Default (D585 / D535) calibrate with it
+                    high_accuracy = opt.get_range().max >= RS2_RS400_VISUAL_PRESET_HIGH_ACCURACY
+                                      ? RS2_RS400_VISUAL_PRESET_HIGH_ACCURACY
+                                      : RS2_RS400_VISUAL_PRESET_DEFAULT;
                     break;
                 case RS2_OPTION_TYPE_STRING:  // DDS visual preset type is a string
                     custom = "Custom";

@@ -299,7 +299,9 @@ namespace librealsense
 
     float d500_depth_sensor::get_preset_max_value() const
     {
-        return static_cast<float>(RS2_RS400_VISUAL_PRESET_MEDIUM_DENSITY);
+        // Default is the only preset approved for D585 / D535
+        return static_cast< float >( ds::d5x5_family_pids.count( _owner->get_pid() ) ? RS2_RS400_VISUAL_PRESET_DEFAULT
+                                                                                     : RS2_RS400_VISUAL_PRESET_MEDIUM_DENSITY );
     }
 
     float d500_device::get_stereo_baseline_mm() const // to be d500 adapted
