@@ -212,3 +212,28 @@ def test_software_frames_one_per_sample_do_not_leak():
         if before is not None and after is not None:
             # Each frame is freed on destruction; slack stays far below one payload per frame.
             assert after - before < 8192, (kind, before, after)
+
+
+def test_pixels_view_keeps_the_frame_alive():
+    import gc
+
+    dev = rs.software_device()
+    sensor = dev.add_sensor("SoftwareSensor")
+    video_stream = rs.video_stream()
+    video_stream.type = rs.stream.depth
+    video_stream.fmt = rs.format.z16
+    video_stream.width = WIDTH
+    video_stream.height = HEIGHT
+    video_stream.bpp = BPP
+    video_stream.fps = 30
+    profile = rs.video_stream_profile(sensor.add_video_stream(video_stream))
+
+    frame = make_frame(profile)
+    payload = np.arange(WIDTH * HEIGHT, dtype=np.uint16).reshape(HEIGHT, WIDTH)
+    frame.pixels = payload
+    view = np.asarray(frame.pixels)
+    del frame
+    gc.collect()
+
+    # The view must keep the frame, and its buffer, alive (checked under ASan).
+    assert np.array_equal(view, payload)

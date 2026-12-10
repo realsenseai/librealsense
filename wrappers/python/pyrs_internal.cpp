@@ -86,29 +86,31 @@ void init_internal(py::module &m) {
         .def( py::init( []() { return rs2_software_video_frame{ 0 }; } ) )
         .def_property(
             "pixels",
-            []( const rs2_software_video_frame & self ) {
-                if( ! self.profile || ! self.pixels )
-                    return BufData( nullptr, 1, "b", 0 );
-                // TODO: Not all formats (e.g. RAW10) are properly handled (see struct FmtToType in
-                // python.hpp)
-                auto vp = rs2::stream_profile( self.profile ).as< rs2::video_stream_profile >();
-                size_t size = fmt_to_value< itemsize >( vp.format() );
-                size_t upp = self.bpp / size;
-                if( upp == 1 )
-                    return BufData( self.pixels,
-                                    size,
-                                    fmt_to_value< fmtstring >( vp.format() ),
-                                    2,
-                                    { (size_t)vp.height(), (size_t)vp.width() },
-                                    { vp.width() * size, size } );
-                else
-                    return BufData( self.pixels,
-                                    size,
-                                    fmt_to_value< fmtstring >( vp.format() ),
-                                    3,
-                                    { (size_t)vp.height(), (size_t)vp.width(), upp },
-                                    { vp.width() * upp * size, upp * size, size } );
-            },
+            py::cpp_function(
+                []( const rs2_software_video_frame & self ) {
+                    if( ! self.profile || ! self.pixels )
+                        return BufData( nullptr, 1, "b", 0 );
+                    // TODO: Not all formats (e.g. RAW10) are properly handled (see
+                    // struct FmtToType in python.hpp)
+                    auto vp = rs2::stream_profile( self.profile ).as< rs2::video_stream_profile >();
+                    size_t size = fmt_to_value< itemsize >( vp.format() );
+                    size_t upp = self.bpp / size;
+                    if( upp == 1 )
+                        return BufData( self.pixels,
+                                        size,
+                                        fmt_to_value< fmtstring >( vp.format() ),
+                                        2,
+                                        { (size_t)vp.height(), (size_t)vp.width() },
+                                        { vp.width() * size, size } );
+                    else
+                        return BufData( self.pixels,
+                                        size,
+                                        fmt_to_value< fmtstring >( vp.format() ),
+                                        3,
+                                        { (size_t)vp.height(), (size_t)vp.width(), upp },
+                                        { vp.width() * upp * size, upp * size, size } );
+                },
+                py::keep_alive< 0, 1 >() ),
             []( rs2_software_video_frame & self, py::buffer buf ) {
                 // Copy in C order, honoring strides
                 // (a non-contiguous view copies elements, not raw memory)
