@@ -154,7 +154,8 @@ namespace rs2
 
     struct progress_bar
     {
-        void draw(ux_window& win, int w, int progress);
+        // complete: fills green instead of blue, for a process that finished
+        void draw(ux_window& win, int w, int progress, bool complete = false);
 
         float progress_speed = 5.f;
         std::chrono::system_clock::time_point last_progress_time;

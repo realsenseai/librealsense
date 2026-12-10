@@ -92,7 +92,6 @@ namespace rs2
     static const float BROWSE_WIDTH = 82;
     static const float LABEL_COLUMN = 75;  // where the details' values start, after their labels
     static const int STATUS_LINES = 3;     // room the status keeps for the longest SDK error, so the dialog keeps its size
-    static const float BAR_HEIGHT = 20;
 
     // The file the OS dialog returned, once it closed: empty when cancelled
     struct nn_upload_notification_model::package_pick
@@ -339,19 +338,18 @@ namespace rs2
         // The bar draws itself without an item: the percentage goes to its right, then the cursor below both
         float const bar_w = DIALOG_WIDTH - 2 * DIALOG_PAD - ImGui::CalcTextSize( "100%" ).x - 10;
         ImVec2 const bar_pos = ImGui::GetCursorScreenPos();
-        if( started && ! done && ! failed )
-            draw_progress_bar( win, int( bar_w ) );
-        else  // in the frame the progress bar draws: empty, or full and green
+        if( started && ! failed )
+            _progress_bar.draw( win, int( bar_w ), done ? 100 : progress, done );
+        else  // a fresh, empty one: this dialog's would slide back from a failed load's progress
         {
-            ImGui::GetWindowDrawList()->AddRectFilled( bar_pos, { bar_pos.x + bar_w, bar_pos.y + BAR_HEIGHT }, ImColor( black ) );
-            if( done )
-                ImGui::GetWindowDrawList()->AddRectFilled( { bar_pos.x + 3, bar_pos.y + 3 },
-                                                           { bar_pos.x + bar_w - 4, bar_pos.y + BAR_HEIGHT - 3 },
-                                                           ImColor( greenish ) );
+            progress_bar empty;
+            empty.threshold_progress = 0;  // a new bar shows a sliver up front
+            empty.draw( win, int( bar_w ), 0 );
         }
+        ImVec2 const below = ImGui::GetCursorScreenPos();
         ImGui::SetCursorScreenPos( { bar_pos.x + bar_w + 10, bar_pos.y + 2 } );
         ImGui::Text( "%d%%", done ? 100 : failed ? 0 : progress );
-        ImGui::SetCursorScreenPos( { bar_pos.x, bar_pos.y + BAR_HEIGHT + 5 } );
+        ImGui::SetCursorScreenPos( below );
         ImGui::Dummy( { 0, 0 } );
     }
 
