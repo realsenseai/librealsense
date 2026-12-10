@@ -6,6 +6,8 @@
 #include "core/frame-interface.h"
 #include "core/sensor-interface.h"
 #include "core/video.h"
+#include "environment.h"
+#include "stream.h"   // rs2_stream_profile -> stream_profile_interface
 #include <algorithm>
 #include <cstring>
 
@@ -46,21 +48,44 @@ void dual_rgb_rectify_filter::free_device_maps()
 
 namespace {
 
-// The firmware's rectified camera (Krect) at w x h: the intrinsics of the left IR, which the ASIC
-// rectifies into, from the sensor that produced the color frame. False when there is no IR profile at
-// that size (e.g. a recording without IR, or a color size the firmware has no Krect for).
-bool find_ir_krect( const rs2::frame & f, int w, int h, rect::pinhole & krect )
+// The firmware's rectification of the IR pair, from the sensor that produced the color frame. The dual-RGB
+// eyes are the IR imagers, so both are rectified exactly as the ASIC rectifies the IR.
+struct fw_rectification
 {
+    // Krect at w x h: the intrinsics of the left IR, which the ASIC rectifies into. Not found without an IR
+    // profile at that size (e.g. a recording without IR, or a color size the firmware has no Krect for).
+    bool has_krect = false;
+    rect::pinhole krect = {};
+    // Each eye's rotation into that rectified frame (row-major, imager -> rectified): the Color 1 -> Infrared 1
+    // and Color 2 -> Infrared 2 extrinsics, i.e. the coefficients table's world2left / world2right. Not found
+    // without the IR streams.
+    bool has_rotations = false;
+    float R_left[9] = {};
+    float R_right[9] = {};
+};
+
+fw_rectification find_fw_rectification( const rs2::frame & f, const rs2::stream_profile & color_left,
+                                         const rs2::stream_profile & color_right, int w, int h )
+{
+    fw_rectification fw;
     try
     {
         // Internal API: the frame's sensor may be gone (frames kept past the device), and the C API would
         // dereference it
         auto sensor = reinterpret_cast< frame_interface * >( f.get() )->get_sensor();
         if( ! sensor )
-            return false;
+            return fw;
+        std::shared_ptr< stream_profile_interface > ir[2];   // any Infrared 1 / 2 profile: extrinsics are per stream
         for( auto & p : sensor->get_stream_profiles() )
         {
-            if( p->get_stream_type() != RS2_STREAM_INFRARED || p->get_stream_index() != 1 )
+            if( p->get_stream_type() != RS2_STREAM_INFRARED )
+                continue;
+            const int index = p->get_stream_index();
+            if( index != 1 && index != 2 )
+                continue;
+            if( ! ir[index - 1] )
+                ir[index - 1] = p;
+            if( index != 1 || fw.has_krect )
                 continue;
             auto vp = std::dynamic_pointer_cast< video_stream_profile_interface >( p );
             if( ! vp || (int)vp->get_width() != w || (int)vp->get_height() != h )
@@ -68,15 +93,29 @@ bool find_ir_krect( const rs2::frame & f, int w, int h, rect::pinhole & krect )
             auto k = vp->get_intrinsics();
             if( ! ( k.fx > 0.f && k.fy > 0.f ) )
                 continue;
-            krect = { k.fx, k.fy, k.ppx, k.ppy };
-            return true;
+            fw.krect = { k.fx, k.fy, k.ppx, k.ppy };
+            fw.has_krect = true;
+        }
+
+        auto & graph = environment::get_instance().get_extrinsics_graph();
+        rs2_extrinsics to_ir[2];
+        if( ir[0] && ir[1] && graph.try_fetch_extrinsics( *color_left.get()->profile, *ir[0], &to_ir[0] )
+            && graph.try_fetch_extrinsics( *color_right.get()->profile, *ir[1], &to_ir[1] ) )
+        {
+            for( int r = 0; r < 3; ++r )   // rs2_extrinsics rotations are column-major
+                for( int c = 0; c < 3; ++c )
+                {
+                    fw.R_left[r * 3 + c] = to_ir[0].rotation[c * 3 + r];
+                    fw.R_right[r * 3 + c] = to_ir[1].rotation[c * 3 + r];
+                }
+            fw.has_rotations = true;
         }
     }
     catch( const std::exception & e )
     {
-        LOG_DEBUG( "RGB Rectification: no IR Krect: " << e.what() );
+        LOG_DEBUG( "RGB Rectification: no firmware rectification: " << e.what() );
     }
-    return false;
+    return fw;
 }
 
 }  // namespace
@@ -99,15 +138,21 @@ void dual_rgb_rectify_filter::ensure_maps( const rs2::frame & f )
     rs2_intrinsics inL = _p0.get_intrinsics();
     rs2_intrinsics inR = _p1.get_intrinsics();
 
-    rs2_extrinsics lr = _p0.get_extrinsics_to( _p1 );   // left -> right (carries the baseline)
-
-    // Rectify into the firmware's Krect, so the result lines up with the IR / depth at this resolution
-    rect::pinhole krect;
-    const bool has_krect = find_ir_krect( f, out_w, out_h, krect );
-    if( ! has_krect )   // e.g. a recording without IR: the output geometry then differs from live
+    // Rectify as the firmware rectifies the IR: each eye turned by its own table rotation, then projected with
+    // Krect, so the result lines up with the IR / depth at this resolution
+    const auto fw = find_fw_rectification( f, _p0, _p1, out_w, out_h );
+    if( ! fw.has_krect )   // e.g. a recording without IR: the output geometry then differs from live
         LOG_INFO( "RGB Rectification: no IR at " << out_w << "x" << out_h
                                                  << "; rectifying to the left fx and the image center" );
-    _rc = rect::compute( inL, inR, lr, out_w, out_h, has_krect ? &krect : nullptr );
+    const rect::pinhole * out_k = fw.has_krect ? &fw.krect : nullptr;
+    if( fw.has_rotations )
+        _rc = rect::compute_with_rotations( inL, inR, fw.R_left, fw.R_right, out_w, out_h, out_k );
+    else
+    {
+        // Without the IR streams, rectify the pair to each other (Bouguet) from the left -> right extrinsics
+        LOG_INFO( "RGB Rectification: no Color -> IR rotations; rectifying the eyes to each other" );
+        _rc = rect::compute( inL, inR, _p0.get_extrinsics_to( _p1 ), out_w, out_h, out_k );
+    }
     _maps_w = out_w;   // remember the geometry these tables were built for, so a resolution change
     _maps_h = out_h;   // invalidates them (see process_frame) instead of cutting the frame.
     _ready = true;

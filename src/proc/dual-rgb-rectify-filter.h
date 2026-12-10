@@ -11,12 +11,14 @@
 namespace librealsense {
 
 // D401/D405 dual-RGB rectification, as a recommended post-processing filter (shows up in the
-// viewer's Post-Processing with an on/off toggle, on by default). It self-configures: the source
-// calibration comes from the two color frames' own profiles (intrinsics + the left->right
-// extrinsics, both provided by the SDK), and the output camera is the firmware's rectified camera
-// (Krect), i.e. the frame sensor's Infrared 1 intrinsics at the same resolution, so the result lines
-// up with the IR / depth; without such an IR profile it falls back to the left fx and the image
-// center. Once it has seen both color streams it computes the stereo-rectify maps once, then remaps
+// viewer's Post-Processing with an on/off toggle, on by default). It self-configures and rectifies the
+// eyes exactly as the firmware rectifies the IR: each eye's raw calibration comes from its color profile
+// (intrinsics), each eye is turned by its own rotation to the rectified frame (its Color -> Infrared
+// extrinsics: the coefficients table's world2left / world2right), and the output camera is the firmware's
+// rectified camera (Krect), i.e. the frame sensor's Infrared 1 intrinsics at the same resolution. So the
+// result lines up with the IR / depth. Without the IR streams it rectifies the eyes to each other (Bouguet,
+// from the left -> right extrinsics), and without an IR profile at that size it projects with the left fx
+// and the image center. Once it has seen both color streams it computes the stereo-rectify maps once, then remaps
 // each color frame to a rectified image. Pure C++ (no OpenCV) via the stereo-rectify module.
 class LRS_EXTENSION_API dual_rgb_rectify_filter : public stream_filter_processing_block
 {
@@ -28,7 +30,7 @@ protected:
     rs2::frame process_frame( const rs2::frame_source & source, const rs2::frame & f ) override;
 
 private:
-    void ensure_maps( const rs2::frame & f );   // f: any frame of the pair, to find its sensor's IR Krect
+    void ensure_maps( const rs2::frame & f );   // f: any frame of the pair, to find its sensor's IR calibration
     void free_device_maps();               // release the uploaded CUDA remap tables (no-op w/o CUDA)
 
     rs2::video_stream_profile _p0, _p1;   // captured per-eye color profiles (for calibration)

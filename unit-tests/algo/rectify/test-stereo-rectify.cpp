@@ -3,13 +3,14 @@
 
 //#cmake:add-file ../../../src/proc/stereo-rectify.cpp
 
-// rect::compute (the D401/D405 dual-RGB rectification): after rectification a 3D point must land on the same row
+// rect::compute / compute_with_rotations (the D401/D405 dual-RGB rectification): after rectification a 3D point must land on the same row
 // in both eyes, whatever the relative rotation of the two imagers.
 
 #include "../algo-common.h"
 #include <src/proc/stereo-rectify.h>
 #include <librealsense2/rsutil.h>
 
+#include <algorithm>
 #include <cmath>
 
 using namespace librealsense;
@@ -32,14 +33,22 @@ rs2_intrinsics pinhole( float fx, float ppx, float ppy )
     return in;
 }
 
-// rotation vector -> rs2_extrinsics rotation (column-major)
-rs2_extrinsics left_to_right( const float om[3], const float t[3] )
+// rotation vector -> 3x3 row-major
+void rotation( const float om[3], float R[9] )
 {
     float th = std::sqrt( om[0] * om[0] + om[1] * om[1] + om[2] * om[2] );
     float x = om[0] / th, y = om[1] / th, z = om[2] / th, c = std::cos( th ), s = std::sin( th ), C = 1 - c;
-    float R[9] = { c + x * x * C,     x * y * C - z * s, x * z * C + y * s,
+    float m[9] = { c + x * x * C,     x * y * C - z * s, x * z * C + y * s,
                    y * x * C + z * s, c + y * y * C,     y * z * C - x * s,
                    z * x * C - y * s, z * y * C + x * s, c + z * z * C };
+    std::copy( m, m + 9, R );
+}
+
+// rotation vector -> rs2_extrinsics rotation (column-major)
+rs2_extrinsics left_to_right( const float om[3], const float t[3] )
+{
+    float R[9];
+    rotation( om, R );
     rs2_extrinsics e;
     for( int r = 0; r < 3; ++r )
         for( int col = 0; col < 3; ++col )
@@ -159,5 +168,57 @@ TEST_CASE( "remap table samples the source pixel of each rectified ray" )
         rs2_transform_point_to_point( pr, &lr, pl );
         apply( rc.R_right, pr, r );
         CHECK( std::fabs( rc.out.fy * r[1] / r[2] + rc.out.ppy - v ) < 0.01f );
+    }
+}
+
+TEST_CASE( "firmware rotations rectify each eye into the IR frame" )
+{
+    // As the coefficients table: each imager's rotation to the frame the ASIC rectifies the IR into (row-major,
+    // imager -> rectified), the right imager 18 mm along x in that frame. The eyes are turned differently, so
+    // half-and-half (Bouguet) would land elsewhere; given these rotations, both must land exactly in that frame.
+    auto inL = pinhole( 650.f, 642.f, 358.f );
+    auto inR = pinhole( 655.f, 637.f, 363.f );
+    float om_l[3] = { 0.002f, -0.004f, 0.009f }, om_r[3] = { -0.001f, 0.003f, -0.002f };
+    float R_l[9], R_r[9];
+    rotation( om_l, R_l );
+    rotation( om_r, R_r );
+    const float c_r[3] = { 0.018f, 0.f, 0.f };   // the right imager's center in the rectified frame
+    const rect::pinhole fw_krect = { 644.76f, 645.9f, 643.53f, 358.64f };
+
+    auto rc = rect::compute_with_rotations( inL, inR, R_l, R_r, 1280, 720, &fw_krect );
+    for( int i = 0; i < 9; ++i )
+    {
+        CHECK( rc.R_left[i] == R_l[i] );
+        CHECK( rc.R_right[i] == R_r[i] );
+    }
+    CHECK( rc.out.fx == fw_krect.fx );
+    CHECK( rc.out.ppy == fw_krect.ppy );
+
+    // A 3D point (in the rectified frame) on an integer pixel of the output: each eye's table must hold the raw
+    // pixel where that eye sees it, so after the remap both eyes show it at the same pixel the IR would
+    const int u = 900, v = 200;
+    for( float depth : { 0.3f, 1.2f, 4.f } )
+    {
+        float P[3] = { ( u - fw_krect.ppx ) / fw_krect.fx * depth, ( v - fw_krect.ppy ) / fw_krect.fy * depth, depth };
+        float pl[3];
+        for( int r = 0; r < 3; ++r )   // imager = R^T * rectified
+            pl[r] = R_l[r] * P[0] + R_l[3 + r] * P[1] + R_l[6 + r] * P[2];
+        CAPTURE( depth );
+        float src[2];
+        rs2_project_point_to_pixel( src, &inL, pl );
+        CHECK( std::fabs( rc.left.sx[v * 1280 + u] - src[0] ) < 1e-3f );
+        CHECK( std::fabs( rc.left.sy[v * 1280 + u] - src[1] ) < 1e-3f );
+
+        // The right eye sees it on the same row v, shifted by the disparity: check the table at the nearest
+        // integer pixel, for the point there (relative to the right imager's center, in the rectified frame)
+        const int ur = (int)std::lround( u - fw_krect.fx * c_r[0] / depth );
+        const float Pr[3] = { P[0] - c_r[0], P[1] - c_r[1], P[2] - c_r[2] };
+        CHECK( std::fabs( fw_krect.fy * Pr[1] / Pr[2] + fw_krect.ppy - v ) < 1e-3f );
+        float Qr[3] = { ( ur - fw_krect.ppx ) / fw_krect.fx * depth, Pr[1], depth }, qr[3];
+        for( int r = 0; r < 3; ++r )
+            qr[r] = R_r[r] * Qr[0] + R_r[3 + r] * Qr[1] + R_r[6 + r] * Qr[2];
+        rs2_project_point_to_pixel( src, &inR, qr );
+        CHECK( std::fabs( rc.right.sx[v * 1280 + ur] - src[0] ) < 1e-3f );
+        CHECK( std::fabs( rc.right.sy[v * 1280 + ur] - src[1] ) < 1e-3f );
     }
 }
