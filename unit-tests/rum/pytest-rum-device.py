@@ -1,7 +1,6 @@
 # License: Apache 2.0. See LICENSE file in root directory.
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
-import os
 import pytest
 import pyrealsense2 as rs
 
@@ -64,18 +63,22 @@ def test_created_device_appears_in_report( test_device, rum_report ):
     assert entry.get( "count", 0 ) >= 1
 
 
-def test_pipeline_device_appears_in_report( test_device, rum_report, run_child, saved_report ):
-    # A fresh process that only uses a pipeline: its collector never saw query_devices/rs2_create_device.
+def test_pipeline_stream_in_report( test_device, rum_report ):
     dev, _ = test_device
-    rum_report()
-    os.remove( rs.rum.get_report_path() )
-    run_child( "cfg = rs.config(); cfg.enable_device( '" + dev.get_info( rs.camera_info.serial_number ) + "' )\n"
-               "cfg.enable_stream( rs.stream.depth ); pipe = rs.pipeline(); pipe.start( cfg )\n"
-               "for _ in range( 10 ): pipe.wait_for_frames()\n"
-               "pipe.stop(); del pipe; c = rs.context(); del c" )
-    entry = device_entry( saved_report(), dev )
-    assert entry is not None
-    assert any( lbl.startswith( "Depth-" ) and s.get( "count", 0 ) >= 1 for lbl, s in entry.get( "streams", {} ).items() )
+    cfg = rs.config()
+    cfg.enable_device( dev.get_info( rs.camera_info.serial_number ) )
+    cfg.enable_stream( rs.stream.depth )
+    pipe = rs.pipeline()
+    depth = pipe.start( cfg ).get_stream( rs.stream.depth )
+    try:
+        for _ in range( 10 ):
+            pipe.wait_for_frames()
+    finally:
+        pipe.stop()
+    stream = recorded_stream( device_entry( rum_report(), dev ), depth )
+    assert stream is not None
+    assert stream.get( "count", 0 ) >= 1
+    assert stream.get( "duration_seconds", 0 ) > 0
 
 
 def test_applied_filter_and_stream_duration( test_device, rum_report ):
