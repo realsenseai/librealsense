@@ -151,8 +151,8 @@ namespace rs2
         }
         _package.assign( std::istreambuf_iterator< char >( file ), std::istreambuf_iterator< char >() );
         _path = picked;
-        config_file::instance().set( configurations::viewer::nn_weights_folder,
-                                     picked.substr( 0, picked.find_last_of( "/\\" ) + 1 ) );
+        config_file::instance().set_and_save( configurations::viewer::nn_weights_folder,
+                                              picked.substr( 0, picked.find_last_of( "/\\" ) + 1 ) );
         return true;
     }
 
