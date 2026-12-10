@@ -5,6 +5,7 @@
 # only check the header against export.json; this compares both with the internal dictionary repository.
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -17,13 +18,20 @@ pytestmark = pytest.mark.infra  # reads the internal dictionary repository: runs
 CONTRACT = Path( __file__ ).resolve().parents[2] / 'src' / 'intent' / 'contract'
 
 
+def git( *args ):  # never prompts: an agent without access to the repository fails at once
+    return subprocess.run( [ 'git', '-c', 'credential.interactive=never', *args ], capture_output=True, text=True,
+                           env=dict( os.environ, GIT_TERMINAL_PROMPT='0' ) )
+
+
 def test_contract_matches_dictionary( tmp_path ):
     manifest = json.loads( ( CONTRACT / 'export.json' ).read_text( encoding='utf-8' ) )
     repo = tmp_path / 'dictionary'
-    subprocess.run( [ 'git', 'init', '--quiet', str( repo ) ], check=True )
-    subprocess.run( [ 'git', '-C', str( repo ), 'fetch', '--quiet', '--depth', '1', manifest['upstream_repository'],
-                      manifest['upstream_commit'] ], check=True )
-    subprocess.run( [ 'git', '-C', str( repo ), 'checkout', '--quiet', 'FETCH_HEAD' ], check=True )
+    git( 'init', '--quiet', str( repo ) )
+    fetched = git( '-C', str( repo ), 'fetch', '--quiet', '--depth', '1', manifest['upstream_repository'],
+                   manifest['upstream_commit'] )
+    if fetched.returncode:
+        pytest.skip( f"no access to {manifest['upstream_repository']}: {fetched.stderr.strip()}" )
+    git( '-C', str( repo ), 'checkout', '--quiet', 'FETCH_HEAD' )
     # --check rejects files it did not export, such as our .gitattributes
     contract = tmp_path / 'contract'
     contract.mkdir()
