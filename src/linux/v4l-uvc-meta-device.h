@@ -17,6 +17,8 @@ namespace librealsense
 
             virtual ~v4l_uvc_meta_device();
 
+            bool is_vendor_metadata_unavailable(stream_profile) const override;
+
             bool is_platform_jetson() const override {return false;}
 
         protected:

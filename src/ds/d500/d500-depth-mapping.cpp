@@ -363,7 +363,8 @@ namespace librealsense
             this);
 
         raw_mapping_ep->set_stream_id_resolver( [](
-            const std::vector< platform::stream_profile > &, const platform::stream_profile & p, rs2_stream & type, std::vector< int > & )
+            const std::vector< platform::stream_profile > &, const platform::stream_profile & p, rs2_stream & type,
+            std::vector< int > &, uint32_t & )
         {
             if( is_labeled_point_cloud_transport( p, true ) )
                 type = RS2_STREAM_LABELED_POINT_CLOUD;

@@ -97,7 +97,7 @@ namespace librealsense
     // The ISP color pin keeps index 0.
     static void resolve_d401_color_stream( const std::vector< platform::stream_profile > & all,
                                            const platform::stream_profile & p, rs2_stream & type,
-                                           std::vector< int > & indexes )
+                                           std::vector< int > & indexes, uint32_t & )
     {
         const auto ba81 = fourcc( 'B', 'A', '8', '1' );   // SBGGR8  (older MIPI driver)
         const auto pbaa = fourcc( 'p', 'B', 'A', 'A' );   // SBGGR10P (MIPI driver 1.0.6.10+)
