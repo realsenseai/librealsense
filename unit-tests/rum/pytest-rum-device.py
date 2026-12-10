@@ -1,6 +1,10 @@
 # License: Apache 2.0. See LICENSE file in root directory.
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
+import os
+import sys
+import json
+import subprocess
 import pytest
 import pyrealsense2 as rs
 
@@ -61,6 +65,24 @@ def test_created_device_appears_in_report( test_device, rum_report ):
     assert entry.get( "fw_version" )
     assert entry.get( "connection" )
     assert entry.get( "count", 0 ) >= 1
+
+
+def test_pipeline_device_appears_in_report( test_device, rum_report ):
+    # A fresh process that only uses a pipeline: its collector never saw query_devices/rs2_create_device.
+    dev, _ = test_device
+    rum_report()
+    os.remove( rs.rum.get_report_path() )
+    code = ( "import pyrealsense2 as rs\n"
+             "cfg = rs.config(); cfg.enable_device( '" + dev.get_info( rs.camera_info.serial_number ) + "' )\n"
+             "cfg.enable_stream( rs.stream.depth ); pipe = rs.pipeline(); pipe.start( cfg )\n"
+             "for _ in range( 10 ): pipe.wait_for_frames()\n"
+             "pipe.stop(); del pipe; c = rs.context(); del c" )
+    env = dict( os.environ, PYTHONPATH=os.path.dirname( rs.__file__ ) + os.pathsep + os.environ.get( "PYTHONPATH", "" ) )
+    subprocess.run( [ sys.executable, "-c", code ], check=True, env=env )
+    with open( rs.rum.get_report_path(), encoding="utf-8" ) as f:
+        entry = device_entry( json.load( f ), dev )
+    assert entry is not None
+    assert any( lbl.startswith( "Depth-" ) and s.get( "count", 0 ) >= 1 for lbl, s in entry.get( "streams", {} ).items() )
 
 
 def test_applied_filter_and_stream_duration( test_device, rum_report ):
