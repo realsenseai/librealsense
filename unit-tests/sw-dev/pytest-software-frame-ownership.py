@@ -147,3 +147,68 @@ def test_software_pose_frame_can_be_reused():
     finally:
         sensor.stop()
         sensor.close()
+
+
+def _sanitizer_allocated_bytes():
+    # Live allocated bytes under ASan/LSan, or None in a plain build.
+    try:
+        import ctypes
+        fn = getattr(ctypes.CDLL(None), "__sanitizer_get_current_allocated_bytes", None)
+        if fn is None:
+            return None
+        fn.restype = ctypes.c_size_t
+        return fn()
+    except OSError:
+        return None
+
+
+def _run_one_per_sample(kind, count):
+    if kind == "motion":
+        sensor, queue, profile = make_running_motion_sensor()
+    elif kind == "pose":
+        sensor, queue, profile = make_running_pose_sensor()
+    else:
+        sensor, queue, profile = make_running_sensor()
+    try:
+        for i in range(count):
+            if kind == "motion":
+                frame = rs.software_motion_frame()
+                frame.profile = profile
+                value = rs.vector()
+                value.x, value.y, value.z = 0.0, 1.0, 2.0
+                frame.data = value
+                frame.frame_number = i
+                sensor.on_motion_frame(frame)
+            elif kind == "pose":
+                frame = rs.software_pose_frame()
+                frame.profile = profile
+                value = rs.pose()
+                value.translation.x = 1.0
+                frame.data = value
+                frame.frame_number = i
+                sensor.on_pose_frame(frame)
+            else:
+                frame = make_frame(profile)
+                frame.pixels = np.full((HEIGHT, WIDTH), i % 7, dtype=np.uint16)
+                frame.frame_number = i
+                sensor.on_video_frame(frame)
+            queue.wait_for_frame()
+            del frame
+    finally:
+        sensor.stop()
+        sensor.close()
+
+
+def test_software_frames_one_per_sample_do_not_leak():
+    import gc
+    count = 2000
+    for kind in ("motion", "pose", "video"):
+        _run_one_per_sample(kind, 50)
+        gc.collect()
+        before = _sanitizer_allocated_bytes()
+        _run_one_per_sample(kind, count)
+        gc.collect()
+        after = _sanitizer_allocated_bytes()
+        if before is not None and after is not None:
+            # Each frame is freed on destruction; slack stays far below one payload per frame.
+            assert after - before < 8192, (kind, before, after)

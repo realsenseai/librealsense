@@ -19,6 +19,22 @@ void hand_off_to_sdk( Frame & frame, void * Frame::*data, Call call )
     call( copy );
 }
 
+// Free whatever payload the Python object still owns when it is destroyed, so a
+// frame that is copied for the SDK (or never published) does not leak its buffer.
+template< typename Frame, void * Frame::*Data >
+struct owned_payload_deleter
+{
+    void operator()( Frame * frame ) const
+    {
+        if( frame->deleter && frame->*Data )
+            frame->deleter( frame->*Data );
+        delete frame;
+    }
+};
+
+template< typename Frame, void * Frame::*Data >
+using sw_frame_holder = std::unique_ptr< Frame, owned_payload_deleter< Frame, Data > >;
+
 }  // namespace
 
 void init_internal(py::module &m) {
@@ -64,9 +80,9 @@ void init_internal(py::module &m) {
         .def_readwrite("fps",   &rs2_perception_stream::fps)
         .def_readwrite("fmt",   &rs2_perception_stream::fmt);
 
-    py::class_< rs2_software_video_frame >( m,
-                                            "software_video_frame",
-                                            "All the parameters required to define a video frame" )
+    py::class_< rs2_software_video_frame,
+                sw_frame_holder< rs2_software_video_frame, &rs2_software_video_frame::pixels > >(
+        m, "software_video_frame", "All the parameters required to define a video frame" )
         .def( py::init( []() { return rs2_software_video_frame{ 0 }; } ) )
         .def_property(
             "pixels",
@@ -143,8 +159,10 @@ void init_internal(py::module &m) {
             return ss.str();
         } );
 
-    py::class_<rs2_software_motion_frame> software_motion_frame(m, "software_motion_frame", "All the parameters "
-                                                                "required to define a motion frame.");
+    py::class_< rs2_software_motion_frame,
+                sw_frame_holder< rs2_software_motion_frame, &rs2_software_motion_frame::data > >
+        software_motion_frame( m, "software_motion_frame",
+                               "All the parameters required to define a motion frame." );
     software_motion_frame  //
         .def( py::init( []() { return rs2_software_motion_frame{ 0 }; } ) )
         .def_property("data", [](const rs2_software_motion_frame& self) -> rs2_vector {
@@ -165,8 +183,10 @@ void init_internal(py::module &m) {
         .def_property("profile", [](const rs2_software_motion_frame& self) { return rs2::stream_profile(self.profile).as<rs2::motion_stream_profile>(); },
                       [](rs2_software_motion_frame& self, rs2::motion_stream_profile profile) { self.profile = profile.get(); });
 
-    py::class_<rs2_software_pose_frame> software_pose_frame(m, "software_pose_frame", "All the parameters "
-                                                            "required to define a pose frame.");
+    py::class_< rs2_software_pose_frame,
+                sw_frame_holder< rs2_software_pose_frame, &rs2_software_pose_frame::data > >
+        software_pose_frame( m, "software_pose_frame",
+                             "All the parameters required to define a pose frame." );
     software_pose_frame  //
         .def( py::init( []() { return rs2_software_pose_frame{ 0 }; } ) )
         .def_property(
