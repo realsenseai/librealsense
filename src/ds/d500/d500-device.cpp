@@ -14,6 +14,7 @@
 #include <src/ds/ds-options.h>
 #include <src/ds/ds-timestamp.h>
 #include <src/ds/ds-thermal-monitor.h>
+#include <src/core/intent-device-interface.h>
 #include "stream.h"
 #include "environment.h"
 
@@ -171,15 +172,25 @@ namespace librealsense
         _owner->stream_combination_allowed_or_throw( requests );
         _owner->profile_allowed_or_throw( requests );
 
-        group_multiple_fw_calls(*this, [&]() {
-            _depth_units = get_option(RS2_OPTION_DEPTH_UNITS).query();
-            set_frame_metadata_modifier([&](frame_additional_data& data) {data.depth_units = _depth_units.load(); });
+        try
+        {
+            group_multiple_fw_calls(*this, [&]() {
+                _depth_units = get_option(RS2_OPTION_DEPTH_UNITS).query();
+                set_frame_metadata_modifier([&](frame_additional_data& data) {data.depth_units = _depth_units.load(); });
 
-            synthetic_sensor::open(requests);
+                synthetic_sensor::open(requests);
 
-            if( _owner && _owner->_thermal_monitor )
-                _owner->_thermal_monitor->update( true );
-        }); //group_multiple_fw_calls
+                if( _owner && _owner->_thermal_monitor )
+                    _owner->_thermal_monitor->update( true );
+            }); //group_multiple_fw_calls
+        }
+        catch( const backend_exception & )
+        {
+            // On Windows the depth XU answers again only once the group stops powering the failed stream
+            if( auto intent = As< intent_device_interface >( _owner ) )
+                intent->throw_if_start_refused();
+            throw;
+        }
     }
 
     void d500_depth_sensor::close()

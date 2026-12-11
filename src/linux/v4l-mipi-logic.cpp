@@ -8,6 +8,7 @@
 
 #include <src/platform/uvc-device.h>  // extension_unit
 #include <src/platform/hid-data.h>    // hid_mipi_data_32
+#include <src/intent/contract/rs_intent_tlv.h>
 #include <rsutils/string/from.h>
 
 #include <linux/media.h>  // media_device_info, MEDIA_IOC_DEVICE_INFO
@@ -76,6 +77,8 @@ namespace librealsense
             static constexpr uint32_t RS_CAMERA_CID_ALIGNED_DEPTH           = ( RS_CAMERA_CID_BASE + 55 );
             static constexpr uint32_t RS_CAMERA_CID_PASSIVE_DEPTH           = ( RS_CAMERA_CID_BASE + 17 ); // D500 reuses D400's manual-exposure offset
             static constexpr uint32_t RS_CAMERA_CID_BOOT_PRIORITY           = ( RS_CAMERA_CID_BASE + 76 );
+            static constexpr uint32_t RS_CAMERA_CID_INTENT                  = ( RS_CAMERA_CID_BASE + RS_INTENT_GMSL_INTENT_CID_OFFSET );
+            static constexpr uint32_t RS_CAMERA_CID_INTENT_STATUS           = ( RS_CAMERA_CID_BASE + RS_INTENT_GMSL_STATUS_CID_OFFSET );
             static constexpr uint32_t RS_CAMERA_CID_PCL_OCCLUSION_REMOVAL   = ( RS_CAMERA_CID_BASE + 60 );
 
             static constexpr uint8_t GVD_VALID_OPCODE = 0x10;
@@ -380,6 +383,8 @@ namespace librealsense
                     case RS_ALIGN_DEPTH:           return RS_CAMERA_CID_ALIGNED_DEPTH;
                     case RS_PASSIVE_DEPTH:         return RS_CAMERA_CID_PASSIVE_DEPTH;
                     case RS_BOOT_PRIORITY:          return RS_CAMERA_CID_BOOT_PRIORITY;
+                    case RS_INTENT_XU_INTENT:       return RS_CAMERA_CID_INTENT;
+                    case RS_INTENT_XU_STATUS:       return RS_CAMERA_CID_INTENT_STATUS;
                     default: break;  // the rest are common to both families
                     }
                 }

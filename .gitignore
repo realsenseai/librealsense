@@ -100,6 +100,9 @@ librealsense-log.txt
 # Per-device FW fallback map consumed by rspy.fw_compat (override the *.json rule)
 !unit-tests/py/rspy/fw_fallback.json
 
+# Intent wire contract manifest (override the *.json rule)
+!src/intent/contract/export.json
+
 .vscode/*
 /unit-tests/.idea
 

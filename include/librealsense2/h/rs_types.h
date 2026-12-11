@@ -232,6 +232,7 @@ typedef enum rs2_extension
     RS2_EXTENSION_GPU_FRAME,
     RS2_EXTENSION_NN_LOADER,
     RS2_EXTENSION_COLORED_POINTS,
+    RS2_EXTENSION_INTENT_DEVICE,
     RS2_EXTENSION_COUNT
 } rs2_extension;
 const char* rs2_extension_type_to_string(rs2_extension type);

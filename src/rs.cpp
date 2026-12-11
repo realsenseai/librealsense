@@ -76,6 +76,7 @@
 #include "perception-frame.h"
 #include "eth-config-device.h"
 #include "nn/nn-loader.h"
+#include "core/intent-device-interface.h"
 #include "embedded-filter-interface.h"
 
 #ifdef RS2_USE_CUDA_ZEROCOPY
@@ -2225,6 +2226,7 @@ int rs2_is_device_extendable_to(const rs2_device* dev, rs2_extension extension, 
         case RS2_EXTENSION_FW_LOGGER             : return VALIDATE_INTERFACE_NO_THROW(dev->device, librealsense::firmware_logger_extensions)    != nullptr;
         case RS2_EXTENSION_CALIBRATION_CHANGE_DEVICE: return VALIDATE_INTERFACE_NO_THROW(dev->device, librealsense::calibration_change_device)  != nullptr;
         case RS2_EXTENSION_ETH_CONFIG            : return VALIDATE_INTERFACE_NO_THROW(dev->device, librealsense::eth_config_device )            != nullptr;
+        case RS2_EXTENSION_INTENT_DEVICE         : return VALIDATE_INTERFACE_NO_THROW(dev->device, librealsense::intent_device_interface )      != nullptr;
         case RS2_EXTENSION_NN_LOADER:
         {
             auto nn_loader = VALIDATE_INTERFACE_NO_THROW( dev->device, librealsense::nn_loader_interface );
@@ -2871,6 +2873,13 @@ void rs2_config_disable_all_streams(rs2_config* config, rs2_error ** error) BEGI
     config->config->disable_all_streams();
 }
 HANDLE_EXCEPTIONS_AND_RETURN(, config)
+
+void rs2_config_set_as_intent(rs2_config* config, int as_intent, rs2_error ** error) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL(config);
+    config->config->set_as_intent(as_intent != 0);
+}
+HANDLE_EXCEPTIONS_AND_RETURN(, config, as_intent)
 
 rs2_pipeline_profile* rs2_config_resolve(rs2_config* config, rs2_pipeline* pipe, rs2_error ** error) BEGIN_API_CALL
 {
@@ -4074,6 +4083,44 @@ int rs2_nn_is_upload_supported( const rs2_device * device, char * reason, int re
     return supported;
 }
 HANDLE_EXCEPTIONS_AND_RETURN( 0, device, reason_size )
+
+void rs2_set_intent( const rs2_device * device, const char * json, rs2_error ** error ) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL( device );
+    VALIDATE_NOT_NULL( json );
+    VALIDATE_INTERFACE( device->device, librealsense::intent_device_interface )->set_intent( std::string( json ) );
+}
+HANDLE_EXCEPTIONS_AND_RETURN( , device, json )
+
+void rs2_validate_intent( const rs2_device * device, const char * json, rs2_error ** error ) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL( device );
+    VALIDATE_NOT_NULL( json );
+    VALIDATE_INTERFACE( device->device, librealsense::intent_device_interface )->validate_intent( json );
+}
+HANDLE_EXCEPTIONS_AND_RETURN( , device, json )
+
+void rs2_clear_intent( const rs2_device * device, rs2_error ** error ) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL( device );
+    VALIDATE_INTERFACE( device->device, librealsense::intent_device_interface )->clear_intent();
+}
+HANDLE_EXCEPTIONS_AND_RETURN( , device )
+
+int rs2_is_intent_set( const rs2_device * device, rs2_error ** error ) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL( device );
+    return VALIDATE_INTERFACE( device->device, librealsense::intent_device_interface )->is_intent_set();
+}
+HANDLE_EXCEPTIONS_AND_RETURN( 0, device )
+
+const rs2_raw_data_buffer * rs2_get_intent( const rs2_device * device, rs2_error ** error ) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL( device );
+    auto json = VALIDATE_INTERFACE( device->device, librealsense::intent_device_interface )->get_intent();
+    return new rs2_raw_data_buffer{ std::vector< uint8_t >( json.begin(), json.end() ) };
+}
+HANDLE_EXCEPTIONS_AND_RETURN( nullptr, device )
 
 const rs2_raw_data_buffer* rs2_create_flash_backup_cpp(const rs2_device* device, rs2_update_progress_callback* callback, rs2_error** error) BEGIN_API_CALL
 {

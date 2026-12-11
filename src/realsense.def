@@ -356,6 +356,7 @@ EXPORTS
     rs2_config_disable_stream
     rs2_config_disable_indexed_stream
     rs2_config_disable_all_streams
+    rs2_config_set_as_intent
     rs2_config_resolve
     rs2_config_can_resolve
 
@@ -534,6 +535,12 @@ EXPORTS
     rs2_nn_upload
     rs2_nn_upload_cpp
     rs2_nn_is_upload_supported
+
+    rs2_set_intent
+    rs2_validate_intent
+    rs2_clear_intent
+    rs2_is_intent_set
+    rs2_get_intent
 
     rs2_query_embedded_filters
     rs2_delete_embedded_filter_list
