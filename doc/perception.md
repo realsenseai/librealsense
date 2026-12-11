@@ -102,7 +102,7 @@ Each Perception option belongs to one stream: `rs2_get_option_stream( options, o
 
 ### Depth mapping params
 
-The depth mapping params set how the occupancy grid and labeled point cloud are calculated, such as where the camera is mounted, the grid cell size and the height of the floor band. The camera keeps them in flash, so they survive a reboot.
+The depth mapping params set how the occupancy grid and labeled point cloud are calculated, such as where the camera is mounted, the grid cell size and the height of the floor band. The camera keeps them in flash, so they survive a reboot. They need firmware 7.59.46744 or later.
 
 #### API
 
@@ -128,7 +128,12 @@ perception_sensor.set_depth_mapping_params('{"occupancy_grid_params": {"surface_
 #### How a write works
 
 * **Partial update.** Send only the keys you want to change. The camera merges them into the params it already has and writes the result to flash. Values you do not send keep their current value, or their default if they were never set.
-* **`camera_position` is mandatory on the first write.** It has no default. Until it is written once, any write without it fails with `MISSING_MANDATORY`. After that, any subset of keys can be written.
+* **`camera_position` is mandatory on the first write.** It has no default. Until it is written once, any write without it fails with `MISSING_MANDATORY`. The minimal first write is `camera_position` with both `rotation` and `translation`; every other param keeps its default:
+  ```json
+  {"camera_position": {"rotation": [[0, 0, 1], [-1, 0, 0], [0, -1, 0]], "translation": [0, 0, 0.27]}}
+  ```
+  After that, any subset of keys can be written, down to a single key in its group, e.g. `{"planefit_params": {"enable": true}}`.
+* **Checked as a whole.** Each write is checked on the merged result, the keys you send together with the values already on the camera. A write can therefore be rejected because of a key it did not send, e.g. enabling plane fit while the stored `guard_height` is wider than the stored search band. Send the related keys together to fix it.
 * **Before the first write**, `get_depth_mapping_params()` returns the defaults and leaves out `camera_position`. To check whether a camera was configured, check whether `camera_position` is in the reply.
 * **Synchronous.** `set_depth_mapping_params()` returns after the camera has validated the JSON and written it to flash (about 25 ms), and throws if the camera rejected it. A rejected JSON writes nothing.
 * **Size limit.** The JSON must be 1 to 1016 bytes. Remove whitespace before sending, e.g. `json.dumps(params, separators=(",", ":"))` in Python.
@@ -136,7 +141,7 @@ perception_sensor.set_depth_mapping_params('{"occupancy_grid_params": {"surface_
 
 #### Parameters
 
-The JSON has three groups. All keys are optional except `camera_position`, which is mandatory on the first write.
+The JSON has four groups. All keys are optional except `camera_position`, which is mandatory on the first write.
 
 ```json
 {
@@ -163,6 +168,17 @@ The JSON has three groups. All keys are optional except `camera_position`, which
         "surface_height_slope": 0.0,
         "surface_height_slope_start": 1.0,
         "surface_height_max": 0.1
+    },
+    "planefit_params": {
+        "enable": false,
+        "hold_frames": 15,
+        "fit_interval": 1,
+        "search_angle": 60.0,
+        "search_below": 0.4,
+        "search_above": 0.4,
+        "guard_height": 0.1,
+        "guard_angle": 10.0,
+        "fallback_widen": 0.5
     }
 }
 ```
@@ -172,7 +188,7 @@ The JSON has three groups. All keys are optional except `camera_position`, which
 | Key | Type | Units | Range | Description |
 | --- | --- | --- | --- | --- |
 | `rotation` | float, 3x3 | - | any finite value | Camera to robot rigid-body transformation: rotation, row-major |
-| `translation` | float, [3] | m | any finite value | Camera to robot rigid-body transformation: translation vector [x, y, z]. The Z value is the mounting height and is used to calculate the cell threshold. |
+| `translation` | float, [3] | m | any finite value | Camera to robot rigid-body transformation: translation vector [x, y, z]. The Z value is the mounting height and is used to calculate the cell threshold. It is also the installation height that the plane-fit search band and `guard_height` are measured from. |
 
 **`occupancy_grid_params`**
 
@@ -198,6 +214,27 @@ The JSON has three groups. All keys are optional except `camera_position`, which
 | `surface_height_slope_start` | float | m | 1.0 | 0.0 - 10.0 | Distance from the camera where the floor band starts to widen |
 | `surface_height_max` | float | m | 0.1 | 0.05 - 1.0 | Maximum height of the floor band |
 
+**`planefit_params`** - plane-fit ground: fit the floor in the depth and classify points against the fitted floor instead of the floor from `camera_position`. Needs firmware 7.62.47636.19103 or later; older firmware rejects this group with `UNKNOWN_KEY`.
+
+| Key | Type | Units | Default | Range | Description |
+| --- | --- | --- | --- | --- | --- |
+| `enable` | bool | - | false | - | Turn plane-fit ground on |
+| `hold_frames` | integer | frames | 15 | 0 - 255 | How many frames the last fitted floor is kept when a frame has no valid fit |
+| `fit_interval` | integer | frames | 1 | 1 - 10 | Fit the floor every N frames |
+| `search_angle` | float | deg | 60.0 | 1 - 89 | Maximum tilt of the fitted floor from the mounting floor in `camera_position`, i.e. how far the fit may correct the configured tilt. Walls are already kept out by a fixed 20° cone around up (the IMU's up, or `camera_position`'s without a fresh IMU), so without the IMU values above 20 add nothing. |
+| `search_below` | float | m | 0.4 | 0.05 - 2.0 | Search band below the installation height (`camera_position` Z): only points and planes up to this distance closer to the camera are used for the fit, so e.g. a table top is left out. The band's lower edge stops at 0.05 m from the camera. |
+| `search_above` | float | m | 0.4 | 0.05 - 2.0 | Search band above the installation height (`camera_position` Z): only points and planes up to this distance farther from the camera are used for the fit |
+| `guard_height` | float | m | 0.1 | 0.0 - 1.0 | A fitted plane farther than this from the reference height is not used, e.g. a table or a platform. 0 = off. The reference is the installation height until the floor height is learned (30 fits), then the learned height. Must fit within the search band, see below. |
+| `guard_angle` | float | deg | 10.0 | 0 - 45 | A fitted plane tilted more than this from the floor learned so far (turned by the IMU's up) is not used, e.g. a ramp. 0 = off. Only applies with a fresh IMU and after the floor is learned (30 fits). Must fit within the search angle, see below. |
+| `fallback_widen` | float | deg | 0.5 | 0 - 5 | How much the floor band widens with distance when there is no fresh fit and the held plane or the IMU floor is used instead. Covers the possible tilt error of that floor. 0 = none. |
+
+A guard must fit within its search; a write that breaks one of these rules fails with `OUT_OF_RANGE` and writes nothing:
+
+* `guard_height` (when not 0) must be at most `search_above`, and at most the band below the installation height: the smaller of `search_below` and `camera_position` Z minus 0.05 m. On a camera mounted at 0.27 m, for example, `guard_height` can be at most 0.22 m, so the full range up to 1.0 m is only available from a 1.05 m mounting height.
+* `guard_angle` (when not 0) must be at most `search_angle`, and at most 20°, the fixed cone around up.
+
+These rules are checked only while `enable` is on. With plane fit off, any in-range values are written; they are checked when `enable` is turned on, so that write fails if the stored guards do not fit.
+
 A bool can be written as `true` / `false` or `1` / `0`. Floats are checked as float32, the type stored in flash. NaN and infinite values are always rejected.
 
 #### Errors
@@ -213,7 +250,7 @@ Failed to set depth mapping params: OUT_OF_RANGE: occupancy_grid_params.grid_cel
 | `PARSE_ERROR` | The string is not valid JSON | `rs2::invalid_value_error` |
 | `UNKNOWN_KEY` | A key the camera does not know | `rs2::invalid_value_error` |
 | `WRONG_TYPE` | A value of the wrong type, e.g. a fraction for an integer | `rs2::invalid_value_error` |
-| `OUT_OF_RANGE` | A value outside its range | `rs2::invalid_value_error` |
+| `OUT_OF_RANGE` | A value outside its range, or a plane-fit guard that does not fit within its search | `rs2::invalid_value_error` |
 | `MISSING_MANDATORY` | First write without `camera_position` | `rs2::invalid_value_error` |
 | `UNSUPPORTED_VERSION`, `BAD_LENGTH`, `CRC_MISMATCH` | The data got corrupted on the way to the camera | `rs2::error` |
 | `FLASH_ERROR` | Writing to flash failed | `rs2::error` |
