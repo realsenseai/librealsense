@@ -671,7 +671,15 @@ namespace librealsense
         rsutils::deferred preset_recover;
         if( apply_preset )
         {
-            preset_recover = change_preset();
+            auto preset = RS2_RS400_VISUAL_PRESET_HIGH_ACCURACY;
+            // Devices that offer only Default calibrate with it (DDS enum indexes are not preset values)
+            if( _depth_sensor && _depth_sensor->supports_option( RS2_OPTION_VISUAL_PRESET ) )
+            {
+                auto & opt = _depth_sensor->get_option( RS2_OPTION_VISUAL_PRESET );
+                if( opt.get_value_type() == RS2_OPTION_TYPE_FLOAT && opt.get_range().max < preset )
+                    preset = RS2_RS400_VISUAL_PRESET_DEFAULT;
+            }
+            preset_recover = change_preset( preset );
             std::this_thread::sleep_for( std::chrono::milliseconds( 200 ) );
         }
 
@@ -1018,7 +1026,7 @@ namespace librealsense
         return calib;
     }
 
-    rsutils::deferred d500_auto_calibrated::change_preset()
+    rsutils::deferred d500_auto_calibrated::change_preset( rs2_rs400_visual_preset visual_preset )
     {
         if( ! _depth_sensor )
             throw not_implemented_exception( "Depth sensor must be supplied to d500_auto_calibrated" );
@@ -1032,11 +1040,11 @@ namespace librealsense
             {
                 case RS2_OPTION_TYPE_FLOAT: // USB visual preset type is float
                     custom = RS2_RS400_VISUAL_PRESET_CUSTOM;
-                    high_accuracy = RS2_RS400_VISUAL_PRESET_HIGH_ACCURACY;
+                    high_accuracy = visual_preset;
                     break;
                 case RS2_OPTION_TYPE_STRING:  // DDS visual preset type is a string
                     custom = "Custom";
-                    high_accuracy = "High Accuracy";
+                    high_accuracy = rs2_rs400_visual_preset_to_string( visual_preset );
                     break;
                 default:
                     throw invalid_value_exception( "Unsupported option type" );
