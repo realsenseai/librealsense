@@ -60,7 +60,7 @@ def test_video_frame_without_pixels_is_rejected():
         frame.frame_number = 1
 
         # Without pixels there is no payload; the frame must be refused instead of delivered.
-        with pytest.raises(RuntimeError):
+        with pytest.raises(RuntimeError, match="null pointer passed"):
             sensor.on_video_frame(frame)
     finally:
         sensor.stop()
@@ -75,7 +75,7 @@ def test_motion_frame_without_data_is_rejected():
         frame.timestamp = 1.0
         frame.frame_number = 1
 
-        with pytest.raises(RuntimeError):
+        with pytest.raises(RuntimeError, match="null pointer passed"):
             sensor.on_motion_frame(frame)
     finally:
         sensor.stop()
@@ -90,7 +90,7 @@ def test_pose_frame_without_data_is_rejected():
         frame.timestamp = 1.0
         frame.frame_number = 1
 
-        with pytest.raises(RuntimeError):
+        with pytest.raises(RuntimeError, match="null pointer passed"):
             sensor.on_pose_frame(frame)
     finally:
         sensor.stop()

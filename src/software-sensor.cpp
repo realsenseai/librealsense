@@ -317,11 +317,6 @@ void software_sensor::invoke_new_frame( frame_holder && frame, void const * pixe
 
 void software_sensor::on_video_frame( rs2_software_video_frame const & software_frame )
 {
-    // A frame without pixels has no payload to deliver; accepting it hands the user an
-    // uninitialized buffer. Reject it where the mistake is made, like a non-video profile.
-    if( ! software_frame.pixels )
-        throw invalid_value_exception( "No pixels provided to on_video_frame" );
-
     deferred on_release( [deleter = software_frame.deleter, data = software_frame.pixels]() { deleter( data ); } );
 
     stream_profile_interface * profile = software_frame.profile->profile;
@@ -355,11 +350,6 @@ void software_sensor::on_video_frame( rs2_software_video_frame const & software_
 
 void software_sensor::on_motion_frame( rs2_software_motion_frame const & software_frame )
 {
-    // Same as on_video_frame: a motion frame without data cannot be delivered, and reading
-    // such a frame dereferences a null pointer.
-    if( ! software_frame.data )
-        throw invalid_value_exception( "No data provided to on_motion_frame" );
-
     deferred on_release( [deleter = software_frame.deleter, data = software_frame.data]() { deleter( data ); } );
     if( ! _is_streaming )
         return;
@@ -377,9 +367,6 @@ void software_sensor::on_motion_frame( rs2_software_motion_frame const & softwar
 
 void software_sensor::on_pose_frame( rs2_software_pose_frame const & software_frame )
 {
-    if( ! software_frame.data )
-        throw invalid_value_exception( "No data provided to on_pose_frame" );
-
     deferred on_release( [deleter = software_frame.deleter, data = software_frame.data]() { deleter( data ); } );
     if( ! _is_streaming )
         return;

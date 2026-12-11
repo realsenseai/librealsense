@@ -3563,6 +3563,7 @@ HANDLE_EXCEPTIONS_AND_RETURN(nullptr, dev, sensor_name)
 void rs2_software_sensor_on_video_frame(rs2_sensor* sensor, rs2_software_video_frame frame, rs2_error** error) BEGIN_API_CALL
 {
     VALIDATE_NOT_NULL(sensor);
+    VALIDATE_NOT_NULL(frame.pixels);
     auto bs = VALIDATE_INTERFACE(sensor->sensor, librealsense::software_sensor);
     return bs->on_video_frame(frame);
 }
@@ -3571,6 +3572,7 @@ HANDLE_EXCEPTIONS_AND_RETURN(, sensor, frame.pixels)
 void rs2_software_sensor_on_motion_frame(rs2_sensor* sensor, rs2_software_motion_frame frame, rs2_error** error) BEGIN_API_CALL
 {
     VALIDATE_NOT_NULL(sensor);
+    VALIDATE_NOT_NULL(frame.data);
     auto bs = VALIDATE_INTERFACE(sensor->sensor, librealsense::software_sensor);
     return bs->on_motion_frame(frame);
 }
@@ -3579,6 +3581,7 @@ HANDLE_EXCEPTIONS_AND_RETURN(, sensor, frame.data)
 void rs2_software_sensor_on_pose_frame(rs2_sensor* sensor, rs2_software_pose_frame frame, rs2_error** error) BEGIN_API_CALL
 {
     VALIDATE_NOT_NULL(sensor);
+    VALIDATE_NOT_NULL(frame.data);
     auto bs = VALIDATE_INTERFACE(sensor->sensor, librealsense::software_sensor);
     return bs->on_pose_frame(frame);
 }
