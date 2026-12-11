@@ -217,6 +217,12 @@ namespace librealsense
         }
     }
 
+    void ros2_writer::flush()
+    {
+        // Only ever called on the record-write thread, where _pending is otherwise touched
+        write_pending( 0 );
+    }
+
     ros2_writer::~ros2_writer()
     {
         while( ! _pending.empty() )
