@@ -10,16 +10,9 @@
 
 namespace librealsense {
 
-// D401/D405 dual-RGB rectification, as a recommended post-processing filter (shows up in the
-// viewer's Post-Processing with an on/off toggle, on by default). It self-configures and rectifies the
-// eyes exactly as the firmware rectifies the IR: each eye's raw calibration comes from its color profile
-// (intrinsics), each eye is turned by its own rotation to the rectified frame (its Color -> Infrared
-// extrinsics: the coefficients table's world2left / world2right), and the output camera is the firmware's
-// rectified camera (Krect), i.e. the frame sensor's Infrared 1 intrinsics at the same resolution. So the
-// result lines up with the IR / depth. Without the IR streams it rectifies the eyes to each other (Bouguet,
-// from the left -> right extrinsics), and without an IR profile at that size it projects with the left fx
-// and the image center. Once it has seen both color streams it computes the stereo-rectify maps once, then remaps
-// each color frame to a rectified image. Pure C++ (no OpenCV) via the stereo-rectify module.
+// D401/D405 dual-RGB rectification, a recommended post-processing filter (on by default, toggleable in the
+// viewer's Post-Processing): remaps both color eyes the way the firmware rectifies the IR (see
+// find_fw_rectification in the .cpp). Pure C++ (no OpenCV) via the stereo-rectify module.
 class LRS_EXTENSION_API dual_rgb_rectify_filter : public stream_filter_processing_block
 {
 public:

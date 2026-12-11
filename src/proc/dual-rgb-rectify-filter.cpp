@@ -48,18 +48,20 @@ void dual_rgb_rectify_filter::free_device_maps()
 
 namespace {
 
-// The firmware's rectification of the IR pair, from the sensor that produced the color frame. The dual-RGB
-// eyes are the IR imagers, so both are rectified exactly as the ASIC rectifies the IR.
+// How the filter rectifies: the dual-RGB eyes are the IR imagers, so both are rectified exactly as the ASIC
+// rectifies the IR, using the sensor that produced the color frame:
+// - source camera: each eye's raw calibration, from its color profile's intrinsics;
+// - rotation: each eye is turned by its own rotation into the rectified frame, its Color -> Infrared
+//   extrinsics (the coefficients table's world2left / world2right);
+// - output camera: the firmware's rectified camera (Krect), the Infrared 1 intrinsics at the same resolution.
+// The result lines up with the IR / depth. Fallbacks: without the IR streams the eyes are rectified to each
+// other (Bouguet, from the left -> right extrinsics); without an IR profile at that size (e.g. a recording
+// without IR) the output camera is the left fx and the image center.
 struct fw_rectification
 {
-    // Krect at w x h: the intrinsics of the left IR, which the ASIC rectifies into. Not found without an IR
-    // profile at that size (e.g. a recording without IR, or a color size the firmware has no Krect for).
-    bool has_krect = false;
+    bool has_krect = false;   // Krect at w x h
     rect::pinhole krect = {};
-    // Each eye's rotation into that rectified frame (row-major, imager -> rectified): the Color 1 -> Infrared 1
-    // and Color 2 -> Infrared 2 extrinsics, i.e. the coefficients table's world2left / world2right. Not found
-    // without the IR streams.
-    bool has_rotations = false;
+    bool has_rotations = false;   // R_left / R_right: row-major, imager -> rectified
     float R_left[9] = {};
     float R_right[9] = {};
 };
@@ -102,12 +104,8 @@ fw_rectification find_fw_rectification( const rs2::frame & f, const rs2::stream_
         if( ir[0] && ir[1] && graph.try_fetch_extrinsics( *color_left.get()->profile, *ir[0], &to_ir[0] )
             && graph.try_fetch_extrinsics( *color_right.get()->profile, *ir[1], &to_ir[1] ) )
         {
-            for( int r = 0; r < 3; ++r )   // rs2_extrinsics rotations are column-major
-                for( int c = 0; c < 3; ++c )
-                {
-                    fw.R_left[r * 3 + c] = to_ir[0].rotation[c * 3 + r];
-                    fw.R_right[r * 3 + c] = to_ir[1].rotation[c * 3 + r];
-                }
+            rect::rotation_row_major( to_ir[0], fw.R_left );
+            rect::rotation_row_major( to_ir[1], fw.R_right );
             fw.has_rotations = true;
         }
     }
@@ -138,8 +136,7 @@ void dual_rgb_rectify_filter::ensure_maps( const rs2::frame & f )
     rs2_intrinsics inL = _p0.get_intrinsics();
     rs2_intrinsics inR = _p1.get_intrinsics();
 
-    // Rectify as the firmware rectifies the IR: each eye turned by its own table rotation, then projected with
-    // Krect, so the result lines up with the IR / depth at this resolution
+    // Rectify as the firmware rectifies the IR (see fw_rectification)
     const auto fw = find_fw_rectification( f, _p0, _p1, out_w, out_h );
     if( ! fw.has_krect )   // e.g. a recording without IR: the output geometry then differs from live
         LOG_INFO( "RGB Rectification: no IR at " << out_w << "x" << out_h
@@ -149,7 +146,6 @@ void dual_rgb_rectify_filter::ensure_maps( const rs2::frame & f )
         _rc = rect::compute_with_rotations( inL, inR, fw.R_left, fw.R_right, out_w, out_h, out_k );
     else
     {
-        // Without the IR streams, rectify the pair to each other (Bouguet) from the left -> right extrinsics
         LOG_INFO( "RGB Rectification: no Color -> IR rotations; rectifying the eyes to each other" );
         _rc = rect::compute( inL, inR, _p0.get_extrinsics_to( _p1 ), out_w, out_h, out_k );
     }

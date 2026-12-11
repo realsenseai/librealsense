@@ -108,6 +108,18 @@ TEST_CASE( "rectified rows align for rotated imagers" )
     }
 }
 
+TEST_CASE( "extrinsics rotation reads back row-major" )
+{
+    float om[3] = { 0.02f, -0.04f, 0.09f };
+    float t[3] = { 0.f, 0.f, 0.f };
+    float R[9], got[9];
+    rotation( om, R );
+    rect::rotation_row_major( left_to_right( om, t ), got );
+    for( int i = 0; i < 9; ++i )
+        CHECK( got[i] == R[i] );
+}
+
+
 TEST_CASE( "rectification of parallel imagers is identity" )
 {
     auto in = pinhole( 650.f, 640.f, 360.f );

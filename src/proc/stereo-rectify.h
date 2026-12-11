@@ -55,15 +55,16 @@ rectification compute( const rs2_intrinsics & inL,
                        int out_w, int out_h,
                        const pinhole * out_k = nullptr );
 
-// The same with each eye's rectifying rotation given (3x3 row-major, orig -> rectified), e.g. the
-// firmware's: each imager's rotation to the IR's rectified frame, from the coefficients table. Both eyes
-// then land in the frame the ASIC rectifies the IR into, by construction.
+// The same with each eye's rectifying rotation given (3x3 row-major, orig -> rectified), e.g. the firmware's.
 rectification compute_with_rotations( const rs2_intrinsics & inL,
                                       const rs2_intrinsics & inR,
                                       const float R_left[9],
                                       const float R_right[9],
                                       int out_w, int out_h,
                                       const pinhole * out_k = nullptr );
+
+// An extrinsics rotation (column-major) as a 3x3 row-major matrix.
+void rotation_row_major( const rs2_extrinsics & e, float R[9] );
 
 // Build one eye's table directly (used internally / for undistort-only with R = identity).
 remap_table build_table( const rs2_intrinsics & src, const float R[9], const pinhole & out, int out_w, int out_h );
