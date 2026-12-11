@@ -43,6 +43,7 @@ using rsutils::string::hexdump;
 #include <vector>
 #include <iterator>
 #include <cstddef>
+#include <type_traits>
 
 
 namespace librealsense
@@ -117,8 +118,9 @@ namespace librealsense
     }
 
     // D585 or D535, dual color variant. No dedicated color sensor.
-    class rs5x5_device
-        : public d500_active
+    template< class... Illumination >
+    class rs5x5_device_base
+        : public Illumination...
         , public d500_motion
         , public d500_dual_color
         , public d500_object_detection
@@ -128,11 +130,11 @@ namespace librealsense
         , public extended_firmware_logger_device
     {
     public:
-        rs5x5_device( std::shared_ptr< const d500_info > const & dev_info )
+        rs5x5_device_base( std::shared_ptr< const d500_info > const & dev_info )
             : device( dev_info )
             , backend_device( dev_info )
             , d500_device( dev_info )
-            , d500_active( dev_info )
+            , Illumination( dev_info )...
             , d500_motion( dev_info )
             , d500_dual_color( dev_info )
             , d500_object_detection( dev_info )
@@ -220,6 +222,13 @@ namespace librealsense
         };
     };
 
+
+    using rs5x5_device = rs5x5_device_base< d500_active >;
+    using rs5x5_passive_device = rs5x5_device_base<>;
+    static_assert( std::is_base_of< d500_active, rs5x5_device >::value,
+                   "Active dual RGB devices require active illumination" );
+    static_assert( ! std::is_base_of< d500_active, rs5x5_passive_device >::value,
+                   "Passive dual RGB devices must not construct active illumination" );
 
     // D585 or D535 with dedicated color sensor. Can be with IR filter on lens or without.
     class rs5x5_dedicated_color_device
@@ -517,6 +526,9 @@ namespace librealsense
 
         try
         {
+            if( pid == ds::D535_2C_PASSIVE_PID )
+                return std::make_shared< rs5x5_passive_device >( dev_info );
+
             if( ds::is_dual_rgb_pid( pid ) )
                 return std::make_shared< rs5x5_device >( dev_info );
 

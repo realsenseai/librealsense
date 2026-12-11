@@ -4,6 +4,7 @@
 //#cmake:static!
 
 #include <unit-tests/catch.h>
+#include <src/ds/d500/d500-device.h>
 #include <src/ds/d500/d500-info.h>
 #include <src/ds/d500/d500-options.h>
 #include <src/ds/d500/d500-private.h>
@@ -19,7 +20,7 @@ using namespace librealsense;
 
 namespace
 {
-    // Entirely synthetic transport. Any accidental mode probe/write or power cycle is counted.
+    // Entirely synthetic firmware responses; no camera or backend is opened.
     class recording_uvc : public platform::uvc_device
     {
     public:
@@ -28,6 +29,8 @@ namespace
         int writes = 0;
         int power_changes = 0;
         uint8_t mode = RS2_PASSIVE_DEPTH_MODE_DISABLED;
+        platform::control_range mode_range = { 0, 2, 1, 0 };
+        bool range_query_fails = false;
 
         void probe_and_commit( platform::stream_profile, platform::frame_callback, int ) override {}
         void stream_on( std::function< void( const notification & ) > ) override {}
@@ -52,7 +55,9 @@ namespace
         platform::control_range get_xu_range( const platform::extension_unit &, uint8_t, int ) const override
         {
             ++ranges;
-            return { 0, 2, 1, 0 };
+            if( range_query_fails )
+                throw invalid_value_exception( "Control not published" );
+            return mode_range;
         }
         bool get_pu( rs2_option, int32_t & ) const override { return false; }
         bool set_pu( rs2_option, int32_t ) override { return false; }
@@ -66,6 +71,12 @@ namespace
     };
 
     const std::map< float, std::string > mode_names = { { 0.f, "Disabled" }, { 1.f, "Alternating" }, { 2.f, "Full" } };
+
+    struct firmware_controls : d500_device
+    {
+        using d500_device::is_xu_published;
+        using d500_device::parse_device_capabilities;
+    };
 }
 
 TEST_CASE( "D535 Passive is a fixed dual RGB D500 SKU", "[d535-passive]" )
@@ -75,7 +86,7 @@ TEST_CASE( "D535 Passive is a fixed dual RGB D500 SKU", "[d535-passive]" )
     CHECK( ds::rs500_sku_pid.count( pid ) == 1 );
     CHECK( ds::d5x5_family_pids.count( pid ) == 1 );
     CHECK( ds::is_dual_rgb_pid( pid ) );
-    CHECK( ds::rs500_sku_names.at( pid ) == "RealSense D535 2C Passive" );
+    CHECK( ds::rs500_sku_names.at( pid ) == "RealSense D535 Passive Dual RGB" );
     CHECK( ds::d500_projector_temperature_pids.count( pid ) == 0 );
     CHECK( ds::d5x5_dual_rgb_mode_pids.count( pid ) == 0 );
     CHECK( ds::nn_upload_pids.count( pid ) == 0 );
@@ -137,12 +148,48 @@ TEST_CASE( "V4L2 recognizes D535 Passive as D500 without broadening the PID rang
 }
 #endif
 
-TEST_CASE( "D535 fixed Full Passive never accesses the mode transport", "[d535-passive]" )
+TEST_CASE( "Projector capabilities come from firmware GVD", "[d535-passive]" )
+{
+    std::vector< uint8_t > gvd( 1024, 0 );
+    CHECK( ( firmware_controls::parse_device_capabilities( gvd ) & ds::ds_caps::CAP_ACTIVE_PROJECTOR )
+           == ds::ds_caps::CAP_UNDEFINED );
+    gvd[ds::d500_gvd_offsets::active_projector] = 1;
+    CHECK( ( firmware_controls::parse_device_capabilities( gvd ) & ds::ds_caps::CAP_ACTIVE_PROJECTOR )
+           == ds::ds_caps::CAP_ACTIVE_PROJECTOR );
+    gvd[ds::d500_gvd_offsets::active_projector] = 0;
+    gvd[ds::d500_gvd_offsets::rgb_sensor] = 1;
+    gvd[ds::d500_gvd_offsets::imu_sensor] = 1;
+    auto const caps = firmware_controls::parse_device_capabilities( gvd );
+    CHECK( ( caps & ds::ds_caps::CAP_ACTIVE_PROJECTOR ) == ds::ds_caps::CAP_UNDEFINED );
+    CHECK( ( caps & ds::ds_caps::CAP_RGB_SENSOR ) == ds::ds_caps::CAP_RGB_SENSOR );
+    CHECK( ( caps & ds::ds_caps::CAP_IMU_SENSOR ) == ds::ds_caps::CAP_IMU_SENSOR );
+}
+
+TEST_CASE( "Passive Depth is available only when firmware publishes the XU", "[d535-passive]" )
 {
     auto transport = std::make_shared< recording_uvc >();
+    auto raw = std::make_shared< uvc_sensor >( "Synthetic depth", transport, nullptr, nullptr );
+    auto published = [&] {
+        return firmware_controls::is_xu_published( raw, ds::depth_xu, ds::d500_xu_id::PASSIVE_DEPTH,
+                                                  sizeof( uint8_t ), RS2_OPTION_PASSIVE_DEPTH_MODE );
+    };
+    transport->mode_range = { 2, 2, 1, 2 };
+    CHECK( published() );
+    transport->mode_range = { 0, 0, 0, 0 };
+    CHECK_FALSE( published() );
+    transport->range_query_fails = true;
+    CHECK_FALSE( published() );
+    CHECK( transport->writes == 0 );
+}
+
+TEST_CASE( "Firmware single-value Passive Depth is read-only", "[d535-passive]" )
+{
+    auto transport = std::make_shared< recording_uvc >();
+    transport->mode = RS2_PASSIVE_DEPTH_MODE_FULL;
+    transport->mode_range = { 2, 2, 1, 2 };
     {
         auto raw = std::make_shared< uvc_sensor >( "Synthetic depth", transport, nullptr, nullptr );
-        auto mode = std::make_shared< passive_depth_mode_option >( raw, mode_names, true );
+        auto mode = std::make_shared< passive_depth_mode_option >( raw, mode_names );
         option & public_option = *mode;
         CHECK( public_option.is_enabled() );
         CHECK( public_option.is_read_only() );
@@ -153,7 +200,7 @@ TEST_CASE( "D535 fixed Full Passive never accesses the mode transport", "[d535-p
         CHECK( range.min == 2.f );
         CHECK( range.max == 2.f );
         CHECK( range.def == 2.f );
-        CHECK( range.step == 0.f );
+        CHECK( range.step == 1.f );
 
         int recorded_writes = 0;
         public_option.enable_recording( [&]( const option & ) { ++recorded_writes; } );
@@ -166,12 +213,18 @@ TEST_CASE( "D535 fixed Full Passive never accesses the mode transport", "[d535-p
 
         colored_ir_ae_policy_option ae_policy( raw, {}, mode );
         CHECK_THROWS_AS( ae_policy.set( RS2_COLORED_IR_AUTO_EXPOSURE_HYBRID ), invalid_value_exception );
+
+        // Readback and the range follow changed firmware responses, rather than a PID-selected constant.
+        transport->mode = RS2_PASSIVE_DEPTH_MODE_ALTERNATING;
+        transport->mode_range = { 0, 2, 1, 0 };
+        CHECK( public_option.query() == RS2_PASSIVE_DEPTH_MODE_ALTERNATING );
+        CHECK( public_option.get_range().min == 0.f );
+        CHECK_FALSE( public_option.is_read_only() );
     }
     // Includes option and sensor destruction: cleanup must not restore a saved active mode.
-    CHECK( transport->reads == 0 );
-    CHECK( transport->ranges == 0 );
+    CHECK( transport->reads > 0 );
+    CHECK( transport->ranges > 0 );
     CHECK( transport->writes == 0 );
-    CHECK( transport->power_changes == 0 );
 }
 
 TEST_CASE( "Existing dual RGB passive mode still uses its firmware control", "[d535-passive]" )
@@ -182,8 +235,9 @@ TEST_CASE( "Existing dual RGB passive mode still uses its firmware control", "[d
     CHECK( transport->reads == 1 );
     CHECK_FALSE( mode.is_full_passive() );
     CHECK_FALSE( mode.is_read_only() );
+    auto const previous_ranges = transport->ranges;
     CHECK( mode.get_range().max == 2.f );
-    CHECK( transport->ranges == 1 );
+    CHECK( transport->ranges == previous_ranges + 1 );
     CHECK_NOTHROW( mode.set( RS2_PASSIVE_DEPTH_MODE_FULL ) );
     CHECK( transport->writes == 1 );
     CHECK( mode.is_full_passive() );

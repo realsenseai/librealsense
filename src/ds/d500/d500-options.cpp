@@ -358,20 +358,15 @@ namespace librealsense
     }
 
     passive_depth_mode_option::passive_depth_mode_option( const std::weak_ptr< uvc_sensor > & raw_ep,
-                                                          const std::map< float, std::string > & description_per_value,
-                                                          bool fixed_full_passive )
+                                                          const std::map< float, std::string > & description_per_value )
         : uvc_xu_option< uint8_t >( raw_ep,
                                     ds::depth_xu,
                                     ds::d500_xu_id::PASSIVE_DEPTH,
                                     "Which exposure classes produce depth: active only, alternating active and passive, or passive only",
                                     description_per_value,
                                     false ) // Not settable while streaming
-        , _fixed_full_passive( fixed_full_passive )
-        , _full_passive( fixed_full_passive )
+        , _full_passive( false )
     {
-        if( _fixed_full_passive )
-            return;
-
         // Seeded here so the cache is valid from the start. The caller only builds this on firmware that
         // carries the control, so the guard is for a firmware that reports the version but not the XU.
         try
@@ -385,8 +380,9 @@ namespace librealsense
 
     void passive_depth_mode_option::set( float value )
     {
-        if( _fixed_full_passive )
-            throw not_implemented_exception( "D535 2C Passive depth mode is fixed to Full Passive" );
+        auto const range = get_range();
+        if( range.min == range.max )
+            throw not_implemented_exception( "Passive Depth mode is read-only" );
 
         {
             std::lock_guard< std::mutex > lock( _set_mutex );
@@ -424,23 +420,12 @@ namespace librealsense
         }
     }
 
-    float passive_depth_mode_option::query() const
-    {
-        if( _fixed_full_passive )
-            return RS2_PASSIVE_DEPTH_MODE_FULL;
-        return uvc_xu_option< uint8_t >::query();
-    }
-
-    option_range passive_depth_mode_option::get_range() const
-    {
-        if( _fixed_full_passive )
-            return { RS2_PASSIVE_DEPTH_MODE_FULL, RS2_PASSIVE_DEPTH_MODE_FULL, 0, RS2_PASSIVE_DEPTH_MODE_FULL };
-        return uvc_xu_option< uint8_t >::get_range();
-    }
-
     bool passive_depth_mode_option::is_read_only() const
     {
-        return _fixed_full_passive || sensor_is_streaming( _ep );
+        if( sensor_is_streaming( _ep ) )
+            return true;
+        auto const range = get_range();
+        return range.min == range.max;
     }
 
     power_line_freq_option::power_line_freq_option(const std::weak_ptr< uvc_sensor >& ep, rs2_option id,

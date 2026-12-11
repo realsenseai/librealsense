@@ -167,7 +167,7 @@ namespace librealsense
             { D500_USB2_RECOVERY_PID, "RealSense D500 Recovery"},
             { D500_MIPI_RECOVERY_PID, "RealSense D5xx MIPI Recovery"},
             { D535_2C_PID,            "RealSense D535 Dual RGB" },
-            { D535_2C_PASSIVE_PID,    "RealSense D535 2C Passive" },
+            { D535_2C_PASSIVE_PID,    "RealSense D535 Passive Dual RGB" },
             { D535_3C_PID,            "RealSense D535" },
             { D535F_PID,              "RealSense D535F" },
             { D585_2C_PID,            "RealSense D585 Dual RGB" },
