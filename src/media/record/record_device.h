@@ -38,7 +38,6 @@ namespace librealsense
         bool extend_to(rs2_extension extension_type, void** ext) override;
         virtual std::shared_ptr<matcher> create_matcher(const frame_holder& frame) const override;
 
-        void flush();
         void pause_recording();
         void resume_recording();
         const std::string& get_filename() const;
