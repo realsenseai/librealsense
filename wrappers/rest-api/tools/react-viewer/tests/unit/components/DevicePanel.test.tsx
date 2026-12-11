@@ -20,7 +20,6 @@ describe('DevicePanel', () => {
       error: null,
       fetchDevices: vi.fn().mockResolvedValue(undefined),
       clearError: vi.fn(),
-      toggleDeviceActive: vi.fn().mockResolvedValue(undefined),
       resetDevice: vi.fn().mockResolvedValue(undefined),
       isAnyDeviceStreaming: () => false,
       updateStreamConfig: vi.fn(),
@@ -149,38 +148,6 @@ describe('DevicePanel', () => {
       await userEvent.click(dismissButton)
       
       expect(clearError).toHaveBeenCalled()
-    })
-  })
-
-  describe('Device Activation', () => {
-    it('renders device as inactive by default', () => {
-      const mockDevice = createMockDevice()
-      
-      render(<DevicePanel />, {
-        initialStoreState: {
-          devices: [mockDevice],
-          deviceStates: {},
-        },
-      })
-      
-      // Device should show but not be active
-      expect(screen.getByText('RealSense D435')).toBeInTheDocument()
-    })
-
-    it('shows device as active when it has a state', () => {
-      const mockDevice = createMockDevice()
-      const mockDeviceState = createMockDeviceState(mockDevice)
-      
-      render(<DevicePanel />, {
-        initialStoreState: {
-          devices: [mockDevice],
-          deviceStates: { [mockDevice.device_id]: mockDeviceState },
-        },
-      })
-      
-      // When active, the device card should have active styling
-      // The exact check depends on component implementation
-      expect(screen.getByText('RealSense D435')).toBeInTheDocument()
     })
   })
 

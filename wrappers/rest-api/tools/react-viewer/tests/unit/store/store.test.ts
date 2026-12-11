@@ -166,8 +166,8 @@ describe('AppStore', () => {
   })
 
   describe('Post-processing defaults', () => {
-    // Activates the mock device; the filters the viewer turns on, in the order it does, go to the returned list
-    async function activate(filters: Record<string, { enabled: boolean; options: OptionMap }>) {
+    // Opens the mock device; the filters the viewer turns on, in the order it does, go to the returned list
+    async function open(filters: Record<string, { enabled: boolean; options: OptionMap }>) {
       const enabled: string[] = []
       server.use(
         http.get('/api/v1/devices/:deviceId/sensors/:sensorIndex/filters/', ({ params }) =>
@@ -177,21 +177,21 @@ describe('AppStore', () => {
           return HttpResponse.json({})
         }),
       )
-      await useAppStore.getState().toggleDeviceActive(mockDevice)
+      await useAppStore.getState().openDevice(mockDevice)
       await vi.waitFor(() => expect(useAppStore.getState().deviceStates[mockDevice.device_id]?.controls).not.toEqual({}))
       return enabled
     }
     const off = { enabled: false, options: {} }
 
     it('starts a fresh device with the legacy viewer filters', async () => {
-      const enabled = await activate({ 'Decimation Filter': off, 'Spatial Filter': off, 'Temporal Filter': off,
+      const enabled = await open({ 'Decimation Filter': off, 'Spatial Filter': off, 'Temporal Filter': off,
         'Hole Filling Filter': off, 'Threshold Filter': off })
       // One at a time, last first: wait for all, or a late one lands in the next test
       await vi.waitFor(() => expect(enabled).toEqual(['Temporal Filter', 'Spatial Filter', 'Decimation Filter']))
     })
 
     it('keeps the filters a client already chose on the server', async () => {
-      const enabled = await activate({ 'Spatial Filter': { ...off, enabled: true }, 'Temporal Filter': off })
+      const enabled = await open({ 'Spatial Filter': { ...off, enabled: true }, 'Temporal Filter': off })
       await new Promise((r) => setTimeout(r, 50)) // a default would be sent at once
       expect(enabled).toEqual([])
     })
@@ -211,7 +211,7 @@ describe('AppStore', () => {
       expect(state.deviceStates[device.device_id]).toEqual(deviceState)
     })
 
-    it('getActiveDevices returns the activated devices: those with a state', () => {
+    it('getActiveDevices returns the opened devices: those with a state', () => {
       const device1 = createMockDevice({ device_id: 'device-1' })
       const device2 = createMockDevice({ device_id: 'device-2' })
 
