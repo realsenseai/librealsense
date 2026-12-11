@@ -28,7 +28,7 @@ namespace hooks {
 
 #ifdef ENABLE_STATS
 
-// A device was created — record its type, firmware, connection and MIPI driver, keyed per device.
+// A device was created or a pipeline started on it — record its type, firmware, connection and MIPI driver, keyed per device.
 void on_device( device_interface & dev );
 
 // A sensor was opened with these stream profiles — record each config under its device.
