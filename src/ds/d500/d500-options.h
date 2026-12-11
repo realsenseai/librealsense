@@ -193,9 +193,12 @@ namespace librealsense
     {
     public:
         passive_depth_mode_option( const std::weak_ptr< uvc_sensor > & raw_ep,
-                                   const std::map< float, std::string > & description_per_value );
+                                   const std::map< float, std::string > & description_per_value,
+                                   bool fixed_full_passive = false );
 
         void set( float value ) override;
+        float query() const override;
+        option_range get_range() const override;
         bool is_read_only() const override;
 
         // Cached state, free of a firmware round-trip: the gated controls consult it on every UI refresh,
@@ -207,6 +210,7 @@ namespace librealsense
         void set_ae_policy_option( const std::weak_ptr< option > & ae_policy ) { _ae_policy = ae_policy; }
 
     private:
+        const bool _fixed_full_passive;
         std::weak_ptr< option > _ae_policy;
         std::atomic< bool > _full_passive;
         // Pairs the write with its read-back, so concurrent sets cannot leave the cache on the losing value.

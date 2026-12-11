@@ -32,6 +32,7 @@ namespace librealsense
         const uint16_t D585F_PID              = 0x0C06; // 3C with IR only L/R cover
         const uint16_t D585_2C_PROTO_PID      = 0x0C07;
         const uint16_t D585_3C_PROTO_PID      = 0x0C08;
+        const uint16_t D535_2C_PASSIVE_PID    = 0x0C0A;
 
         enum d500_xu_id : uint8_t // Note: some values may differ from the D400-family depth_xu selectors in ds-private.h.
         {
@@ -85,6 +86,7 @@ namespace librealsense
             D585_LEGACY_PID,
             D585S_PID,
             D535_2C_PID,
+            D535_2C_PASSIVE_PID,
             D535_3C_PID,
             D535F_PID,
             D585_2C_PID,
@@ -111,6 +113,7 @@ namespace librealsense
         // D585S has no dual-RGB variant, so it stays out of this set — see uses_interactive_triggered_calibration below.
         static const std::set<std::uint16_t> d5x5_family_pids = {
             D535_2C_PID,
+            D535_2C_PASSIVE_PID,
             D535_3C_PID,
             D535F_PID,
             D585_2C_PID,
@@ -150,7 +153,8 @@ namespace librealsense
         // Dual RGB (2C) variants of the D5x5 family: two RGB streams on the depth sensor, no dedicated color sensor
         inline bool is_dual_rgb_pid( uint16_t pid )
         {
-            return pid == D535_2C_PID || pid == D585_2C_PID || pid == D585_2C_PROTO_PID;
+            return pid == D535_2C_PID || pid == D585_2C_PID || pid == D585_2C_PROTO_PID
+                || pid == D535_2C_PASSIVE_PID;
         }
 
         static const std::map< std::uint16_t, std::string > rs500_sku_names = {
@@ -163,6 +167,7 @@ namespace librealsense
             { D500_USB2_RECOVERY_PID, "RealSense D500 Recovery"},
             { D500_MIPI_RECOVERY_PID, "RealSense D5xx MIPI Recovery"},
             { D535_2C_PID,            "RealSense D535 Dual RGB" },
+            { D535_2C_PASSIVE_PID,    "RealSense D535 2C Passive" },
             { D535_3C_PID,            "RealSense D535" },
             { D535F_PID,              "RealSense D535F" },
             { D585_2C_PID,            "RealSense D585 Dual RGB" },

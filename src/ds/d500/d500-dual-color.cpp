@@ -205,14 +205,17 @@ namespace librealsense
     // Selects which exposure classes produce depth. Reaching here means a dual-RGB device.
     void d500_dual_color::register_passive_depth_option()
     {
-        if( ! is_xu_published( get_raw_depth_sensor(), ds::depth_xu, ds::d500_xu_id::PASSIVE_DEPTH,
+        bool const fixed_full_passive = get_pid() == ds::D535_2C_PASSIVE_PID;
+        if( ! fixed_full_passive
+            && ! is_xu_published( get_raw_depth_sensor(), ds::depth_xu, ds::d500_xu_id::PASSIVE_DEPTH,
                                sizeof( uint8_t ), RS2_OPTION_PASSIVE_DEPTH_MODE ) )
             return;
 
         auto options_map = std::map< float, std::string >{ { static_cast< float >( RS2_PASSIVE_DEPTH_MODE_DISABLED ), "Disabled" },
                                                            { static_cast< float >( RS2_PASSIVE_DEPTH_MODE_ALTERNATING ), "Alternating" },
                                                            { static_cast< float >( RS2_PASSIVE_DEPTH_MODE_FULL ), "Full" } };
-        auto mode = std::make_shared< passive_depth_mode_option >( get_raw_depth_sensor(), options_map );
+        auto mode = std::make_shared< passive_depth_mode_option >( get_raw_depth_sensor(), options_map,
+                                                                 fixed_full_passive );
         _passive_depth_mode = mode;
         auto & depth_sensor = get_depth_sensor();
         depth_sensor.register_option( RS2_OPTION_PASSIVE_DEPTH_MODE, mode );

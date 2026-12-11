@@ -323,7 +323,7 @@ namespace librealsense
         using namespace ds;
 
         ds_caps val{ds_caps::CAP_UNDEFINED};
-        if( gvd_buf[d500_gvd_offsets::active_projector] )
+        if( _pid != D535_2C_PASSIVE_PID && gvd_buf[d500_gvd_offsets::active_projector] )
             val |= ds_caps::CAP_ACTIVE_PROJECTOR;
         if( gvd_buf[d500_gvd_offsets::rgb_sensor] )
             val |= ds_caps::CAP_RGB_SENSOR;
