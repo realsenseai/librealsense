@@ -74,15 +74,20 @@ remap_table build_table( const rs2_intrinsics & src, const float R[9], const pin
     return t;
 }
 
+void rotation_row_major( const rs2_extrinsics & e, float R[9] )
+{
+    for( int r = 0; r < 3; ++r )
+        for( int c = 0; c < 3; ++c )
+            R[r * 3 + c] = e.rotation[c * 3 + r];
+}
+
 rectification compute( const rs2_intrinsics & inL, const rs2_intrinsics & inR,
                        const rs2_extrinsics & lr, int out_w, int out_h, const pinhole * out_k )
 {
     // Bouguet: rotate each camera halfway to a common (coplanar) orientation, then rotate so the
-    // baseline lies along x (rows become epipolar lines). lr.rotation is column-major (left->right).
+    // baseline lies along x (rows become epipolar lines).
     float R_lr[9];
-    for( int r = 0; r < 3; ++r )
-        for( int c = 0; c < 3; ++c )
-            R_lr[r * 3 + c] = lr.rotation[c * 3 + r];
+    rotation_row_major( lr, R_lr );   // left -> right
 
     // As OpenCV stereoRectify: the left turns +om/2 and the right -om/2, so r_r * x_right = r_l * x_left + r_r * T
     float om[3]; inv_rodrigues( R_lr, om );
