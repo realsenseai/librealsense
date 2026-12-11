@@ -221,9 +221,7 @@ namespace librealsense
     processing_blocks d400_depth_sensor::get_recommended_processing_blocks() const
     {
         auto res = get_ds_depth_recommended_proccesing_blocks();
-        // D401 dual-RGB: rectify the two color streams (default-on, toggleable in the viewer's
-        // Post-Processing) as the firmware rectifies the IR: each eye's table rotation, then the IR Krect at
-        // the stream's resolution.
+        // D401/D405 dual-RGB: rectify the two color streams (on by default, toggleable in Post-Processing)
         if( is_dual_rgb() )
             res.push_back( std::make_shared< dual_rgb_rectify_filter >() );
         return res;
