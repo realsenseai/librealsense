@@ -17,6 +17,7 @@ rebuild_ko=0
 debug_uvc=0
 skip_hid_patch=0
 apply_hid_gyro_patch=0
+apply_hub_patch=0
 skip_plf_patch=0
 build_only=0
 skip_md_patch=0
@@ -91,6 +92,8 @@ k_tick=$(echo ${kernel_version[2]} | awk -F'-' '{print $2}')
 [ $k_maj_min -eq 515 ] && [ $k_tick -ge 72 ] && skip_hid_patch=1
 # linux-image-generic for focal is 5.4.0.156.152 is same hid as 5.4.232
 [ $k_maj_min -eq 504 ] && [ $k_tick -ge 156 ] && apply_hid_gyro_patch=1 && skip_hid_patch=1
+# hid-sensor-hub creates no hidraw node before kernel 6.6 (needed for the D585 pose)
+[ $k_maj_min -ge 504 ] && [ $k_maj_min -lt 606 ] && apply_hub_patch=1
 # For kernel versions 6+ powerline frequency already applied
 [ $k_maj_min -ge 600 ] && skip_plf_patch=1
 # do not skip md patch - new d421.
@@ -190,6 +193,10 @@ then
 			echo -e "\e[32mApplying realsense-hid patch\e[0m"
 			patch -p1 < ../scripts/realsense-hid-${ubuntu_codename}-${kernel_branch}.patch ||  patch -p1 < ../scripts/realsense-hid-${ubuntu_codename}-master.patch
 		fi
+		if [ ${apply_hub_patch} -eq 1 ]; then
+			echo -e "\e[32mApplying realsense-hid-sensor-hub hidraw patch\e[0m"
+			patch -p1 < ../scripts/realsense-hid-sensor-hub-hidraw.patch
+		fi
 		if [ ${apply_hid_gyro_patch} -eq 1 ]; then
 			echo -e "\e[32mApplying realsense-hid gyro patch\e[0m"
 			patch -p1 < ../scripts/realsense-hid-focal-hwe-5.4.232.patch
@@ -284,6 +291,10 @@ if [ $skip_hid_patch -eq 0 ]; then
 	make -j -C $KBASE M=$KBASE/drivers/iio/accel modules
 	make -j -C $KBASE M=$KBASE/drivers/iio/gyro modules
 fi
+if [ $apply_hub_patch -eq 1 ]; then
+	echo -e "\e[32mCompiling hid-sensor-hub module\e[0m"
+	make -j -C $KBASE M=$KBASE/drivers/hid hid-sensor-hub.ko
+fi
 echo -e "\e[32mCompiling v4l2-core modules\e[0m"
 make -j -C $KBASE M=$KBASE/drivers/media/v4l2-core modules
 if [[ ( $xhci_patch -eq 1 ) || ( $debug_uvc -eq 1 ) ]]; then
@@ -302,6 +313,7 @@ if [ $skip_hid_patch -eq 0 ]; then
 	cp $KBASE/drivers/iio/gyro/hid-sensor-gyro-3d.ko ~/$LINUX_BRANCH-hid-sensor-gyro-3d.ko
 fi
 cp $KBASE/drivers/media/v4l2-core/videodev.ko ~/$LINUX_BRANCH-videodev.ko
+[ $apply_hub_patch -eq 0 ] || cp $KBASE/drivers/hid/hid-sensor-hub.ko ~/$LINUX_BRANCH-hid-sensor-hub.ko
 if [[ ( $xhci_patch -eq 1 ) || ( $debug_uvc -eq 1 ) ]]; then
 	cp $KBASE/drivers/media/common/videobuf2/videobuf2-common.ko ~/$LINUX_BRANCH-videobuf2-common.ko
 	cp $KBASE/drivers/media/common/videobuf2/videobuf2-v4l2.ko ~/$LINUX_BRANCH-videobuf2-v4l2.ko
@@ -368,6 +380,7 @@ if [[ ( ${k_maj_min} -ge 500 ) && ( $debug_uvc -eq 1 ) ]]; then
 	try_module_insert videobuf2-common ~/$LINUX_BRANCH-videobuf2-common.ko /lib/modules/`uname -r`/kernel/drivers/media/common/videobuf2/videobuf2-common.ko
 fi
 try_module_insert uvcvideo            ~/$LINUX_BRANCH-uvcvideo.ko            /lib/modules/`uname -r`/kernel/drivers/media/usb/uvc/uvcvideo.ko
+[ $apply_hub_patch -eq 0 ] || try_module_insert hid_sensor_hub ~/$LINUX_BRANCH-hid-sensor-hub.ko /lib/modules/`uname -r`/kernel/drivers/hid/hid-sensor-hub.ko
 if [ $skip_hid_patch -eq 0 ]; then
 	try_module_insert hid_sensor_accel_3d ~/$LINUX_BRANCH-hid-sensor-accel-3d.ko /lib/modules/`uname -r`/kernel/drivers/iio/accel/hid-sensor-accel-3d.ko
 	try_module_insert hid_sensor_gyro_3d  ~/$LINUX_BRANCH-hid-sensor-gyro-3d.ko  /lib/modules/`uname -r`/kernel/drivers/iio/gyro/hid-sensor-gyro-3d.ko
