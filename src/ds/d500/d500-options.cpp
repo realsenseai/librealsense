@@ -378,10 +378,15 @@ namespace librealsense
         }
     }
 
-    void passive_depth_mode_option::set( float value )
+    bool passive_depth_mode_option::is_fixed_by_fw() const
     {
         auto const range = get_range();
-        if( range.min == range.max )
+        return range.min == range.max;
+    }
+
+    void passive_depth_mode_option::set( float value )
+    {
+        if( is_fixed_by_fw() )
             throw not_implemented_exception( "Passive Depth mode is read-only" );
 
         {
@@ -424,8 +429,7 @@ namespace librealsense
     {
         if( sensor_is_streaming( _ep ) )
             return true;
-        auto const range = get_range();
-        return range.min == range.max;
+        return is_fixed_by_fw();
     }
 
     power_line_freq_option::power_line_freq_option(const std::weak_ptr< uvc_sensor >& ep, rs2_option id,

@@ -207,6 +207,8 @@ namespace librealsense
         void set_ae_policy_option( const std::weak_ptr< option > & ae_policy ) { _ae_policy = ae_policy; }
 
     private:
+        bool is_fixed_by_fw() const;
+
         std::weak_ptr< option > _ae_policy;
         std::atomic< bool > _full_passive;
         // Pairs the write with its read-back, so concurrent sets cannot leave the cache on the losing value.

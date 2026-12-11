@@ -154,7 +154,7 @@ namespace librealsense
 
         float get_stereo_baseline_mm() const;
 
-        static ds::ds_caps parse_device_capabilities( const std::vector<uint8_t>& gvd_buf );
+        ds::ds_caps parse_device_capabilities( const std::vector<uint8_t>& gvd_buf ) const;
         void get_gvd_details(const std::vector<uint8_t>& gvd_buff, ds::d500_gvd_parsed_fields* parsed_fields) const;
 
         bool check_symmetrization_enabled() const;

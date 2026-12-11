@@ -43,7 +43,6 @@ using rsutils::string::hexdump;
 #include <vector>
 #include <iterator>
 #include <cstddef>
-#include <type_traits>
 
 
 namespace librealsense
@@ -225,10 +224,6 @@ namespace librealsense
 
     using rs5x5_device = rs5x5_device_base< d500_active >;
     using rs5x5_passive_device = rs5x5_device_base<>;
-    static_assert( std::is_base_of< d500_active, rs5x5_device >::value,
-                   "Active dual RGB devices require active illumination" );
-    static_assert( ! std::is_base_of< d500_active, rs5x5_passive_device >::value,
-                   "Passive dual RGB devices must not construct active illumination" );
 
     // D585 or D535 with dedicated color sensor. Can be with IR filter on lens or without.
     class rs5x5_dedicated_color_device

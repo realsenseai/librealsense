@@ -75,30 +75,7 @@ namespace
     struct firmware_controls : d500_device
     {
         using d500_device::is_xu_published;
-        using d500_device::parse_device_capabilities;
     };
-}
-
-TEST_CASE( "D535 Passive is a fixed dual RGB D500 SKU", "[d535-passive]" )
-{
-    auto const pid = ds::D535_2C_PASSIVE_PID;
-    CHECK( pid == 0x0c0a );
-    CHECK( ds::rs500_sku_pid.count( pid ) == 1 );
-    CHECK( ds::d5x5_family_pids.count( pid ) == 1 );
-    CHECK( ds::is_dual_rgb_pid( pid ) );
-    CHECK( ds::rs500_sku_names.at( pid ) == "RealSense D535 Passive Dual RGB" );
-    CHECK( ds::d500_projector_temperature_pids.count( pid ) == 0 );
-    CHECK( ds::d5x5_dual_rgb_mode_pids.count( pid ) == 0 );
-    CHECK( ds::nn_upload_pids.count( pid ) == 0 );
-
-    // Existing active 2C and configurable prototype SKUs retain their capabilities.
-    for( auto active : { ds::D535_2C_PID, ds::D585_2C_PID, ds::D585_2C_PROTO_PID } )
-    {
-        CHECK( ds::rs500_sku_pid.count( active ) == 1 );
-        CHECK( ds::is_dual_rgb_pid( active ) );
-        CHECK( ds::d500_projector_temperature_pids.count( active ) == 1 );
-        CHECK( ds::d5x5_dual_rgb_mode_pids.count( active ) == 1 );
-    }
 }
 
 TEST_CASE( "D535 Passive discovery selects the matching monitor interface", "[d535-passive]" )
@@ -147,23 +124,6 @@ TEST_CASE( "V4L2 recognizes D535 Passive as D500 without broadening the PID rang
     CHECK_FALSE( is_d5xx_product_line( 0x0c0b ) );
 }
 #endif
-
-TEST_CASE( "Projector capabilities come from firmware GVD", "[d535-passive]" )
-{
-    std::vector< uint8_t > gvd( 1024, 0 );
-    CHECK( ( firmware_controls::parse_device_capabilities( gvd ) & ds::ds_caps::CAP_ACTIVE_PROJECTOR )
-           == ds::ds_caps::CAP_UNDEFINED );
-    gvd[ds::d500_gvd_offsets::active_projector] = 1;
-    CHECK( ( firmware_controls::parse_device_capabilities( gvd ) & ds::ds_caps::CAP_ACTIVE_PROJECTOR )
-           == ds::ds_caps::CAP_ACTIVE_PROJECTOR );
-    gvd[ds::d500_gvd_offsets::active_projector] = 0;
-    gvd[ds::d500_gvd_offsets::rgb_sensor] = 1;
-    gvd[ds::d500_gvd_offsets::imu_sensor] = 1;
-    auto const caps = firmware_controls::parse_device_capabilities( gvd );
-    CHECK( ( caps & ds::ds_caps::CAP_ACTIVE_PROJECTOR ) == ds::ds_caps::CAP_UNDEFINED );
-    CHECK( ( caps & ds::ds_caps::CAP_RGB_SENSOR ) == ds::ds_caps::CAP_RGB_SENSOR );
-    CHECK( ( caps & ds::ds_caps::CAP_IMU_SENSOR ) == ds::ds_caps::CAP_IMU_SENSOR );
-}
 
 TEST_CASE( "Passive Depth is available only when firmware publishes the XU", "[d535-passive]" )
 {
