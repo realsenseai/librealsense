@@ -35,6 +35,13 @@ librealsense::record_device::record_device(std::shared_ptr<librealsense::device_
     LOG_DEBUG("Created record_device");
 }
 
+void librealsense::record_device::flush()
+{
+    (*m_write_thread)->invoke([this](dispatcher::cancellable_timer)
+                              { m_ros_writer->flush(); });
+    (*m_write_thread)->flush();
+}
+
 std::vector<std::shared_ptr<librealsense::record_sensor>> librealsense::record_device::create_record_sensors(std::shared_ptr<librealsense::device_interface> device)
 {
     std::vector<std::shared_ptr<librealsense::record_sensor>> record_sensors;
@@ -52,6 +59,7 @@ std::vector<std::shared_ptr<librealsense::record_sensor>> librealsense::record_d
         };
         recording_sensor->on_frame( [this, sensor_index, on_error]( frame_holder f )
                                     { write_data( sensor_index, std::move( f ), on_error ); } );
+        recording_sensor->on_stop([this] { flush(); });
         recording_sensor->on_extension_change(
             [this, sensor_index, on_error]( rs2_extension ext,
                                                               std::shared_ptr< extension_snapshot > snapshot )
