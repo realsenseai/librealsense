@@ -14,8 +14,8 @@ using namespace librealsense;
 librealsense::record_device::record_device(std::shared_ptr<librealsense::device_interface> device,
                                       std::shared_ptr<librealsense::device_serializer::writer> serializer):
     m_write_thread([](){return std::make_shared<dispatcher>(std::numeric_limits<unsigned int>::max(), "record-write");}),
-    m_is_recording(true),
-    m_record_total_pause_duration(0)
+    m_record_total_pause_duration(0),
+    m_cached_data_size(0)
 {
     if (device == nullptr)
     {
@@ -110,7 +110,7 @@ void librealsense::record_device::write_header()
     m_ros_writer->write_device_description({ device_extensions_md, sensors_snapshot, {/*extrinsics are written by ros_writer*/} });
 }
 
-//Returns the time relative to beginning of the recording
+//Returns the time relative to beginning of the recording; call with m_mutex held
 std::chrono::nanoseconds librealsense::record_device::get_capture_time() const
 {
     if (m_capture_time_base.time_since_epoch() == std::chrono::nanoseconds::zero())
@@ -136,15 +136,22 @@ void librealsense::record_device::write_data(size_t sensor_index, librealsense::
                               << ", stream: " << (frame ? rs2_stream_to_string( frame.frame->get_stream()->get_stream_type() ) : "")
                               << ", sensor: " << sensor_index );
 
-    std::call_once(m_first_call_flag, [this]()
+    // Keep-or-drop and the capture time are decided together, against the same pause state
+    std::unique_lock< std::mutex > lock( m_mutex );
+    if( m_time_of_pause.time_since_epoch() != std::chrono::nanoseconds::zero() )
+        return;  // Recording is paused
+    if( m_capture_time_base.time_since_epoch() == std::chrono::nanoseconds::zero() )
     {
-        initialize_recording();
-    });
+        // Recording to file actually starts with the first frame
+        m_capture_time_base = std::chrono::high_resolution_clock::now();
+        LOG_DEBUG( "Recording capture time base set to: " << m_capture_time_base.time_since_epoch().count() );
+    }
 
     //TODO: restore: uint64_t data_size = frame.frame->get_frame_data_size();
     uint64_t cached_data_size = m_cached_data_size; //TODO: restore: (+ data_size)
     if (cached_data_size > MAX_CACHED_DATA_SIZE)
     {
+        lock.unlock();
         LOG_WARNING("Recorder reached maximum cache size, frame dropped");
         on_error("Recorder reached maximum cache size, frame dropped");
         return;
@@ -156,10 +163,6 @@ void librealsense::record_device::write_data(size_t sensor_index, librealsense::
     auto frame_holder_ptr = std::make_shared<frame_holder>();
     *frame_holder_ptr = std::move(frame);
     (*m_write_thread)->invoke([this, frame_holder_ptr, sensor_index, capture_time/*, data_size*/, on_error](dispatcher::cancellable_timer t) {
-        if (m_is_recording == false)
-        {
-            return; //Recording is paused
-        }
         try
         {
             const uint32_t device_index = 0;
@@ -264,6 +267,7 @@ void librealsense::record_device::write_device_extension_changes(const T& ext)
         assert(0);
         return;
     }
+    std::lock_guard< std::mutex > lock( m_mutex );  // stamped and queued in the same order
     auto capture_time = get_capture_time();
     (*m_write_thread)->invoke([this, capture_time, ext_snapshot](dispatcher::cancellable_timer t)
     {
@@ -284,6 +288,7 @@ void record_device::write_sensor_extension_snapshot(size_t sensor_index,
     std::shared_ptr<extension_snapshot> snapshot,
     std::function<void(std::string const&)> on_error)
 {
+    std::lock_guard< std::mutex > lock( m_mutex );  // stamped and queued in the same order
     auto capture_time = get_capture_time();
     (*m_write_thread)->invoke([this, sensor_index, capture_time, ext, snapshot, on_error](dispatcher::cancellable_timer t)
     {
@@ -301,6 +306,7 @@ void record_device::write_sensor_extension_snapshot(size_t sensor_index,
 
 void librealsense::record_device::write_notification(size_t sensor_index, const notification& n)
 {
+    std::lock_guard< std::mutex > lock( m_mutex );  // stamped and queued in the same order
     auto capture_time = get_capture_time();
     (*m_write_thread)->invoke([this, sensor_index, capture_time, n](dispatcher::cancellable_timer t)
     {
@@ -367,59 +373,30 @@ bool librealsense::record_device::extend_to(rs2_extension extension_type, void**
 void librealsense::record_device::pause_recording()
 {
     LOG_INFO("Record Pause called");
-    auto time_of_pause = std::chrono::high_resolution_clock::now();  // not when the write thread gets to it
-    (*m_write_thread)->invoke([this, time_of_pause](dispatcher::cancellable_timer c)
     {
-        LOG_DEBUG("Record pause invoked");
-
-        if (m_is_recording == false)
-            return;
-
-        //unregister_callbacks();
-        m_time_of_pause = time_of_pause;
-        m_is_recording = false;
-        LOG_DEBUG("Time of pause: " << std::dec << m_time_of_pause.time_since_epoch().count());
-    });
-    (*m_write_thread)->flush();
+        // Frames are stamped when they arrive, so the pause starts at this call
+        std::lock_guard< std::mutex > lock( m_mutex );
+        if( m_time_of_pause.time_since_epoch() == std::chrono::nanoseconds::zero() )  // zero = not paused
+            m_time_of_pause = std::chrono::high_resolution_clock::now();
+    }
+    (*m_write_thread)->flush();  // frames that arrived before the pause are written
     LOG_INFO("Record paused");
 }
 void librealsense::record_device::resume_recording()
 {
     LOG_INFO("Record resume called");
-    auto now = std::chrono::high_resolution_clock::now();
-    (*m_write_thread)->invoke([this, now](dispatcher::cancellable_timer c)
+    std::lock_guard< std::mutex > lock( m_mutex );
+    if( m_time_of_pause.time_since_epoch() == std::chrono::nanoseconds::zero() )
+        return;
+
+    // Frames are dropped while paused, so the base time is set only if the recording started before the pause
+    if( m_capture_time_base.time_since_epoch() != std::chrono::nanoseconds::zero() )
     {
-        LOG_DEBUG("Record resume invoked");
-        if (m_is_recording)
-            return;
-
-        auto current_pause_duration = now - m_time_of_pause;
-
-        // Only accumulate pause duration if we already initialized the recording base time (first frame arrived)
-        // If the pause action occurred after the recording base time set add the current pause duration to the total.
-        // If the pause time occurred before the recording base set and the resume after it, only add the offset from base time until resume time 
-        if ( m_capture_time_base.time_since_epoch() != std::chrono::nanoseconds::zero() )
-        {
-            if ( m_capture_time_base < m_time_of_pause )
-            {
-                m_record_total_pause_duration += current_pause_duration;
-            }
-            else
-            {
-                m_record_total_pause_duration += now - m_capture_time_base;
-            }
-
-            LOG_DEBUG("Total pause time: " << m_record_total_pause_duration.count());
-        }
-        else
-        {
-            LOG_DEBUG("Pause time ignored since no frames have been recorded yet");
-        }
-
-        //register_callbacks();
-        m_is_recording = true;
-        LOG_INFO("Record resumed");
-    });
+        m_record_total_pause_duration += std::chrono::high_resolution_clock::now() - m_time_of_pause;
+        LOG_DEBUG("Total pause time: " << m_record_total_pause_duration.count());
+    }
+    m_time_of_pause = {};
+    LOG_INFO("Record resumed");
 }
 
 const std::string& librealsense::record_device::get_filename() const
@@ -433,15 +410,6 @@ std::shared_ptr< const device_info > record_device::get_device_info() const
 std::shared_ptr<matcher> record_device::create_matcher(const frame_holder& frame) const
 {
     return m_device->create_matcher(frame);
-}
-
-void record_device::initialize_recording()
-{
-    //Expected to be called once when recording to file actually starts
-    m_capture_time_base = std::chrono::high_resolution_clock::now();
-    m_cached_data_size = 0;
-    LOG_DEBUG( "Recording capture time base set to: " << m_capture_time_base.time_since_epoch().count() );
-
 }
 
 std::pair<uint32_t, rs2_extrinsics> record_device::get_extrinsics(const stream_interface& stream) const

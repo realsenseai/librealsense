@@ -74,11 +74,8 @@ namespace librealsense
         std::chrono::high_resolution_clock::duration m_record_total_pause_duration;
         std::chrono::high_resolution_clock::time_point m_time_of_pause;
 
-        std::mutex m_mutex;
-        bool m_is_recording;
+        std::mutex m_mutex;  // the members above and m_cached_data_size: set by the API and sensor threads, read by sensor threads
         uint64_t m_cached_data_size;
-        std::once_flag m_first_call_flag;
-        void initialize_recording();
     };
 
     MAP_EXTENSION(RS2_EXTENSION_RECORD, record_device);
