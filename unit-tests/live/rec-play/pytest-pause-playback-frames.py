@@ -24,6 +24,9 @@ pytestmark = [
     pytest.mark.device_each("D500*"),
     pytest.mark.context("weekly"),
     pytest.mark.requires( fw={"D585S": None, "D585": "7.62"} ),   # older D585 FW rejects an HWM command over GMSL (EINVAL)
+    *( [ pytest.mark.known_issue( "RSDEV-17690", device="Dual RGB",
+             reason="Jetson plays PNG-compressed Depth plus both colors back slower than real time" ) ]
+       if platform.machine() == "aarch64" else [] ),
 ]
 
 STREAMING_DURATION = 3
@@ -38,10 +41,6 @@ def record_with_pause( file_name, iterations, pause_delay=0, resume_delay=0, dev
     # connected device; without enable_device(sn) the pipeline picks the first match.
     if dev is not None:
         cfg.enable_device( dev.get_info( rs.camera_info.serial_number ) )
-        # Jetson can't play Depth plus both dual RGB colors back in real time yet (PNG decoding); record one color there
-        if platform.machine() == 'aarch64' and 'Dual RGB' in dev.get_info( rs.camera_info.name ):
-            cfg.enable_stream( rs.stream.depth )
-            cfg.enable_stream( rs.stream.color, 1 )
     cfg.enable_record_to_file( file_name )
     pipeline_record_profile = pipeline.start( cfg )
     device = pipeline_record_profile.get_device()
