@@ -367,8 +367,8 @@ bool librealsense::record_device::extend_to(rs2_extension extension_type, void**
 void librealsense::record_device::pause_recording()
 {
     LOG_INFO("Record Pause called");
-
-    (*m_write_thread)->invoke([this](dispatcher::cancellable_timer c)
+    auto time_of_pause = std::chrono::high_resolution_clock::now();  // not when the write thread gets to it
+    (*m_write_thread)->invoke([this, time_of_pause](dispatcher::cancellable_timer c)
     {
         LOG_DEBUG("Record pause invoked");
 
@@ -376,7 +376,7 @@ void librealsense::record_device::pause_recording()
             return;
 
         //unregister_callbacks();
-        m_time_of_pause = std::chrono::high_resolution_clock::now();
+        m_time_of_pause = time_of_pause;
         m_is_recording = false;
         LOG_DEBUG("Time of pause: " << std::dec << m_time_of_pause.time_since_epoch().count());
     });
@@ -386,13 +386,13 @@ void librealsense::record_device::pause_recording()
 void librealsense::record_device::resume_recording()
 {
     LOG_INFO("Record resume called");
-    (*m_write_thread)->invoke([this](dispatcher::cancellable_timer c)
+    auto now = std::chrono::high_resolution_clock::now();
+    (*m_write_thread)->invoke([this, now](dispatcher::cancellable_timer c)
     {
         LOG_DEBUG("Record resume invoked");
         if (m_is_recording)
             return;
 
-        auto now = std::chrono::high_resolution_clock::now();
         auto current_pause_duration = now - m_time_of_pause;
 
         // Only accumulate pause duration if we already initialized the recording base time (first frame arrived)
