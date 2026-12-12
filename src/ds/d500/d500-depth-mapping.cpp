@@ -335,18 +335,56 @@ namespace librealsense
         return it == profiles.end() ? nullptr : *it;
     }
 
+    bool d500_depth_mapping::supports_usb_mapping_rebuild() const
+    {
+        if( _is_mipi_device || ( _pid != ds::D585_2C_PID && _pid != ds::D585_2C_PROTO_PID ) )
+            return false;
+        // Compare the build within the firmware series. The third field differs between branches.
+        firmware_version const series_build( _fw_version.get_major(), _fw_version.get_minor(), 0, _fw_version.get_build() );
+        return series_build >= firmware_version( 7, 62, 0, 19512 );
+    }
+
+    bool d500_depth_mapping::can_resize_mapping_depth( const stream_profile & running, const stream_profile & requested ) const
+    {
+        // GET_PROFILES also reports the private 720p source of OG/LPCL. Only let a local Mapping
+        // session renegotiate that input. USB still arbitrates ownership of the public Depth pin.
+        if( ! supports_usb_mapping_rebuild() || _depth_mapping_idx < 0 || running.width != 1280 || running.height != 720
+            || requested.fps != running.fps || requested.width != 640 || ( requested.height != 360 && requested.height != 480 ) )
+            return false;
+        auto const active = get_sensor( _depth_mapping_idx ).get_active_streams();
+        return find_stream( active, RS2_STREAM_OCCUPANCY ) || find_stream( active, RS2_STREAM_LABELED_POINT_CLOUD );
+    }
+
     void d500_depth_mapping::colors_with_mapping_or_throw( const stream_profiles & depth_streams,
                                                            const stream_profiles & mapping_streams ) const
     {
-        // Over USB, 2C colors that streamed with Occupancy/LPCL can deliver no frames after they stop, until a hardware reset
         if( _is_safety_layout || _is_mipi_device || ! find_stream( depth_streams, RS2_STREAM_COLOR ) )
             return;
         auto mapping = find_stream( mapping_streams, RS2_STREAM_OCCUPANCY );
         if( ! mapping )
             mapping = find_stream( mapping_streams, RS2_STREAM_LABELED_POINT_CLOUD );
-        if( mapping )
-            throw wrong_api_call_sequence_exception( rsutils::string::from()
-                << "Color and " << rs2_stream_to_string( mapping->get_stream_type() ) << " cannot stream together over USB" );
+        if( ! mapping )
+            return;
+
+        // Older USB firmware can lose Color until reset after stopping Mapping.
+        auto const fps = mapping->get_framerate();
+        if( supports_usb_mapping_rebuild() && ( fps == 15 || fps == 30 ) )
+        {
+            auto compatible = [fps]( const std::shared_ptr< stream_profile_interface > & p )
+            {
+                auto video = dynamic_cast< video_stream_profile_interface * >( p.get() );
+                if( ! video || video->get_width() != 640 || video->get_height() != 360 || p->get_framerate() != fps )
+                    return false;
+                // MJPEG can fail on teardown. RAW16 is a calibration stream.
+                return p->get_stream_type() != RS2_STREAM_COLOR
+                    || ( p->get_format() != RS2_FORMAT_MJPEG && p->get_format() != RS2_FORMAT_RAW16 );
+            };
+            if( std::all_of( depth_streams.begin(), depth_streams.end(), compatible ) )
+                return;
+        }
+        throw wrong_api_call_sequence_exception( rsutils::string::from()
+            << "Color and " << rs2_stream_to_string( mapping->get_stream_type() )
+            << " cannot stream together over USB with this firmware or stream configuration" );
     }
 
     std::shared_ptr<synthetic_sensor> d500_depth_mapping::create_depth_mapping_device(std::shared_ptr<context> ctx,

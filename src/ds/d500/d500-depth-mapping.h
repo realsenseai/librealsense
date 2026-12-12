@@ -55,7 +55,10 @@ namespace librealsense
         void register_occupancy_metadata(std::shared_ptr<uvc_sensor> raw_mapping_ep);
         void register_point_cloud_metadata(std::shared_ptr<uvc_sensor> raw_mapping_ep);
 
-        // Throws if depth sensor colors and Occupancy/LPCL would stream together over USB, in either start order
+        bool supports_usb_mapping_rebuild() const;
+        bool can_resize_mapping_depth( const stream_profile & running, const stream_profile & requested ) const override;
+
+        // Validates USB Color with Occupancy/LPCL in either start order
         void colors_with_mapping_or_throw( const stream_profiles & depth_streams, const stream_profiles & mapping_streams ) const;
 
         // Selects mapping stream e.g. PCL XYZ vs XYZRGB; FW reads selection at the UVC commit that follows
