@@ -58,6 +58,8 @@ namespace librealsense
 
         void write_header();
         std::chrono::nanoseconds get_capture_time() const;
+        bool is_paused() const { return m_time_of_pause.time_since_epoch().count() != 0; }  // with m_mutex held
+        bool recording_started() const { return m_capture_time_base.time_since_epoch().count() != 0; }  // with m_mutex held
         void write_data(size_t sensor_index, frame_holder f, std::function<void(std::string const&)> on_error);
         void write_sensor_extension_snapshot(size_t sensor_index, rs2_extension ext, std::shared_ptr<extension_snapshot> snapshot, std::function<void(std::string const&)> on_error);
         void write_notification(size_t sensor_index, const notification& n);
@@ -74,7 +76,8 @@ namespace librealsense
         std::chrono::high_resolution_clock::duration m_record_total_pause_duration;
         std::chrono::high_resolution_clock::time_point m_time_of_pause;
 
-        std::mutex m_mutex;  // the members above and m_cached_data_size: set by the API and sensor threads, read by sensor threads
+        // Guards m_capture_time_base, m_record_total_pause_duration, m_time_of_pause and m_cached_data_size
+        std::mutex m_mutex;
         uint64_t m_cached_data_size;
     };
 

@@ -113,7 +113,7 @@ void librealsense::record_device::write_header()
 //Returns the time relative to beginning of the recording; call with m_mutex held
 std::chrono::nanoseconds librealsense::record_device::get_capture_time() const
 {
-    if (m_capture_time_base.time_since_epoch() == std::chrono::nanoseconds::zero())
+    if( ! recording_started() )
     {
         return std::chrono::nanoseconds::zero();
     }
@@ -138,9 +138,9 @@ void librealsense::record_device::write_data(size_t sensor_index, librealsense::
 
     // Keep-or-drop and the capture time are decided together, against the same pause state
     std::unique_lock< std::mutex > lock( m_mutex );
-    if( m_time_of_pause.time_since_epoch() != std::chrono::nanoseconds::zero() )
-        return;  // Recording is paused
-    if( m_capture_time_base.time_since_epoch() == std::chrono::nanoseconds::zero() )
+    if( is_paused() )
+        return;
+    if( ! recording_started() )
     {
         // Recording to file actually starts with the first frame
         m_capture_time_base = std::chrono::high_resolution_clock::now();
@@ -162,7 +162,7 @@ void librealsense::record_device::write_data(size_t sensor_index, librealsense::
     //TODO: remove usage of shared pointer when frame_holder is copyable
     auto frame_holder_ptr = std::make_shared<frame_holder>();
     *frame_holder_ptr = std::move(frame);
-    (*m_write_thread)->invoke([this, frame_holder_ptr, sensor_index, capture_time/*, data_size*/, on_error](dispatcher::cancellable_timer t) {
+    (*m_write_thread)->invoke([this, frame_holder_ptr, sensor_index, capture_time/*, data_size*/, on_error = std::move( on_error )](dispatcher::cancellable_timer t) {
         try
         {
             const uint32_t device_index = 0;
@@ -376,7 +376,7 @@ void librealsense::record_device::pause_recording()
     {
         // Frames are stamped when they arrive, so the pause starts at this call
         std::lock_guard< std::mutex > lock( m_mutex );
-        if( m_time_of_pause.time_since_epoch() == std::chrono::nanoseconds::zero() )  // zero = not paused
+        if( ! is_paused() )
             m_time_of_pause = std::chrono::high_resolution_clock::now();
     }
     (*m_write_thread)->flush();  // frames that arrived before the pause are written
@@ -386,11 +386,11 @@ void librealsense::record_device::resume_recording()
 {
     LOG_INFO("Record resume called");
     std::lock_guard< std::mutex > lock( m_mutex );
-    if( m_time_of_pause.time_since_epoch() == std::chrono::nanoseconds::zero() )
+    if( ! is_paused() )
         return;
 
     // Frames are dropped while paused, so the base time is set only if the recording started before the pause
-    if( m_capture_time_base.time_since_epoch() != std::chrono::nanoseconds::zero() )
+    if( recording_started() )
     {
         m_record_total_pause_duration += std::chrono::high_resolution_clock::now() - m_time_of_pause;
         LOG_DEBUG("Total pause time: " << m_record_total_pause_duration.count());
