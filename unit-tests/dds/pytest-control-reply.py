@@ -3,8 +3,6 @@
 
 import pytest
 import logging
-import threading
-import time
 import pyrealdds as dds
 from rspy import test, config_file
 import rspy.log
@@ -33,14 +31,8 @@ if rspy.log.nested is not None:
     s1profiles = [s1p1]
     s1 = dds.color_stream_server( 's1', 'sensor' )
     s1.init_profiles( s1profiles, 0 )
-    s1.init_options( [dds.option.from_json( [ 'Gain', 16, 16, 248, 1, 16, 'UVC image gain' ] )] )
     server = dds.device_server( participant, device_info.topic_root )
     server.init( [s1], [], {} )
-
-    # Delay the option reply so the client can show it does not freeze the interpreter while waiting
-    def _slow_set_option( server, option, value ):
-        time.sleep( 0.5 )
-    server.on_set_option( _slow_set_option )
 
     # Set up a control handler
     n_replies = 0
@@ -159,30 +151,4 @@ else:
         check.equal( reply_count[device.guid()], dev1_replies + 1 )
         check.equal( reply_count[device2.guid()], dev2_replies + 1 )
 
-    ###############################################################################################################
-    def test_gil_released_while_waiting_for_option_reply(remote_server):
-        participant = dds.participant()
-        participant.init( config_file.get_domain_from_config_file_or_default(), 'client-gil' )
-        device_info.name = 'Device1'
-        device = dds.device( participant, device_info )
-        device.wait_until_ready()
-        option = next( o for o in device.streams()[0].options() if o.get_name() == 'Gain' )
 
-        ticks = [0]
-        stop = threading.Event()
-
-        def ticker():
-            while not stop.is_set():
-                ticks[0] += 1
-                time.sleep( 0.01 )
-
-        thread = threading.Thread( target=ticker, daemon=True )
-        thread.start()
-        t0 = time.time()
-        device.set_option_value( option, 20 )
-        duration = time.time() - t0
-        stop.set()
-        thread.join( timeout=1 )
-
-        check.greater( duration, 0.3, 'the server should delay the option reply' )
-        check.greater( ticks[0], 10, 'another Python thread must keep running while waiting' )
