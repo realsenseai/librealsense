@@ -1070,7 +1070,8 @@ namespace librealsense
             {
                 stream_profile running;
                 if( record_profile( r, running ) && running.stream == want.stream
-                    && ( running.width != want.width || running.height != want.height || running.fps != want.fps ) )
+                    && ( running.width != want.width || running.height != want.height || running.fps != want.fps )
+                    && ! ( want.stream == RS2_STREAM_DEPTH && can_resize_mapping_depth( running, want ) ) )
                     throw invalid_value_exception( rsutils::string::from() << get_string( want.stream ) << " already runs at " << running.width << "x"
                                                    << running.height << "@" << running.fps << " on the camera; only that profile can be opened" );
             }

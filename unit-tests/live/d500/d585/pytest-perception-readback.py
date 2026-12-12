@@ -8,7 +8,7 @@ import pytest
 import pyrealsense2 as rs
 import pyrsutils as rsutils
 from rspy.pytest.device_helpers import require_min_fw_version
-from perception_helper import device, perception, depth, start, wait_for, first_frames
+from perception_helper import device, perception, depth, start, wait_for, first_frames, supports_usb_mapping_rebuild
 
 pytestmark = [
     pytest.mark.device_each( "D585" ),
@@ -22,7 +22,8 @@ PD, OCC, DEPTH, COLOR = rs.stream.object_detection, rs.stream.occupancy, rs.stre
 
 @pytest.fixture
 def readback(device):
-    require_min_fw_version( device, rsutils.version( "7.62.47724" ), "GET_PROFILES" )
+    if not supports_usb_mapping_rebuild( device ):
+        require_min_fw_version( device, rsutils.version( "7.62.47724" ), "GET_PROFILES" )
 
 
 def sensor_with(dev, stream_type):
@@ -72,16 +73,19 @@ def test_dependency_depth_for_occupancy(device, readback):
     assert DEPTH not in running( stereo )
 
 
-def test_running_depth_opens_only_at_its_profile(device, readback):
-    """While Occupancy runs Depth, another Depth profile is refused and the running one opens."""
+def test_running_depth_refuses_incompatible_profile(device, readback):
+    """Occupancy keeps its running Depth profile after an incompatible request."""
     sensor, occ = perception( device, OCC )
     stereo = device.first_depth_sensor()
     sensor.open( occ )
     current = next( p for p in stereo.get_camera_active_streams() if p.stream_type() == DEPTH ).as_video_stream_profile()
-    other = next( p for p in stereo.get_stream_profiles() if p.stream_type() == DEPTH and p.fps() == current.fps()
-                  and ( p.as_video_stream_profile().width(), p.as_video_stream_profile().height() ) != ( current.width(), current.height() ) )
-    with pytest.raises( RuntimeError, match="already runs at" ):
-        stereo.open( other )
+    profiles = [p for p in stereo.get_stream_profiles() if p.stream_type() == DEPTH]
+    other_rate = next( p for p in profiles if p.fps() != current.fps() )
+    other_size = next( p for p in profiles if p.fps() == current.fps()
+                       and p.as_video_stream_profile().width() not in ( 640, current.width() ) )
+    for other in ( other_rate, other_size ):
+        with pytest.raises( RuntimeError, match="already runs at" ):
+            stereo.open( other )
     first_frames( stereo, depth( device, current.width(), current.height(), current.fps() ), 10 )
 
 
