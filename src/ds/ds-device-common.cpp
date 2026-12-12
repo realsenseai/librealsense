@@ -67,7 +67,7 @@ namespace librealsense
 
     // On MIPI/GMSL the device does not physically re-enumerate, so fake a disconnect/reconnect.
     // On non-MIPI only send the command to the device.
-    void ds_device_common::hardware_reset( std::chrono::milliseconds reconnect_delay, bool wait_for_reconnect )
+    void ds_device_common::hardware_reset( std::chrono::milliseconds reconnect_delay, bool after_dfu )
     {
         command cmd( ds::HWRST );
         cmd.require_response = false;
@@ -81,7 +81,9 @@ namespace librealsense
         }
         catch( const std::exception & e )
         {
-            if( _is_mipi )
+            // During a D500 update, a failed reset can leave the previous
+            // firmware running. Propagate the failure before reporting 100%.
+            if( _is_mipi && !after_dfu )
             {
                 // Device resets before it ACKs the control, so the send times out. Expected, so not an error (require_response = false).
                 // Workaround until FW will fix sending ACK before resetting. Removes many log prints.
@@ -92,7 +94,7 @@ namespace librealsense
         }
 
         if( _is_mipi )
-            simulate_device_reconnect( _owner->get_device_info(), reconnect_delay, wait_for_reconnect );
+            simulate_device_reconnect( _owner->get_device_info(), reconnect_delay, after_dfu );
     }
 
     void ds_device_common::pause_options_watchers()
@@ -112,7 +114,7 @@ namespace librealsense
     // Create fake invoke_devices_changed_callbacks notifications, causing a disconnection followed by a reconnection.
     void ds_device_common::simulate_device_reconnect( std::shared_ptr< const device_info > dev_info,
                                                       std::chrono::milliseconds reconnect_delay,
-                                                      bool wait_for_reconnect )
+                                                      bool after_dfu )
     {
         // limitation: the user must hold the context from which the device was created.
         auto non_const_device_info = std::const_pointer_cast< librealsense::device_info >( dev_info );
@@ -160,7 +162,7 @@ namespace librealsense
                     return;
                 }
             } );
-        if( wait_for_reconnect )
+        if( after_dfu )
             fake_notification.join();
         else
             fake_notification.detach();

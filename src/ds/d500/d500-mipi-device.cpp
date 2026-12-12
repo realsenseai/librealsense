@@ -38,7 +38,7 @@ namespace librealsense
         // Reset outside perform_dfu_write's watcher pause guard. The restart
         // delay precedes discovery and callbacks, so wait for the reconnect
         // thread to finish before reporting 100% to a short-lived updater.
-        _device_common->hardware_reset( std::chrono::seconds( 5 ), /* wait_for_reconnect */ true );
+        _device_common->hardware_reset( std::chrono::seconds( 5 ), /* after_dfu */ true );
         if( update_progress_callback )
             update_progress_callback->on_update_progress( 1.f );
     }

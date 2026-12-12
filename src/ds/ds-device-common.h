@@ -45,7 +45,7 @@ namespace librealsense
         bool is_camera_in_advanced_mode() const;
         bool is_locked( const uint8_t * gvd_buff, uint32_t offset );
 
-        void hardware_reset( std::chrono::milliseconds reconnect_delay, bool wait_for_reconnect = false );
+        void hardware_reset( std::chrono::milliseconds reconnect_delay, bool after_dfu = false );
 
         void pause_options_watchers();
         void unpause_options_watchers();
@@ -56,7 +56,7 @@ namespace librealsense
         // MIPI devices do not re-enumerate on reset; fake a disconnect-reconnect so the SDK rebuilds the device.
         static void simulate_device_reconnect( std::shared_ptr< const device_info > dev_info,
                                                std::chrono::milliseconds reconnect_delay,
-                                               bool wait_for_reconnect );
+                                               bool after_dfu );
 
         device* _owner;
         std::shared_ptr<hw_monitor> _hw_monitor;
