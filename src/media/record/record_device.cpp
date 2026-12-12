@@ -389,7 +389,7 @@ void librealsense::record_device::resume_recording()
     if( ! is_paused() )
         return;
 
-    // Frames are dropped while paused, so the base time is set only if the recording started before the pause
+    // Frames are dropped while paused, so if none arrived before the pause the base time is still unset and the pause adds nothing
     if( recording_started() )
     {
         m_record_total_pause_duration += std::chrono::high_resolution_clock::now() - m_time_of_pause;
