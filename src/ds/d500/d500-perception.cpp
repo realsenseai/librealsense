@@ -5,6 +5,7 @@
 
 #include "ds/ds-private.h"
 #include "d500-info.h"
+#include "d500-options.h"
 #include "ds/ds-timestamp.h"
 #include <src/global_timestamp_reader.h>
 #include <src/backend.h>
@@ -216,6 +217,9 @@ namespace librealsense
             && depth_sensor.supports_option( RS2_OPTION_DUAL_RGB_RECTIFICATION )
             && depth_sensor.get_option( RS2_OPTION_DUAL_RGB_RECTIFICATION ).query() != 0.f )
             throw wrong_api_call_sequence_exception( "Object detection is not supported while dual RGB rectification is on" );
+        // The FW keeps the last value any device object or process wrote; while depth streams, its open wrote this one
+        if( _owner->_rectification_option && depth_sensor.get_active_streams().empty() )
+            _owner->_rectification_option->apply();
 
         // The checks, the selection and the commit inside open() are one transaction, also when a Mapping stream joins live
         std::lock_guard< std::recursive_mutex > lock( _synthetic_configure_lock );
