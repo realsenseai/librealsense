@@ -1343,10 +1343,10 @@ PYBIND11_MODULE(NAME, m) {
                   self.foreach_option( [&]( std::shared_ptr< dds_option > const & option ) { options.push_back( option ); } );
                   return options;
               } )
-        .def( "set_option_value", &dds_device::set_option_value )
-        .def( "query_option_value", &dds_device::query_option_value )
-        .def( "set_filter_value", &dds_device::set_embedded_filter)
-        .def( "query_filter_value", &dds_device::query_embedded_filter)
+        .def( "set_option_value", &dds_device::set_option_value, py::call_guard< py::gil_scoped_release >() )
+        .def( "query_option_value", &dds_device::query_option_value, py::call_guard< py::gil_scoped_release >() )
+        .def( "set_filter_value", &dds_device::set_embedded_filter, py::call_guard< py::gil_scoped_release >() )
+        .def( "query_filter_value", &dds_device::query_embedded_filter, py::call_guard< py::gil_scoped_release >() )
         .def(
             "send_control",
             []( dds_device & self, json const & j, bool wait_for_reply )
