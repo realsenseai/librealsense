@@ -12,7 +12,7 @@
 # stop event (EOF) within a reasonable time.
 
 import pytest
-import pyrealsense2 as rs, os, time, tempfile
+import pyrealsense2 as rs, os, platform, time, tempfile
 from pytest_check import check
 import logging
 from playback_helper import PlaybackStatusVerifier
@@ -38,6 +38,10 @@ def record_with_pause( file_name, iterations, pause_delay=0, resume_delay=0, dev
     # connected device; without enable_device(sn) the pipeline picks the first match.
     if dev is not None:
         cfg.enable_device( dev.get_info( rs.camera_info.serial_number ) )
+        # Jetson can't play Depth plus both dual RGB colors back in real time yet (PNG decoding); record one color there
+        if platform.machine() == 'aarch64' and 'Dual RGB' in dev.get_info( rs.camera_info.name ):
+            cfg.enable_stream( rs.stream.depth )
+            cfg.enable_stream( rs.stream.color, 1 )
     cfg.enable_record_to_file( file_name )
     pipeline_record_profile = pipeline.start( cfg )
     device = pipeline_record_profile.get_device()
