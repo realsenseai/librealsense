@@ -12,10 +12,11 @@
 # stop event (EOF) within a reasonable time.
 
 import pytest
-import pyrealsense2 as rs, os, platform, time, tempfile
+import pyrealsense2 as rs, os, time, tempfile
 from pytest_check import check
 import logging
 from playback_helper import PlaybackStatusVerifier
+from rspy.pytest.device_helpers import is_jetson_platform
 
 log = logging.getLogger(__name__)
 
@@ -26,7 +27,7 @@ pytestmark = [
     pytest.mark.requires( fw={"D585S": None, "D585": "7.62"} ),   # older D585 FW rejects an HWM command over GMSL (EINVAL)
     *( [ pytest.mark.known_issue( "RSDEV-17690", device="Dual RGB",
              reason="Jetson plays PNG-compressed Depth plus both colors back slower than real time" ) ]
-       if platform.machine() == "aarch64" else [] ),
+       if is_jetson_platform() else [] ),
 ]
 
 STREAMING_DURATION = 3
