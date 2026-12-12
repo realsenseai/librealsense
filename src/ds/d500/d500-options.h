@@ -156,9 +156,14 @@ namespace librealsense
             return "Dual RGB rectification enabling ON (1) / OFF (0). Can only be set before streaming";
         }
 
+        // Write this object's value to the FW
+        void apply();
+
         static uint32_t const DUAL_RGB_RECTIFY_SUB_CMD = 0x29;
 
     private:
+        void write( float value );
+
         std::shared_ptr< hw_monitor > _hwm;
         std::weak_ptr< sensor_base > _sensor;
     };

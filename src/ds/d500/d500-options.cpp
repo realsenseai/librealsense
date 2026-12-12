@@ -243,10 +243,19 @@ namespace librealsense
             throw invalid_value_exception( rsutils::string::from()
                                            << "set(...) failed! " << value << " is not a valid value" );
 
+        write( value );
+        bool_option::set( value );
+    }
+
+    void dual_rgb_rectification_option::apply()
+    {
+        write( query() );
+    }
+
+    void dual_rgb_rectification_option::write( float value )
+    {
         command cmd( ds::d500_fw_cmd::CUSTOM_CMD, DUAL_RGB_RECTIFY_SUB_CMD, static_cast< uint32_t >( value ) );
         _hwm->send( cmd );
-
-        bool_option::set( value );
     }
 
     d500_enable_aligned_depth_option::d500_enable_aligned_depth_option( const std::weak_ptr< uvc_sensor > & raw_ep )
