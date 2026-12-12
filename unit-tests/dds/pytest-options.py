@@ -102,7 +102,7 @@ if rspy.log.nested is not None:
         global server
         server = None
 
-    def test_slow_set_option():
+    def test_slow_set_option( delay ):
         # One stream with one profile and a single option whose reply the server delays
         s1p1 = dds.video_stream_profile( 9, dds.video_encoding.rgb, 10, 10 )
         s1 = dds.depth_stream_server( "s1", "sensor" )
@@ -113,7 +113,7 @@ if rspy.log.nested is not None:
         server.init( [s1], [], {} )
 
         def _slow_set_option( _server, _option, _value ):
-            time.sleep( 0.5 )
+            time.sleep( delay )
         server.on_set_option( _slow_set_option )
 
 else:
@@ -245,7 +245,8 @@ else:
     def test_gil_released_while_waiting_for_option_reply(remote_server_and_participant):
         remote, participant = remote_server_and_participant
 
-        remote.run( 'test_slow_set_option()' )
+        delay = 0.5
+        remote.run( f'test_slow_set_option( {delay} )' )
         device = dds.device( participant, info )
         device.wait_until_ready()
         option = next( o for o in device.streams()[0].options() if o.get_name() == 'Gain' )
@@ -266,7 +267,7 @@ else:
         stop.set()
         thread.join( timeout=1 )
 
-        check.greater( duration, 0.3, 'the server should delay the option reply' )
+        check.greater( duration, delay * 0.6, 'the server should delay the option reply' )
         check.greater( ticks[0], 10, 'another Python thread must keep running while waiting' )
 
         remote.run( 'close_server()' )
