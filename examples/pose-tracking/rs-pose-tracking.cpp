@@ -8,9 +8,14 @@
 #include <librealsense2/rs.hpp>
 #include "example-utils.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <iostream>
+
+constexpr int PRINT_HZ = 10;
+// Translation variances: the diagonal of the first 3x3 block of the 6x6 covariance, stored as its upper triangle row by row
+constexpr int COV_TX = 0, COV_TY = 6, COV_TZ = 11;
 
 int main( int argc, char * argv[] ) try
 {
@@ -34,7 +39,7 @@ int main( int argc, char * argv[] ) try
             continue;
         auto state = rs2_tracker_state( pf.get_frame_metadata( RS2_FRAME_METADATA_TRACKER_STATE ) );
         auto error = rs2_tracker_error( pf.get_frame_metadata( RS2_FRAME_METADATA_TRACKER_ERROR ) );
-        if( pf.get_frame_number() % 20 )  // print at 10 Hz
+        if( pf.get_frame_number() % std::max( 1, pf.get_profile().fps() / PRINT_HZ ) )
             continue;
         if( state != RS2_TRACKER_STATE_RUNNING )
         {
@@ -49,7 +54,7 @@ int main( int argc, char * argv[] ) try
         std::printf( "#%llu t=(%.3f, %.3f, %.3f) m  q=(%.3f, %.3f, %.3f, %.3f)  confidence=%s  sigma_t=%.3f m %s\n",
                      pf.get_frame_number(), p.translation.x, p.translation.y, p.translation.z, p.rotation.x,
                      p.rotation.y, p.rotation.z, p.rotation.w, rs2_tracker_confidence_to_string( rs2_tracker_confidence( p.tracker_confidence ) ),
-                     c.valid ? std::sqrt( c.pose[0] + c.pose[6] + c.pose[11] ) : 0.f,
+                     c.valid ? std::sqrt( c.pose[COV_TX] + c.pose[COV_TY] + c.pose[COV_TZ] ) : 0.f,
                      error != RS2_TRACKER_ERROR_NONE ? rs2_tracker_error_to_string( error ) : "" );
     }
 }

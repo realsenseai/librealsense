@@ -168,6 +168,8 @@ public:
     std::vector< uint8_t > get_feature_report( uint8_t report_id, size_t size ) override
     {
         check_open();
+        if( size == 0 )
+            throw invalid_value_exception( "get_feature_report: the size must include the report ID byte" );
         std::vector< uint8_t > buf( size, 0 );
         buf[0] = report_id;
         int const n = ::ioctl( _fd.get(), HIDIOCGFEATURE( buf.size() ), buf.data() );

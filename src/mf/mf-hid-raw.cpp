@@ -27,6 +27,13 @@ namespace platform {
 namespace {
 
 
+// Reports the driver buffers while the reader is late: 2.5 s of the 200 Hz pose (the default of 32 is 160 ms)
+constexpr ULONG INPUT_BUFFER_COUNT = 512;
+
+// A HID collection device (HID\...&ColNN) is at most this many levels under the USB device of the camera
+constexpr int MAX_PARENT_LEVELS = 3;
+
+
 struct handle_closer
 {
     void operator()( HANDLE h ) const
@@ -63,7 +70,7 @@ bool get_caps( HANDLE h, hid_caps & caps )
 // Each top-level HID collection is a device of its own (HID\...&ColNN), under the USB interface, under the device
 bool is_under( cm_node node, DEVINST ancestor )
 {
-    for( int i = 0; i < 3 && node.valid(); ++i )
+    for( int i = 0; i < MAX_PARENT_LEVELS && node.valid(); ++i )
     {
         node = node.get_parent();
         if( node.get() == ancestor )
@@ -105,8 +112,7 @@ public:
         if( h == INVALID_HANDLE_VALUE )
             throw windows_backend_exception( rsutils::string::from() << "failed to open " << get_path() );
         _handle.reset( h );
-        // The default of 32 buffered reports overflows quickly on a high-rate input collection
-        if( ! ::HidD_SetNumInputBuffers( h, 512 ) )
+        if( ! ::HidD_SetNumInputBuffers( h, INPUT_BUFFER_COUNT ) )
             LOG_DEBUG( get_path() << ": HidD_SetNumInputBuffers failed" );
         ::HidD_FlushQueue( h );
     }
@@ -138,6 +144,8 @@ public:
     std::vector< uint8_t > get_feature_report( uint8_t report_id, size_t size ) override
     {
         check_open();
+        if( size == 0 )
+            throw invalid_value_exception( "get_feature_report: the size must include the report ID byte" );
         std::vector< uint8_t > buf( std::max< size_t >( _caps.feature_size, size ), 0 );
         buf[0] = report_id;
         if( ! ::HidD_GetFeature( _handle.get(), buf.data(), ULONG( buf.size() ) ) )
@@ -151,8 +159,8 @@ public:
     {
         check_open();
         stop_reading();
-        _stop_event.reset( ::CreateEventW( nullptr, TRUE, FALSE, nullptr ) );
-        if( ! _stop_event )
+        _stop_event.reset( new manual_reset_event() );
+        if( ! _stop_event->get_handle() )
             throw windows_backend_exception( "CreateEvent failed" );
         _reader = std::thread( [this, callback]() { read_loop( callback ); } );
     }
@@ -161,7 +169,7 @@ public:
     {
         if( ! _reader.joinable() )
             return;
-        ::SetEvent( _stop_event.get() );
+        _stop_event->set();
         _reader.join();
         _stop_event.reset();
     }
@@ -177,18 +185,18 @@ private:
 
     void read_loop( report_callback const & callback )
     {
-        unique_handle read_event( ::CreateEventW( nullptr, TRUE, FALSE, nullptr ) );
-        if( ! read_event )
+        manual_reset_event read_event;
+        if( ! read_event.get_handle() )
         {
             LOG_ERROR( get_path() << ": CreateEvent failed" );
             return;
         }
         std::vector< uint8_t > buf( _caps.input_size );
-        HANDLE const events[2] = { read_event.get(), _stop_event.get() };
+        HANDLE const events[2] = { read_event.get_handle(), _stop_event->get_handle() };
         while( true )
         {
             OVERLAPPED ov = {};
-            ov.hEvent = read_event.get();
+            ov.hEvent = read_event.get_handle();
             DWORD n = 0;
             if( ! ::ReadFile( _handle.get(), buf.data(), DWORD( buf.size() ), nullptr, &ov )
                 && ::GetLastError() != ERROR_IO_PENDING )
@@ -226,7 +234,7 @@ private:
     hid_caps const _caps;
     std::mutex _mutex;
     unique_handle _handle;
-    unique_handle _stop_event;
+    std::unique_ptr< manual_reset_event > _stop_event;
     std::thread _reader;
 };
 

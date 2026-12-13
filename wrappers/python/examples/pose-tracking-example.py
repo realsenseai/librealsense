@@ -8,6 +8,10 @@
 import math
 import pyrealsense2 as rs
 
+PRINT_HZ = 10
+# Translation variances: the diagonal of the first 3x3 block of the 6x6 covariance, stored as its upper triangle row by row
+COV_TX, COV_TY, COV_TZ = 0, 6, 11
+
 ctx = rs.context()
 dev = next((d for d in ctx.query_devices()
             if any(p.stream_type() == rs.stream.pose for s in d.query_sensors() for p in s.get_stream_profiles())), None)
@@ -22,7 +26,7 @@ try:
     while True:  # until Ctrl+C
         frames = pipe.wait_for_frames()
         pf = frames.get_pose_frame()
-        if not pf or pf.frame_number % 20:  # print at 10 Hz
+        if not pf or pf.frame_number % max(1, pf.profile.fps() // PRINT_HZ):
             continue
         state = rs.tracker_state(pf.get_frame_metadata(rs.frame_metadata_value.tracker_state))
         error = rs.tracker_error(pf.get_frame_metadata(rs.frame_metadata_value.tracker_error))
@@ -32,7 +36,7 @@ try:
             continue
         p = pf.get_pose_data()
         c = pf.get_pose_covariance()
-        sigma = math.sqrt(c.pose[0] + c.pose[6] + c.pose[11]) if c.valid else 0
+        sigma = math.sqrt(c.pose[COV_TX] + c.pose[COV_TY] + c.pose[COV_TZ]) if c.valid else 0
         t, q = p.translation, p.rotation
         print(f'#{pf.frame_number} t=({t.x:.3f}, {t.y:.3f}, {t.z:.3f}) m q=({q.x:.3f}, {q.y:.3f}, {q.z:.3f}, {q.w:.3f}) '
               f'confidence={rs.tracker_confidence(p.tracker_confidence)} sigma_t={sigma:.3f} m {error}')
