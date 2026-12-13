@@ -1,16 +1,24 @@
 name: ABI_Check
 
+# pull_request_target so fork PRs get a token that can comment; the PR's code is never run, only read with git show
 on:
-  pull_request:
+  pull_request_target:
     branches: ['development', 'r/**']
     types: [opened, synchronize, reopened, labeled, unlabeled]
 
-permissions: read-all
+permissions:
+  contents: read
+  pull-requests: write
 
 jobs:
   ABI_Check:  # Public API/ABI changes of the PR vs its base branch; a break needs a minor version bump
     runs-on: ubuntu-22.04
     timeout-minutes: 10
+    env:
+      APPROVER: Nir-Az
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ github.event.pull_request.number }}
+      APPROVED: ${{ contains(github.event.pull_request.labels.*.name, 'api-break-approved') }}
     steps:
     - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 #v6.1.0
       with:
@@ -18,7 +26,14 @@ jobs:
 
     - name: Check API/ABI
       run: |
-        python3 scripts/abi-check.py HEAD^1 HEAD && exit 0
-        [ "${{ contains(github.event.pull_request.labels.*.name, 'api-break-approved') }}" = true ] || exit 1
-        echo "::warning::API/ABI break approved by the api-break-approved label"
-        echo "**API/ABI break approved by the api-break-approved label**" >> "$GITHUB_STEP_SUMMARY"
+        git fetch -q origin "pull/$PR/head"
+        python3 scripts/abi-check.py "$(git merge-base HEAD FETCH_HEAD)" "$(git rev-parse FETCH_HEAD)" | tee report.txt && exit 0
+        if [ "$APPROVED" = true ]; then
+          echo "::warning::API/ABI break approved by the api-break-approved label"
+          echo "**API/ABI break approved by the api-break-approved label**" >> "$GITHUB_STEP_SUMMARY"
+          exit 0
+        fi
+        { echo "@$APPROVER this PR breaks the public API/ABI. Bump the minor version, or add the \`api-break-approved\` label to approve the break."
+          echo; echo '```'; cat report.txt; echo '```'; } > comment.md
+        gh pr comment "$PR" --body-file comment.md --edit-last --create-if-none
+        exit 1
