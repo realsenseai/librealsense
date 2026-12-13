@@ -1,6 +1,7 @@
 name: ABI_Check
 
-# pull_request_target so fork PRs get a token that can comment; the PR's code is never run, only read with git show
+# pull_request_target so fork PRs get a token that can comment; it runs this file and script from the default branch,
+# and the PR's code is never run, only read with git show
 on:
   pull_request_target:
     branches: ['development', 'r/**']
@@ -18,6 +19,7 @@ jobs:
       APPROVER: Nir-Az
       GH_TOKEN: ${{ github.token }}
       PR: ${{ github.event.pull_request.number }}
+      BASE: ${{ github.event.pull_request.base.sha }}
       APPROVED: ${{ contains(github.event.pull_request.labels.*.name, 'api-break-approved') }}
     steps:
     - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 #v6.1.0
@@ -27,7 +29,7 @@ jobs:
     - name: Check API/ABI
       run: |
         git fetch -q origin "pull/$PR/head"
-        python3 scripts/abi-check.py "$(git merge-base HEAD FETCH_HEAD)" "$(git rev-parse FETCH_HEAD)" | tee report.txt && exit 0
+        python3 scripts/abi-check.py "$(git merge-base "$BASE" FETCH_HEAD)" "$(git rev-parse FETCH_HEAD)" | tee report.txt && exit 0
         if [ "$APPROVED" = true ]; then
           echo "::warning::API/ABI break approved by the api-break-approved label"
           echo "**API/ABI break approved by the api-break-approved label**" >> "$GITHUB_STEP_SUMMARY"
