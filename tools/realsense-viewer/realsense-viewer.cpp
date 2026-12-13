@@ -169,6 +169,8 @@ void refresh_devices(std::mutex& m,
                     for (auto&& s : (*dev_model_itr)->subdevices)
                         s->streaming = false;
 
+                    // Drop its syncer too, as removing it by hand does: a stale one costs the render loop a wait per pass
+                    (*dev_model_itr)->reset();
                     dev_model_itr->reset();
                     device_models.erase(dev_model_itr);
 
