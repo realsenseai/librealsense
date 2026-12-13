@@ -37,7 +37,7 @@ namespace librealsense
 
         // Reset outside perform_dfu_write. A nested guard would resume watchers while the outer guard is active.
         // Wait for the reconnect thread before reporting 100%.
-        _device_common->hardware_reset( std::chrono::seconds( 5 ), /* synchronous */ true );
+        _device_common->hardware_reset( d500_mipi_reconnect_delay, /* synchronous */ true );
         if( update_progress_callback )
             update_progress_callback->on_update_progress( 1.f );
     }

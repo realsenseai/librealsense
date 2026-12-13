@@ -6,6 +6,7 @@
 #include "fw-update/fw-update-device-interface.h"
 #include "ds/ds-mipi-device.h"
 
+#include <chrono>
 #include <memory>
 #include <string>
 
@@ -13,6 +14,8 @@ namespace librealsense
 {
     class ds_device_common;
     class polling_error_handler;
+
+    constexpr std::chrono::seconds d500_mipi_reconnect_delay{ 5 };
 
     // Update-device implementation for operational D5xx GMSL. d500_device holds an
     // instance and returns it from extend_to(), so rs2::device::as<update_device>()
