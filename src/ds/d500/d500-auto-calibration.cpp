@@ -672,7 +672,7 @@ namespace librealsense
         if( apply_preset )
         {
             auto preset = RS2_RS400_VISUAL_PRESET_HIGH_ACCURACY;
-            // Devices that offer only Default calibrate with it (DDS enum indexes are not preset values)
+            // Fall back to Default when the USB preset range stops below High Accuracy (DDS range is not by preset value)
             if( _depth_sensor && _depth_sensor->supports_option( RS2_OPTION_VISUAL_PRESET ) )
             {
                 auto & opt = _depth_sensor->get_option( RS2_OPTION_VISUAL_PRESET );
