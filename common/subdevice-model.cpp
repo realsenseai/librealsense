@@ -110,7 +110,9 @@ namespace rs2
 
     void subdevice_model::update_running()
     {
-        auto const opened = s->get_active_streams().size();  // SDK-side, no camera read
+        std::vector< int > opened;  // SDK-side, no camera read; a switch keeps the count, so compare the streams
+        for( auto const & p : s->get_active_streams() )
+            opened.push_back( p.unique_id() );
         if( opened != _opened )
         {
             _opened = opened;
@@ -120,7 +122,31 @@ namespace rs2
         {
             try
             {
-                _running = _running_read.get();
+                auto const running = _running_read.get();
+                _running.clear();
+                for( auto const & p : running )
+                {
+                    _running.insert( p.stream_type() );
+                    // Not streaming, so the camera runs it for a Perception stream: when that profile is new, Start opens it
+                    auto const v = p.as< video_stream_profile >();
+                    if( streaming || perception || ! v
+                        || std::any_of( _camera_profiles.begin(), _camera_profiles.end(), [&]( const stream_profile & b ) {
+                               auto const bv = b.as< video_stream_profile >();
+                               return bv && bv.unique_id() == v.unique_id() && bv.width() == v.width() && bv.height() == v.height() && bv.fps() == v.fps();
+                           } ) )
+                        continue;
+                    auto const res = std::find( res_values.begin(), res_values.end(), std::make_pair( v.width(), v.height() ) );
+                    if( ui.is_multiple_resolutions )
+                        ui.selected_stream_to_res[v.stream_type()] = { v.width(), v.height() };
+                    else if( res != res_values.end() )
+                        ui.selected_res_id = static_cast< int >( res - res_values.begin() );
+                    auto const & fpses = show_single_fps_list ? shared_fps_values : fps_values_per_stream[p.unique_id()];
+                    auto const fps = std::find( fpses.begin(), fpses.end(), v.fps() );
+                    if( fps != fpses.end() )
+                        ( show_single_fps_list ? ui.selected_shared_fps_id : ui.selected_fps_id[p.unique_id()] )
+                            = static_cast< int >( fps - fpses.begin() );
+                }
+                _camera_profiles = running;
             }
             catch( const std::exception & e )  // keeps the last good read
             {
@@ -134,10 +160,7 @@ namespace rs2
         _running_since.reset();
         _running_read = std::async( std::launch::async, [sensor = s]
         {
-            std::set< rs2_stream > running;
-            for( auto const & p : sensor->get_camera_active_streams() )
-                running.insert( p.stream_type() );
-            return running;
+            return sensor->get_camera_active_streams();
         } );
     }
 
@@ -2708,20 +2731,6 @@ namespace rs2
         }
         ss << "...";
         viewer.not_model->add_log(ss.str());
-
-        // A Depth or Color the camera runs for a Perception stream opens only at that profile
-        for( auto const & running : s->get_camera_active_streams() )
-        {
-            auto const r = running.as< video_stream_profile >();
-            for( auto const & p : profiles )
-            {
-                auto const v = p.as< video_stream_profile >();
-                if( r && v && v.stream_type() == r.stream_type()
-                    && ( v.width() != r.width() || v.height() != r.height() || v.fps() != r.fps() ) )
-                    throw std::runtime_error( rsutils::string::from() << rs2_stream_to_string( r.stream_type() ) << " already runs at "
-                                              << r.width() << "x" << r.height() << "@" << r.fps() << " on the camera; only that profile can be opened" );
-            }
-        }
 
         auto enqueue = [&](frame f, int id)
         {
