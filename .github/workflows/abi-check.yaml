@@ -1,0 +1,24 @@
+name: ABI_Check
+
+on:
+  pull_request:
+    branches: ['development', 'r/**']
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions: read-all
+
+jobs:
+  ABI_Check:  # Public API/ABI changes of the PR vs its base branch; a break needs a minor version bump
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 #v6.1.0
+      with:
+        fetch-depth: 0
+
+    - name: Check API/ABI
+      run: |
+        python3 scripts/abi-check.py HEAD^1 HEAD && exit 0
+        [ "${{ contains(github.event.pull_request.labels.*.name, 'api-break-approved') }}" = true ] || exit 1
+        echo "::warning::API/ABI break approved by the api-break-approved label"
+        echo "**API/ABI break approved by the api-break-approved label**" >> "$GITHUB_STEP_SUMMARY"

@@ -108,7 +108,8 @@ def main(old, new):
     failed = bool(abi or src) and nv[:2] == version(release)[:2]
     if failed:
         lines.append(f'\nPublic API/ABI breaks need a minor version bump and never go into a patch release: '
-                     f'bump RS2_API_MINOR_VERSION to {nv[0]}.{nv[1] + 1}.0 in include/librealsense2/rs.h and package.xml')
+                     f'bump RS2_API_MINOR_VERSION to {nv[0]}.{nv[1] + 1}.0 in include/librealsense2/rs.h and package.xml'
+                     f' (or, for an API of an unreleased camera, have a maintainer add the api-break-approved label)')
     report = '\n'.join(lines)
     print(report)
     if os.environ.get('GITHUB_STEP_SUMMARY'):

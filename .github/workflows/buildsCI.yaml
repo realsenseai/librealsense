@@ -36,20 +36,6 @@ jobs:
 
 
   #--------------------------------------------------------------------------------
-  ABI_Check:  # Public API/ABI vs the previous release; a break needs a minor version bump
-    if: github.event_name == 'pull_request' && (github.base_ref == 'development' || startsWith(github.base_ref, 'r/'))
-    runs-on: ubuntu-22.04
-    timeout-minutes: 10
-    steps:
-    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 #v6.1.0
-      with:
-        fetch-depth: 0
-
-    - name: Check API/ABI
-      run: python3 scripts/abi-check.py HEAD^1 HEAD  # PR merge commit vs its base branch
-
-
-  #--------------------------------------------------------------------------------
   Infra_Tests:  # Pytest infrastructure regression tests (no build, no devices)
     runs-on: ubuntu-22.04
     timeout-minutes: 10
