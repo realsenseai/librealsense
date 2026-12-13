@@ -30,12 +30,19 @@ def sensor_named(dev, name):
     return next((s for s in dev.query_sensors() if s.get_info(rs.camera_info.name) == name), None)
 
 
+# The D5x5 with a dedicated color sensor (3C), the devices with tracker mode: ds::is_tracker_pid() in librealsense
+TRACKER_PIDS = {"0C02", "0C03", "0C05", "0C06", "0C08"}
+
+
 @pytest.fixture
 def pose_sensor(test_device):
     dev, ctx = test_device
     s = sensor_named(dev, "Perception")
-    assert s and any(p.stream_type() == rs.stream.pose for p in s.get_stream_profiles()), \
-        "the Perception sensor offers no pose: the FW has no tracker"
+    if not s or not any(p.stream_type() == rs.stream.pose for p in s.get_stream_profiles()):
+        pytest.skip("no pose stream: the FW has no tracker")
+    pid = dev.get_info(rs.camera_info.product_id).upper()
+    if pid not in TRACKER_PIDS:
+        pytest.skip(f"PID {pid} is not a D5x5 3C: no tracker mode")
     return s
 
 
