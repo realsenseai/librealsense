@@ -65,9 +65,9 @@ namespace librealsense
         return roi;
     }
 
-    // On MIPI/GMSL the device does not physically re-enumerate, so fake a disconnect/reconnect.
-    // On non-MIPI only send the command to the device.
-    void ds_device_common::hardware_reset( std::chrono::milliseconds reconnect_delay, bool after_dfu )
+    // Non-MIPI devices only need the reset command. On MIPI, simulate a disconnect and reconnect.
+    // Synchronous resets propagate send errors and wait for the reconnect worker to finish.
+    void ds_device_common::hardware_reset( std::chrono::milliseconds reconnect_delay, bool synchronous )
     {
         command cmd( ds::HWRST );
         cmd.require_response = false;
@@ -81,20 +81,18 @@ namespace librealsense
         }
         catch( const std::exception & e )
         {
-            // During a D500 update, a failed reset can leave the previous
-            // firmware running. Propagate the failure before reporting 100%.
-            if( _is_mipi && !after_dfu )
+            // A timeout can mean the device reset before ACK or the command never arrived.
+            // Only a best-effort MIPI reset can proceed without knowing which happened.
+            if( _is_mipi && !synchronous )
             {
-                // Device resets before it ACKs the control, so the send times out. Expected, so not an error (require_response = false).
-                // Workaround until FW will fix sending ACK before resetting. Removes many log prints.
-                LOG_DEBUG( "hardware_reset command send did not complete (expected during MIPI reset): " << e.what() );
+                LOG_DEBUG( "MIPI reset command completion unknown: " << e.what() );
             }
             else
                 throw;
         }
 
         if( _is_mipi )
-            simulate_device_reconnect( _owner->get_device_info(), reconnect_delay, after_dfu );
+            simulate_device_reconnect( _owner->get_device_info(), reconnect_delay, synchronous );
     }
 
     void ds_device_common::pause_options_watchers()
@@ -114,7 +112,7 @@ namespace librealsense
     // Create fake invoke_devices_changed_callbacks notifications, causing a disconnection followed by a reconnection.
     void ds_device_common::simulate_device_reconnect( std::shared_ptr< const device_info > dev_info,
                                                       std::chrono::milliseconds reconnect_delay,
-                                                      bool after_dfu )
+                                                      bool synchronous )
     {
         // limitation: the user must hold the context from which the device was created.
         auto non_const_device_info = std::const_pointer_cast< librealsense::device_info >( dev_info );
@@ -162,7 +160,7 @@ namespace librealsense
                     return;
                 }
             } );
-        if( after_dfu )
+        if( synchronous )
             fake_notification.join();
         else
             fake_notification.detach();

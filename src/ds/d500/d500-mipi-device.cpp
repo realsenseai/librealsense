@@ -35,10 +35,9 @@ namespace librealsense
                                      std::this_thread::sleep_for( std::chrono::seconds( 10 ) );
                                  } );
 
-        // Reset outside perform_dfu_write's watcher pause guard. The restart
-        // delay precedes discovery and callbacks, so wait for the reconnect
-        // thread to finish before reporting 100% to a short-lived updater.
-        _device_common->hardware_reset( std::chrono::seconds( 5 ), /* after_dfu */ true );
+        // Reset outside perform_dfu_write. A nested guard would resume watchers while the outer guard is active.
+        // Wait for the reconnect thread before reporting 100%.
+        _device_common->hardware_reset( std::chrono::seconds( 5 ), /* synchronous */ true );
         if( update_progress_callback )
             update_progress_callback->on_update_progress( 1.f );
     }
