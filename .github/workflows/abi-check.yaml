@@ -20,6 +20,7 @@ jobs:
       env:
         APPROVED: ${{ contains(github.event.pull_request.labels.*.name, 'api-break-approved') }}
       run: |
+        set -o pipefail
         mkdir abi && echo "${{ github.event.pull_request.number }}" > abi/pr
         python3 scripts/abi-check.py HEAD^1 HEAD | tee abi/report.txt && exit 0
         [ "$APPROVED" = true ] || exit 1
