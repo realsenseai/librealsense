@@ -19,7 +19,6 @@ pytestmark = [
     pytest.mark.device_exclude("Dual RGB"),   # the tracker sends no pose in dual RGB
     pytest.mark.device_type_exclude("GMSL"),   # no pose transport over GMSL yet
     pytest.mark.device_type_exclude("DDS"),
-    pytest.mark.requires(option=rs.option.tracker_feature_overlay),   # a FW with the tracker answers the overlay command
 ]
 
 POSE_FPS = 200
@@ -35,7 +34,7 @@ def pose_sensor(test_device):
     dev, ctx = test_device
     s = sensor_named(dev, "Perception")
     assert s and any(p.stream_type() == rs.stream.pose for p in s.get_stream_profiles()), \
-        "the FW has the tracker but the Perception sensor offers no pose"
+        "the Perception sensor offers no pose: the FW has no tracker"
     return s
 
 
