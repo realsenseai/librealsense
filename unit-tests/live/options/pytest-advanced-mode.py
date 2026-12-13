@@ -89,7 +89,7 @@ def test_set_presets(test_device_wrapped):
     presets = (rs.rs400_visual_preset.high_accuracy, rs.rs400_visual_preset.default)
     name = dev.get_info(rs.camera_info.name)
     if name.startswith(('RealSense D585', 'RealSense D535')) and 'D585S' not in name:
-        with pytest.raises(RuntimeError):  # Default is the only preset offered
+        with pytest.raises(RuntimeError, match="out of range"):  # Default is the only preset offered
             set_preset(dev, presets[0])
         presets = presets[1:]
     for preset in presets:
