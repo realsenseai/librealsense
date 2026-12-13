@@ -8,7 +8,7 @@ import pytest
 import pyrealsense2 as rs
 import pyrsutils as rsutils
 from rspy.pytest.device_helpers import require_min_fw_version
-from perception_helper import device, perception, depth, start, wait_for, first_frames, soon
+from perception_helper import device, perception, depth, start, wait_for, first_frames, wait_until
 
 pytestmark = [
     pytest.mark.device_each( "D585" ),
@@ -44,7 +44,7 @@ def test_running_follows_open_and_close(device):
     assert PD in running( sensor ), "listed when open(p) returns, before start()"
     sensor.start( lambda f: None )
     sensor.close( [od] )
-    assert soon( lambda: PD not in running( sensor ) ), "gone once the camera stops it"
+    assert wait_until( lambda: PD not in running( sensor ) ), "gone once the camera stops it"
 
 
 @pytest.mark.known_issue("RSDEV-17593", device="D585 Prototype", device_type="GMSL",
@@ -55,21 +55,21 @@ def test_dependency_color_for_object_detection(device, readback):
     color = sensor_with( device, COLOR )
     assert COLOR not in running( color )
     sensor.open( od )
-    assert soon( lambda: COLOR in running( color ) )
+    assert wait_until( lambda: COLOR in running( color ) )
     assert color.get_active_streams() == [], "user-opened only"
     assert COLOR not in running( sensor )
     sensor.close()
-    assert soon( lambda: COLOR not in running( color ) ), "released with the Object Detection that needed it"
+    assert wait_until( lambda: COLOR not in running( color ) ), "released with the Object Detection that needed it"
 
 
 def test_dependency_depth_for_occupancy(device, readback):
     sensor, occ = perception( device, OCC )
     stereo = device.first_depth_sensor()
     sensor.open( occ )
-    assert soon( lambda: DEPTH in running( stereo ) )
+    assert wait_until( lambda: DEPTH in running( stereo ) )
     assert stereo.get_active_streams() == []
     sensor.close()
-    assert soon( lambda: DEPTH not in running( stereo ) )
+    assert wait_until( lambda: DEPTH not in running( stereo ) )
 
 
 def test_running_depth_opens_at_its_profile(device, readback):
@@ -77,7 +77,7 @@ def test_running_depth_opens_at_its_profile(device, readback):
     sensor, occ = perception( device, OCC )
     stereo = device.first_depth_sensor()
     sensor.open( occ )
-    assert soon( lambda: DEPTH in running( stereo ) )
+    assert wait_until( lambda: DEPTH in running( stereo ) )
     current = next( p for p in stereo.get_camera_active_streams() if p.stream_type() == DEPTH ).as_video_stream_profile()
     first_frames( stereo, depth( device, current.width(), current.height(), current.fps() ), 10 )
 

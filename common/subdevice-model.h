@@ -306,7 +306,7 @@ namespace rs2
         void keep_offered_pair( int uid, bool keep_format );
         std::set< rs2_stream > _running;  // the stream types the last good read found
         std::future< std::set< rs2_stream > > _running_read;  // off the UI thread: on USB a read powers the Mapping interface up and down
-        std::chrono::steady_clock::time_point _running_since;  // when this sensor last started a read
+        rsutils::time::stopwatch _running_since;  // when this sensor last started a read
         size_t _opened = 0;  // streams the Viewer had open at the last update_running()
         int _body_uid = -1;  // the Perception stream whose section body draws_streams_and_formats is drawing
         std::vector<int> get_common_fps() const;

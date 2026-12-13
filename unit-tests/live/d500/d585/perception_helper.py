@@ -24,14 +24,19 @@ def close_sensors(dev):
                 close()
             except RuntimeError:
                 pass                     # not started/open, the normal path
-    assert soon( lambda: not any( s.get_camera_active_streams() for s in dev.query_sensors() ) ), \
+    assert wait_until( lambda: not any( s.get_camera_active_streams() for s in dev.query_sensors() ) ), \
         "the camera still runs streams after close"   # close() returns before the camera stops
 
 
-def soon(check, timeout=3):
+def wait_until(check, timeout=3):
     """Polls `check` every 100 ms for up to `timeout` s: open() and close() return before the camera starts or stops the streams."""
     deadline = time.monotonic() + timeout
-    while not check() and time.monotonic() < deadline:
+    while time.monotonic() < deadline:
+        try:
+            if check():
+                return True
+        except RuntimeError:  # a camera that is not ready yet
+            pass
         time.sleep( 0.1 )
     return check()
 
@@ -74,7 +79,7 @@ def stop(sensor):
 
 def wait_for(got, count):
     """Waits until `got` holds `count` items; fails when they don't arrive in time."""
-    assert soon( lambda: len( got ) >= count, FRAME_TIMEOUT_S ), f"{len( got )} frames, expected {count}"
+    assert wait_until( lambda: len( got ) >= count, FRAME_TIMEOUT_S ), f"{len( got )} frames, expected {count}"
 
 
 def first_frames(sensor, profile, count, keep=lambda f: f):

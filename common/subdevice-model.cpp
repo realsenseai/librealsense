@@ -128,11 +128,10 @@ namespace rs2
             }
         }
         // One read per device every 100 ms: the sensors take turns, each waiting its own turn before the device's tick
-        auto const now = std::chrono::steady_clock::now();
         if( _running_read.valid() || dev_model->running_window.has_expired()
-            || now - _running_since < dev_model->subdevices.size() * running_read_period || ! dev_model->running_timer )
+            || _running_since.get_elapsed() < dev_model->subdevices.size() * running_read_period || ! dev_model->running_timer )
             return;
-        _running_since = now;
+        _running_since.reset();
         _running_read = std::async( std::launch::async, [sensor = s]
         {
             std::set< rs2_stream > running;
@@ -346,6 +345,7 @@ namespace rs2
         // depth ≪ 16.
         _set_dispatcher( std::make_shared< dispatcher >( 64u, "subdevice-set-option" ) )
     {
+        _running_since.reset( {} );  // the first read isn't delayed
         // dispatcher's worker thread starts in _was_stopped=true; invoke() is a
         // silent no-op until start() is called. (The header comment claiming it
         // "starts out 'started'" disagrees with the constructor in src/dispatcher.cpp.)
