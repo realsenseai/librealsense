@@ -238,21 +238,23 @@ namespace librealsense
             { 320, 256, rs_fourcc( 'G', 'R', 'E', 'Y' ), 320 * 256, true } };
 
     // Labeled point cloud on the same node, routed by its own Capture Timing id and carrying the point cloud metadata
-    // block: 640x360 headerless XYZ + label points. PAL8 as the USB backends tag it. About 3 MB, so not reserved
+    // block: 640x360 headerless XYZ + label points. PAL8 as the USB backends tag it. Reserve it for a late join to PD.
     const platform::muxed_stream labeled_point_cloud_muxed_stream
         = { "Labeled Point Cloud",
             ds::MUX_LPCL_STREAM,
             { 0x80000043, uint32_t( md_type::META_DATA_INTEL_POINT_CLOUD_ID ), sizeof( md_point_cloud ), true },
-            { 640, 360, rs_fourcc( 'P', 'A', 'L', '8' ), 640 * 360 * ( 3 * sizeof( float ) + 1 ), false } };
+            { 640, 360, rs_fourcc( 'P', 'A', 'L', '8' ), 640 * 360 * ( 3 * sizeof( float ) + 1 ), true } };
 
     // Point cloud: one stream with a record per profile, so one registration per PCL table entry. XYZ is GREY as on USB
     platform::muxed_stream pcl_muxed_stream( const pcl_profile & t )
     {
         uint32_t const format = t.format == RS2_FORMAT_XYZRGB32F ? pcl_xyzrgb_mux_fourcc : uint32_t( rs_fourcc( 'G', 'R', 'E', 'Y' ) );
+        // Only native VGA XYZ can join PD. Keep HD and colored clouds opt-in.
+        bool const reserve = t.format == RS2_FORMAT_XYZ32F && t.width == 640 && t.height == 480 && t.fps == 30;
         return { "Point Cloud",
                  ds::MUX_POINT_CLOUD_STREAM,
                  { uint32_t( md_type::META_DATA_INTEL_POINT_CLOUD_ID ), uint32_t( md_type::META_DATA_INTEL_POINT_CLOUD_ID ), sizeof( md_point_cloud ), true },
-                 { t.width, t.height, format, size_t( t.width ) * t.height * t.point_stride, false } };
+                 { t.width, t.height, format, size_t( t.width ) * t.height * t.point_stride, reserve } };
     }
 
     d500_depth_mapping::d500_depth_mapping( std::shared_ptr< const d500_info > const & dev_info)

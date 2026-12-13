@@ -4,7 +4,7 @@
 # GMSL Perception MUX: Object Detection (PD), Occupancy (OCC) and the Labeled Point Cloud (LPCL) time-share the GMSL
 # IR channel and are told apart by their metadata. They are streams of the one Perception sensor, each added with
 # open(p) and removed with close([p]); the camera starts the shared capture with the first and stops it with the last.
-# PD runs with OCC only: the camera refuses PD with LPCL.
+# PD can share the carrier with one unsegmented Mapping stream, including VGA XYZ30.
 # This file covers what is specific to the MUX; the stream lifecycles and the Occupancy input rules on every
 # transport are in pytest-perception-streams.py.
 
@@ -30,7 +30,7 @@ MIN_LPCL_FRAMES = 15                  # LPCL runs at ~30 fps
 FRAME_TIMEOUT_S = 5                   # first frames of a fresh stream
 SWITCH_S = 0.6                        # frames already in flight around an enable or disable
 QUIET_S = 1.0                         # how long a disabled stream must stay silent
-PD_ID, OCC_ID, LPCL_ID = 6, 7, 8      # stream ids of the camera's MUX control (HWMC 0xC0)
+PD_ID, OCC_ID, LPCL_ID, PCL_ID = 6, 7, 8, 9      # stream ids of the camera's MUX control (HWMC 0xC0)
 MUX_CONTROL, MUX_SET_ENABLE, MUX_GET_STATE = 0xC0, 1, 2
 
 
@@ -185,40 +185,58 @@ def test_detection_distance(device):
     stop( inputs )
 
 
-def test_lpcl_refused_on_a_smaller_capture(device):
-    """LPCL's capture is sized only when it starts first; it cannot join one PD already sized."""
-    pd, frames = perception( device ), Collector()
-    pd.open( pd_profile( device ) )
-    pd.start( frames )
-    with pytest.raises( RuntimeError, match="larger GMSL capture" ):
-        pd.open( lpcl_profile( device ) )
-    frames.wait( rs.stream.object_detection, time.monotonic(), MIN_PD_FRAMES )
-    assert mux_state( device, LPCL_ID )[0] == 0
-    stop( [pd] )
+def test_pd_joins_running_depth(device):
+    """PD can reopen over a public HD Depth stream without taking ownership of it."""
+    require_min_fw_version( device, rsutils.version( "7.62.8544.19554" ), "Late PD after Depth" )
+    stereo, pd, frames = device.first_depth_sensor(), perception( device ), Collector()
+    stereo.open( profile( stereo, rs.stream.depth, rs.format.z16 ) )
+    stereo.start( frames )
+    frames.wait( rs.stream.depth, time.monotonic(), MIN_PD_FRAMES )
+    for _ in range( 2 ):
+        pd.open( pd_profile( device ) )
+        pd.start( frames )
+        since = time.monotonic()
+        frames.wait( rs.stream.object_detection, since, MIN_PD_FRAMES )
+        frames.wait( rs.stream.depth, since, MIN_PD_FRAMES )
+        stop( [pd] )
+        assert wait_state( device, PD_ID, ( 0, 0, 0 ) ) == ( 0, 0, 0 )
+        frames.wait( rs.stream.depth, time.monotonic(), MIN_PD_FRAMES )
+    stop( [stereo] )
 
 
-def test_pd_refused_with_lpcl(device):
-    """PD + LPCL is not a supported MUX combination: the camera refuses PD joining a running LPCL, which keeps streaming.
-    PD started first is refused before the camera (test_lpcl_refused_on_a_smaller_capture)."""
-    require_min_fw_version( device, rsutils.version( "7.62.0.0" ), "PD + LPCL refusal" )   # older FW lets PD join
-    mapping, frames = perception( device ), Collector()
-    mapping.open( lpcl_profile( device ) )
-    mapping.start( frames )
-    frames.wait( rs.stream.labeled_point_cloud, time.monotonic(), MIN_LPCL_FRAMES )
-    with pytest.raises( RuntimeError, match="refused to start Object Detection" ):
-        mapping.open( pd_profile( device ) )
-    assert mux_state( device, PD_ID )[:2] == ( 0, 0 )
+@pytest.mark.parametrize( "mapping_first", [False, True] )
+@pytest.mark.parametrize( "lpcl", [False, True], ids=["xyz", "lpcl"] )
+def test_pd_and_points_independent(device, mapping_first, lpcl):
+    """The first open reserves enough space for either peer. Closing one keeps the other streaming."""
+    require_min_fw_version( device, rsutils.version( "7.62.8544.19553" ), "PD with LPCL or VGA XYZ" )
+    s, frames = perception( device ), Collector()
+    points = lpcl_profile( device ) if lpcl else profile( s, rs.stream.point_cloud, rs.format.xyz32f, 640, 480 )
+    mapping_id = LPCL_ID if lpcl else PCL_ID
+    pd = pd_profile( device )
+    first, second = ( points, pd ) if mapping_first else ( pd, points )
+    s.open( first )
+    s.start( frames )
+    frames.wait( first.stream_type(), time.monotonic(), MIN_PD_FRAMES )
+    s.open( second )
     since = time.monotonic() + SWITCH_S
-    frames.wait( rs.stream.labeled_point_cloud, since, MIN_LPCL_FRAMES )
-    assert frames.count( rs.stream.object_detection ) == 0
-    assert wait_state( device, LPCL_ID, ( 1, 1, 1 ) ) == ( 1, 1, 1 )
-    stop( [mapping] )
-    assert wait_state( device, LPCL_ID, ( 0, 0, 0 ) ) == ( 0, 0, 0 )
-
-    lpcl = frames.frames[rs.stream.labeled_point_cloud]
-    assert all( i['size'] == 640 * 360 * 13 and i['points'] == ( 640, 360 ) for i in lpcl )
-    assert all( i['counter'] is not None for i in lpcl ), "LPCL frames need their counter metadata"
-    assert all( b['counter'] > a['counter'] for a, b in zip( lpcl, lpcl[1:] ) )
+    frames.wait( rs.stream.object_detection, since, MIN_PD_FRAMES )
+    frames.wait( points.stream_type(), since, MIN_LPCL_FRAMES )
+    for member in ( PD_ID, mapping_id ):
+        assert wait_state( device, member, ( 1, 1, 1 ) ) == ( 1, 1, 1 )
+    s.close( [first] )
+    since = time.monotonic() + SWITCH_S
+    frames.wait( second.stream_type(), since, MIN_PD_FRAMES )
+    assert frames.count( first.stream_type(), since ) == 0
+    s.close( [second] )
+    for member in ( PD_ID, mapping_id ):
+        assert wait_state( device, member, ( 0, 0, 0 ) ) == ( 0, 0, 0 )
+    samples = frames.frames[points.stream_type()]
+    if lpcl:
+        assert all( i['size'] == 640 * 360 * 13 and i['points'] == ( 640, 360 ) for i in samples )
+        assert all( i['counter'] is not None for i in samples ), "LPCL frames need their counter metadata"
+        assert all( b['counter'] > a['counter'] for a, b in zip( samples, samples[1:] ) )
+    else:
+        assert all( i['size'] == 640 * 480 * 12 for i in samples )
 
 
 @pytest.mark.parametrize( 'occ_first', [False, True] )
