@@ -46,7 +46,7 @@ jobs:
         fetch-depth: 0
 
     - name: Check API/ABI
-      run: python3 scripts/abi-check.py
+      run: python3 scripts/abi-check.py HEAD^1 HEAD  # PR merge commit vs its base branch
 
 
   #--------------------------------------------------------------------------------

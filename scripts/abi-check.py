@@ -3,6 +3,7 @@
 """Compare the public API/ABI of librealsense between two git refs.
 
     python scripts/abi-check.py                         # previous release vs HEAD
+    python scripts/abi-check.py HEAD^1 HEAD             # PR merge commit vs its base (CI)
     python scripts/abi-check.py v2.59.2 origin/r/2.59.3
 
 The previous release is the highest v2.X.Y tag whose major.minor is not above the one in
@@ -11,7 +12,7 @@ include/librealsense2/rs.h. Reports:
                changed or removed public structs and callback interfaces
   SOURCE     - enum names renamed (same value) or removed, headers removed
   ADDED      - new functions, exports, enum values, structs (no action)
-Fails when ABI BREAK or SOURCE items exist and the minor version was not bumped.
+Fails when ABI BREAK or SOURCE items exist and the minor version was not bumped since the previous release.
 """
 import os
 import re
@@ -100,11 +101,11 @@ def main(old, new):
             add.append(f'struct {n}')
     src += [f'header removed: {f}' for f in sorted(ofi - nfi)]
 
-    ov, nv = version(old), version(new)
-    lines = [f'API/ABI of {new} ({".".join(map(str, nv))}) vs {old} ({".".join(map(str, ov))})']
+    nv, release = version(new), previous_release(version(new))
+    lines = [f'API/ABI of {new} ({".".join(map(str, nv))}) vs {old}, previous release {release}']
     for title, items in (('ABI BREAK', abi), ('SOURCE', src), ('ADDED', add)):
         lines += [f'== {title} ({len(items)})'] + ['   ' + i for i in items]
-    failed = bool(abi or src) and nv[:2] == ov[:2]
+    failed = bool(abi or src) and nv[:2] == version(release)[:2]
     if failed:
         lines.append(f'\nPublic API/ABI breaks need a minor version bump and never go into a patch release: '
                      f'bump RS2_API_MINOR_VERSION to {nv[0]}.{nv[1] + 1}.0 in include/librealsense2/rs.h and package.xml')
