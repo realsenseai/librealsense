@@ -2709,6 +2709,20 @@ namespace rs2
         ss << "...";
         viewer.not_model->add_log(ss.str());
 
+        // A Depth or Color the camera runs for a Perception stream opens only at that profile
+        for( auto const & running : s->get_camera_active_streams() )
+        {
+            auto const r = running.as< video_stream_profile >();
+            for( auto const & p : profiles )
+            {
+                auto const v = p.as< video_stream_profile >();
+                if( r && v && v.stream_type() == r.stream_type()
+                    && ( v.width() != r.width() || v.height() != r.height() || v.fps() != r.fps() ) )
+                    throw std::runtime_error( rsutils::string::from() << rs2_stream_to_string( r.stream_type() ) << " already runs at "
+                                              << r.width() << "x" << r.height() << "@" << r.fps() << " on the camera; only that profile can be opened" );
+            }
+        }
+
         auto enqueue = [&](frame f, int id)
         {
             {
