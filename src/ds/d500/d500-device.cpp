@@ -99,7 +99,7 @@ namespace librealsense
 
     void d500_device::hardware_reset()
     {
-        _ds_device_common->hardware_reset( d500_mipi_reconnect_delay );
+        _ds_device_common->hardware_reset( ds::D500_RECONNECT_DELAY );
     }
 
     void d500_device::enter_update_state() const
