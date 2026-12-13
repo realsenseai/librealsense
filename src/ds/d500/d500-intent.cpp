@@ -15,6 +15,7 @@
 #include <rsutils/json.h>
 #include <rsutils/string/from.h>
 #include <rsutils/string/hexdump.h>
+#include <rsutils/string/make-less-screamy.h>
 #include <rsutils/type/fourcc.h>
 
 #include <array>
@@ -46,6 +47,9 @@ namespace intent
         uint32_t active_mask = 0;  // the device's running streams, of every application
         std::string text;
         std::vector< std::array< uint8_t, RS_INTENT_REJECT_REASON_SIZE > > reasons;
+        // What the device rejected; a refused start reports ADMISSION_REJECT as the result and its cause as the kind
+        uint8_t kind = RS_INTENT_RESULT_OK, sensor = 0, branch = 0;
+        uint16_t id = 0, detail = 0, skipped = 0;  // id: the rule of a CONSTRAINT, the control of a CONTROL_STATE, else 0
     };
 
     // A stream as the device serves it: its sensor and branch, and the native (wire) format, size and rate
@@ -134,6 +138,7 @@ namespace intent
     struct declaration
     {
         std::map< uint8_t, native_stream > streams;           // by branch id
+        std::map< uint8_t, std::string > sources;             // by branch id: the entry, e.g. "Intent streams[1] Color RGB8 ..."
         std::map< const bound_control *, uint8_t > controls;   // declared states
     };
 
@@ -277,10 +282,16 @@ namespace intent
 
     static status parse_status( const std::vector< uint8_t > & raw )
     {
+        auto const u16 = [&]( size_t offset ) { return uint16_t( raw[offset] | raw[offset + 1] << 8 ); };
         status s;
         s.state = raw[RS_INTENT_STATUS_STATE_OFFSET];
         s.result = raw[RS_INTENT_STATUS_RESULT_OFFSET];
         std::memcpy( &s.active_mask, raw.data() + RS_INTENT_STATUS_ACTIVE_MASK_OFFSET, sizeof( s.active_mask ) );
+        s.sensor = raw[RS_INTENT_STATUS_ERROR_SENSOR_OFFSET];
+        s.branch = raw[RS_INTENT_STATUS_ERROR_BRANCH_OFFSET];
+        s.id = u16( RS_INTENT_STATUS_ERROR_RULE_OFFSET );
+        s.detail = u16( RS_INTENT_STATUS_ERROR_DETAIL_OFFSET );
+        s.skipped = u16( RS_INTENT_STATUS_SKIPPED_COUNT_OFFSET );
         size_t text_len = std::min< size_t >( raw[RS_INTENT_STATUS_TEXT_LENGTH_OFFSET] | raw[RS_INTENT_STATUS_TEXT_LENGTH_OFFSET + 1] << 8,
                                               RS_INTENT_STATUS_TEXT_CAPACITY );
         s.text.assign( raw.begin() + RS_INTENT_STATUS_TEXT_OFFSET, raw.begin() + RS_INTENT_STATUS_TEXT_OFFSET + text_len );
@@ -293,24 +304,8 @@ namespace intent
                          reason.begin() );
             s.reasons.push_back( reason );
         }
+        s.kind = s.reasons.empty() ? s.result : s.reasons.front()[RS_INTENT_REASON_KIND_OFFSET];
         return s;
-    }
-
-    // The device's text and the stream or control its first reason names, e.g. ": <device text> (Infrared 2)"
-    static std::string describe( const status & s, const std::vector< branch > & branches, const std::vector< bound_control > & controls )
-    {
-        rsutils::string::from message;
-        if( ! s.text.empty() )
-            message << ": " << s.text;
-        if( s.reasons.empty() )
-            return message;
-        auto & r = s.reasons.front();  // kind, sensor, record index, branch, id u16, detail u16
-        if( r[RS_INTENT_REASON_BRANCH_OFFSET] )
-            return message << " (" << branch_name( branches, r[RS_INTENT_REASON_BRANCH_OFFSET] ) << ")";
-        uint16_t const id = r[RS_INTENT_REASON_ID_OFFSET] | r[RS_INTENT_REASON_ID_OFFSET + 1] << 8;
-        if( auto c = find_bound( controls, r[RS_INTENT_REASON_SENSOR_OFFSET], id ) )
-            return message << " (" << control_name( *c ) << ")";
-        return message;
     }
 
     static composite_option_interface * find_composite( sensor_interface & sensor, rs2_composite_option_id id )
@@ -483,7 +478,8 @@ namespace intent
                 throw wrong_api_call_sequence_exception( rsutils::string::from() << what << " requires all streams of the device to be stopped" );
     }
 
-    void d500_intent_device::write_intent( uint8_t op, const std::vector< uint8_t > & records, const char * what )
+    void d500_intent_device::write_intent( uint8_t op, const std::vector< uint8_t > & records, const char * what,
+                                           const declaration * decl )
     {
         if( records.size() > RS_INTENT_MAX_TLV_SIZE )
             throw invalid_value_exception( rsutils::string::from() << "Intent is " << records.size() << " bytes; the device takes "
@@ -525,12 +521,82 @@ namespace intent
         LOG_DEBUG( what << ": result " << int( s.result ) << ", reasons "
                         << rsutils::string::hexdump( reinterpret_cast< const uint8_t * >( s.reasons.data() ),
                                                      s.reasons.size() * RS_INTENT_REJECT_REASON_SIZE ) );
-        std::string const message = rsutils::string::from() << what << " rejected by the device" << describe( s, _branches, _bound_controls );
+        std::string const message = rsutils::string::from() << what << " rejected by the device: " << reject_reason( s, decl );
         if( s.result == RS_INTENT_RESULT_BUSY || s.result == RS_INTENT_RESULT_WRONG_STATE || s.result == RS_INTENT_RESULT_READ_ONLY )
             throw wrong_api_call_sequence_exception( message );
         if( s.result == RS_INTENT_RESULT_OK )
             throw io_exception( rsutils::string::from() << what << " failed: " << transfer_error );
         throw invalid_value_exception( message );
+    }
+
+    // A status detail by the contract's names: the mismatching fields of a STREAM_MISMATCH, the parse error of an
+    // INVALID or INCOMPLETE; else its number
+    static std::string detail_names( const status & s )
+    {
+        using rsutils::string::make_less_screamy;
+        std::string names;
+        if( s.kind == RS_INTENT_RESULT_STREAM_MISMATCH )
+        {
+#define BIT( X ) if( s.detail & RS_INTENT_MISMATCH_##X ) names += ( names.empty() ? "" : ", " ) + make_less_screamy( #X );
+            BIT( UNDECLARED ) BIT( DISABLED ) BIT( FORMAT ) BIT( WIDTH ) BIT( HEIGHT ) BIT( FPS ) BIT( STALE )
+#undef BIT
+        }
+        else if( s.kind == RS_INTENT_RESULT_INVALID || s.kind == RS_INTENT_RESULT_INCOMPLETE )
+            switch( s.detail )
+            {
+#define CASE( X ) case RS_INTENT_PARSE_##X: names = make_less_screamy( #X ); break;
+            CASE( TRANSFER_SIZE ) CASE( MAJOR ) CASE( OPERATION ) CASE( RESERVED ) CASE( TLV_SIZE ) CASE( BOUNDS ) CASE( SHAPE )
+            CASE( MISPLACED ) CASE( UNKNOWN_CRITICAL ) CASE( UNSUPPORTED ) CASE( DUPLICATE ) CASE( VALUE ) CASE( CAPACITY ) CASE( MISSING )
+#undef CASE
+            }
+        return names.empty() ? "detail " + std::to_string( s.detail ) : names;
+    }
+
+    // The device's sentence; in its generic line ("<message> [<RESULT>]; s=.. b=.. r=.. d=..") the SDK names what the ids
+    // refer to: the declared entry ("Intent streams[1] Point Cloud XYZ32F 1280x720 @ 15: Backend unavailable, device
+    // rule 10"), else the stream or control at the end ("Control mismatch (Emitter On Off)"), else the sensor
+    std::string d500_intent_device::reject_reason( const status & s, const declaration * decl )
+    {
+        std::string name;
+        if( s.branch )
+            name = branch_name( _branches, s.branch );
+        else if( s.kind == RS_INTENT_RESULT_CONTROL_STATE )
+            if( auto c = find_bound( _bound_controls, s.sensor, s.id ) )
+                name = control_name( *c );
+        rsutils::string::from reason;
+        if( s.text.find( "]; s=" ) == std::string::npos )
+            reason << s.text;
+        else
+        {
+            if( decl && decl->sources.count( s.branch ) )
+            {
+                reason << decl->sources.at( s.branch ) << ": ";
+                name.clear();
+            }
+            else if( name.empty() && s.sensor )
+                reason << sensor_name( s.sensor ) << ": ";
+            reason << s.text.substr( 0, s.text.find( " [" ) );
+            if( s.kind == RS_INTENT_RESULT_CONSTRAINT )
+                reason << ", device rule " << s.id;
+            if( s.detail )
+                reason << ", " << detail_names( s );
+            if( s.skipped )
+                reason << ", " << s.skipped << " records skipped";
+        }
+        if( ! name.empty() )
+            reason << " (" << name << ")";
+        return reason;
+    }
+
+    // The SDK sensor that serves an Intent sensor's streams, by its name
+    std::string d500_intent_device::sensor_name( uint8_t sensor_id )
+    {
+        for( auto & b : _branches )
+            for( size_t i = 0; b.sensor_id == sensor_id && i < get_sensors_count(); ++i )
+                for( auto & sp : get_sensor( i ).get_stream_profiles() )
+                    if( sp->get_stream_type() == b.stream )
+                        return get_sensor( i ).get_info( RS2_CAMERA_INFO_NAME );
+        return "sensor " + std::to_string( sensor_id );
     }
 
     // The template keeps every record the SDK does not set; streams not declared are disabled
@@ -591,7 +657,7 @@ namespace intent
 
         std::vector< uint8_t > encoded;
         encode_records( records, encoded );
-        write_intent( op, encoded, what );
+        write_intent( op, encoded, what, &decl );
         if( op == RS_INTENT_OP_SET )
             _own_intent = read_intent_records();
     }
@@ -636,11 +702,12 @@ namespace intent
 
     // Declared SDK streams served by one device stream (Infrared 1 / 2) must agree on it
     static void add_stream( declaration & decl, const std::vector< branch > & branches, const native_stream & n,
-                            const std::string & what )
+                            const std::string & source )
     {
         auto it = decl.streams.emplace( n.branch_id, n );
         if( ! it.second && ! ( it.first->second == n ) )
-            throw invalid_value_exception( what + " conflicts with another declared " + branch_name( branches, n.branch_id ) + " stream" );
+            throw invalid_value_exception( source + " conflicts with another declared " + branch_name( branches, n.branch_id ) + " stream" );
+        decl.sources.emplace( n.branch_id, source );
     }
 
     declaration d500_intent_device::parse_declaration( const std::string & text )
@@ -668,7 +735,7 @@ namespace intent
                 throw invalid_value_exception( "Intent " + path + ": " + describe( p ) + " matches no profile of this device" );
             if( ! n.branch_id )
                 throw invalid_value_exception( "Intent " + path + ": " + stream_name( p.stream, p.index ) + " cannot be declared" );
-            add_stream( decl, _branches, n, "Intent " + path + ": " + describe( p ) );
+            add_stream( decl, _branches, n, "Intent " + path + " " + describe( p ) );
         }
 
         auto json_controls = j.find( "controls" );
@@ -769,7 +836,7 @@ namespace intent
             native_stream n;
             if( ! find_native( *this, _branches, p, n ) || ! n.branch_id )
                 throw invalid_value_exception( "Intent: " + describe( p ) + " cannot be declared" );
-            add_stream( decl, _branches, n, "Intent: " + describe( p ) );
+            add_stream( decl, _branches, n, "Intent " + describe( p ) );
         }
         declare( decl, RS_INTENT_OP_SET );
     }
@@ -875,6 +942,6 @@ namespace intent
             return;
         }
         if( s.result == RS_INTENT_RESULT_ADMISSION_REJECT )
-            throw invalid_value_exception( "Stream start refused by the device" + describe( s, _branches, _bound_controls ) );
+            throw invalid_value_exception( "Stream start refused by the device: " + reject_reason( s, nullptr ) );
     }
 }

@@ -64,7 +64,10 @@ namespace librealsense
         std::string intent_unsupported_reason();
         void check_intent_supported();
         void throw_if_streaming( const char * what );
-        void write_intent( uint8_t op, const std::vector< uint8_t > & records, const char * what );
+        void write_intent( uint8_t op, const std::vector< uint8_t > & records, const char * what,
+                           const intent::declaration * decl = nullptr );
+        std::string reject_reason( const intent::status & s, const intent::declaration * decl );
+        std::string sensor_name( uint8_t sensor_id );
         void declare( const intent::declaration & decl, uint8_t op );
         void declare_json( const std::string & json, uint8_t op );
         intent::declaration parse_declaration( const std::string & json );
