@@ -12,8 +12,7 @@ import pytest
 import pyrealsense2 as rs
 import struct
 import time
-import pyrsutils as rsutils
-from rspy.pytest.device_helpers import require_min_fw_version
+from perception_helper import has_build, close_sensors
 import logging
 log = logging.getLogger(__name__)
 
@@ -38,12 +37,7 @@ MUX_CONTROL, MUX_SET_ENABLE, MUX_GET_STATE = 0xC0, 1, 2
 def device(test_device):
     dev, _ = test_device
     yield dev
-    for s in dev.query_sensors():        # never hand the next test an open sensor
-        for close in ( s.stop, s.close ):
-            try:
-                close()
-            except RuntimeError:
-                pass                     # not started/open, the normal path
+    close_sensors( dev )
 
 
 def sensor(dev, name):
@@ -185,9 +179,87 @@ def test_detection_distance(device):
     stop( inputs )
 
 
+@pytest.fixture
+def unsegmented(device):
+    """PD needs the inference engine. A prior application can leave either selector on."""
+    s = perception( device )
+    saved = {}
+    try:
+        for option in ( rs.option.occupancy_grid_segmentation, rs.option.labeled_point_cloud_segmentation ):
+            if s.supports( option ) and s.get_option( option ):
+                saved[option] = True
+                s.set_option( option, False )
+        yield
+    finally:
+        if saved:
+            close_sensors( device )
+            for option, value in saved.items():
+                s.set_option( option, value )
+
+
+def supports_pd_points(device):
+    return device.get_info( rs.camera_info.product_id ).upper() in ( '0C07', '0C08' ) and has_build( device, 19555 )
+
+
+def test_lpcl_refused_on_a_smaller_capture(device):
+    """An older camera keeps the small PD capture and the active detector."""
+    if supports_pd_points( device ):
+        pytest.skip( "PD reserves a larger queue on this firmware" )
+    pd, frames = perception( device ), Collector()
+    pd.open( pd_profile( device ) )
+    pd.start( frames )
+    frames.wait( rs.stream.object_detection, time.monotonic(), MIN_PD_FRAMES )
+    with pytest.raises( RuntimeError, match="larger GMSL capture" ):
+        pd.open( lpcl_profile( device ) )
+    frames.wait( rs.stream.object_detection, time.monotonic(), MIN_PD_FRAMES )
+    assert mux_state( device, LPCL_ID )[0] == 0
+    stop( [pd] )
+
+
+@pytest.mark.parametrize( "temporal", [False, True] )
+@pytest.mark.parametrize( "segmented", [False, True] )
+@pytest.mark.parametrize( "lpcl", [False, True], ids=["occ", "lpcl"] )
+def test_vga_mapping_with_depth(device, temporal, segmented, lpcl):
+    """Adding Mapping must preserve explicit Z16 and the selected temporal filter."""
+    if not supports_pd_points( device ) or not has_build( device, 19560 ):
+        pytest.skip( "Requires segmented Mapping with a public GMSL Depth queue" )
+    stereo, mapping, frames = device.first_depth_sensor(), perception( device ), Collector()
+    member = lpcl_profile( device ) if lpcl else occ_profile( device )
+    option = rs.option.labeled_point_cloud_segmentation if lpcl else rs.option.occupancy_grid_segmentation
+    before = mapping.get_option( option )
+    tf = stereo.get_embedded_filter( rs.embedded_filter_type.temporal )
+    key = rs.composite_option_id.temporal_filter_dpp
+    original = tf.get_temporal_filter_dpp_config( key )
+    try:
+        config = tf.get_temporal_filter_dpp_config( key )
+        config.enabled = int( temporal )
+        tf.set_temporal_filter_dpp_config( key, config )
+        assert tf.get_temporal_filter_dpp_config( key ).enabled == temporal
+        mapping.set_option( option, segmented )
+        assert mapping.get_option( option ) == segmented
+        stereo.open( profile( stereo, rs.stream.depth, rs.format.z16, 640, 480 ) )
+        stereo.start( frames )
+        frames.wait( rs.stream.depth, time.monotonic(), MIN_PD_FRAMES )
+        mapping.open( member )
+        mapping.start( frames )
+        since = time.monotonic() + SWITCH_S
+        frames.wait( member.stream_type(), since, MIN_LPCL_FRAMES )
+        frames.wait( rs.stream.depth, since, MIN_PD_FRAMES )
+        stop( [mapping] )
+        frames.wait( rs.stream.depth, time.monotonic(), MIN_PD_FRAMES )
+        stop( [stereo] )
+        assert tf.get_temporal_filter_dpp_config( key ).enabled == temporal
+    finally:
+        close_sensors( device )
+        mapping.set_option( option, before )
+        tf.set_temporal_filter_dpp_config( key, original )
+
+
+
 def test_pd_joins_running_depth(device):
     """PD can reopen over a public HD Depth stream without taking ownership of it."""
-    require_min_fw_version( device, rsutils.version( "7.62.8544.19554" ), "Late PD after Depth" )
+    if not supports_pd_points( device ):
+        pytest.skip( "Requires D585 prototype firmware supporting the shared PD carrier" )
     stereo, pd, frames = device.first_depth_sensor(), perception( device ), Collector()
     stereo.open( profile( stereo, rs.stream.depth, rs.format.z16 ) )
     stereo.start( frames )
@@ -206,9 +278,10 @@ def test_pd_joins_running_depth(device):
 
 @pytest.mark.parametrize( "mapping_first", [False, True] )
 @pytest.mark.parametrize( "lpcl", [False, True], ids=["xyz", "lpcl"] )
-def test_pd_and_points_independent(device, mapping_first, lpcl):
+def test_pd_and_points_independent(device, unsegmented, mapping_first, lpcl):
     """The first open reserves enough space for either peer. Closing one keeps the other streaming."""
-    require_min_fw_version( device, rsutils.version( "7.62.8544.19553" ), "PD with LPCL or VGA XYZ" )
+    if not supports_pd_points( device ):
+        pytest.skip( "Requires D585 prototype firmware supporting the shared PD carrier" )
     s, frames = perception( device ), Collector()
     points = lpcl_profile( device ) if lpcl else profile( s, rs.stream.point_cloud, rs.format.xyz32f, 640, 480 )
     mapping_id = LPCL_ID if lpcl else PCL_ID
@@ -240,7 +313,7 @@ def test_pd_and_points_independent(device, mapping_first, lpcl):
 
 
 @pytest.mark.parametrize( 'occ_first', [False, True] )
-def test_pd_and_occ_independent(device, occ_first):
+def test_pd_and_occ_independent(device, unsegmented, occ_first):
     """Each MUX member starts and stops on its own while the other keeps streaming, in either start order."""
     inputs = start_inputs( device )
     s, frames = perception( device ), Collector()

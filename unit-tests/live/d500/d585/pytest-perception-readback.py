@@ -80,7 +80,8 @@ def test_running_depth_refuses_incompatible_profile(device, readback):
     sensor.open( occ )
     current = next( p for p in stereo.get_camera_active_streams() if p.stream_type() == DEPTH ).as_video_stream_profile()
     profiles = [p for p in stereo.get_stream_profiles() if p.stream_type() == DEPTH]
-    other_rate = next( p for p in profiles if p.fps() != current.fps() )
+    other_rate = next( p for p in profiles if p.fps() != current.fps() and p.as_video_stream_profile().width() == current.width()
+                       and p.as_video_stream_profile().height() == current.height() )
     other_size = next( p for p in profiles if p.fps() == current.fps()
                        and p.as_video_stream_profile().width() not in ( 640, current.width() ) )
     for other in ( other_rate, other_size ):

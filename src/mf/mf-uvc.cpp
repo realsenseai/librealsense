@@ -99,7 +99,12 @@ namespace librealsense
                     DWORD                           dwCurrentLength = 0;
 
                     CHECK_HR(hr = spUnknown->QueryInterface(IID_PPV_ARGS(&spMetadata)));
-                    CHECK_HR(hr = spMetadata->GetUnknown(MF_CAPTURE_METADATA_FRAME_RAWSTREAM, IID_PPV_ARGS(&spBuffer)));
+                    // A reader can deliver a sample with capture attributes but no
+                    // raw UVC header when a peer starts. Metadata is optional.
+                    hr = spMetadata->GetUnknown( MF_CAPTURE_METADATA_FRAME_RAWSTREAM, IID_PPV_ARGS( &spBuffer ) );
+                    if( hr == MF_E_ATTRIBUTENOTFOUND )
+                        return false;
+                    CHECK_HR( hr );
                     CHECK_HR(hr = spBuffer->Lock((BYTE**)&pMetadata, &dwMaxLength, &dwCurrentLength));
 
                     if (nullptr == pMetadata) // Bail, no data.

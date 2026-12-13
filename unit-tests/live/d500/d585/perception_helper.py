@@ -27,11 +27,16 @@ def close_sensors(dev):
                 pass                     # not started/open, the normal path
 
 
-def supports_usb_mapping_rebuild(dev, build=19512):
+def has_build(dev, build):
+    # The third component identifies the branch. Compare builds within the release series.
     fw = rsutils.version( dev.get_info( rs.camera_info.firmware_version ) )
+    return ( fw.major(), fw.minor(), fw.build() ) >= ( 7, 62, build )
+
+
+def supports_usb_mapping_rebuild(dev, build=0):
+    minimum = { '0C07': 19537, '0C08': 19550 }.get( dev.get_info( rs.camera_info.product_id ).upper() )
     return dev.get_info( rs.camera_info.connection_type ) != 'GMSL' \
-        and dev.get_info( rs.camera_info.product_id ).upper() in ( '0C04', '0C07' ) \
-        and ( fw.major(), fw.minor(), fw.build() ) >= ( 7, 62, build )
+        and minimum is not None and has_build( dev, max( minimum, build ) )
 
 
 def perception(dev, stream_type, fmt=None, width=None):

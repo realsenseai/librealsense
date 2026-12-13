@@ -466,7 +466,8 @@ def xfail_fw_starvation(request, device, stream, segmented):
     size = tuple( params.get( 'source', ( 640, 360 ) )[:2] )
     if is_gmsl( device ):
         return
-    if segmented and is_2c( device ) and size != ( 640, 360 ):
+    if segmented and is_2c( device ) and size != ( 640, 360 ) \
+            and not ( supports_usb_mapping_rebuild( device, 19542 ) and size in ( ( 640, 480 ), ( 1280, 720 ) ) ):
         reason = "RSDEV-16467: 2C segmentation starves Occupancy/LPCL unless Depth is 640x360"
     elif segmented and stream == 'labeled_point_cloud' and not supports_usb_mapping_rebuild( device ) \
             and rsutils.version( device.get_info( rs.camera_info.firmware_version ) ) < rsutils.version( "7.62.47495" ):
@@ -508,7 +509,7 @@ def depth_refused(device, stereo, occ, requests, size):
     running = next( ( p.as_video_stream_profile() for p in stereo.get_camera_active_streams() if p.stream_type() == rs.stream.depth ), None )
     if running is None or ( running.width(), running.height() ) == size:
         return False
-    if supports_usb_mapping_rebuild( device ) and ( running.width(), running.height() ) == ( 1280, 720 ) \
+    if supports_usb_mapping_rebuild( device ) and ( not is_2c( device ) or ( running.width(), running.height() ) == ( 1280, 720 ) ) \
             and size in ( ( 640, 360 ), ( 640, 480 ) ) and requests[0].fps() == running.fps():
         return False
     with pytest.raises( RuntimeError, match="already runs at" ):
@@ -650,6 +651,28 @@ def test_depth_and_colors_then_occ_2c(device, mapping):
     stop( stereo )
     wait_colors( start( stereo, rgb, frames ) )
     stop( stereo )
+
+
+@pytest.mark.device_type_exclude( "GMSL" )
+def test_left_mjpeg_with_mapping_2c(device, mapping):
+    """Exercise rapid stop and reopen as the camera rebuilds its left Color producer."""
+    occ, member = mapping
+    if not is_2c( device ) or not supports_usb_mapping_rebuild( device, 19559 ) or member.fps() != 30:
+        pytest.skip( "Requires D585 dual RGB with 30 FPS Mapping and left MJPEG" )
+    stereo = device.first_depth_sensor()
+    left = stereo_profile( device, rs.stream.color, rs.format.mjpeg, 640, 360, index=1 )
+    for mapping_first in ( False, True ):
+        first, second = ( stereo, left ), ( occ, member )
+        if mapping_first:
+            first, second = second, first
+        frames = Collector()
+        frames.wait( first[1].stream_type(), start( first[0], first[1], frames ) )
+        since = start( second[0], second[1], frames )
+        frames.wait( rs.stream.color, since, index=1 )
+        frames.wait( member.stream_type(), since )
+        stop( second[0] )
+        frames.wait( first[1].stream_type(), time.monotonic() )
+        stop( first[0] )
 
 
 @pytest.mark.device_type_exclude( "GMSL" )
