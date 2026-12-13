@@ -127,8 +127,12 @@ namespace rs2
                 LOG_DEBUG( "Reading the running streams of " << s->get_info( RS2_CAMERA_INFO_NAME ) << " failed: " << e.what() );
             }
         }
-        if( _running_read.valid() || dev_model->running_window.has_expired() || ! _running_timer )
+        // One read per device every 100 ms: the sensors take turns, each waiting its own turn before the device's tick
+        auto const now = std::chrono::steady_clock::now();
+        if( _running_read.valid() || dev_model->running_window.has_expired()
+            || now - _running_since < dev_model->subdevices.size() * running_read_period || ! dev_model->running_timer )
             return;
+        _running_since = now;
         _running_read = std::async( std::launch::async, [sensor = s]
         {
             std::set< rs2_stream > running;

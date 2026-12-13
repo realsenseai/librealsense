@@ -169,7 +169,6 @@ namespace librealsense
         if( ! _owner )
             throw std::runtime_error( "d500_depth_sensor has no owner device" );
         _owner->stream_combination_allowed_or_throw( requests );
-        _owner->profile_allowed_or_throw( requests );
 
         group_multiple_fw_calls(*this, [&]() {
             _depth_units = get_option(RS2_OPTION_DEPTH_UNITS).query();
@@ -920,7 +919,12 @@ namespace librealsense
         {
             command cmd( MUX_CONTROL, MUX_CONTROL_VERSION, action, stream_id, enable );
             cmd.data = std::move( profile );
-            reply = send_mux( cmd, response, deadline );
+            reply = _hw_monitor->send( cmd, &response );
+            while( response == d500_hwmon_response::SW_NOT_READY && std::chrono::steady_clock::now() < deadline )
+            {
+                std::this_thread::sleep_for( std::chrono::milliseconds( 10 ) );
+                reply = _hw_monitor->send( cmd, &response );
+            }
             d500_mux_state state{};
             // The profile, when sent, is echoed before the state
             if( reply.size() >= cmd.data.size() + sizeof( state ) )
@@ -984,29 +988,16 @@ namespace librealsense
                                  << state.applied << ", capture active " << state.capture_active );
     }
 
-    // A camera that is not ready is retried until the deadline
-    std::vector< uint8_t > d500_device::send_mux( command const & cmd, hwmon_response_type & response,
-                                                  std::chrono::steady_clock::time_point deadline ) const
-    {
-        auto reply = _hw_monitor->send( cmd, &response );
-        while( response == ds::d500_hwmon_response::SW_NOT_READY && std::chrono::steady_clock::now() < deadline )
-        {
-            std::this_thread::sleep_for( std::chrono::milliseconds( 10 ) );
-            reply = _hw_monitor->send( cmd, &response );
-        }
-        return reply;
-    }
-
     std::vector< uint8_t > d500_device::read_profiles_xu() const
     {
         return {};
     }
 
-    std::vector< uint8_t > d500_device::read_profiles_mux( std::chrono::steady_clock::time_point deadline ) const
+    std::vector< uint8_t > d500_device::read_profiles_mux() const
     {
         using namespace ds;
         hwmon_response_type response;
-        auto reply = send_mux( command( MUX_CONTROL, MUX_CONTROL_VERSION, MUX_GET_PROFILES, 0, 0 ), response, deadline );
+        auto reply = _hw_monitor->send( command( MUX_CONTROL, MUX_CONTROL_VERSION, MUX_GET_PROFILES, 0, 0 ), &response );
         if( response == d500_hwmon_response::COMMAND_NOT_SUPPORTED || response == d500_hwmon_response::ILLEGAL_SIZE )
         {
             if( _profiles_supported.exchange( false ) )  // report only the streams the SDK opened from now on
@@ -1018,36 +1009,11 @@ namespace librealsense
         return reply;  // the HW monitor strips the 0xC0 opcode echo
     }
 
-    std::vector< ds::d500_stream_record > d500_device::read_running_profiles( std::chrono::steady_clock::time_point deadline ) const
+    std::vector< ds::d500_stream_record > d500_device::read_running_profiles() const
     {
         if( ! _profiles_supported )
             return {};
-        return ds::parse_stream_records( _is_mipi_device ? read_profiles_mux( deadline ) : read_profiles_xu() );
-    }
-
-    void d500_device::wait_for_streams( const std::vector< uint32_t > & ids, bool open ) const
-    {
-        using namespace ds;
-        if( ! *_is_alive )  // sensors outlive the device's HW monitor
-            return;
-        auto const deadline = std::chrono::steady_clock::now() + MUX_NOT_READY_TIMEOUT;
-        for( ;; )
-        {
-            auto const records = read_running_profiles( deadline );
-            if( ! _profiles_supported )
-                return;
-            bool const done = std::all_of( ids.begin(), ids.end(), [&]( uint32_t id )
-            {
-                auto const it = std::find_if( records.begin(), records.end(), [id]( const d500_stream_record & r ) { return r.stream_id == id; } );
-                return open ? it != records.end() && it->state == STREAM_APPLIED : it == records.end() || it->state == STREAM_INACTIVE;
-            } );
-            if( done )
-                return;
-            if( std::chrono::steady_clock::now() >= deadline )
-                throw invalid_value_exception( rsutils::string::from() << "The camera did not confirm " << ( open ? "opening" : "closing" )
-                                                                       << " its streams within " << MUX_NOT_READY_TIMEOUT.count() << " ms" );
-            std::this_thread::sleep_for( std::chrono::milliseconds( 10 ) );
-        }
+        return ds::parse_stream_records( _is_mipi_device ? read_profiles_mux() : read_profiles_xu() );
     }
 
     // The profile a GET_PROFILES record runs; false if it is not applied, or its stream or format code is unknown
@@ -1058,23 +1024,6 @@ namespace librealsense
             return false;
         profile = { known->formats[r.format], known->stream, 0, r.width, r.height, r.fps };
         return true;
-    }
-
-    void d500_device::profile_allowed_or_throw( const stream_profiles & requests ) const
-    {
-        auto const records = read_running_profiles();
-        for( auto const & req : requests )
-        {
-            auto const want = to_profile( req.get() );
-            for( auto const & r : records )  // stream and w/h/fps only: the request is the user's format, e.g. RGB8 for the camera's YUYV
-            {
-                stream_profile running;
-                if( record_profile( r, running ) && running.stream == want.stream
-                    && ( running.width != want.width || running.height != want.height || running.fps != want.fps ) )
-                    throw invalid_value_exception( rsutils::string::from() << get_string( want.stream ) << " already runs at " << running.width << "x"
-                                                   << running.height << "@" << running.fps << " on the camera; only that profile can be opened" );
-            }
-        }
     }
 
     sensor_interface::stream_profiles d500_device::camera_active_streams( const sensor_interface & sensor ) const
