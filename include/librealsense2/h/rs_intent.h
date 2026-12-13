@@ -53,6 +53,13 @@ void rs2_clear_intent( const rs2_device * device, rs2_error ** error );
 int rs2_is_intent_set( const rs2_device * device, rs2_error ** error );
 
 /**
+* \param[in] device  RealSense device extendable to RS2_EXTENSION_INTENT_DEVICE
+* \param[out] error  If non-null, receives any error that occurs during this call, otherwise, errors are ignored
+* \return            Non-zero if any stream of the device runs, by any application; the Intent is set or cleared only when none does
+*/
+int rs2_is_intent_device_streaming( const rs2_device * device, rs2_error ** error );
+
+/**
 * Get the Intent set on the device, in the JSON form of rs2_set_intent, every bound control included. With no Intent set,
 * "streams" is empty and the controls carry their current values.
 * \param[in] device  RealSense device extendable to RS2_EXTENSION_INTENT_DEVICE

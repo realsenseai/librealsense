@@ -4143,6 +4143,13 @@ int rs2_is_intent_set( const rs2_device * device, rs2_error ** error ) BEGIN_API
 }
 HANDLE_EXCEPTIONS_AND_RETURN( 0, device )
 
+int rs2_is_intent_device_streaming( const rs2_device * device, rs2_error ** error ) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL( device );
+    return VALIDATE_INTERFACE( device->device, librealsense::intent_device_interface )->is_streaming();
+}
+HANDLE_EXCEPTIONS_AND_RETURN( 0, device )
+
 const rs2_raw_data_buffer * rs2_get_intent( const rs2_device * device, rs2_error ** error ) BEGIN_API_CALL
 {
     VALIDATE_NOT_NULL( device );

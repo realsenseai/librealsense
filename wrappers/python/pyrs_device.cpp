@@ -259,6 +259,8 @@ void init_device(py::module &m) {
               "Check the Intent JSON, device side included, without storing it", "json"_a )
         .def( "clear_intent", &rs2::intent_device::clear_intent, "Clear the Intent. Only while no stream of the device runs." )
         .def( "is_intent_set", &rs2::intent_device::is_intent_set, "Whether an Intent is set, by any application" )
+        .def( "is_streaming", &rs2::intent_device::is_streaming,
+              "Whether any stream of the device runs, by any application; the Intent is set or cleared only when none does" )
         .def( "get_intent", &rs2::intent_device::get_intent,
               "The Intent set on the device as JSON; with none, no streams and the bound controls' current values" );
 

@@ -50,6 +50,7 @@ namespace librealsense
         void validate_intent( const std::string & json ) override;
         void clear_intent() override;
         bool is_intent_set() override;
+        bool is_streaming() override;
         std::string get_intent() override;
         void set_intent( const stream_profiles & profiles ) override;
 

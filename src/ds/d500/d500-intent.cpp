@@ -43,6 +43,7 @@ namespace intent
     {
         uint8_t state = RS_INTENT_STATE_UNSET;
         uint8_t result = RS_INTENT_RESULT_OK;
+        uint32_t active_mask = 0;  // the device's running streams, of every application
         std::string text;
         std::vector< std::array< uint8_t, RS_INTENT_REJECT_REASON_SIZE > > reasons;
     };
@@ -279,6 +280,7 @@ namespace intent
         status s;
         s.state = raw[RS_INTENT_STATUS_STATE_OFFSET];
         s.result = raw[RS_INTENT_STATUS_RESULT_OFFSET];
+        std::memcpy( &s.active_mask, raw.data() + RS_INTENT_STATUS_ACTIVE_MASK_OFFSET, sizeof( s.active_mask ) );
         size_t text_len = std::min< size_t >( raw[RS_INTENT_STATUS_TEXT_LENGTH_OFFSET] | raw[RS_INTENT_STATUS_TEXT_LENGTH_OFFSET + 1] << 8,
                                               RS_INTENT_STATUS_TEXT_CAPACITY );
         s.text.assign( raw.begin() + RS_INTENT_STATUS_TEXT_OFFSET, raw.begin() + RS_INTENT_STATUS_TEXT_OFFSET + text_len );
@@ -786,6 +788,13 @@ namespace intent
         std::lock_guard< std::mutex > lock( _intent_mutex );
         check_intent_supported();
         return read_intent_status().state != RS_INTENT_STATE_UNSET;
+    }
+
+    bool d500_intent_device::is_streaming()
+    {
+        std::lock_guard< std::mutex > lock( _intent_mutex );
+        check_intent_supported();
+        return read_intent_status().active_mask != 0;
     }
 
     std::string d500_intent_device::get_intent()

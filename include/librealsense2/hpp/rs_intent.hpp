@@ -70,6 +70,15 @@ namespace rs2
             return set;
         }
 
+        // Whether any stream of the device runs, by any application; the Intent is set or cleared only when none does
+        bool is_streaming() const
+        {
+            rs2_error * e = nullptr;
+            bool streaming = rs2_is_intent_device_streaming( _dev.get(), &e ) != 0;
+            error::handle( e );
+            return streaming;
+        }
+
         // The Intent set on the device as JSON; with none, no streams and the bound controls' current values
         std::string get_intent() const
         {

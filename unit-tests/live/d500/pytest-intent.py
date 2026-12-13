@@ -69,6 +69,30 @@ def test_rejected_before_sending( intent_dev ):
     assert not intent_dev.is_intent_set()
 
 
+def check_is_streaming( intent_dev ):   # reported while a depth stream runs, and not before or after
+    assert not intent_dev.is_streaming()
+    depth = intent_dev.first_depth_sensor()
+    depth.open( depth_profile( intent_dev ) )
+    depth.start( lambda f: None )
+    try:
+        assert intent_dev.is_streaming()
+    finally:
+        depth.stop()
+        depth.close()
+    assert not intent_dev.is_streaming()
+
+
+@fw_takes_native
+def test_is_streaming_under_intent( intent_dev ):
+    intent_dev.set_intent( json.dumps( { "streams": [ stream_entry( depth_profile( intent_dev ) ) ] } ) )
+    check_is_streaming( intent_dev )
+
+
+@pytest.mark.known_issue( "RSDEV-17701", reason="FW reports no running streams in its Intent status while no Intent is set" )
+def test_is_streaming_without_intent( intent_dev ):
+    check_is_streaming( intent_dev )
+
+
 @fw_takes_native
 def test_set_get_clear( intent_dev ):
     unset = json.loads( intent_dev.get_intent() )

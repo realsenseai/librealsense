@@ -544,6 +544,7 @@ EXPORTS
     rs2_validate_intent
     rs2_clear_intent
     rs2_is_intent_set
+    rs2_is_intent_device_streaming
     rs2_get_intent
 
     rs2_query_embedded_filters

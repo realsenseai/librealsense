@@ -20,6 +20,7 @@ public:
     virtual void validate_intent( const std::string & json ) = 0;
     virtual void clear_intent() = 0;
     virtual bool is_intent_set() = 0;
+    virtual bool is_streaming() = 0;  // any stream of the device, by any application
     virtual std::string get_intent() = 0;
 
     // Declares these profiles, with bound controls at their current values
