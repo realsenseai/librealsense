@@ -574,6 +574,32 @@ def test_depth_and_ir_join_mapping(device, mapping, source, indices):
     stop( occ )
 
 
+def supports_usb_stereo_rebuild(device):
+    return device.get_info( rs.camera_info.product_id ).upper() == '0C07' and supports_usb_mapping_rebuild( device, 19542 )
+
+
+@pytest.mark.parametrize( "member,fmt,depth_fps", [
+    (PD, rs.format.y8, 30), (PCL, rs.format.xyz32f, 60), (PCL, rs.format.xyzrgb32f, 30)
+] )
+def test_usb_late_stereo_2c(device, member, fmt, depth_fps):
+    """A local Perception owner can switch its private input without losing the output."""
+    if not supports_usb_stereo_rebuild( device ):
+        pytest.skip( "Requires D585 2C USB Stereo rebuild" )
+    sensor, profile = perception( device, member, fmt, 640 if member == PCL else None )
+    if member == PD:
+        profile = next( p for p in sensor.get_stream_profiles() if p.stream_type() == PD and p.fps() == 30 )
+    stereo, frames = device.first_depth_sensor(), Collector()
+    pins = colors( device, 30 ) if member == PD else [depth( device, 640, 480, depth_fps )]
+    frames.wait( member, start( sensor, profile, frames ) )
+    since = start( stereo, pins, frames )
+    for pin in pins:
+        frames.wait( pin.stream_type(), since, index=pin.stream_index() )
+    frames.wait( member, since )
+    stop( stereo )
+    frames.wait( member, time.monotonic() )
+    stop( sensor )
+
+
 def test_colors_and_occ_2c(device, mapping):
     """Join Mapping twice. Both colors must recover and Mapping must survive each close."""
     if not is_2c( device ):
@@ -639,7 +665,15 @@ def test_usb_color_mapping_limits_2c(device, mapping):
     hd = stereo_profile( device, rs.stream.color, rs.format.yuyv, 1280, 720, fps, index=1 )
     mismatch = colors( device, 15 if fps == 30 else 30 )
     frames.wait( profile.stream_type(), start( occ, profile, frames ) )
-    for requests in ( [left, mjpeg], [hd], mismatch ):
+    if supports_usb_stereo_rebuild( device ) and fps == 30:
+        since = start( stereo, [hd], frames )
+        frames.wait( rs.stream.color, since, index=1 )
+        frames.wait( profile.stream_type(), since )
+        stop( stereo )
+        frames.wait( profile.stream_type(), time.monotonic() )
+    else:
+        assert rejected( stereo, [hd], frames, match="cannot stream together over USB" )
+    for requests in ( [left, mjpeg], mismatch ):
         assert rejected( stereo, requests, frames, match="cannot stream together over USB" )
     frames.wait( profile.stream_type(), time.monotonic() )
     stop( occ )

@@ -335,24 +335,41 @@ namespace librealsense
         return it == profiles.end() ? nullptr : *it;
     }
 
-    bool d500_depth_mapping::supports_usb_mapping_rebuild() const
+    bool d500_depth_mapping::supports_usb_mapping_rebuild( int build ) const
     {
         if( _is_mipi_device || ( _pid != ds::D585_2C_PID && _pid != ds::D585_2C_PROTO_PID ) )
             return false;
         // Compare the build within the firmware series. The third field differs between branches.
         firmware_version const series_build( _fw_version.get_major(), _fw_version.get_minor(), 0, _fw_version.get_build() );
-        return series_build >= firmware_version( 7, 62, 0, 19512 );
+        return series_build >= firmware_version( 7, 62, 0, build );
     }
 
-    bool d500_depth_mapping::can_resize_mapping_depth( const stream_profile & running, const stream_profile & requested ) const
+    bool d500_depth_mapping::can_rebuild_private_source( const stream_profile & running, const stream_profile & requested ) const
     {
-        // GET_PROFILES also reports the private 720p source of OG/LPCL. Only let a local Mapping
-        // session renegotiate that input. USB still arbitrates ownership of the public Depth pin.
-        if( ! supports_usb_mapping_rebuild() || _depth_mapping_idx < 0 || running.width != 1280 || running.height != 720
-            || requested.fps != running.fps || requested.width != 640 || ( requested.height != 360 && requested.height != 480 ) )
+        // GET_PROFILES also lists private inputs. Only a local owner can renegotiate one.
+        if( ! supports_usb_mapping_rebuild() || _depth_mapping_idx < 0 )
             return false;
         auto const active = get_sensor( _depth_mapping_idx ).get_active_streams();
-        return find_stream( active, RS2_STREAM_OCCUPANCY ) || find_stream( active, RS2_STREAM_LABELED_POINT_CLOUD );
+        bool const can_rebuild = _pid == ds::D585_2C_PROTO_PID && supports_usb_mapping_rebuild( 19542 ) && active.size() == 1;
+        if( can_rebuild && requested.stream == RS2_STREAM_DEPTH && find_stream( active, RS2_STREAM_POINT_CLOUD )
+            && requested.width == 640 && requested.height == 480 && running.width == 640 && running.height == 480 )
+            return ( running.fps == 30 && requested.fps == 60 && active.front()->get_format() == RS2_FORMAT_XYZ32F )
+                || ( running.fps == 15 && requested.fps == 30 && active.front()->get_format() == RS2_FORMAT_XYZRGB32F );
+        if( requested.fps != running.fps )
+            return false;
+        bool const safety = find_stream( active, RS2_STREAM_OCCUPANCY ) || find_stream( active, RS2_STREAM_LABELED_POINT_CLOUD );
+        if( can_rebuild && requested.stream == RS2_STREAM_COLOR && requested.fps == 30
+            && active.front()->get_framerate() == 30 )
+        {
+            bool const hd = requested.width == 1280 && requested.height == 720;
+            if( safety )
+                return hd && running.width == 640 && running.height == 360;
+            return find_stream( active, RS2_STREAM_OBJECT_DETECTION )
+                && ( hd || ( requested.width == 640 && requested.height == 360 ) );
+        }
+        return requested.stream == RS2_STREAM_DEPTH && running.width == 1280 && running.height == 720
+            && requested.width == 640 && ( requested.height == 360 || requested.height == 480 )
+            && safety;
     }
 
     void d500_depth_mapping::colors_with_mapping_or_throw( const stream_profiles & depth_streams,
@@ -370,10 +387,16 @@ namespace librealsense
         auto const fps = mapping->get_framerate();
         if( supports_usb_mapping_rebuild() && ( fps == 15 || fps == 30 ) )
         {
-            auto compatible = [fps]( const std::shared_ptr< stream_profile_interface > & p )
+            bool const hd = _pid == ds::D585_2C_PROTO_PID && supports_usb_mapping_rebuild( 19542 ) && fps == 30;
+            auto compatible = [fps, hd]( const std::shared_ptr< stream_profile_interface > & p )
             {
                 auto video = dynamic_cast< video_stream_profile_interface * >( p.get() );
-                if( ! video || video->get_width() != 640 || video->get_height() != 360 || p->get_framerate() != fps )
+                if( ! video || p->get_framerate() != fps )
+                    return false;
+                if( hd && video->get_width() == 1280 && video->get_height() == 720 )
+                    return p->get_stream_type() == RS2_STREAM_COLOR
+                        && ( p->get_format() == RS2_FORMAT_YUYV || p->get_format() == RS2_FORMAT_NV12 );
+                if( video->get_width() != 640 || video->get_height() != 360 )
                     return false;
                 // MJPEG can fail on teardown. RAW16 is a calibration stream.
                 return p->get_stream_type() != RS2_STREAM_COLOR

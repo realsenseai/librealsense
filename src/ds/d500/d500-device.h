@@ -142,7 +142,7 @@ namespace librealsense
         stream_profiles camera_active_streams( const sensor_interface & sensor ) const;
 
     protected:
-        virtual bool can_resize_mapping_depth( const stream_profile &, const stream_profile & ) const
+        virtual bool can_rebuild_private_source( const stream_profile &, const stream_profile & ) const
         {
             return false;
         }
