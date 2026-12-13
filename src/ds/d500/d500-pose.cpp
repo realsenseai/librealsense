@@ -44,11 +44,9 @@ namespace librealsense
         auto const & uvc_devices = dev_info->get_group().uvc_devices;
         if( _is_mipi_device || uvc_devices.empty() )
             return;
-        // Dual RGB has no tracker mode yet, but its firmware serves the pose collection and accepts the pose report.
-        // Remove this check once only a firmware that serves the collection where tracker mode works is supported.
-        if( ds::is_dual_rgb_pid( uvc_devices.front().pid ) )
+        if( ! ds::is_tracker_pid( uvc_devices.front().pid ) )
         {
-            LOG_DEBUG( "Dual RGB mode has no tracker pose - pose sensor not created" );
+            LOG_DEBUG( "No tracker on this device or in this mode - pose sensor not created" );
             return;
         }
 

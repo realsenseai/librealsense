@@ -19,6 +19,7 @@ pytestmark = [
     pytest.mark.device_exclude("Dual RGB"),   # the tracker sends no pose in dual RGB
     pytest.mark.device_type_exclude("GMSL"),   # no pose transport over GMSL yet
     pytest.mark.device_type_exclude("DDS"),
+    pytest.mark.requires(fw="7.62.8662.19384"),   # the pose at report ID 8
 ]
 
 POSE_FPS = 200
