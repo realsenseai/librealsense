@@ -1,0 +1,32 @@
+name: ABI_Check_Comment
+
+# Runs from the default branch with a token that can comment; the artifact comes from the PR run and is only read as text
+on:
+  workflow_run:
+    workflows: [ABI_Check]
+    types: [completed]
+
+permissions:
+  actions: read
+  pull-requests: write
+
+jobs:
+  Comment:
+    if: github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    env:
+      APPROVER: Nir-Az
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+    - name: Comment on the PR
+      run: |
+        gh run download "$RUN_ID" -n abi-check -D abi || exit 0  # no artifact: the run failed before the check
+        pr=$(head -c 10 abi/pr | tr -cd 0-9)
+        [ "$(gh pr view "$pr" --json headRefOid -q .headRefOid)" = "$HEAD_SHA" ] || { echo "::error::PR $pr is not at $HEAD_SHA"; exit 1; }
+        { echo "@$APPROVER this PR breaks the public API/ABI. Bump the minor version, or add the \`api-break-approved\` label to approve the break."
+          echo; echo '```'; cat abi/report.txt; echo '```'; } > comment.md
+        gh pr comment "$pr" --body-file comment.md --edit-last --create-if-none
