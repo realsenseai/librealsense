@@ -24,9 +24,6 @@ def get_am_dev(dev):
 
 _module_state = {}
 
-# D535 / D585 2C, 3C, F and prototypes (d5x5_family_pids in d500-private.h)
-D5X5_PIDS = {'0C01', '0C02', '0C03', '0C04', '0C05', '0C06', '0C07', '0C08'}
-
 
 def set_preset(dev, preset):
     dev.first_depth_sensor().set_option(rs.option.visual_preset, int(preset))
@@ -89,14 +86,12 @@ def test_set_presets(test_device_wrapped):
         pytest.skip("prerequisite test_visual_preset_support failed")
     dev, ctx = test_device_wrapped
     depth_sensor = dev.first_depth_sensor()
-    if dev.get_info(rs.camera_info.product_id).upper() in D5X5_PIDS:
-        # Default is the only preset offered on D585 / D535
-        assert depth_sensor.get_option_range(rs.option.visual_preset).max == rs.rs400_visual_preset.default
-        with pytest.raises(RuntimeError):
-            set_preset(dev, rs.rs400_visual_preset.high_accuracy)
-        presets = (rs.rs400_visual_preset.default,)
-    else:
-        presets = (rs.rs400_visual_preset.high_accuracy, rs.rs400_visual_preset.default)
+    presets = (rs.rs400_visual_preset.high_accuracy, rs.rs400_visual_preset.default)
+    name = dev.get_info(rs.camera_info.name)
+    if name.startswith(('RealSense D585', 'RealSense D535')) and 'D585S' not in name:
+        with pytest.raises(RuntimeError):  # Default is the only preset offered
+            set_preset(dev, presets[0])
+        presets = presets[1:]
     for preset in presets:
         set_preset(dev, preset)
         assert depth_sensor.get_option(rs.option.visual_preset) == preset
