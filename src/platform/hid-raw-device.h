@@ -15,7 +15,8 @@ namespace platform {
 
 
 // Raw access to a vendor-defined top-level HID collection (not the HID sensor hub): feature reports and input reports
-// as bytes. Report buffers include the report ID byte.
+// as bytes. Report buffers include the report ID byte. A backend can also deliver the input reports of the other
+// collections on the same HID interface: the caller filters them by report ID.
 class hid_raw_device
 {
 public:

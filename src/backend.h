@@ -48,7 +48,8 @@ namespace librealsense
             virtual std::vector<mipi_device_info> query_mipi_devices() const = 0;
 
             // The vendor HID collection with this usage page and usage on the same USB device as `uvc`; null when there
-            // is none or this backend does not support it
+            // is none or this backend does not support it. Input reports of other collections on the same interface
+            // can also arrive (see hid_raw_device)
             virtual std::shared_ptr<hid_raw_device> create_hid_raw_device(const uvc_device_info &, uint16_t /*usage_page*/,
                                                                           uint16_t /*usage*/) const
             {
