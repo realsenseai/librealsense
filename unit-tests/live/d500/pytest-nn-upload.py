@@ -20,7 +20,7 @@ pytestmark = [
     pytest.mark.device_type_exclude( "GMSL" ),   # uploads go over the USB HW monitor only
     pytest.mark.device_type_exclude( "DDS" ),
 ]
-nn_upload_cameras = pytest.mark.device_each( "D585" )   # LibCI has no D555 on USB: its D555s run over DDS, excluded above
+nn_upload_cameras = pytest.mark.device_each( "D585" )   # as nn_upload_pids in d500-private.h
 
 NN_UPLOAD_MIN_FW = rsutils.version( 7, 61, 0, 0 )   # as in d500-nn-loader.cpp
 MAX_FILE_SIZE = ( 1 << 16 ) * 1000 - 16
