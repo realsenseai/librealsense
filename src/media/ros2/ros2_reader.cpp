@@ -1077,7 +1077,7 @@ namespace librealsense
 
             auto& sensor_options = sensors_options[sensor_index];
             sensor_extensions[RS2_EXTENSION_OPTIONS] = sensor_options;
-            if (sensor_options->supports_option(RS2_OPTION_DEPTH_UNITS))
+            if (sensor_options && sensor_options->supports_option(RS2_OPTION_DEPTH_UNITS))
             {
                 auto&& dpt_opt = sensor_options->get_option(RS2_OPTION_DEPTH_UNITS);
                 sensor_extensions[RS2_EXTENSION_DEPTH_SENSOR] = std::make_shared<depth_sensor_snapshot>(dpt_opt.query());
