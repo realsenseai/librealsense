@@ -4,7 +4,8 @@
 # GMSL Perception MUX: Object Detection (PD), Occupancy (OCC) and the Labeled Point Cloud (LPCL) time-share the GMSL
 # IR channel and are told apart by their metadata. They are streams of the one Perception sensor, each added with
 # open(p) and removed with close([p]); the camera starts the shared capture with the first and stops it with the last.
-# PD can share the carrier with one unsegmented Mapping stream, including VGA XYZ30.
+# On D585 prototypes from FW 7.62.*.19555 the SDK reserves space for LPCL or VGA XYZ30 to join PD.
+# On older firmware a running PD capture is too small for a late LPCL join.
 # This file covers what is specific to the MUX; the stream lifecycles and the Occupancy input rules on every
 # transport are in pytest-perception-streams.py.
 
@@ -12,7 +13,7 @@ import pytest
 import pyrealsense2 as rs
 import struct
 import time
-from perception_helper import has_build, close_sensors
+from perception_helper import d585_proto_has_build, close_sensors
 import logging
 log = logging.getLogger(__name__)
 
@@ -198,7 +199,7 @@ def unsegmented(device):
 
 
 def supports_pd_points(device):
-    return device.get_info( rs.camera_info.product_id ).upper() in ( '0C07', '0C08' ) and has_build( device, 19555 )
+    return d585_proto_has_build( device, 19555 )
 
 
 def test_lpcl_refused_on_a_smaller_capture(device):
@@ -221,7 +222,7 @@ def test_lpcl_refused_on_a_smaller_capture(device):
 @pytest.mark.parametrize( "lpcl", [False, True], ids=["occ", "lpcl"] )
 def test_vga_mapping_with_depth(device, temporal, segmented, lpcl):
     """Adding Mapping must preserve explicit Z16 and the selected temporal filter."""
-    if not supports_pd_points( device ) or not has_build( device, 19560 ):
+    if not d585_proto_has_build( device, 19560 ):
         pytest.skip( "Requires segmented Mapping with a public GMSL Depth queue" )
     stereo, mapping, frames = device.first_depth_sensor(), perception( device ), Collector()
     member = lpcl_profile( device ) if lpcl else occ_profile( device )
@@ -253,7 +254,6 @@ def test_vga_mapping_with_depth(device, temporal, segmented, lpcl):
         close_sensors( device )
         mapping.set_option( option, before )
         tf.set_temporal_filter_dpp_config( key, original )
-
 
 
 def test_pd_joins_running_depth(device):

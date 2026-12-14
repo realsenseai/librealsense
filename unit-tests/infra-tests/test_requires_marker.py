@@ -102,6 +102,19 @@ class TestUnmetRequirement:
         minimums = {"D585S": None, "D585": "7.62"}
         assert unmet(camera(name, fw="7.61.0.0"), fw=minimums) == f"{name} FW 7.61.0.0 is below the required 7.62"
 
+    @pytest.mark.parametrize("fw, supported", [
+        ("7.61.65535.65535", False),
+        ("7.62.47724.19541", False),
+        ("7.62.8544.19542", True),
+        ("7.62.47724.19543", True),
+        ("7.63.0.0", True),
+    ])
+    def test_fw_build_across_branches(self, fw, supported):
+        assert (unmet(camera(fw=fw), fw="7.62.*.19542") is None) == supported
+
+    def test_numeric_minimum_still_compares_patch(self):
+        assert unmet(camera(fw="7.62.8544.19563"), fw="7.62.47724") is not None
+
     def test_fw_per_camera_first_match_wins(self):
         assert unmet(camera('D585S', fw="7.50.0.0"), fw={"D585S": None, "D585": "7.62"}) is None
         assert unmet(camera('D585S', fw="7.50.0.0"), fw={"D585": "7.62", "D585S": None}) is not None
@@ -149,6 +162,7 @@ class TestRequiresMarkerValidation:
 
     @pytest.mark.parametrize("marker", [
         pytest.mark.requires(fw="7.62"),
+        pytest.mark.requires(fw="7.62.*.19542"),
         pytest.mark.requires(fw={"D585S": None, "D585": "7.62.40621.11153", "D400*": "5.17"}, option='gyro'),
         pytest.mark.requires(sensor='Motion Module'),
     ])
@@ -160,6 +174,8 @@ class TestRequiresMarkerValidation:
         (pytest.mark.requires("7.62"), True),                # positional
         (pytest.mark.requires(firmware="7.62"), True),       # unknown flag
         (pytest.mark.requires(fw="7.62b"), True),            # bad version
+        (pytest.mark.requires(fw="7.62.*"), True),
+        (pytest.mark.requires(fw="7.62.*.bad"), True),
         (pytest.mark.requires(fw={"D555": "7"}), True),      # bad per-camera version
         (pytest.mark.requires(fw={"D585": "7.62", "D585S": None}), True),   # "D585" matches D585S first
         (pytest.mark.requires(fw={"d585": "7.62", "D585S": None}), True),   # name match ignores case

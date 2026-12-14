@@ -257,6 +257,13 @@ namespace librealsense
                  { t.width, t.height, format, size_t( t.width ) * t.height * t.point_stride, reserve } };
     }
 
+    const firmware_version usb_2c_mapping_min_fw( 7, 62, 0, 19537 );
+    const firmware_version usb_2c_stereo_min_fw( 7, 62, 0, 19542 );
+    const firmware_version usb_3c_rebuild_min_fw( 7, 62, 0, 19550 );
+    const firmware_version gmsl_pd_points_min_fw( 7, 62, 0, 19555 );
+    const firmware_version usb_2c_passive_vga60_min_fw( 7, 62, 0, 19557 );
+    const firmware_version usb_2c_left_mjpeg_min_fw( 7, 62, 0, 19559 );
+
     d500_depth_mapping::d500_depth_mapping( std::shared_ptr< const d500_info > const & dev_info)
         : device( dev_info ), d500_device( dev_info ),
         _occupancy_stream(new stream(RS2_STREAM_OCCUPANCY)),
@@ -283,7 +290,7 @@ namespace librealsense
         std::vector< std::shared_ptr< platform::uvc_device > > perception_devs;
         std::vector< platform::muxed_stream > descs = { occupancy_muxed_stream, labeled_point_cloud_muxed_stream };
         bool const can_join_pd = _is_mipi_device && ( pid == D585_2C_PROTO_PID || pid == D585_3C_PROTO_PID )
-            && firmware_at_least( 19555 );
+            && firmware_series_build( _fw_version ) >= gmsl_pd_points_min_fw;
         descs.back().frame.reserved = can_join_pd;
         if( ! _is_safety_layout )
             for( auto const & t : pcl_profiles )
@@ -340,17 +347,11 @@ namespace librealsense
         return it == profiles.end() ? nullptr : *it;
     }
 
-    bool d500_depth_mapping::firmware_at_least( int build ) const
-    {
-        // Compare the build within the firmware series. The third field differs between branches.
-        firmware_version const series_build( _fw_version.get_major(), _fw_version.get_minor(), 0, _fw_version.get_build() );
-        return series_build >= firmware_version( 7, 62, 0, build );
-    }
-
     bool d500_depth_mapping::supports_usb_mapping_rebuild() const
     {
         // Mapping-first teardown was fixed after the initial 2C implementation.
-        return ! _is_mipi_device && _pid == ds::D585_2C_PROTO_PID && firmware_at_least( 19537 );
+        return ! _is_mipi_device && _pid == ds::D585_2C_PROTO_PID
+            && firmware_series_build( _fw_version ) >= usb_2c_mapping_min_fw;
     }
 
     bool d500_depth_mapping::can_rebuild_private_source( const stream_profile & running, const stream_profile & requested ) const
@@ -360,7 +361,8 @@ namespace librealsense
             return false;
         auto const active = get_sensor( _depth_mapping_idx ).get_active_streams();
         bool const safety = find_stream( active, RS2_STREAM_OCCUPANCY ) || find_stream( active, RS2_STREAM_LABELED_POINT_CLOUD );
-        if( _pid == ds::D585_3C_PROTO_PID && firmware_at_least( 19550 ) )
+        auto const fw = firmware_series_build( _fw_version );
+        if( _pid == ds::D585_3C_PROTO_PID && fw >= usb_3c_rebuild_min_fw )
         {
             // Dedicated RGB and stereo can change independently. Only a local
             // consumer of this input can replace its firmware-provided source.
@@ -383,12 +385,12 @@ namespace librealsense
         }
         if( ! supports_usb_mapping_rebuild() )
             return false;
-        bool const can_rebuild = firmware_at_least( 19542 ) && active.size() == 1;
+        bool const can_rebuild = fw >= usb_2c_stereo_min_fw && active.size() == 1;
         if( can_rebuild && requested.stream == RS2_STREAM_DEPTH && find_stream( active, RS2_STREAM_POINT_CLOUD )
             && requested.width == 640 && requested.height == 480 && running.width == 640 && running.height == 480 )
             return ( running.fps == 30 && requested.fps == 60 && active.front()->get_format() == RS2_FORMAT_XYZ32F )
                 || ( running.fps == 15 && requested.fps == 30 && active.front()->get_format() == RS2_FORMAT_XYZRGB32F );
-        if( safety && firmware_at_least( 19557 ) && requested.stream == RS2_STREAM_DEPTH
+        if( safety && fw >= usb_2c_passive_vga60_min_fw && requested.stream == RS2_STREAM_DEPTH
             && requested.width == 640 && requested.height == 480 && requested.fps == 60 && running.fps == 30 )
             return get_sensor( _depth_device_idx ).get_option( RS2_OPTION_PASSIVE_DEPTH_MODE ).query()
                 == RS2_PASSIVE_DEPTH_MODE_FULL;
@@ -420,11 +422,13 @@ namespace librealsense
             return;
 
         // Older USB firmware can lose Color until reset after stopping Mapping.
+        // A successful commit alone does not guarantee a safe stop, particularly for MJPEG.
         auto const fps = mapping->get_framerate();
         if( supports_usb_mapping_rebuild() && ( fps == 15 || fps == 30 ) )
         {
-            bool const hd = firmware_at_least( 19542 ) && fps == 30;
-            bool const single_mjpeg = fps == 30 && depth_streams.size() == 1 && firmware_at_least( 19559 );
+            auto const fw = firmware_series_build( _fw_version );
+            bool const hd = fw >= usb_2c_stereo_min_fw && fps == 30;
+            bool const single_mjpeg = fps == 30 && depth_streams.size() == 1 && fw >= usb_2c_left_mjpeg_min_fw;
             auto compatible = [fps, hd, single_mjpeg]( const std::shared_ptr< stream_profile_interface > & p )
             {
                 auto video = dynamic_cast< video_stream_profile_interface * >( p.get() );
@@ -444,7 +448,7 @@ namespace librealsense
         }
         throw wrong_api_call_sequence_exception( rsutils::string::from()
             << "Color and " << rs2_stream_to_string( mapping->get_stream_type() )
-            << " cannot stream together over USB with this firmware or stream configuration" );
+            << " cannot stream together over USB" );
     }
 
     std::shared_ptr<synthetic_sensor> d500_depth_mapping::create_depth_mapping_device(std::shared_ptr<context> ctx,

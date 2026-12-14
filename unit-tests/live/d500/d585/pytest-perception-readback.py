@@ -8,7 +8,7 @@ import pytest
 import pyrealsense2 as rs
 import pyrsutils as rsutils
 from rspy.pytest.device_helpers import require_min_fw_version
-from perception_helper import device, perception, depth, start, wait_for, first_frames, supports_usb_mapping_rebuild
+from perception_helper import device, perception, depth, start, wait_for, first_frames
 
 pytestmark = [
     pytest.mark.device_each( "D585" ),
@@ -22,8 +22,7 @@ PD, OCC, DEPTH, COLOR = rs.stream.object_detection, rs.stream.occupancy, rs.stre
 
 @pytest.fixture
 def readback(device):
-    if not supports_usb_mapping_rebuild( device ):
-        require_min_fw_version( device, rsutils.version( "7.62.47724" ), "GET_PROFILES" )
+    require_min_fw_version( device, rsutils.version( "7.62.47724" ), "GET_PROFILES" )
 
 
 def sensor_with(dev, stream_type):

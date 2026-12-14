@@ -6,7 +6,7 @@
 import time
 import pytest
 import pyrealsense2 as rs
-import pyrsutils as rsutils
+from rspy.pytest.device_helpers import fw_at_least
 
 FRAME_TIMEOUT_S = 5       # first frames of a fresh stream
 
@@ -27,16 +27,10 @@ def close_sensors(dev):
                 pass                     # not started/open, the normal path
 
 
-def has_build(dev, build):
-    # The third component identifies the branch. Compare builds within the release series.
-    fw = rsutils.version( dev.get_info( rs.camera_info.firmware_version ) )
-    return ( fw.major(), fw.minor(), fw.build() ) >= ( 7, 62, build )
-
-
-def supports_usb_mapping_rebuild(dev, build=0):
-    minimum = { '0C07': 19537, '0C08': 19550 }.get( dev.get_info( rs.camera_info.product_id ).upper() )
-    return dev.get_info( rs.camera_info.connection_type ) != 'GMSL' \
-        and minimum is not None and has_build( dev, max( minimum, build ) )
+def d585_proto_has_build(dev, build):
+    # The device spec matches both D585 Prototype and D585 Proto Dual RGB.
+    return "D585 Proto" in dev.get_info( rs.camera_info.name ) and fw_at_least(
+        dev.get_info( rs.camera_info.firmware_version ), f"7.62.*.{build}" )
 
 
 def perception(dev, stream_type, fmt=None, width=None):

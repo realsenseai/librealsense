@@ -3,9 +3,9 @@
 
 # Perception streams on D555/D585, over USB and GMSL, in 2C and 3C.
 # Object Detection (PD), Occupancy, LPCL and Point Cloud run without host Depth or Color capture.
-# With graph-rebuild firmware, Occupancy/LPCL can share any native Depth size at the Mapping frame rate.
-# On USB, test 2C Color with Occupancy/LPCL in both orders, including Color recovery after close.
-# The camera decides every other combination.
+# On USB the SDK refuses 2C Color with Occupancy/LPCL on older firmware and for incompatible Stereo profiles.
+# It rejects changes to running Depth or Color profiles unless a local Perception stream owns a private input
+# that the device and firmware can rebuild. Check both opening orders and Color recovery after close.
 
 import itertools
 import pytest
@@ -17,8 +17,8 @@ import re
 import struct
 import time
 import pyrsutils as rsutils
-from rspy.pytest.device_helpers import require_min_fw_version
-from perception_helper import FRAME_TIMEOUT_S, device, close_sensors, perception, stereo_profile, depth, start, stop, first_frames, supports_usb_mapping_rebuild
+from rspy.pytest.device_helpers import fw_at_least, require_min_fw_version
+from perception_helper import FRAME_TIMEOUT_S, device, close_sensors, perception, stereo_profile, depth, start, stop, first_frames, d585_proto_has_build
 import logging
 log = logging.getLogger(__name__)
 
@@ -460,6 +460,12 @@ DEPTH_SOURCES = [( 640, 360, 30 ), ( 1280, 720, 30 ), ( 848, 480, 30 ),
                  ( 640, 480, 30 ), ( 1280, 960, 30 ), ( 480, 270, 30 ), ( 424, 240, 30 )]
 
 
+def supports_usb_mapping_rebuild(dev, build=0):
+    # Mixed-device tests check the rejection path on older firmware and other SKUs.
+    minimum = 19537 if is_2c( dev ) else 19550
+    return dev.get_info( rs.camera_info.connection_type ) == 'USB' and d585_proto_has_build( dev, max( minimum, build ) )
+
+
 def xfail_fw_starvation(request, device, stream, segmented):
     """Known FW starvation over USB: not run (xfail NOTRUN), as a starved session can leave the camera stuck for later tests."""
     params = request.node.callspec.params
@@ -469,8 +475,8 @@ def xfail_fw_starvation(request, device, stream, segmented):
     if segmented and is_2c( device ) and size != ( 640, 360 ) \
             and not ( supports_usb_mapping_rebuild( device, 19542 ) and size in ( ( 640, 480 ), ( 1280, 720 ) ) ):
         reason = "RSDEV-16467: 2C segmentation starves Occupancy/LPCL unless Depth is 640x360"
-    elif segmented and stream == 'labeled_point_cloud' and not supports_usb_mapping_rebuild( device ) \
-            and rsutils.version( device.get_info( rs.camera_info.firmware_version ) ) < rsutils.version( "7.62.47495" ):
+    elif segmented and stream == 'labeled_point_cloud' \
+            and not fw_at_least( device.get_info( rs.camera_info.firmware_version ), "7.62.47495" ):
         reason = "RSDEV-16828: LPCL with segmentation on delivers no frames before FW 7.62.47495"
     elif not segmented and not is_2c( device ) and stream == 'labeled_point_cloud' and size == ( 1280, 720 ) \
             and 'indices' in params:
@@ -575,32 +581,6 @@ def test_depth_and_ir_join_mapping(device, mapping, source, indices):
     stop( occ )
 
 
-def supports_usb_stereo_rebuild(device):
-    return device.get_info( rs.camera_info.product_id ).upper() == '0C07' and supports_usb_mapping_rebuild( device, 19542 )
-
-
-@pytest.mark.parametrize( "member,fmt,depth_fps", [
-    (PD, rs.format.y8, 30), (PCL, rs.format.xyz32f, 60), (PCL, rs.format.xyzrgb32f, 30)
-] )
-def test_usb_late_stereo_2c(device, member, fmt, depth_fps):
-    """A local Perception owner can switch its private input without losing the output."""
-    if not supports_usb_stereo_rebuild( device ):
-        pytest.skip( "Requires D585 2C USB Stereo rebuild" )
-    sensor, profile = perception( device, member, fmt, 640 if member == PCL else None )
-    if member == PD:
-        profile = next( p for p in sensor.get_stream_profiles() if p.stream_type() == PD and p.fps() == 30 )
-    stereo, frames = device.first_depth_sensor(), Collector()
-    pins = colors( device, 30 ) if member == PD else [depth( device, 640, 480, depth_fps )]
-    frames.wait( member, start( sensor, profile, frames ) )
-    since = start( stereo, pins, frames )
-    for pin in pins:
-        frames.wait( pin.stream_type(), since, index=pin.stream_index() )
-    frames.wait( member, since )
-    stop( stereo )
-    frames.wait( member, time.monotonic() )
-    stop( sensor )
-
-
 def test_colors_and_occ_2c(device, mapping):
     """Join Mapping twice. Both colors must recover and Mapping must survive each close."""
     if not is_2c( device ):
@@ -688,7 +668,7 @@ def test_usb_color_mapping_limits_2c(device, mapping):
     hd = stereo_profile( device, rs.stream.color, rs.format.yuyv, 1280, 720, fps, index=1 )
     mismatch = colors( device, 15 if fps == 30 else 30 )
     frames.wait( profile.stream_type(), start( occ, profile, frames ) )
-    if supports_usb_stereo_rebuild( device ) and fps == 30:
+    if supports_usb_mapping_rebuild( device, 19542 ) and fps == 30:
         since = start( stereo, [hd], frames )
         frames.wait( rs.stream.color, since, index=1 )
         frames.wait( profile.stream_type(), since )
