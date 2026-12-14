@@ -220,7 +220,6 @@ namespace librealsense
 
     void ros2_writer::flush()
     {
-        // Only ever called on the record-write thread, where _pending is otherwise touched
         write_pending( 0 );
     }
 
@@ -230,7 +229,7 @@ namespace librealsense
         {
             try
             {
-                write_pending( 0 );
+                flush();
             }
             catch( const std::exception & e )
             {
