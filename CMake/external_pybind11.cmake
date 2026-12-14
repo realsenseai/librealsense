@@ -79,11 +79,18 @@ function(get_pybind11)
     if( CMAKE_VERSION VERSION_LESS 3.12 )
       find_package(PythonInterp REQUIRED)
       find_package(PythonLibs REQUIRED)
-      set( PYTHON_INSTALL_DIR "${CMAKE_INSTALL_LIBDIR}/python${PYTHON_VERSION_MAJOR}.${PYTHON_VERSION_MINOR}/pyrealsense2" CACHE PATH "Installation directory for Python bindings")
+      set( python_install_dir_default "${CMAKE_INSTALL_LIBDIR}/python${PYTHON_VERSION_MAJOR}.${PYTHON_VERSION_MINOR}/pyrealsense2" )
     else()
       find_package(Python REQUIRED COMPONENTS Interpreter Development)
-      set( PYTHON_INSTALL_DIR "${Python_SITEARCH}/pyrealsense2" CACHE PATH "Installation directory for Python bindings")
+      set( python_install_dir_default "${Python_SITEARCH}/pyrealsense2" )
     endif()
+
+    # Refresh the cached default when Python changes, while preserving a custom install directory.
+    if( DEFINED _LRS_PYTHON_INSTALL_DIR_DEFAULT AND "${PYTHON_INSTALL_DIR}" STREQUAL "${_LRS_PYTHON_INSTALL_DIR_DEFAULT}" )
+        unset( PYTHON_INSTALL_DIR CACHE )
+    endif()
+    set( PYTHON_INSTALL_DIR "${python_install_dir_default}" CACHE PATH "Installation directory for Python bindings" )
+    set( _LRS_PYTHON_INSTALL_DIR_DEFAULT "${python_install_dir_default}" CACHE INTERNAL "" )
 
     message( STATUS #CHECK_PASS
         "Fetching pybind11 - Done" )
