@@ -225,6 +225,10 @@ namespace librealsense
             auto ci = deserialize_message<sensor_msgs::msg::CompressedImage>(msg);
             data = decode_compressed_image(ci);
         }
+        else if( stream_id.stream_type == RS2_STREAM_POSE )
+        {
+            data = parse_pose_payload( parse_msg_payload( msg ) );
+        }
         else if (is_perception_topic)
         {
             // Perception frames are stored as a JSON string (std_msgs/msg/String).
@@ -357,6 +361,44 @@ namespace librealsense
         return std::make_shared<serialized_frame>(timestamp, stream_id, std::move(frame));
     }
 
+    // Reverses the pose string written by ros2_writer into the pose_frame buffer (pose_info, then the optional covariance)
+    std::vector< uint8_t > ros2_reader::parse_pose_payload( std::map< std::string, std::string > const & kv )
+    {
+        auto floats = [&]( char const * key, float * out, size_t n )
+        {
+            auto const it = kv.find( key );
+            if( it == kv.end() )
+                return false;
+            auto const vals = split_string( it->second, ',' );
+            if( vals.size() != n )
+                return false;
+            for( size_t i = 0; i < n; ++i )
+                out[i] = std::stof( vals[i] );
+            return true;
+        };
+        pose_frame::pose_info info = {};
+        float v[4];
+        if( floats( "translation", v, 3 ) ) info.translation = { v[0], v[1], v[2] };
+        if( floats( "rotation", v, 4 ) ) info.rotation = { v[0], v[1], v[2], v[3] };
+        if( floats( "velocity", v, 3 ) ) info.velocity = { v[0], v[1], v[2] };
+        if( floats( "acceleration", v, 3 ) ) info.acceleration = { v[0], v[1], v[2] };
+        if( floats( "angular_velocity", v, 3 ) ) info.angular_velocity = { v[0], v[1], v[2] };
+        if( floats( "angular_acceleration", v, 3 ) ) info.angular_acceleration = { v[0], v[1], v[2] };
+        auto const u32 = [&]( char const * key ) { auto it = kv.find( key ); return it == kv.end() ? 0u : uint32_t( std::stoul( it->second ) ); };
+        info.tracker_confidence = u32( "tracker_confidence" );
+        info.mapper_confidence = u32( "mapper_confidence" );
+
+        pose_frame::pose_covariance cov = {};
+        bool const has_cov = floats( "covariance", cov.pose, pose_frame::COVARIANCE_SIZE );
+        cov.valid = int32_t( u32( "covariance_valid" ) );
+
+        std::vector< uint8_t > data( sizeof( info ) + ( has_cov ? sizeof( cov ) : 0 ) );
+        std::memcpy( data.data(), &info, sizeof( info ) );
+        if( has_cov )
+            std::memcpy( data.data() + sizeof( info ), &cov, sizeof( cov ) );
+        return data;
+    }
+
     std::shared_ptr<stream_profile_interface> ros2_reader::read_next_stream_profile()
     {
         auto msg = read_next_cached();
@@ -389,6 +431,16 @@ namespace librealsense
             {
                 return create_video_stream_profile(stream_id, format, fps, intrinsics_kv);
             }
+        }
+
+        if( stream_id.stream_type == RS2_STREAM_POSE )
+        {
+            auto profile = std::make_shared< pose_stream_profile >();
+            profile->set_framerate( fps );
+            profile->set_format( format );
+            profile->set_stream_index( int( stream_id.stream_index ) );
+            profile->set_stream_type( stream_id.stream_type );
+            return profile;
         }
 
         // Bare stream profile — e.g. perception streams

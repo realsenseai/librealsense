@@ -19,6 +19,7 @@
 
 #include <rsutils/string/from.h>
 #include <cstring>
+#include <sstream>
 
 
 namespace librealsense
@@ -634,8 +635,9 @@ namespace librealsense
         LOG_DEBUG("Trying to create a pose frame from message");
 
         pose_frame::pose_info pose{};
+        pose_frame::pose_covariance covariance{};
+        bool has_covariance = false;
         std::chrono::duration<double, std::milli> timestamp_ms;
-        size_t frame_size = sizeof(pose);
         rs2_extension frame_type = RS2_EXTENSION_POSE_FRAME;
         frame_additional_data additional_data{};
 
@@ -713,11 +715,30 @@ namespace librealsense
                 {
                     additional_data.frame_number = std::stoul(kvp.second);
                 }
+                else if( kvp.first == POSE_COVARIANCE_MD_STR )
+                {
+                    std::istringstream iss( kvp.second );
+                    int32_t valid = 0;
+                    pose_frame::pose_covariance cov{};
+                    bool ok = bool( iss >> valid );
+                    for( int i = 0; ok && i < pose_frame::COVARIANCE_SIZE; ++i )
+                        ok = bool( iss >> cov.pose[i] );
+                    if( ok )
+                    {
+                        cov.valid = valid;
+                        covariance = cov;
+                        has_covariance = true;
+                    }
+                    else
+                        LOG_WARNING( "Malformed pose covariance in recording, ignored" );
+                }
             }
         }
 
         additional_data.timestamp = timestamp_ms.count();
 
+        // Frames recorded with a covariance get it back, so the playback matches the live frame layout
+        size_t const frame_size = sizeof( pose ) + ( has_covariance ? sizeof( covariance ) : 0 );
         frame_interface * new_frame = m_frame_source->alloc_frame(
             { stream_id.stream_type, stream_id.stream_index, frame_type },
             frame_size,
@@ -736,7 +757,9 @@ namespace librealsense
         new_frame->get_stream()->set_stream_index(int(stream_id.stream_index));
         new_frame->get_stream()->set_stream_type(stream_id.stream_type);
         uint8_t * data = pose_frame->data.data();
-        memcpy(data, &pose, frame_size);
+        memcpy( data, &pose, sizeof( pose ) );
+        if( has_covariance )
+            memcpy( data + sizeof( pose ), &covariance, sizeof( covariance ) );
         frame_holder fh{ new_frame };
         LOG_DEBUG("Created new frame " << frame_type);
         return fh;

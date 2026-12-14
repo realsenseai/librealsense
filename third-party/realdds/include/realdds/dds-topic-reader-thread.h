@@ -5,6 +5,8 @@
 #include "dds-topic-reader.h"
 
 #include <thread>
+#include <mutex>
+#include <vector>
 
 
 namespace eprosima {
@@ -41,6 +43,10 @@ class dds_topic_reader_thread : public dds_topic_reader
     std::shared_ptr< eprosima::fastdds::dds::GuardCondition > _stopped;
     std::thread _th;
 
+    std::mutex _matched_mutex;
+    std::vector< eprosima::fastdds::dds::SubscriptionMatchedStatus > _matched;  // waiting for _th to handle them
+    std::shared_ptr< eprosima::fastdds::dds::GuardCondition > _matched_changed;
+
 public:
     dds_topic_reader_thread( std::shared_ptr< dds_topic > const & topic );
     dds_topic_reader_thread( std::shared_ptr< dds_topic > const & topic,
@@ -49,6 +55,10 @@ public:
 
     void run( qos const & ) override;
     void stop() override;
+
+protected:
+    void on_subscription_matched( eprosima::fastdds::dds::DataReader *,
+                                  eprosima::fastdds::dds::SubscriptionMatchedStatus const & ) override;
 };
 
 

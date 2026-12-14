@@ -10,7 +10,7 @@
 
 namespace librealsense
 {
-    // Uploads NN model packages over the HW monitor: D585 over USB only
+    // Uploads NN model packages over the HW monitor: D585 and D555 over USB only
     class d500_nn_loader
         : public virtual d500_device
         , public nn_loader_interface

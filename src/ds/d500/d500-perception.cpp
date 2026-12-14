@@ -30,10 +30,25 @@ namespace librealsense
             { uint32_t( md_type::META_DATA_INTEL_OBJECT_DETECTION_ID ), uint32_t( md_type::META_DATA_INTEL_OBJECT_DETECTION_ID ), 83, false },
             { 2347, 1, rs_fourcc( 'G', 'R', 'E', 'Y' ), 2347, true } };
 
+    namespace
+    {
+        // The camera stream ids of the Perception streams among `profiles`
+        std::vector< uint32_t > member_ids( const stream_profiles & profiles )
+        {
+            std::vector< uint32_t > ids;
+            for( auto const & p : profiles )
+                for( auto const & s : ds::STREAMS )
+                    if( s.stream == p->get_stream_type() )
+                        ids.push_back( s.id );
+            return ids;
+        }
+    }
+
     d500_perception::d500_perception( std::shared_ptr< const d500_info > const & dev_info )
         : device( dev_info )
         , d500_device( dev_info )
         , d500_depth_mapping( dev_info )
+        , d500_pose( dev_info )
         , _object_detection_stream( new stream( RS2_STREAM_OBJECT_DETECTION ) )
     {
         std::string physical_port;
@@ -133,7 +148,11 @@ namespace librealsense
                                                                                     enable_global_time_option ) ),
             this );
 
-        auto od_ep = std::make_shared< d500_perception_sensor >( this, raw_od_ep, _object_detection_stream );
+        // The pose reader joins as a part of the raw sensor, so the Perception sensor serves it like its other streams
+        std::shared_ptr< raw_sensor_base > raw_ep = raw_od_ep;
+        if( auto const & pose = get_pose_sensor() )
+            raw_ep = std::make_shared< uvc_and_pose_sensor >( raw_od_ep, pose, this );
+        auto od_ep = std::make_shared< d500_perception_sensor >( this, raw_ep, _object_detection_stream, _pose_stream );
 
         if( ! xu_host )
             xu_host = raw_od_ep;
@@ -148,7 +167,7 @@ namespace librealsense
                                                                                    ds::inference_xu,
                                                                                    ds::d500_xu_id::DETECTION_DISTANCE,
                                                                                    "Enable firmware distance calculation for detections" );
-            od_ep->register_option( RS2_OPTION_DETECTION_DISTANCE, detection_distance );
+            od_ep->register_option( RS2_OPTION_OBJECT_DETECTION_DISTANCE, detection_distance );
         }
 
         od_ep->register_info( RS2_CAMERA_INFO_PHYSICAL_PORT, physical_port );
@@ -160,6 +179,10 @@ namespace librealsense
                                             { { RS2_FORMAT_Y8, RS2_STREAM_OBJECT_DETECTION } },
                                             []() { return std::make_shared< identity_processing_block >(); } };
         od_ep->register_processing_block( od_pbf );
+        if( get_pose_sensor() )
+            od_ep->register_processing_block( { { RS2_FORMAT_6DOF, RS2_STREAM_POSE } },
+                                              { { RS2_FORMAT_6DOF, RS2_STREAM_POSE } },
+                                              []() { return std::make_shared< identity_processing_block >(); } );
 
         // Object Detection and Occupancy are both GREY; Object Detection is the first sub-device's
         raw_od_ep->set_stream_id_resolver( [with_object_detection, pins = od_device.get()](
@@ -187,11 +210,13 @@ namespace librealsense
     }
 
     d500_perception_sensor::d500_perception_sensor( d500_perception * owner,
-                                                    std::shared_ptr< uvc_sensor > uvc_sensor,
-                                                    std::shared_ptr< stream_interface > object_detection_stream )
-        : d500_depth_mapping_sensor( owner, uvc_sensor, mapping_fourcc_to_rs2_format, mapping_fourcc_to_rs2_stream,
+                                                    std::shared_ptr< raw_sensor_base > raw_sensor,
+                                                    std::shared_ptr< stream_interface > object_detection_stream,
+                                                    std::shared_ptr< stream_interface > pose_stream )
+        : d500_depth_mapping_sensor( owner, raw_sensor, mapping_fourcc_to_rs2_format, mapping_fourcc_to_rs2_stream,
                                      perception_sensor::SENSOR_NAME )
         , _object_detection_stream( object_detection_stream )
+        , _pose_stream( pose_stream )
     {
     }
 
@@ -205,7 +230,7 @@ namespace librealsense
 
         // The checks, the selection and the commit inside open() are one transaction, also when a Mapping stream joins live
         std::lock_guard< std::recursive_mutex > lock( _synthetic_configure_lock );
-        auto const is_mapping = []( const std::shared_ptr< stream_profile_interface > & p ) { return p->get_stream_type() != RS2_STREAM_OBJECT_DETECTION; };
+        auto const is_mapping = []( const std::shared_ptr< stream_profile_interface > & p ) { return p->get_stream_type() != RS2_STREAM_OBJECT_DETECTION && p->get_stream_type() != RS2_STREAM_POSE; };
         auto const active = get_active_streams();
         if( std::count_if( requests.begin(), requests.end(), is_mapping ) + std::count_if( active.begin(), active.end(), is_mapping ) > 1 )
             throw invalid_value_exception( "The Perception sensor streams one of Point Cloud, Labeled Point Cloud, or Occupancy at a time" );
@@ -214,6 +239,42 @@ namespace librealsense
         if( mapping != requests.end() )
             _owner->select_mapping_stream( { *mapping } );
         synthetic_sensor::open( requests );
+        try
+        {
+            _owner->wait_for_streams( member_ids( requests ), true );
+        }
+        catch( ... )  // only the delta unwinds; the streams that run are untouched
+        {
+            try
+            {
+                close_streams( requests );
+            }
+            catch( const std::exception & e )
+            {
+                LOG_ERROR( "Unwinding the failed open: " << e.what() );
+            }
+            throw;
+        }
+    }
+
+    stream_profiles d500_perception_sensor::get_camera_active_streams() const
+    {
+        return _owner->camera_active_streams( *this );
+    }
+
+    void d500_perception_sensor::close()
+    {
+        auto const ids = member_ids( get_active_streams() );
+        synthetic_sensor::close();
+        _owner->wait_for_streams( ids, false );
+    }
+
+    void d500_perception_sensor::close_streams( const stream_profiles & profiles )
+    {
+        std::lock_guard< std::recursive_mutex > lock( _synthetic_configure_lock );
+        synthetic_sensor::close_streams( profiles );
+        if( ! get_active_streams().empty() )  // else the base called close(), which confirmed
+            _owner->wait_for_streams( member_ids( profiles ), false );
     }
 
     void d500_perception_sensor::start( rs2_frame_callback_sptr callback )
@@ -247,6 +308,11 @@ namespace librealsense
             {
                 assign_stream( _object_detection_stream, p );
                 p->set_name( perception_sensor::STREAM_NAME );
+            }
+            else if( p->get_stream_type() == RS2_STREAM_POSE )
+            {
+                assign_stream( _pose_stream, p );
+                p->set_name( perception_sensor::POSE_STREAM_NAME );
             }
         }
         return results;

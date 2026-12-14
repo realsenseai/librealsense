@@ -15,14 +15,14 @@ def test_strict_sensor_rejects_partial_close(test_device):
     depth = dev.first_depth_sensor()
     profile = next(p for p in depth.get_stream_profiles() if p.stream_type() == rs.stream.depth and p.is_default())
 
-    assert depth.get_sensor_active_streams() == []
+    assert depth.get_camera_active_streams() == []
     depth.open(profile)
     try:
-        assert [p.unique_id() for p in depth.get_sensor_active_streams()] == [profile.unique_id()]
+        assert [p.unique_id() for p in depth.get_camera_active_streams()] == [profile.unique_id()]
         with pytest.raises(RuntimeError, match="not supported by this sensor"):
             depth.close([profile])
         with pytest.raises(RuntimeError, match="already opened"):
             depth.open(profile)
     finally:
         depth.close()
-    assert depth.get_sensor_active_streams() == []
+    assert depth.get_camera_active_streams() == []

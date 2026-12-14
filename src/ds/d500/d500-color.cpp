@@ -236,6 +236,21 @@ namespace librealsense
 
         color_ep.register_pu(RS2_OPTION_HUE);
 
+        // Only a FW with the pose tracker answers the overlay command
+        if( ds::is_tracker_pid( _pid ) )
+        {
+            auto overlay = std::make_shared< tracker_overlay_option >( _hw_monitor );
+            try
+            {
+                overlay->query();
+                color_ep.register_option( RS2_OPTION_TRACKER_FEATURE_OVERLAY, overlay );
+            }
+            catch( std::exception const & e )
+            {
+                LOG_DEBUG( "Tracker overlay not supported: " << e.what() );
+            }
+        }
+
         if( _thermal_monitor )
             _thermal_monitor->add_observer( [&]( float ) { _color_calib_table_raw.reset(); } );
     }
@@ -320,5 +335,16 @@ namespace librealsense
     processing_blocks d500_color_sensor::get_recommended_processing_blocks() const
     {
         return get_color_recommended_proccesing_blocks();
+    }
+
+    void d500_color_sensor::open( const stream_profiles & requests )
+    {
+        _owner->profile_allowed_or_throw( requests );
+        synthetic_sensor::open( requests );
+    }
+
+    stream_profiles d500_color_sensor::get_camera_active_streams() const
+    {
+        return _owner->camera_active_streams( *this );
     }
 }

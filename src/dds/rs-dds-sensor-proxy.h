@@ -56,6 +56,7 @@ class dds_sensor_proxy : public software_sensor
 
     std::shared_ptr< roi_sensor_interface > _roi_support;
     std::set< std::string > _embedded_filter_names;
+    std::map< rs2_option, rs2_stream > _option_owners;
 
 protected:
     struct streaming_impl
@@ -90,6 +91,7 @@ public:
 
     void add_option( std::shared_ptr< realdds::dds_option > option );
     void add_local_options(); // Should be called after all dds options are added
+    rs2_stream get_option_stream( rs2_option option ) const override;
 
     void add_processing_block( std::string const & filter_name );
     virtual void add_embedded_filter(std::shared_ptr< realdds::dds_embedded_filter > embedded_filter);

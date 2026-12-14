@@ -99,14 +99,17 @@ def assert_requires_markers_valid(items):
 
 
 def assert_known_issue_markers_valid(items):
-    """Fail collection on a ``known_issue`` marker without exactly one ticket, with an unknown flag or a bad fw=."""
+    """Fail collection on a ``known_issue`` marker without exactly one ticket, with an unknown flag, a bad fw= / fw_below=
+    or an empty FW range (fw= not below fw_below=)."""
     for item in items:
         for marker in item.iter_markers("known_issue"):
             try:
                 if len(marker.args) != 1 or set(marker.kwargs) - set(KNOWN_ISSUE_FLAGS):
-                    raise ValueError("use pytest.mark.known_issue('RSDEV-123', device=..., fw=..., device_type=..., reason=..., run=...)")
-                if marker.kwargs.get("fw"):
-                    parse_fw_version(marker.kwargs["fw"])
+                    raise ValueError("use pytest.mark.known_issue('RSDEV-123', device=..., fw=..., fw_below=..., device_type=..., "
+                                     "reason=..., run=...)")
+                low, high = (parse_fw_version(marker.kwargs[k]) if marker.kwargs.get(k) else None for k in ("fw", "fw_below"))
+                if low and high and low >= high:
+                    raise ValueError(f"fw={marker.kwargs['fw']!r} is not below fw_below={marker.kwargs['fw_below']!r}")
             except ValueError as e:
                 raise pytest.UsageError(f"{item.nodeid}: bad known_issue marker: {e}")
 

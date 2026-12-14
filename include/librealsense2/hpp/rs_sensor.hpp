@@ -271,14 +271,14 @@ namespace rs2
         }
 
         /**
-        * Retrieves the profiles running on the camera for this sensor; on sensors whose camera reports it, this includes
-        * streams activated on behalf of another stream
+        * Retrieves every stream the camera is streaming for this sensor; on cameras that report it, this includes streams it started internally as a dependency
+        * of another stream (e.g. Depth for Occupancy Grid), with their profiles; elsewhere it returns the same as get_active_streams
         * \return list of stream profiles running on the camera for this sensor
         */
-        std::vector<stream_profile> get_sensor_active_streams() const
+        std::vector<stream_profile> get_camera_active_streams() const
         {
             rs2_error* e = nullptr;
-            auto list = rs2_get_sensor_active_streams(_sensor.get(), &e);
+            auto list = rs2_get_camera_active_streams(_sensor.get(), &e);
             error::handle(e);
             return to_profiles(list);
         }

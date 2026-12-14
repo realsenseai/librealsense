@@ -66,6 +66,7 @@ namespace librealsense
         bool _supports_stream_selection = false;
         bool _supports_pcl_format = false;
         bool _xyzrgb_format_control = false;  // USB: the PCL format control offers XYZRGB, which then arrives as Y8
+        std::vector< uint8_t > read_profiles_xu() const override;
 
     protected:
         std::shared_ptr<stream_interface> _occupancy_stream;
@@ -90,7 +91,7 @@ namespace librealsense
     {
     public:
         explicit d500_depth_mapping_sensor(d500_depth_mapping* owner,
-            std::shared_ptr<uvc_sensor> uvc_sensor,
+            std::shared_ptr<raw_sensor_base> uvc_sensor,
             std::map<uint32_t, rs2_format> mapping_fourcc_to_rs2_format,
             std::map<uint32_t, rs2_stream> mapping_fourcc_to_rs2_stream,
             std::string const & name = "Depth Mapping Camera")

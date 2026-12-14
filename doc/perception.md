@@ -75,16 +75,30 @@ The other values of `rs2_point_cloud_label` are not used by D5x5 cameras.
 * Over USB on dual-RGB (2C) cameras, color cannot stream together with the occupancy grid or the labeled point cloud.
 * Object detection cannot start while dual RGB rectification is on.
 * Over GMSL, infrared and the perception streams cannot stream together.
+* While the camera runs Depth or Color for a Perception stream, that stream opens only at the profile the camera runs (see Active streams).
 * The SDK does not check other combinations; the camera decides which ones it supports.
+
+#### Active streams
+
+`open( profiles )` on the Perception sensor returns once the camera confirms the streams run; one it does not confirm within 1.5 s fails the call, and the streams that already run are left untouched. `close()` likewise fails when the camera does not confirm the streams stopped.
+
+Opening Depth or Color at another profile than the one the camera runs for a Perception stream fails: the camera would accept it but send no frames.
+
+`sensor.get_camera_active_streams()` lists the streams the user opened (`get_active_streams()`) plus the streams of the sensor that the camera runs for a Perception stream, with the profile the camera reports. That is the Color for Object Detection and the Depth for the Mapping streams. The Viewer shows a dot by a module's toggle while the camera runs streams for it; its tooltip lists them.
+
+FW without `GET_PROFILES` is used as before: `get_camera_active_streams()` lists only the streams the user opened, and a Depth or Color that runs only as a dependency is not listed.
 
 ### Options
 
 | Option | Values | Description |
 | --- | --- | --- |
 | `RS2_OPTION_OCCUPANCY_GRID_SEGMENTATION` | 0 = off, 1 = on | When segmentation is enabled, the occupancy grid flow activates an RGB-D segmentation NN, refining the quality of the floor detection pixels and resulting in a more accurate occupancy grid. |
-| `RS2_OPTION_LPCL_SEGMENTATION` | 0 = off, 1 = on | When segmentation is enabled, the labeled point cloud flow activates an RGB-D segmentation NN, refining the quality of the floor detection labeling. |
+| `RS2_OPTION_LABELED_POINT_CLOUD_SEGMENTATION` | 0 = off, 1 = on | When segmentation is enabled, the labeled point cloud flow activates an RGB-D segmentation NN, refining the quality of the floor detection labeling. |
+| `RS2_OPTION_POINT_CLOUD_OCCLUSION_REMOVAL` | 0 = off, 1 = on | Clears the color of XYZRGB point cloud points the RGB camera cannot see. |
 
-These options cannot be changed while streaming. FW publishes them over USB only, not over GMSL.
+These options can be set while only Object Detection streams, and are blocked while a Mapping stream (Occupancy Grid, Labeled PCL or Point Cloud) is open. FW publishes the segmentation options over USB only, not over GMSL; occlusion removal is on GMSL, and on USB with FW that has XYZRGB.
+
+Each Perception option belongs to one stream: `rs2_get_option_stream( options, option )` (`get_option_stream()` in C++ / Python) returns it (`RS2_STREAM_ANY` for a sensor-level option), and the Viewer lists the option under that stream.
 
 ### Depth mapping params
 
