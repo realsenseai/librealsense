@@ -159,6 +159,14 @@ namespace librealsense
             return pid == D535_2C_PID || pid == D585_2C_PID || pid == D585_2C_PROTO_PID;
         }
 
+        // The devices whose FW can run the pose tracker: the D5x5 with a dedicated color sensor (3C). Dual RGB has no
+        // tracker mode yet, but its FW serves the pose HID collection and accepts the pose report; take dual RGB out of
+        // this check once only a FW that serves the collection where tracker mode works is supported.
+        inline bool is_tracker_pid( uint16_t pid )
+        {
+            return d5x5_family_pids.count( pid ) && ! is_dual_rgb_pid( pid );
+        }
+
         static const std::map< std::uint16_t, std::string > rs500_sku_names = {
             { D555_PID,               "RealSense D555" },
             { D555_RECOVERY_PID,      "RealSense D555 Recovery" },
@@ -191,6 +199,7 @@ namespace librealsense
             GET_HKR_CONFIG_TABLE     = 0xA7, // HKR Get Internal sub calibration table
             CALIBRESTOREEPROM        = 0xA8, // HKR Store EEPROM Calibration
             RGB_TNR                  = 0xAA, // RGB Temporal Noise Reduction
+            TRACKER_OVERLAY          = 0xAB, // Pose tracker features drawn on the color frames; provisional in the FW design
             GET_FW_LOGS              = 0xB4, // Get FW logs extended format
             SET_CALIB_MODE           = 0xB8, // Set Calibration Mode
             GET_CALIB_STATUS         = 0xB9, // Get Calibration Status
@@ -285,6 +294,7 @@ namespace librealsense
                 ENUM2STR(GET_HKR_CONFIG_TABLE);
                 ENUM2STR(CALIBRESTOREEPROM);
                 ENUM2STR(RGB_TNR);
+                ENUM2STR(TRACKER_OVERLAY);
                 ENUM2STR(GET_FW_LOGS);
                 ENUM2STR(SET_CALIB_MODE);
                 ENUM2STR(GET_CALIB_STATUS);
