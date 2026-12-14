@@ -156,7 +156,7 @@ namespace librealsense
     protected:
         void update_usb(const void* fw_image, int fw_image_size, rs2_update_progress_callback_sptr = nullptr) const;
         void update_mipi(const void* fw_image, int fw_image_size, rs2_update_progress_callback_sptr = nullptr) const;
-        rs2_dfu_state get_dfu_state(std::shared_ptr<platform::usb_messenger> messenger) const;
+        rs2_dfu_state get_dfu_state(std::shared_ptr<platform::usb_messenger> messenger, platform::usb_status * sts = nullptr) const;
         void detach(std::shared_ptr<platform::usb_messenger> messenger) const;
         bool wait_for_state(std::shared_ptr<platform::usb_messenger> messenger, const rs2_dfu_state state, size_t timeout = 1000) const;
         virtual void dfu_manifest_phase(const platform::rs_usb_messenger& messenger, rs2_update_progress_callback_sptr update_progress_callback) const;

@@ -38,7 +38,7 @@ namespace librealsense
         return fw_version.str();
     }
 
-    rs2_dfu_state update_device::get_dfu_state(std::shared_ptr<platform::usb_messenger> messenger) const
+    rs2_dfu_state update_device::get_dfu_state(std::shared_ptr<platform::usb_messenger> messenger, platform::usb_status * sts) const
     {
         uint8_t state = RS2_DFU_STATE_DFU_ERROR;
         uint32_t transferred = 0;
@@ -48,6 +48,8 @@ namespace librealsense
                                     "This is often an indication of outdated or missing udev-rules.\n"
                                     "If using Debian package, run sudo apt-get install librealsense2-dkms\n"
                                     "If building from source, run ./scripts/setup_udev_rules.sh");
+        if (sts)
+            *sts = res;
         return res == platform::RS2_USB_STATUS_SUCCESS ? (rs2_dfu_state)state : RS2_DFU_STATE_DFU_ERROR;
     }
 
@@ -242,7 +244,8 @@ namespace librealsense
             auto sts = messenger->control_transfer(0x21 /*DFU_DOWNLOAD_PACKET*/, RS2_DFU_DOWNLOAD, block_number, 0, curr_block, uint32_t(chunk_size), transferred, 5000);
             if (sts != platform::RS2_USB_STATUS_SUCCESS || !wait_for_state(messenger, RS2_DFU_STATE_DFU_DOWNLOAD_IDLE, 1000))
             {
-                auto state = get_dfu_state(messenger);
+                platform::usb_status state_sts;
+                auto state = get_dfu_state(messenger, &state_sts);
                 // the update process may be interrupted by another thread that trys to create another fw_update_device.
                 // this retry mechanism should overcome such scenario.
                 // we limit the number of retries in order to avoid infinite loop.
@@ -250,6 +253,11 @@ namespace librealsense
                     continue;
 
                 auto sn = get_serial_number();
+                // device state unknown: report the transport failure, not the cached DFU lock flag
+                if (state_sts != platform::RS2_USB_STATUS_SUCCESS)
+                    throw std::runtime_error("Device: " + sn + " failed to download firmware block " + std::to_string(block_number)
+                                             + "\nDFU_DNLOAD: " + platform::usb_status_to_string.at(sts)
+                                             + ", DFU_GETSTATE: " + platform::usb_status_to_string.at(state_sts));
                 if(_is_dfu_locked)
                     throw std::runtime_error("Device: " + sn  + " is locked for update.\nUse firmware version higher than: " + _highest_fw_version);
                 else if (state == RS2_DFU_STATE_DFU_ERROR)
