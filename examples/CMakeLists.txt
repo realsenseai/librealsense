@@ -12,7 +12,6 @@ set_security_flags_for_executable() # examples are executables so we want positi
 set( DEPENDENCIES ${LRS_TARGET} )
 if(BUILD_GRAPHICAL_EXAMPLES)
     include(${PROJECT_SOURCE_DIR}/CMake/opengl_config.cmake)
-    # Link OpenGL, and libdl on Linux
     if(WIN32)
         list( APPEND DEPENDENCIES OpenGL::GL)
     else()
