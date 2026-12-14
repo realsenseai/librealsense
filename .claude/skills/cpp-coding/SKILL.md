@@ -52,6 +52,7 @@ Use this protocol to ensure all C++ code modifications align with the project's 
 *   **Own file**: a feature block of ~100+ lines goes in its own file/class, not into an already large shared file (`common/rendering.h`, `viewer.cpp`).
 *   **No dead artifacts**: don't add a file nothing builds or reads (e.g. a `.proto` the code repeats by hand).
 *   **EOL products**: no new mentions of T265, L515 or SR300 in comments and docs.
+*   **Nested timeouts**: a wait that calls something with its own retry or timeout passes its deadline down, so the documented bound holds.
 *   **Smallest design**: prefer a standard facility (e.g. `std::async`) over custom machinery, and no parameters or members for generality only one caller uses.
 
 ### 6. Modification Rules

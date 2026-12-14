@@ -44,6 +44,9 @@ All Python tests run under pytest. `run-unit-tests.py` is kept only for C++ test
 9. **Record / playback**: a new stream, format, metadata field or option gets a case in `unit-tests/live/rec-play/` that records it and checks the played-back value.
 10. **Fails on the bug**: a test for a fix must fail on the old code: distinct values so a swap shows, a limit strictly below the bug's symptom, and a check of the feature's effect (the guard raising, the metadata bit), not just frames arriving.
 11. **Timestamps**: `get_timestamp()` in the global time domain can step; assert on frame numbers or `frame_timestamp` metadata. Restore `global_time_enabled` after `stop()`, before `close()`.
+12. **Refusal and acceptance**: a test of a refused combination also covers the case the change now admits, and checks its frames arrive.
+13. **Don't reduce coverage**: a changed test keeps checking what the old one did (every frame, every mode it ran on); pick a profile the mode offers instead of skipping.
+14. **Runs in CI**: select devices and transports LibCI has (its D555s are DDS only). A case that needs a different device count goes in its own file, not into a module whose fixtures wait for one device.
 
 ## Adding a New Test
 
