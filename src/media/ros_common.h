@@ -162,6 +162,8 @@ namespace librealsense
     constexpr const char* TIMESTAMP_DOMAIN_MD_STR = "timestamp_domain";
     constexpr const char* SYSTEM_TIME_MD_STR = "system_time";
     constexpr const char* MAPPER_CONFIDENCE_MD_STR = "Mapper Confidence";
+    // Pose covariance (D585): "<valid> <21 floats>", full precision; absent for poses without covariance
+    constexpr const char* POSE_COVARIANCE_MD_STR = "Pose Covariance";
     constexpr const char* FRAME_TIMESTAMP_MD_STR = "frame_timestamp";
     constexpr const char* TRACKER_CONFIDENCE_MD_STR = "Tracker Confidence";
     constexpr const char* TIMESTAMP_MD_STR = "timestamp";

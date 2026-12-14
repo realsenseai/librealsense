@@ -86,7 +86,13 @@ def test_set_presets(test_device_wrapped):
         pytest.skip("prerequisite test_visual_preset_support failed")
     dev, ctx = test_device_wrapped
     depth_sensor = dev.first_depth_sensor()
-    for preset in (rs.rs400_visual_preset.high_accuracy, rs.rs400_visual_preset.default):
+    presets = (rs.rs400_visual_preset.high_accuracy, rs.rs400_visual_preset.default)
+    name = dev.get_info(rs.camera_info.name)
+    if name.startswith(('RealSense D585', 'RealSense D535')) and 'D585S' not in name:
+        with pytest.raises(RuntimeError, match="out of range"):  # Default is the only preset offered
+            set_preset(dev, presets[0])
+        presets = presets[1:]
+    for preset in presets:
         set_preset(dev, preset)
         assert depth_sensor.get_option(rs.option.visual_preset) == preset
 

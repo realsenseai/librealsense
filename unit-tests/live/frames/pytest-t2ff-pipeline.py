@@ -138,6 +138,8 @@ def pipeline_first_color_frame_delay(pipeline_device, restart):
 # D421/D430 have no color
 @pytest.mark.device_exclude("D421")
 @pytest.mark.device_exclude("D430")
+@pytest.mark.known_issue("RSDEV-16641", device="Dual RGB", fw_below="7.62",
+                         reason="golden 7.59 dual RGB first color frame takes 1.0-1.1 s, fixed by 7.62")
 def test_pipeline_first_color_frame_delay(pipeline_device):
     pipeline_first_color_frame_delay(pipeline_device, restart=False)
 
