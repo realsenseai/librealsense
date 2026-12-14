@@ -199,8 +199,8 @@ namespace librealsense
         od_ep->register_processing_block( custom_nn_pbf );
 
         // Object Detection and Occupancy are both GREY; Object Detection is the first sub-device's, and a custom
-        // network's output shares its pin. Custom NN is offered only where models can be uploaded; elsewhere it stays untyped.
-        auto const custom_nn = ds::nn_upload_pids.count( get_pid() ) ? RS2_STREAM_CUSTOM_NN : RS2_STREAM_ANY;
+        // network's output shares its pin. Custom NN is offered on the D585 only; elsewhere it stays untyped.
+        auto const custom_nn = ds::custom_nn_pids.count( get_pid() ) ? RS2_STREAM_CUSTOM_NN : RS2_STREAM_ANY;
         raw_od_ep->set_stream_id_resolver( [with_object_detection, custom_nn, pins = od_device.get()](
             const std::vector< platform::stream_profile > &, const platform::stream_profile & p, rs2_stream & type, std::vector< int > & )
         {
