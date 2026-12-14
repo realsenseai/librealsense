@@ -71,18 +71,18 @@ def scan(ref):
 
 
 def main(old, new):
-    oe, of, os_, ofi, ox = scan(old)
-    ne, nf, ns, nfi, nx = scan(new)
+    old_enums, old_funcs, old_structs, old_files, old_exports = scan(old)
+    new_enums, new_funcs, new_structs, new_files, new_exports = scan(new)
     abi, src, add = [], [], []
-    for n in of:
-        if n not in nf:
+    for n in old_funcs:
+        if n not in new_funcs:
             abi.append(f'function removed: {n}')
-        elif of[n] != nf[n]:
-            abi.append(f'signature changed: {n}\n      {of[n]}\n   -> {nf[n]}')
-    add += [f'function: {n}' for n in nf if n not in of]
-    abi += [f'export removed: {n}' for n in sorted(ox - nx)]
-    for k in sorted(set(oe) | set(ne)):
-        a, b = oe.get(k, {}), ne.get(k, {})
+        elif old_funcs[n] != new_funcs[n]:
+            abi.append(f'signature changed: {n}\n      {old_funcs[n]}\n   -> {new_funcs[n]}')
+    add += [f'function: {n}' for n in new_funcs if n not in old_funcs]
+    abi += [f'export removed: {n}' for n in sorted(old_exports - new_exports)]
+    for k in sorted(set(old_enums) | set(new_enums)):
+        a, b = old_enums.get(k, {}), new_enums.get(k, {})
         for n, v in a.items():
             if n.endswith('_COUNT'):
                 continue
@@ -92,14 +92,14 @@ def main(old, new):
                 to = [m for m, w in b.items() if w == v and m not in a]
                 src.append(f'enum {k}.{n} ' + (f'renamed to {to[0]} (same value)' if to else 'removed'))
         add += [f'enum {k}.{n}' for n in b if n not in a and not n.endswith('_COUNT')]
-    for n in sorted(set(os_) | set(ns)):
-        if n in os_ and n not in ns:
+    for n in sorted(set(old_structs) | set(new_structs)):
+        if n in old_structs and n not in new_structs:
             abi.append(f'struct removed: {n}')
-        elif n in os_ and os_[n] != ns[n]:
+        elif n in old_structs and old_structs[n] != new_structs[n]:
             abi.append(f'struct changed: {n}')
-        elif n not in os_:
+        elif n not in old_structs:
             add.append(f'struct {n}')
-    src += [f'header removed: {f}' for f in sorted(ofi - nfi)]
+    src += [f'header removed: {f}' for f in sorted(old_files - new_files)]
 
     nv, release = version(new), previous_release(version(new))
     lines = [f'API/ABI of {new} ({".".join(map(str, nv))}) vs {old}, previous release {release}']

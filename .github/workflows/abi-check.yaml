@@ -20,16 +20,8 @@ jobs:
       env:
         APPROVED: ${{ contains(github.event.pull_request.labels.*.name, 'api-break-approved') }}
       run: |
-        set -o pipefail
-        mkdir abi && echo "${{ github.event.pull_request.number }}" > abi/pr
-        python3 scripts/abi-check.py HEAD^1 HEAD | tee abi/report.txt && exit 0
+        python3 scripts/abi-check.py HEAD^1 HEAD && exit 0
         [ "$APPROVED" = true ] || exit 1
         echo "::warning::API/ABI break approved by the api-break-approved label"
         echo "**API/ABI break approved by the api-break-approved label**" >> "$GITHUB_STEP_SUMMARY"
 
-    # abi-check-comment.yaml posts the report on the PR; this run's token cannot comment on fork PRs
-    - if: failure()
-      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a #v7.0.1
-      with:
-        name: abi-check
-        path: abi
