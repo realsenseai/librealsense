@@ -3,7 +3,7 @@
 
 import pytest
 import pyrealsense2 as rs
-from perception_helper import device, perception, stereo_profile, depth, start, stop, wait_for
+from perception_helper import device, perception, stereo_profile, depth, start, stop, wait_for, first_frames
 
 
 pytestmark = [
@@ -44,13 +44,34 @@ def test_usb_late_stereo_2c(device, member, fmt, depth_fps):
 
 
 @pytest.mark.parametrize( "pd_first", [True, False] )
-def test_usb_2c_detection_rejects_mismatched_depth_and_ir(device, pd_first):
-    """Reject the second open synchronously and leave the running sensor usable."""
+@pytest.mark.parametrize( "with_depth", [True, False], ids=["depth-ir", "ir-only"] )
+def test_usb_2c_detection_rejects_mismatched_depth_and_ir(device, pd_first, with_depth):
+    """Reject incompatible stereo pins synchronously and keep the running sensor usable."""
     sensor, _ = perception( device, PD, rs.format.y8 )
     pd = next( p for p in sensor.get_stream_profiles() if p.stream_type() == PD and p.fps() == 30 )
     stereo = device.first_depth_sensor()
-    pins = [depth( device, 640, 360 )] + [
-        stereo_profile( device, rs.stream.infrared, rs.format.y8, 1280, 720, index=i ) for i in ( 1, 2 )]
+    left_size = ( 1280, 720 ) if with_depth else ( 640, 360 )
+    pins = [stereo_profile( device, rs.stream.infrared, rs.format.y8, *left_size, index=1 ),
+            stereo_profile( device, rs.stream.infrared, rs.format.y8, 1280, 720, index=2 )]
+    if with_depth:
+        pins.insert( 0, depth( device, 640, 360 ) )
+    if not with_depth and not pd_first:
+        # Both eyes share one Y8I pin. UVC rejects the first open before OD can join.
+        with pytest.raises( RuntimeError, match="same hardware endpoint" ):
+            stereo.open( pins )
+        pins[1] = stereo_profile( device, rs.stream.infrared, rs.format.y8, *left_size, index=2 )
+        images = {1: [], 2: []}
+        start( stereo, pins, lambda f: images[f.get_profile().stream_index()].append( f.get_frame_number() ) )
+        try:
+            for eye in images.values():
+                wait_for( eye, 8 )
+            first_frames( sensor, pd, 8 )
+            for eye in images.values():
+                wait_for( eye, len( eye ) + 8 )
+        finally:
+            stop( stereo )
+        return
+
     first, second = ( sensor, pd ), ( stereo, pins )
     if not pd_first:
         first, second = second, first

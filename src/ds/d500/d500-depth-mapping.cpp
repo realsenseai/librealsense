@@ -420,18 +420,19 @@ namespace librealsense
         // Media Foundation can accept the open even when firmware rejects a pin.
         if( _pid == ds::D585_2C_PROTO_PID && find_stream( mapping_streams, RS2_STREAM_OBJECT_DETECTION ) )
         {
-            auto depth = std::dynamic_pointer_cast< video_stream_profile_interface >(
-                find_stream( depth_streams, RS2_STREAM_DEPTH ) );
-            if( depth )
-                for( auto const & pin : depth_streams )
-                {
-                    if( pin->get_stream_type() != RS2_STREAM_INFRARED )
-                        continue;
-                    auto ir = std::dynamic_pointer_cast< video_stream_profile_interface >( pin );
-                    if( ir && ( ir->get_width() != depth->get_width() || ir->get_height() != depth->get_height() ) )
-                        throw wrong_api_call_sequence_exception(
-                            "Depth and infrared must share one resolution with Object Detection on 2C USB" );
-                }
+            std::shared_ptr< video_stream_profile_interface > first;
+            for( auto const & pin : depth_streams )
+            {
+                auto video = std::dynamic_pointer_cast< video_stream_profile_interface >( pin );
+                if( ! video || ( video->get_stream_type() != RS2_STREAM_DEPTH
+                                 && video->get_stream_type() != RS2_STREAM_INFRARED ) )
+                    continue;
+                if( ! first )
+                    first = video;
+                else if( video->get_width() != first->get_width() || video->get_height() != first->get_height() )
+                    throw wrong_api_call_sequence_exception(
+                        "Depth and infrared must share one resolution with Object Detection on 2C USB" );
+            }
         }
         if( ! find_stream( depth_streams, RS2_STREAM_COLOR ) )
             return;
