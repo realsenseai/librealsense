@@ -201,7 +201,15 @@ namespace librealsense
 
                 if(xioctl(_md_fd, VIDIOC_S_FMT, &fmt) >= 0)
                 {
-                    LOG_INFO("Metadata node was successfully configured to " << fourcc_to_string(request) << " format" <<", fd " << std::dec <<_md_fd);
+                    // S_FMT may succeed with a different format, e.g. UVCH on a stock UVC driver.
+                    uint32_t selected_format{};
+                    memcpy(&selected_format, fmt.fmt.raw_data, sizeof(selected_format));
+                    if (selected_format != request)
+                        LOG_WARNING("Metadata node " << _md_name << " selected " << fourcc_to_string(selected_format)
+                                    << " instead of " << fourcc_to_string(request));
+
+                    LOG_INFO("Metadata node was successfully configured to " << fourcc_to_string(selected_format)
+                             << " format, fd " << std::dec << _md_fd);
                     success  =true;
                     break;
                 }
