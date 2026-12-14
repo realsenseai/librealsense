@@ -41,3 +41,25 @@ def test_usb_late_stereo_2c(device, member, fmt, depth_fps):
     stop( stereo )
     wait_for( output, len( output ) + count )
     stop( sensor )
+
+
+@pytest.mark.parametrize( "pd_first", [True, False] )
+def test_usb_2c_detection_rejects_mismatched_depth_and_ir(device, pd_first):
+    """Reject the second open synchronously and leave the running sensor usable."""
+    sensor, _ = perception( device, PD, rs.format.y8 )
+    pd = next( p for p in sensor.get_stream_profiles() if p.stream_type() == PD and p.fps() == 30 )
+    stereo = device.first_depth_sensor()
+    pins = [depth( device, 640, 360 )] + [
+        stereo_profile( device, rs.stream.infrared, rs.format.y8, 1280, 720, index=i ) for i in ( 1, 2 )]
+    first, second = ( sensor, pd ), ( stereo, pins )
+    if not pd_first:
+        first, second = second, first
+    frames = []
+    start( *first, lambda f: frames.append( f.get_frame_number() ) )
+    try:
+        wait_for( frames, 8 )
+        with pytest.raises( RuntimeError, match="Depth and infrared must share one resolution" ):
+            second[0].open( second[1] )
+        wait_for( frames, len( frames ) + 8 )
+    finally:
+        stop( first[0] )

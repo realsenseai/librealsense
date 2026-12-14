@@ -337,7 +337,7 @@ namespace librealsense
             _depth_mapping_active = true;
         }
         add_stream_combination_validator( [this]( const stream_profiles & requests )
-            { colors_with_mapping_or_throw( requests, get_sensor( _depth_mapping_idx ).get_active_streams() ); } );
+            { stereo_with_perception_or_throw( requests, get_sensor( _depth_mapping_idx ).get_active_streams() ); } );
     }
 
     std::shared_ptr< stream_profile_interface > find_stream( const stream_profiles & profiles, rs2_stream type )
@@ -410,10 +410,30 @@ namespace librealsense
             && safety;
     }
 
-    void d500_depth_mapping::colors_with_mapping_or_throw( const stream_profiles & depth_streams,
-                                                           const stream_profiles & mapping_streams ) const
+    void d500_depth_mapping::stereo_with_perception_or_throw( const stream_profiles & depth_streams,
+                                                              const stream_profiles & mapping_streams ) const
     {
-        if( _is_safety_layout || _is_mipi_device || ! find_stream( depth_streams, RS2_STREAM_COLOR ) )
+        if( _is_safety_layout || _is_mipi_device )
+            return;
+
+        // The 2C detection graph has one output geometry for Depth and both IR eyes.
+        // Media Foundation can accept the open even when firmware rejects a pin.
+        if( _pid == ds::D585_2C_PROTO_PID && find_stream( mapping_streams, RS2_STREAM_OBJECT_DETECTION ) )
+        {
+            auto depth = std::dynamic_pointer_cast< video_stream_profile_interface >(
+                find_stream( depth_streams, RS2_STREAM_DEPTH ) );
+            if( depth )
+                for( auto const & pin : depth_streams )
+                {
+                    if( pin->get_stream_type() != RS2_STREAM_INFRARED )
+                        continue;
+                    auto ir = std::dynamic_pointer_cast< video_stream_profile_interface >( pin );
+                    if( ir && ( ir->get_width() != depth->get_width() || ir->get_height() != depth->get_height() ) )
+                        throw wrong_api_call_sequence_exception(
+                            "Depth and infrared must share one resolution with Object Detection on 2C USB" );
+                }
+        }
+        if( ! find_stream( depth_streams, RS2_STREAM_COLOR ) )
             return;
         auto mapping = find_stream( mapping_streams, RS2_STREAM_OCCUPANCY );
         if( ! mapping )
@@ -1147,7 +1167,7 @@ void d500_depth_mapping::register_processing_blocks( std::shared_ptr< d500_depth
                 << "The Depth Mapping Camera streams one of Point Cloud, Labeled Point Cloud, or Occupancy at a time; "
                 << requests.size() << " profiles were requested");
 
-        _owner->colors_with_mapping_or_throw( _owner->get_depth_sensor().get_active_streams(), requests );
+        _owner->stereo_with_perception_or_throw( _owner->get_depth_sensor().get_active_streams(), requests );
         // The selection and the commit inside open() are one transaction; an open sensor reports its own error
         std::lock_guard< std::recursive_mutex > lock( _synthetic_configure_lock );
         if( ! is_opened() )

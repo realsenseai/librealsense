@@ -234,7 +234,7 @@ namespace librealsense
         auto const active = get_active_streams();
         if( std::count_if( requests.begin(), requests.end(), is_mapping ) + std::count_if( active.begin(), active.end(), is_mapping ) > 1 )
             throw invalid_value_exception( "The Perception sensor streams one of Point Cloud, Labeled Point Cloud, or Occupancy at a time" );
-        _owner->colors_with_mapping_or_throw( depth_sensor.get_active_streams(), requests );
+        _owner->stereo_with_perception_or_throw( depth_sensor.get_active_streams(), requests );
         auto const mapping = std::find_if( requests.begin(), requests.end(), is_mapping );
         if( mapping != requests.end() )
             _owner->select_mapping_stream( { *mapping } );
