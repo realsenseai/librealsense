@@ -32,7 +32,7 @@ def version(ref):
 def previous_release(ver):
     tags = [(tuple(map(int, m.groups())), t) for t in git('tag', '-l', 'v*').split()
             for m in [re.fullmatch(r'v(\d+)\.(\d+)\.(\d+)', t)] if m]
-    return max(t for t in tags if t[0][:2] <= ver[:2])[1]
+    return max(t for t in tags if t[0][:2] <= ver[:2])
 
 
 def headers(ref):
@@ -40,7 +40,7 @@ def headers(ref):
         if f.endswith(('.h', '.hpp')):
             t = git('show', f'{ref}:{f}')
             t = re.sub(r'/\*.*?\*/', '', t, flags=re.S)
-            yield f, re.sub(r'//[^\n]*', '', t)
+            yield f, re.sub(r'//[^\n]*|^\s*#(?:[^\n]*\\\n)*[^\n]*', '', t, flags=re.M)
 
 
 def scan(ref):
@@ -71,6 +71,11 @@ def scan(ref):
 
 
 def main(old, new):
+    nv = version(new)
+    rv, release = previous_release(nv)
+    if nv[:2] != rv[:2]:
+        print(f'{new} ({".".join(map(str, nv))}) already bumped the minor version since {release}: API/ABI breaks are allowed')
+        return 0
     old_enums, old_funcs, old_structs, old_files, old_exports = scan(old)
     new_enums, new_funcs, new_structs, new_files, new_exports = scan(new)
     abi, src, add = [], [], []
@@ -101,11 +106,10 @@ def main(old, new):
             add.append(f'struct {n}')
     src += [f'header removed: {f}' for f in sorted(old_files - new_files)]
 
-    nv, release = version(new), previous_release(version(new))
     lines = [f'API/ABI of {new} ({".".join(map(str, nv))}) vs {old}, previous release {release}']
     for title, items in (('ABI BREAK', abi), ('SOURCE', src), ('ADDED', add)):
         lines += [f'== {title} ({len(items)})'] + ['   ' + i for i in items]
-    failed = bool(abi or src) and nv[:2] == version(release)[:2]
+    failed = bool(abi or src)
     if failed:
         lines.append(f'\nPublic API/ABI breaks need a minor version bump and never go into a patch release: '
                      f'bump RS2_API_MINOR_VERSION to {nv[0]}.{nv[1] + 1}.0 in include/librealsense2/rs.h and package.xml'
@@ -122,4 +126,4 @@ if __name__ == '__main__':
     if len(sys.argv) > 3:
         sys.exit(__doc__)
     new = sys.argv[2] if len(sys.argv) == 3 else 'HEAD'
-    sys.exit(main(sys.argv[1] if len(sys.argv) > 1 else previous_release(version(new)), new))
+    sys.exit(main(sys.argv[1] if len(sys.argv) > 1 else previous_release(version(new))[1], new))
