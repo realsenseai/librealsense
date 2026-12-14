@@ -37,7 +37,7 @@ using rsutils::json;
 namespace librealsense {
 
 
-static rs2_stream to_rs2_stream_type( std::string const & type_string )
+rs2_stream to_rs2_stream_type( std::string const & type_string )
 {
     static const std::map< std::string, rs2_stream > type_to_rs2 = {
         { "depth", RS2_STREAM_DEPTH },

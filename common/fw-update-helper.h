@@ -17,7 +17,10 @@ namespace rs2
     public:
         firmware_update_manager(std::shared_ptr<notifications_model> not_model, device_model& model, device dev, context ctx, std::vector<uint8_t> fw, bool is_signed)
             : process_manager("Firmware Update"), _not_model(not_model), _model(model),
-              _fw(fw), _is_signed(is_signed), _dev(dev), _ctx(ctx) {}
+              _fw(fw), _is_signed(is_signed), _dev(dev), _ctx(ctx)
+        {
+            _unknown_error = "Unknown error during update.\nPlease reconnect the camera to exit recovery mode";
+        }
 
         const device_model& get_device_model() const { return _model; }
         std::shared_ptr<notifications_model> get_protected_notification_model() { return _not_model.lock(); };
@@ -26,10 +29,6 @@ namespace rs2
         void process_flow(std::function<void()> cleanup,
             invoker invoke) override;
         void process_mipi_signed_fw(std::function<void()> cleanup);
-        bool check_for(
-            std::function<bool()> action, std::function<void()> cleanup,
-            std::chrono::system_clock::duration delta);
-
         bool wait_for_device_reconnect(const std::string& serial, std::function<void()> cleanup);
         void backup_firmware(updatable& upd, int& next_progress, const std::string& serial);
         void switch_device_to_recovery_mode(updatable& upd, const std::string& serial, update_device& dfu, std::function<void()> cleanup);

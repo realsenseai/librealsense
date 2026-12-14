@@ -12,6 +12,7 @@
 #include "calibration-model.h"
 #include "objects-in-frame.h"
 #include "dds-model.h"
+#include "nn-upload-model.h"
 #include "hdr-model.h"
 #include "textual-icons.h"
 
@@ -155,10 +156,12 @@ namespace rs2
             static const char* hwlogger_xml{ "viewer_model.hwlogger_xml" };
 
             static const char* last_ip{ "viewer_model.last_ip" };
+            static const char* nn_weights_folder{ "viewer_model.nn_weights_folder" };
             static const char* assistant_disclaimer_accepted{ "viewer_model.assistant_disclaimer_accepted" };
 
             static const char* lpc_point_size{ "viewer_model.lpc_point_size" };
             static const char* show_safety_zones_3d{ "viewer_model.show_safety_zones_3d" };
+            static const char* show_pose_frustum{ "viewer_model.show_pose_frustum" };
             static const char* show_safety_zones_2d{ "viewer_model.show_safety_zones_2d" };
             static const char* show_distance_grid_2d{ "viewer_model.show_distance_grid_2d" };
             static const char* distance_grid_cell_size_cm{ "viewer_model.distance_grid_cell_size_cm" };
@@ -357,6 +360,7 @@ namespace rs2
         std::string get_record_button_hover_text(bool is_streaming);
         bool is_depth_mapping_camera_streaming_alone();
         const char * stream_blocker( const subdevice_model & sub, int unique_id ) const;  // why the Viewer greys this stream, or null
+        bool has_perception() const;
 
         void open_hdr_config_tool_window();
 
@@ -365,6 +369,7 @@ namespace rs2
         std::vector<std::shared_ptr<subdevice_model>> subdevices;
         std::shared_ptr<syncer_model> syncer;
         std::shared_ptr<rs2::asynchronous_syncer> dev_syncer;
+        rsutils::time::timer running_window{ std::chrono::seconds( 5 ) };  // the sensors read the camera's running streams until it expires
         bool is_streaming() const;
         bool is_color_streaming() const;
         bool metadata_supported = false;
@@ -453,6 +458,7 @@ namespace rs2
         std::shared_ptr<sw_update::dev_updates_profile::update_profile >_updates_profile;
         calibration_model _calib_model;
         dds_model _dds_model;
+        nn_upload_model _nn_upload_model;
         hdr_model _hdr_model;
 
         bool _is_d500_device;

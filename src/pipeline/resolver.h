@@ -148,10 +148,10 @@ namespace librealsense
                     _started.clear();
                     with_rollback( [&]
                     {
-                        for( int index : ordered_sensor_indices( true ) )
+                        for( auto const & step : ordered_opens( true ) )
                         {
-                            _results.at( index )->open( _dev_to_profiles.at( index ) );
-                            _opened.push_back( _results.at( index ) );
+                            _results.at( step.first )->open( step.second );
+                            _opened.push_back( _results.at( step.first ) );
                         }
                     } );
                 }
@@ -159,7 +159,7 @@ namespace librealsense
                 template<class T>
                 void start(T callback)
                 {
-                    // Same order as open(): producers first, derived streams last. On USB the pipe is
+                    // Same order as open(): pose first, then producers, derived streams last. On USB the pipe is
                     // established at open(); on DDS only at start() - a fixed order (rather than
                     // reversing between open() and start()) is what's actually correct for both.
                     with_rollback( [&]
@@ -181,11 +181,13 @@ namespace librealsense
                     _started.clear();
                     with_rollback( [&]
                     {
-                        for( int index : ordered_sensor_indices( true ) )
+                        for( auto const & step : ordered_opens( true ) )
                         {
-                            auto sub = _results.at( index );
-                            sub->open( _dev_to_profiles.at( index ) );
+                            auto sub = _results.at( step.first );
+                            sub->open( step.second );
                             _opened.push_back( sub );
+                            if( std::find( _started.begin(), _started.end(), sub ) != _started.end() )
+                                continue;   // the rest of the pose's sensor joins its running streams
                             sub->start( callback );
                             _started.push_back( sub );
                         }
@@ -236,20 +238,42 @@ namespace librealsense
                     }
                 }
 
-                // Sensor indices in open/start order: producers first (in the given direction), derived-stream sensors last
-                std::vector< int > ordered_sensor_indices( bool reverse ) const
+                // Opens in order: the pose alone first (the camera opens the other streams in tracker mode only once it is
+                // on), then producers (in the given direction), derived streams last with the rest of the pose's sensor
+                std::vector< std::pair< int, stream_profiles > > ordered_opens( bool reverse ) const
                 {
-                    std::vector< int > producers, derived;
+                    std::vector< std::pair< int, stream_profiles > > pose, producers, derived;
                     auto add = [&]( int index )
-                    { ( has_derived_stream( _dev_to_profiles.at( index ) ) ? derived : producers ).push_back( index ); };
+                    {
+                        stream_profiles rest;
+                        for( auto const & p : _dev_to_profiles.at( index ) )
+                            if( p->get_stream_type() == RS2_STREAM_POSE )
+                                pose.emplace_back( index, stream_profiles{ p } );
+                            else
+                                rest.push_back( p );
+                        bool const after_pose = rest.size() < _dev_to_profiles.at( index ).size();
+                        if( ! rest.empty() )
+                            ( after_pose || has_derived_stream( rest ) ? derived : producers ).emplace_back( index, rest );
+                    };
                     if( reverse )
                         for( auto it = _dev_to_profiles.rbegin(); it != _dev_to_profiles.rend(); ++it )
                             add( it->first );
                     else
                         for( auto & kvp : _dev_to_profiles )
                             add( kvp.first );
-                    producers.insert( producers.end(), derived.begin(), derived.end() );
-                    return producers;
+                    pose.insert( pose.end(), producers.begin(), producers.end() );
+                    pose.insert( pose.end(), derived.begin(), derived.end() );
+                    return pose;
+                }
+
+                // Sensor indices in the order of their first open
+                std::vector< int > ordered_sensor_indices( bool reverse ) const
+                {
+                    std::vector< int > indices;
+                    for( auto const & step : ordered_opens( reverse ) )
+                        if( std::find( indices.begin(), indices.end(), step.first ) == indices.end() )
+                            indices.push_back( step.first );
+                    return indices;
                 }
 
                 // Streams the device computes from another stream it produces: object detection

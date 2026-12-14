@@ -289,6 +289,7 @@ namespace rs2
         _updates_profile(std::make_shared<dev_updates_profile::update_profile>()),
         _allow_remove(remove),
         _dds_model(dev),
+        _nn_upload_model(dev),
         _hdr_model(dev)
     {
         auto name = get_device_name(dev);
@@ -416,6 +417,11 @@ namespace rs2
                 return "Point Cloud is streaming";
         }
         return nullptr;
+    }
+
+    bool device_model::has_perception() const
+    {
+        return std::any_of( subdevices.begin(), subdevices.end(), []( const std::shared_ptr< subdevice_model > & sub ) { return sub->perception; } );
     }
 
     void device_model::stop_perception_if_video_stopped( viewer_model & viewer, std::string & error_message )
@@ -2791,6 +2797,9 @@ namespace rs2
                         }
                     }
 
+                    auto const toggle_min = ImGui::GetItemRectMin(), toggle_max = ImGui::GetItemRectMax();
+                    sub->draw_module_dot( { toggle_min.x - 12.f, ( toggle_min.y + toggle_max.y ) / 2 + 3.f } );  // left of the toggle; the icon sits 3 px below the button rect center
+
                     if (is_recording && stop_recording)
                     {
                         this->stop_recording(viewer);
@@ -2823,13 +2832,37 @@ namespace rs2
             ImGuiTreeNodeFlags flags{};
             ImGui::AlignTextToFramePadding();//Ensures that text aligns visually with UI elements that have padding (for the TreeNode visual alignment)
             if (show_depth_only) flags = ImGuiTreeNodeFlags_DefaultOpen;
+            if( has_perception() )
+                sub->update_running();
             if (ImGui::TreeNodeEx(label.c_str(), flags))
             {
+                // Right edge of the full-width controls in a sensor section, in window coordinates
+                float const controls_right = 295 + panel_width - viewer_model::default_panel_width;
                 ImGui::PopStyleVar();
                 ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, { 2, 2 });
 
                 if (show_stream_selection)
                     sub->draw_stream_selection(error_message);
+
+                if( sub->perception && _nn_upload_model.supported() )
+                {
+                    // Same left and right edges as the search box below
+                    float const width = controls_right - ImGui::GetCursorPosX();
+                    ImGui::Dummy( { 0, 2 } );
+                    ImGui::PushStyleVar( ImGuiStyleVar_FrameRounding, 6 );
+                    ImGui::PushStyleVar( ImGuiStyleVar_FramePadding, ImVec2( 8, 5 ) );
+                    RsImGui::RsImButton( [&]() {
+                        if( ImGui::ButtonEx( "Load NN Weights", { width, 0 } ) )
+                            _nn_upload_model.open( viewer );
+                    }, is_streaming );
+                    ImGui::PopStyleVar( 2 );
+                    if( ImGui::IsItemHovered() )  // false while disabled
+                        window.link_hovered();
+                    if( ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
+                        RsImGui::CustomTooltip( "%s", is_streaming ? "Load your trained weights into the camera's object detector (Disabled while streaming)"
+                                                                     : "Load your trained weights into the camera's object detector" );
+                    ImGui::Dummy( { 0, 2 } );
+                }
 
                 const std::vector<rs2_option> drawing_order = serialize ?
                     std::vector<rs2_option>{                           RS2_OPTION_ENABLE_ALIGNED_DEPTH, RS2_OPTION_EMITTER_ENABLED, RS2_OPTION_ENABLE_AUTO_EXPOSURE, RS2_OPTION_DEPTH_AUTO_EXPOSURE_MODE }
@@ -2880,11 +2913,30 @@ namespace rs2
                                            so_ordered.push_back( opt );
                                    } );
 
-                    control_section controls("Controls",
+                    control_section controls(sub->perception ? "SENSOR CONTROLS" : "Controls",
                                              rsutils::string::from() << "Controls ##"
                                                  << sub->s->get_info(RS2_CAMERA_INFO_NAME) << "," << id,
                                              false);   // the heading itself is not searchable
-                    controls.gap_above = false;
+                    controls.gap_above = sub->perception;  // as tall as the stream sections
+                    controls.static_heading = sub->perception;
+                    // A Perception sensor shows each stream as a section, like a post-processing filter
+                    std::vector< std::pair< rs2_stream, std::unique_ptr< control_section > > > stream_rows;
+                    if( sub->perception )
+                        for( auto const & f : sub->formats )
+                        {
+                            if( f.second.empty() )
+                                continue;
+                            auto const uid = f.first;
+                            std::string const title = sub->stream_display_names[uid];
+                            auto row = std::make_unique< control_section >( title, rsutils::string::from() << title << "##" << uid << "," << id );
+                            row->toggle = [sub, uid, title, &window, windows_width]( ImVec2 pos )
+                            {
+                                sub->draw_stream_toggle( uid, title, pos, windows_width, window );
+                            };
+                            row->content = [sub, uid]( control_draw_context & ctx ) { sub->draw_stream_body( uid, ctx ); };
+                            row->content_first = true;
+                            stream_rows.emplace_back( sub->stream_type_of( uid ), std::move( row ) );
+                        }
                     for (auto opt : so_ordered)
                     {
                         if( viewer.is_option_skipped( opt ) )
@@ -2897,11 +2949,15 @@ namespace rs2
                             if (serialize && opt == RS2_OPTION_VISUAL_PRESET)
                                 continue;
 
-                            controls.add( std::make_unique< option_control >( it->second ) );
+                            auto const owner = sub->s->get_option_stream( opt );
+                            auto row = std::find_if( stream_rows.begin(), stream_rows.end(),
+                                                     [owner]( auto const & r ) { return r.first == owner; } );
+                            ( row != stream_rows.end() ? *row->second : controls )
+                                .add( std::make_unique< option_control >( it->second ) );
                         }
                     }
 
-                    bool const anything_to_search = ! controls.empty() || ! sub->post_processing.empty()
+                    bool const anything_to_search = ! controls.empty() || ! stream_rows.empty() || ! sub->post_processing.empty()
                                                  || ! sub->embedded_filters.empty()
                                                  || has_advanced_controls;
 
@@ -2915,7 +2971,7 @@ namespace rs2
                         float clear_button_room = 0.f;
                         if( ! sub->options_filter.empty() )
                             clear_button_room = 18.f + ImGui::GetStyle().ItemSpacing.x;
-                        ImGui::PushItemWidth(295 + panel_width - viewer_model::default_panel_width - ImGui::GetCursorPosX() - clear_button_room);
+                        ImGui::PushItemWidth(controls_right - ImGui::GetCursorPosX() - clear_button_room);
                         if (ImGui::InputTextWithHint("##options_filter", "Search controls...", filter_buf, sizeof(filter_buf)))
                             sub->options_filter = filter_buf;
                         ImGui::PopItemWidth();
@@ -2941,6 +2997,8 @@ namespace rs2
                                               dev.is< playback >() || update_read_only_options,
                                               sub->streaming,
                                               rsutils::string::to_lower(sub->options_filter) };
+                    for( auto & row : stream_rows )
+                        row.second->draw( ctx );
                     controls.draw( ctx );
                     if( ctx.changed )
                     {

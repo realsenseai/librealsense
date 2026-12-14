@@ -170,16 +170,16 @@ def test_perception_sensors_enumerate(device):
 
 def test_detection_distance(device):
     pd = perception( device )
-    if not pd.supports( rs.option.detection_distance ):
-        pytest.skip( "No Detection Distance on this FW" )
+    if not pd.supports( rs.option.object_detection_distance ):
+        pytest.skip( "No Object Detection Distance on this FW" )
     inputs = start_inputs( device )
     pd.open( pd_profile( device ) )
     pd.start( lambda f: None )
     time.sleep( 1 )   # right after PD starts the camera reads the value back invalid, failing the set
-    original = pd.get_option( rs.option.detection_distance )
+    original = pd.get_option( rs.option.object_detection_distance )
     for value in ( 0, 1, original ):
-        pd.set_option( rs.option.detection_distance, value )
-        assert pd.get_option( rs.option.detection_distance ) == value
+        pd.set_option( rs.option.object_detection_distance, value )
+        assert pd.get_option( rs.option.object_detection_distance ) == value
     pd.stop()
     pd.close()
     stop( inputs )

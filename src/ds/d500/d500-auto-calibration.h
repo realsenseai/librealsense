@@ -65,7 +65,7 @@ namespace librealsense
                                                             std::function< void( const int count ) > progress_func,
                                                             bool wait_for_final_results = true ) const;
         std::vector< uint8_t > get_calibration_results( float * const health = nullptr ) const;
-        rsutils::deferred change_preset();
+        rsutils::deferred change_preset( rs2_rs400_visual_preset visual_preset );
 
         mutable std::vector< uint8_t > _curr_calibration;
         std::shared_ptr<d500_debug_protocol_calibration_engine> _calib_engine;

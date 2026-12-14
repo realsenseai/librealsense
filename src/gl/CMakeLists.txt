@@ -27,6 +27,8 @@ set(REALSENSE_GL_CPP
     ../../common/opengl3.h
     ../../common/rendering.cpp
     ../../common/rendering.h
+    ../../common/pose-renderer.cpp
+    ../../common/pose-renderer.h
     ../../common/labeled-point-cloud-utilities.cpp
     ../../common/labeled-point-cloud-utilities.h
     pc-shader.cpp

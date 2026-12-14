@@ -37,7 +37,7 @@ if rspy.log.nested is not None:
 
     od = dds.object_detection_stream_server( 'Object Detection', 'Perception' )
     od.init_profiles( [dds.perception_stream_profile( 30 )], 0 )
-    od.init_options( [] )
+    od.init_options( [dds.option.from_json( ['ObjectDetection_Distance', 0, 0, 1, 1, 0, 'Enable per-detection distance'] )] )
 
     depth = dds.depth_stream_server( 'Depth', 'Stereo Module' )  # LibRS expects a depth sensor
     depth.init_profiles( [dds.video_stream_profile( 30, dds.video_encoding.z16, 640, 480 )], 0 )
@@ -307,3 +307,14 @@ else:
         # No new frames published — queue should be empty
         f = queue.poll_for_frame()
         check.is_true( not f, msg='expected no frame in queue but got one' )
+
+    #
+    #############################################################################################
+    #
+    def test_object_detection_distance_name(remote_and_streaming):
+        """FW's ObjectDetection_Distance is Object Detection Distance, owned by the Object Detection stream."""
+        _, perception, _, _ = remote_and_streaming
+        assert perception.supports( rs.option.object_detection_distance )
+        check.equal( perception.get_option_stream( rs.option.object_detection_distance ), rs.stream.object_detection )
+        perception.set_option( rs.option.object_detection_distance, 1 )
+        check.equal( perception.get_option( rs.option.object_detection_distance ), 1. )

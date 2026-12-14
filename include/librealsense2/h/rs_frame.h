@@ -168,6 +168,9 @@ typedef enum rs2_frame_metadata_value
     RS2_FRAME_METADATA_SEGMENTATION_CLASSES                 , /**< OG / LPCL: bitmask of the segmentation classes applied */
     RS2_FRAME_METADATA_PCL_OCCLUSION_REMOVAL                , /**< Point cloud: 0 - occlusion removal off, 1 - on */
     RS2_FRAME_METADATA_AE_POLICY                            , /**< AE policy applied by the FW, see rs2_colored_ir_auto_exposure_mode: 1 - depth priority, 2 - color priority, 3 - hybrid */
+    RS2_FRAME_METADATA_TRACKER_STATE                        , /**< Pose: tracker state, see rs2_tracker_state */
+    RS2_FRAME_METADATA_TRACKER_ERROR                        , /**< Pose: tracker error, see rs2_tracker_error */
+    RS2_FRAME_METADATA_TRACKER_RESET_COUNT                  , /**< Pose: tracker resets in this session; the world frame starts again when it changes */
     RS2_FRAME_METADATA_NN_SOURCE_FRAME_ID                   , /**< Custom NN: the camera's number of the RGB frame the network ran on, counted from the Custom NN start; not the Color frame counter */
     RS2_FRAME_METADATA_NN_MODEL_GENERATION                  , /**< Custom NN: generation (CRC-32 of the metadata) of the model that made the frame; 0 when none was loaded */
     RS2_FRAME_METADATA_NN_STATUS                            , /**< Custom NN: inference status, an rs2_nn_status; see rs2_custom_nn_frame_get_status_message */
@@ -566,6 +569,14 @@ void rs2_synthetic_frame_ready(rs2_source* source, rs2_frame* frame, rs2_error**
 * \param[out] error      If non-null, receives any error that occurs during this call, otherwise, errors are ignored
 */
 void rs2_pose_frame_get_pose_data(const rs2_frame* frame, rs2_pose* pose, rs2_error** error);
+
+/**
+* When called on Pose frame type, returns the covariance of the pose; valid is 0 when the device gives none
+* \param[in] frame       Pose frame
+* \param[out] covariance Pointer to a user allocated struct, which contains the covariance after a successful return
+* \param[out] error      If non-null, receives any error that occurs during this call, otherwise, errors are ignored
+*/
+void rs2_pose_frame_get_pose_covariance(const rs2_frame* frame, rs2_pose_covariance* covariance, rs2_error** error);
 
 /**
 * Extract the target dimensions on the specific target

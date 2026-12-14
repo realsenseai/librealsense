@@ -52,7 +52,7 @@ public:
     }
 
     // The streams running on the camera for this sensor
-    virtual stream_profiles get_sensor_active_streams() const { return get_active_streams(); }
+    virtual stream_profiles get_camera_active_streams() const { return get_active_streams(); }
 
     virtual bool is_streaming() const = 0;
 

@@ -546,10 +546,10 @@ rs2_stream_profile_list* rs2_get_active_streams(rs2_sensor* sensor, rs2_error** 
 }
 HANDLE_EXCEPTIONS_AND_RETURN(nullptr, sensor)
 
-rs2_stream_profile_list* rs2_get_sensor_active_streams(const rs2_sensor* sensor, rs2_error** error) BEGIN_API_CALL
+rs2_stream_profile_list* rs2_get_camera_active_streams(const rs2_sensor* sensor, rs2_error** error) BEGIN_API_CALL
 {
     VALIDATE_NOT_NULL(sensor);
-    return new rs2_stream_profile_list{ sensor->sensor->get_sensor_active_streams() };
+    return new rs2_stream_profile_list{ sensor->sensor->get_camera_active_streams() };
 }
 HANDLE_EXCEPTIONS_AND_RETURN(nullptr, sensor)
 
@@ -916,6 +916,14 @@ int rs2_is_option_read_only(const rs2_options* options, rs2_option option, rs2_e
     return options->options->get_option(option).is_read_only();
 }
 HANDLE_EXCEPTIONS_AND_RETURN(0, options, option)
+
+rs2_stream rs2_get_option_stream(const rs2_options* options, rs2_option option, rs2_error** error) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL(options);
+    options->options->get_option(option);  // throws if the option isn't supported
+    return options->options->get_option_stream(option);
+}
+HANDLE_EXCEPTIONS_AND_RETURN(RS2_STREAM_ANY, options, option)
 
 float rs2_get_option(const rs2_options* options, rs2_option option_id, rs2_error** error) BEGIN_API_CALL
 {
@@ -3417,6 +3425,16 @@ float rs2_depth_stereo_frame_get_baseline(const rs2_frame* frame_ref, rs2_error*
 }
 HANDLE_EXCEPTIONS_AND_RETURN(0, frame_ref)
 
+void rs2_pose_frame_get_pose_covariance(const rs2_frame* frame, rs2_pose_covariance* covariance, rs2_error** error) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL(frame);
+    VALIDATE_NOT_NULL(covariance);
+
+    auto pf = VALIDATE_INTERFACE((frame_interface*)frame, librealsense::pose_frame);
+    *covariance = pf->get_pose_covariance();
+}
+HANDLE_EXCEPTIONS_AND_RETURN(, frame, covariance)
+
 void rs2_pose_frame_get_pose_data(const rs2_frame* frame, rs2_pose* pose, rs2_error** error) BEGIN_API_CALL
 {
     VALIDATE_NOT_NULL(frame);
@@ -3557,6 +3575,7 @@ HANDLE_EXCEPTIONS_AND_RETURN(nullptr, dev, sensor_name)
 void rs2_software_sensor_on_video_frame(rs2_sensor* sensor, rs2_software_video_frame frame, rs2_error** error) BEGIN_API_CALL
 {
     VALIDATE_NOT_NULL(sensor);
+    VALIDATE_NOT_NULL(frame.pixels);
     auto bs = VALIDATE_INTERFACE(sensor->sensor, librealsense::software_sensor);
     return bs->on_video_frame(frame);
 }
@@ -3565,6 +3584,7 @@ HANDLE_EXCEPTIONS_AND_RETURN(, sensor, frame.pixels)
 void rs2_software_sensor_on_motion_frame(rs2_sensor* sensor, rs2_software_motion_frame frame, rs2_error** error) BEGIN_API_CALL
 {
     VALIDATE_NOT_NULL(sensor);
+    VALIDATE_NOT_NULL(frame.data);
     auto bs = VALIDATE_INTERFACE(sensor->sensor, librealsense::software_sensor);
     return bs->on_motion_frame(frame);
 }
@@ -3573,6 +3593,7 @@ HANDLE_EXCEPTIONS_AND_RETURN(, sensor, frame.data)
 void rs2_software_sensor_on_pose_frame(rs2_sensor* sensor, rs2_software_pose_frame frame, rs2_error** error) BEGIN_API_CALL
 {
     VALIDATE_NOT_NULL(sensor);
+    VALIDATE_NOT_NULL(frame.data);
     auto bs = VALIDATE_INTERFACE(sensor->sensor, librealsense::software_sensor);
     return bs->on_pose_frame(frame);
 }
