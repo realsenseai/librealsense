@@ -55,6 +55,8 @@ namespace librealsense
         RS2_DFU_ABORT = 6
     } rs2_dfu_command;
 
+    const uint32_t DFU_STATUS_PAYLOAD_SIZE = 6;  // GETSTATUS reply size per DFU 1.1; sizeof(dfu_status_payload) is padded to 8
+
     struct dfu_status_payload {
         uint32_t    bStatus : 8;
         uint32_t    bwPollTimeout : 24;
