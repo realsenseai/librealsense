@@ -362,6 +362,7 @@ rs2_device* rs2_device_hub_wait_for_device(const rs2_device_hub* hub, rs2_error*
 {
     VALIDATE_NOT_NULL(hub);
     auto dev = hub->hub->wait_for_device();
+    rum::hooks::on_device( *dev );
     return new rs2_device{ dev };
 }
 HANDLE_EXCEPTIONS_AND_RETURN(nullptr, hub)
@@ -2759,6 +2760,7 @@ rs2_device* rs2_pipeline_profile_get_device(rs2_pipeline_profile* profile, rs2_e
     VALIDATE_NOT_NULL(profile);
 
     auto dev = profile->profile->get_device();
+    rum::hooks::on_device( *dev );
     return new rs2_device{ dev };
 }
 HANDLE_EXCEPTIONS_AND_RETURN(nullptr, profile)

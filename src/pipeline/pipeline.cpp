@@ -6,6 +6,7 @@
 #include "stream.h"
 #include "media/playback/playback_device.h"
 #include "media/record/record_device.h"
+#include "rum/rum-hooks.h"
 #include <src/proc/syncer-processing-block.h>
 #include <src/core/frame-callback.h>
 
@@ -105,6 +106,7 @@ namespace librealsense
             rs2_frame_callback_sptr callbacks = get_callback(synced_streams_ids);
 
             auto dev = profile->get_device();
+            rum::hooks::on_device( *dev );  // pipeline creates its device directly, bypassing rs2_create_device
             if (auto playback = As<librealsense::playback_device>(dev))
             {
                 _playback_stopped_token = playback->playback_status_changed.subscribe( [this, callbacks](rs2_playback_status status)
