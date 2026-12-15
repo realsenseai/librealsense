@@ -54,8 +54,6 @@ using rsutils::type::fourcc;
 #define MF_E_SHUTDOWN_ERROR _HRESULT_TYPEDEF_(0xC00D3E85)
 #define SEMAPHORE_TIMEOUT_ERROR _HRESULT_TYPEDEF_(0x80070079L)
 
-#define MAX_PINS 5
-
 namespace librealsense
 {
     namespace platform
@@ -88,9 +86,8 @@ namespace librealsense
                 HRESULT hr = S_OK;
 
                 LOG_HR(hr = pSample->QueryInterface(IID_PPV_ARGS(&spSample)));
-                if (FAILED(hr))
-                    return false;
-                LOG_HR(hr = spSample->GetUnknown(MFSampleExtension_CaptureMetadata, IID_PPV_ARGS(&spUnknown)));
+                if (SUCCEEDED(hr))
+                    LOG_HR(hr = spSample->GetUnknown(MFSampleExtension_CaptureMetadata, IID_PPV_ARGS(&spUnknown)));
 
                 if (SUCCEEDED(hr))
                 {
@@ -101,12 +98,10 @@ namespace librealsense
                     DWORD                           dwCurrentLength = 0;
 
                     LOG_HR(hr = spUnknown->QueryInterface(IID_PPV_ARGS(&spMetadata)));
-                    if (FAILED(hr))
-                        return false;
-                    LOG_HR(hr = spMetadata->GetUnknown(MF_CAPTURE_METADATA_FRAME_RAWSTREAM, IID_PPV_ARGS(&spBuffer)));
-                    if (FAILED(hr))
-                        return false;
-                    LOG_HR(hr = spBuffer->Lock((BYTE**)&pMetadata, &dwMaxLength, &dwCurrentLength));
+                    if (SUCCEEDED(hr))
+                        LOG_HR(hr = spMetadata->GetUnknown(MF_CAPTURE_METADATA_FRAME_RAWSTREAM, IID_PPV_ARGS(&spBuffer)));
+                    if (SUCCEEDED(hr))
+                        LOG_HR(hr = spBuffer->Lock((BYTE**)&pMetadata, &dwMaxLength, &dwCurrentLength));
                     if (FAILED(hr))
                         return false;
 
@@ -186,18 +181,25 @@ namespace librealsense
             auto owner = _owner.lock();
             if (owner && owner->_reader)
             {
-                // Earlier pins keep delivering callbacks while the next pin starts.
-                // Only its own first callback can complete the pending ReadSample.
+                // A tick can acknowledge only its own pin. A failure on any pin fails the whole open.
                 if (!owner->_is_started)
                 {
                     std::lock_guard<std::mutex> lock(owner->_streams_mutex);
+                    if (FAILED(hrStatus))
+                    {
+                        LOG_ERROR("ReadSample failed on pin " << dwStreamIndex << " (HRESULT 0x"
+                                  << std::hex << static_cast<uint32_t>(hrStatus) << ")");
+                        if (SUCCEEDED(owner->_readsample_result))
+                            owner->_readsample_result = hrStatus;
+                        owner->_has_started.set();
+                        // Let stream_on unwind. close_all here would block in flush waiting
+                        // for OnFlush on this same MF work queue.
+                        return S_OK;
+                    }
                     if (dwStreamIndex == owner->_starting_pin)
                     {
-                        owner->_starting_pin = UINT32_MAX;
-                        owner->_readsample_result = hrStatus;
+                        owner->_starting_pin = wmf_uvc_device::MAX_PINS;
                         owner->_has_started.set();
-                        if (FAILED(hrStatus))
-                            return S_OK;  // stream_on unwinds on the opener thread
                     }
                 }
                 if (FAILED(hrStatus) && (dwStreamFlags & MF_SOURCE_READERF_ERROR))
@@ -860,7 +862,7 @@ namespace librealsense
 
         wmf_uvc_device::wmf_uvc_device(const uvc_device_info& info,
             std::shared_ptr<const wmf_backend> backend)
-            : _streamIndex(MAX_PINS), _info(info), _is_flushed(), _has_started(), _backend(std::move(backend)),
+            : _info(info), _is_flushed(), _has_started(), _backend(std::move(backend)),
             _systemwide_lock(info.unique_id.c_str(), WAIT_FOR_MUTEX_TIME_OUT),
             _location(""), _device_usb_spec(usb3_type)
         {
@@ -949,7 +951,7 @@ namespace librealsense
 
             if (!_reader_attrs)
                 _reader_attrs = create_reader_attrs();
-            _streams.resize(_streamIndex);
+            _streams.resize(MAX_PINS);
 
             // Release any stale COM pointers from a previously failed set_d0() or set_d3()
             safe_release(_camera_control);
@@ -1200,6 +1202,8 @@ namespace librealsense
                                     if (_streams[mfp.index].callback)
                                         throw std::runtime_error("Camera already streaming via this stream index!");
 
+                                    // An earlier pin may have failed while we selected this media type.
+                                    check_startup_error();
                                     _streams[mfp.index].profile = profile;
                                     _streams[mfp.index].callback = callback;
                                     _has_started.reset();
@@ -1208,25 +1212,9 @@ namespace librealsense
 
                                 CHECK_HR(_reader->ReadSample(mfp.index, 0, nullptr, nullptr, nullptr, nullptr));
 
-                                const auto timeout_ms = RS2_DEFAULT_TIMEOUT;
-                                if (_has_started.wait(timeout_ms))
-                                {
-                                    LOG_HR_STR("_reader->ReadSample(...)", _readsample_result);
-                                    if (FAILED(_readsample_result))
-                                    {
-                                        if (_readsample_result == MF_E_HW_MFT_FAILED_START_STREAMING)
-                                            throw windows_backend_exception(rsutils::string::from()
-                                                << "Device or resource busy (HRESULT 0x" << std::hex
-                                                << static_cast<uint32_t>(_readsample_result) << ")");
-                                        throw windows_backend_exception(rsutils::string::from()
-                                            << "Sensor failed to start streaming (HRESULT 0x"
-                                            << std::hex << static_cast<uint32_t>(_readsample_result) << ")");
-                                    }
-                                }
-                                else
-                                {
-                                    LOG_WARNING("First frame took more then " << timeout_ms << "ms to arrive!");
-                                }
+                                // MF can acknowledge startup with an empty stream tick before the first frame.
+                                if (!_has_started.wait(RS2_DEFAULT_TIMEOUT))
+                                    LOG_WARNING("No startup callback for pin " << mfp.index << " after " << RS2_DEFAULT_TIMEOUT << "ms");
                                 profile_found = true;
                                 quit = true;
                                 return;
@@ -1346,6 +1334,17 @@ namespace librealsense
             throw std::runtime_error(rsutils::string::from() << "No camera terminal node precedes processing-unit node " << node);
         }
 
+        // Called under _streams_mutex. A later pin's success must not erase an earlier error.
+        void wmf_uvc_device::check_startup_error() const
+        {
+            if (_readsample_result == MF_E_HW_MFT_FAILED_START_STREAMING)
+                throw windows_backend_exception("Device or resource busy");
+            if (FAILED(_readsample_result))
+                throw windows_backend_exception(rsutils::string::from()
+                    << "Sensor failed to start streaming (HRESULT 0x"
+                    << std::hex << static_cast<uint32_t>(_readsample_result) << ")");
+        }
+
         void wmf_uvc_device::stream_on(std::function<void(const notification& n)> error_handler)
         {
             if (_profiles.empty())
@@ -1358,9 +1357,14 @@ namespace librealsense
 
             try
             {
+                std::unique_lock<std::mutex> lock(_streams_mutex);
+                _readsample_result = S_OK;
                 for (uint32_t i = 0; i < _profiles.size(); ++i)
                 {
+                    lock.unlock();
                     play_profile(_profiles[i], _frame_callbacks[i]);
+                    lock.lock();
+                    check_startup_error();
                 }
 
                 _streaming = true;

@@ -110,6 +110,7 @@ namespace librealsense
             void stop_stream_cleanup(const stream_profile& profile, std::vector<profile_and_callback>::iterator& elem);
             void flush(int sIndex);
             void check_connection() const;
+            void check_startup_error() const;
             void close_all();
             IKsControl* get_ks_control(const extension_unit& xu) const;
             CComPtr<IMFAttributes> create_device_attrs();
@@ -141,10 +142,10 @@ namespace librealsense
 
             auto_reset_event                        _is_flushed;
             manual_reset_event                      _has_started;
-            DWORD                                   _starting_pin = UINT32_MAX;
+            static constexpr DWORD                  MAX_PINS = 5;
+            DWORD                                   _starting_pin = MAX_PINS;
             HRESULT                                 _readsample_result = S_OK;
 
-            uint16_t                                _streamIndex;
             std::vector<profile_and_callback>       _streams;
             std::mutex                              _streams_mutex;
 
