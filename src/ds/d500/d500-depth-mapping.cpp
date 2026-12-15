@@ -238,7 +238,7 @@ namespace librealsense
             { 320, 256, rs_fourcc( 'G', 'R', 'E', 'Y' ), 320 * 256, true } };
 
     // Labeled point cloud on the same node, routed by its own Capture Timing id and carrying the point cloud metadata
-    // block: 640x360 headerless XYZ + label points. PAL8 as the USB backends tag it. Reserve it for a late join to PD.
+    // block: 640x360 headerless XYZ + label points. PAL8 as the USB backends tag it. About 3 MB, so not reserved
     const platform::muxed_stream labeled_point_cloud_muxed_stream
         = { "Labeled Point Cloud",
             ds::MUX_LPCL_STREAM,
@@ -246,23 +246,14 @@ namespace librealsense
             { 640, 360, rs_fourcc( 'P', 'A', 'L', '8' ), 640 * 360 * ( 3 * sizeof( float ) + 1 ), false } };
 
     // Point cloud: one stream with a record per profile, so one registration per PCL table entry. XYZ is GREY as on USB
-    platform::muxed_stream pcl_muxed_stream( const pcl_profile & t, bool can_join_pd )
+    platform::muxed_stream pcl_muxed_stream( const pcl_profile & t )
     {
         uint32_t const format = t.format == RS2_FORMAT_XYZRGB32F ? pcl_xyzrgb_mux_fourcc : uint32_t( rs_fourcc( 'G', 'R', 'E', 'Y' ) );
-        // Only native VGA XYZ can join PD. Keep HD and colored clouds opt-in.
-        bool const reserve = can_join_pd && t.format == RS2_FORMAT_XYZ32F && t.width == 640 && t.height == 480 && t.fps == 30;
         return { "Point Cloud",
                  ds::MUX_POINT_CLOUD_STREAM,
                  { uint32_t( md_type::META_DATA_INTEL_POINT_CLOUD_ID ), uint32_t( md_type::META_DATA_INTEL_POINT_CLOUD_ID ), sizeof( md_point_cloud ), true },
-                 { t.width, t.height, format, size_t( t.width ) * t.height * t.point_stride, reserve } };
+                 { t.width, t.height, format, size_t( t.width ) * t.height * t.point_stride, false } };
     }
-
-    const firmware_version usb_2c_mapping_min_fw( 7, 62, 0, 19537 );
-    const firmware_version usb_2c_stereo_min_fw( 7, 62, 0, 19542 );
-    const firmware_version usb_3c_rebuild_min_fw( 7, 62, 0, 19550 );
-    const firmware_version gmsl_pd_points_min_fw( 7, 62, 0, 19555 );
-    const firmware_version usb_2c_passive_vga60_min_fw( 7, 62, 0, 19557 );
-    const firmware_version usb_2c_left_mjpeg_min_fw( 7, 62, 0, 19559 );
 
     d500_depth_mapping::d500_depth_mapping( std::shared_ptr< const d500_info > const & dev_info)
         : device( dev_info ), d500_device( dev_info ),
@@ -289,12 +280,9 @@ namespace librealsense
         };
         std::vector< std::shared_ptr< platform::uvc_device > > perception_devs;
         std::vector< platform::muxed_stream > descs = { occupancy_muxed_stream, labeled_point_cloud_muxed_stream };
-        bool const can_join_pd = _is_mipi_device && ( pid == D585_2C_PROTO_PID || pid == D585_3C_PROTO_PID )
-            && firmware_series_build( _fw_version ) >= gmsl_pd_points_min_fw;
-        descs.back().frame.reserved = can_join_pd;
         if( ! _is_safety_layout )
             for( auto const & t : pcl_profiles )
-                descs.push_back( pcl_muxed_stream( t, can_join_pd ) );
+                descs.push_back( pcl_muxed_stream( t ) );
         for( auto const & desc : descs )
             if( auto dev = depth_uvc->create_muxed_stream_device( desc, enable ) )
                 perception_devs.push_back( dev );
@@ -336,8 +324,6 @@ namespace librealsense
             _depth_mapping_idx = add_sensor(mapping_ep);
             _depth_mapping_active = true;
         }
-        add_stream_combination_validator( [this]( const stream_profiles & requests )
-            { stereo_with_perception_or_throw( requests, get_sensor( _depth_mapping_idx ).get_active_streams() ); } );
     }
 
     std::shared_ptr< stream_profile_interface > find_stream( const stream_profiles & profiles, rs2_stream type )
@@ -347,129 +333,19 @@ namespace librealsense
         return it == profiles.end() ? nullptr : *it;
     }
 
-    bool d500_depth_mapping::supports_usb_mapping_rebuild() const
+    bool d500_depth_mapping::has_private_input( rs2_stream stream ) const
     {
-        // Mapping-first teardown was fixed after the initial 2C implementation.
-        return ! _is_mipi_device && _pid == ds::D585_2C_PROTO_PID
-            && firmware_series_build( _fw_version ) >= usb_2c_mapping_min_fw;
-    }
-
-    bool d500_depth_mapping::can_rebuild_private_source( const stream_profile & running, const stream_profile & requested ) const
-    {
-        // GET_PROFILES also lists private inputs. Only a local owner can renegotiate one.
-        if( _is_mipi_device || _depth_mapping_idx < 0 )
+        // GET_PROFILES includes inputs started by Perception. Only a local consumer can renegotiate them.
+        if( _is_mipi_device || _is_safety_layout || _depth_mapping_idx < 0
+            || ( stream != RS2_STREAM_DEPTH && stream != RS2_STREAM_COLOR ) )
             return false;
         auto const active = get_sensor( _depth_mapping_idx ).get_active_streams();
-        bool const safety = find_stream( active, RS2_STREAM_OCCUPANCY ) || find_stream( active, RS2_STREAM_LABELED_POINT_CLOUD );
-        auto const fw = firmware_series_build( _fw_version );
-        if( _pid == ds::D585_3C_PROTO_PID && fw >= usb_3c_rebuild_min_fw )
-        {
-            // Dedicated RGB and stereo can change independently. Only a local
-            // consumer of this input can replace its firmware-provided source.
-            auto const cloud = find_stream( active, RS2_STREAM_POINT_CLOUD );
-            bool const vga = requested.width == 640 && requested.height == 480;
-            bool const is360p = requested.width == 640 && requested.height == 360;
-            bool const hd = requested.width == 1280 && requested.height == 720;
-            if( requested.fps != 15 && requested.fps != 30 && requested.fps != 60 )
-                return false;
-            if( requested.stream == RS2_STREAM_COLOR )
-                return ( is360p || hd ) && requested.format != RS2_FORMAT_RAW16
-                    && ( safety || find_stream( active, RS2_STREAM_OBJECT_DETECTION )
-                         || ( cloud && cloud->get_format() == RS2_FORMAT_XYZRGB32F ) );
-            if( requested.stream != RS2_STREAM_DEPTH )
-                return false;
-            if( cloud )
-                return running.width == requested.width && running.height == requested.height
-                    && requested.fps >= cloud->get_framerate();
-            return safety && ( vga || ( is360p && requested.fps == running.fps ) );
-        }
-        if( ! supports_usb_mapping_rebuild() )
-            return false;
-        bool const can_rebuild = fw >= usb_2c_stereo_min_fw && active.size() == 1;
-        if( can_rebuild && requested.stream == RS2_STREAM_DEPTH && find_stream( active, RS2_STREAM_POINT_CLOUD )
-            && requested.width == 640 && requested.height == 480 && running.width == 640 && running.height == 480 )
-            return ( running.fps == 30 && requested.fps == 60 && active.front()->get_format() == RS2_FORMAT_XYZ32F )
-                || ( running.fps == 15 && requested.fps == 30 && active.front()->get_format() == RS2_FORMAT_XYZRGB32F );
-        if( safety && fw >= usb_2c_passive_vga60_min_fw && requested.stream == RS2_STREAM_DEPTH
-            && requested.width == 640 && requested.height == 480 && requested.fps == 60 && running.fps == 30 )
-            return get_sensor( _depth_device_idx ).get_option( RS2_OPTION_PASSIVE_DEPTH_MODE ).query()
-                == RS2_PASSIVE_DEPTH_MODE_FULL;
-        if( requested.fps != running.fps )
-            return false;
-        if( can_rebuild && requested.stream == RS2_STREAM_COLOR && requested.fps == 30
-            && active.front()->get_framerate() == 30 )
-        {
-            bool const hd = requested.width == 1280 && requested.height == 720;
-            if( safety )
-                return hd && running.width == 640 && running.height == 360;
-            return find_stream( active, RS2_STREAM_OBJECT_DETECTION )
-                && ( hd || ( requested.width == 640 && requested.height == 360 ) );
-        }
-        return requested.stream == RS2_STREAM_DEPTH && running.width == 1280 && running.height == 720
-            && requested.width == 640 && ( requested.height == 360 || requested.height == 480 )
-            && safety;
-    }
-
-    void d500_depth_mapping::stereo_with_perception_or_throw( const stream_profiles & depth_streams,
-                                                              const stream_profiles & mapping_streams ) const
-    {
-        if( _is_safety_layout || _is_mipi_device )
-            return;
-
-        // The 2C detection graph has one output geometry for Depth and both IR eyes.
-        // Media Foundation can accept the open even when firmware rejects a pin.
-        if( _pid == ds::D585_2C_PROTO_PID && find_stream( mapping_streams, RS2_STREAM_OBJECT_DETECTION ) )
-        {
-            std::shared_ptr< video_stream_profile_interface > first;
-            for( auto const & pin : depth_streams )
-            {
-                auto video = std::dynamic_pointer_cast< video_stream_profile_interface >( pin );
-                if( ! video || ( video->get_stream_type() != RS2_STREAM_DEPTH
-                                 && video->get_stream_type() != RS2_STREAM_INFRARED ) )
-                    continue;
-                if( ! first )
-                    first = video;
-                else if( video->get_width() != first->get_width() || video->get_height() != first->get_height() )
-                    throw wrong_api_call_sequence_exception(
-                        "Depth and infrared must share one resolution with Object Detection on 2C USB" );
-            }
-        }
-        if( ! find_stream( depth_streams, RS2_STREAM_COLOR ) )
-            return;
-        auto mapping = find_stream( mapping_streams, RS2_STREAM_OCCUPANCY );
-        if( ! mapping )
-            mapping = find_stream( mapping_streams, RS2_STREAM_LABELED_POINT_CLOUD );
-        if( ! mapping )
-            return;
-
-        // Older USB firmware can lose Color until reset after stopping Mapping.
-        // A successful commit alone does not guarantee a safe stop, particularly for MJPEG.
-        auto const fps = mapping->get_framerate();
-        if( supports_usb_mapping_rebuild() && ( fps == 15 || fps == 30 ) )
-        {
-            auto const fw = firmware_series_build( _fw_version );
-            bool const hd = fw >= usb_2c_stereo_min_fw && fps == 30;
-            bool const single_mjpeg = fps == 30 && depth_streams.size() == 1 && fw >= usb_2c_left_mjpeg_min_fw;
-            auto compatible = [fps, hd, single_mjpeg]( const std::shared_ptr< stream_profile_interface > & p )
-            {
-                auto video = dynamic_cast< video_stream_profile_interface * >( p.get() );
-                if( ! video || p->get_framerate() != fps )
-                    return false;
-                if( hd && video->get_width() == 1280 && video->get_height() == 720 )
-                    return p->get_stream_type() == RS2_STREAM_COLOR
-                        && ( p->get_format() == RS2_FORMAT_YUYV || p->get_format() == RS2_FORMAT_NV12 );
-                if( video->get_width() != 640 || video->get_height() != 360 )
-                    return false;
-                if( p->get_format() == RS2_FORMAT_MJPEG )
-                    return single_mjpeg && p->get_stream_index() == 1;
-                return p->get_stream_type() != RS2_STREAM_COLOR || p->get_format() != RS2_FORMAT_RAW16;
-            };
-            if( std::all_of( depth_streams.begin(), depth_streams.end(), compatible ) )
-                return;
-        }
-        throw wrong_api_call_sequence_exception( rsutils::string::from()
-            << "Color and " << rs2_stream_to_string( mapping->get_stream_type() )
-            << " cannot stream together over USB" );
+        if( find_stream( active, RS2_STREAM_OCCUPANCY ) || find_stream( active, RS2_STREAM_LABELED_POINT_CLOUD ) )
+            return true;
+        auto const cloud = find_stream( active, RS2_STREAM_POINT_CLOUD );
+        if( stream == RS2_STREAM_DEPTH )
+            return cloud != nullptr;
+        return find_stream( active, RS2_STREAM_OBJECT_DETECTION ) || ( cloud && cloud->get_format() == RS2_FORMAT_XYZRGB32F );
     }
 
     std::shared_ptr<synthetic_sensor> d500_depth_mapping::create_depth_mapping_device(std::shared_ptr<context> ctx,
@@ -660,21 +536,22 @@ namespace librealsense
                                                                   "On = XYZRGB points hidden from the RGB camera get no color" ),
                     mapping_open, mapping_open_reason ) );
 
-        if( is_xu_published( xu_host, ds::mapping_xu, ds::d500_mapping_xu_id::OCCUPANCY_GRID_SEGMENTATION,
+        // Not every transport exposes these controls (no GMSL driver CIDs yet)
+        if( is_xu_published( raw_mapping_sensor, ds::mapping_xu, ds::d500_mapping_xu_id::OCCUPANCY_GRID_SEGMENTATION,
                              sizeof( uint8_t ), RS2_OPTION_OCCUPANCY_GRID_SEGMENTATION ) )
             occupancy_ep->register_option( RS2_OPTION_OCCUPANCY_GRID_SEGMENTATION,
                 std::make_shared< locked_option >(
-                    std::make_shared< uvc_xu_option< uint8_t > >( xu_host,
+                    std::make_shared< uvc_xu_option< uint8_t > >( raw_mapping_sensor,
                                                                   ds::mapping_xu,
                                                                   ds::d500_mapping_xu_id::OCCUPANCY_GRID_SEGMENTATION,
                                                                   "Off = depth-only labeling, On = segmentation labels in the occupancy grid" ),
                     mapping_open, mapping_open_reason ) );
 
-        if( is_xu_published( xu_host, ds::mapping_xu, ds::d500_mapping_xu_id::LPCL_SEGMENTATION,
+        if( is_xu_published( raw_mapping_sensor, ds::mapping_xu, ds::d500_mapping_xu_id::LPCL_SEGMENTATION,
                              sizeof( uint8_t ), RS2_OPTION_LABELED_POINT_CLOUD_SEGMENTATION ) )
             occupancy_ep->register_option( RS2_OPTION_LABELED_POINT_CLOUD_SEGMENTATION,
                 std::make_shared< locked_option >(
-                    std::make_shared< uvc_xu_option< uint8_t > >( xu_host,
+                    std::make_shared< uvc_xu_option< uint8_t > >( raw_mapping_sensor,
                                                                   ds::mapping_xu,
                                                                   ds::d500_mapping_xu_id::LPCL_SEGMENTATION,
                                                                   "Off = depth-only labeling, On = segmentation labels in the labeled point cloud" ),
@@ -1168,7 +1045,6 @@ void d500_depth_mapping::register_processing_blocks( std::shared_ptr< d500_depth
                 << "The Depth Mapping Camera streams one of Point Cloud, Labeled Point Cloud, or Occupancy at a time; "
                 << requests.size() << " profiles were requested");
 
-        _owner->stereo_with_perception_or_throw( _owner->get_depth_sensor().get_active_streams(), requests );
         // The selection and the commit inside open() are one transaction; an open sensor reports its own error
         std::lock_guard< std::recursive_mutex > lock( _synthetic_configure_lock );
         if( ! is_opened() )

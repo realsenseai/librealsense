@@ -55,11 +55,7 @@ namespace librealsense
         void register_occupancy_metadata(std::shared_ptr<uvc_sensor> raw_mapping_ep);
         void register_point_cloud_metadata(std::shared_ptr<uvc_sensor> raw_mapping_ep);
 
-        bool supports_usb_mapping_rebuild() const;
-        bool can_rebuild_private_source( const stream_profile & running, const stream_profile & requested ) const override;
-
-        // Validate USB Color with Mapping and 2C Depth/IR with detection in either open order
-        void stereo_with_perception_or_throw( const stream_profiles & depth_streams, const stream_profiles & mapping_streams ) const;
+        bool has_private_input( rs2_stream stream ) const override;
 
         // Selects mapping stream e.g. PCL XYZ vs XYZRGB; FW reads selection at the UVC commit that follows
         void select_mapping_stream( const stream_profiles & requests ) const;

@@ -3,9 +3,8 @@
 
 # Perception streams on D555/D585, over USB and GMSL, in 2C and 3C.
 # Object Detection (PD), Occupancy, LPCL and Point Cloud run without host Depth or Color capture.
-# On USB the SDK refuses 2C Color with Occupancy/LPCL on older firmware and for incompatible Stereo profiles.
-# It rejects changes to running Depth or Color profiles unless a local Perception stream owns a private input
-# that the device and firmware can rebuild. Check both opening orders and Color recovery after close.
+# With graph-rebuild firmware, Occupancy/LPCL can share any native Depth size at the Mapping frame rate.
+# The camera decides which USB inputs can join a running Perception stream.
 
 import itertools
 import pytest
@@ -17,8 +16,8 @@ import re
 import struct
 import time
 import pyrsutils as rsutils
-from rspy.pytest.device_helpers import fw_at_least, require_min_fw_version
-from perception_helper import FRAME_TIMEOUT_S, device, close_sensors, perception, stereo_profile, depth, start, stop, first_frames, d585_proto_has_build
+from rspy.pytest.device_helpers import require_min_fw_version
+from perception_helper import FRAME_TIMEOUT_S, device, close_sensors, perception, stereo_profile, depth, start, stop, first_frames
 import logging
 log = logging.getLogger(__name__)
 
@@ -460,23 +459,16 @@ DEPTH_SOURCES = [( 640, 360, 30 ), ( 1280, 720, 30 ), ( 848, 480, 30 ),
                  ( 640, 480, 30 ), ( 1280, 960, 30 ), ( 480, 270, 30 ), ( 424, 240, 30 )]
 
 
-def supports_usb_mapping_rebuild(dev, build=0):
-    # Mixed-device tests check the rejection path on older firmware and other SKUs.
-    minimum = 19537 if is_2c( dev ) else 19550
-    return dev.get_info( rs.camera_info.connection_type ) == 'USB' and d585_proto_has_build( dev, max( minimum, build ) )
-
-
 def xfail_fw_starvation(request, device, stream, segmented):
     """Known FW starvation over USB: not run (xfail NOTRUN), as a starved session can leave the camera stuck for later tests."""
     params = request.node.callspec.params
     size = tuple( params.get( 'source', ( 640, 360 ) )[:2] )
     if is_gmsl( device ):
         return
-    if segmented and is_2c( device ) and size != ( 640, 360 ) \
-            and not ( supports_usb_mapping_rebuild( device, 19542 ) and size in ( ( 640, 480 ), ( 1280, 720 ) ) ):
+    if segmented and is_2c( device ) and size != ( 640, 360 ):
         reason = "RSDEV-16467: 2C segmentation starves Occupancy/LPCL unless Depth is 640x360"
     elif segmented and stream == 'labeled_point_cloud' \
-            and not fw_at_least( device.get_info( rs.camera_info.firmware_version ), "7.62.47495" ):
+            and rsutils.version( device.get_info( rs.camera_info.firmware_version ) ) < rsutils.version( "7.62.47495" ):
         reason = "RSDEV-16828: LPCL with segmentation on delivers no frames before FW 7.62.47495"
     elif not segmented and not is_2c( device ) and stream == 'labeled_point_cloud' and size == ( 1280, 720 ) \
             and 'indices' in params:
@@ -510,13 +502,11 @@ def mapping(device, request):
             sensor.set_option( option, original )
 
 
-def depth_refused(device, stereo, occ, requests, size):
-    """Check rejection and stop Mapping when its Depth input cannot switch to the requested size."""
+def depth_refused(stereo, occ, requests, size):
+    """When the camera runs Depth for the Mapping stream `occ` at another size than `size`, checks that opening
+    `requests` is refused, stops `occ` and returns True."""
     running = next( ( p.as_video_stream_profile() for p in stereo.get_camera_active_streams() if p.stream_type() == rs.stream.depth ), None )
     if running is None or ( running.width(), running.height() ) == size:
-        return False
-    if supports_usb_mapping_rebuild( device ) and ( not is_2c( device ) or ( running.width(), running.height() ) == ( 1280, 720 ) ) \
-            and size in ( ( 640, 360 ), ( 640, 480 ) ) and requests[0].fps() == running.fps():
         return False
     with pytest.raises( RuntimeError, match="already runs at" ):
         stereo.open( requests )
@@ -541,12 +531,12 @@ def test_occ_after_depth(device, mapping, source):
 
 @pytest.mark.parametrize( 'source', DEPTH_SOURCES, ids=[f"{w}x{h}" for w, h, _ in DEPTH_SOURCES] )
 def test_depth_joins_occ(device, mapping, source):
-    """Check which Depth requests can join the running Mapping input, including a 2C profile change."""
+    """USB can renegotiate private Depth. GMSL requires the running profile."""
     occ, occ_profile = mapping
     stream_type = occ_profile.stream_type()
     stereo, frames = device.first_depth_sensor(), Collector()
     frames.wait( stream_type, start( occ, occ_profile, frames ) )
-    if depth_refused( device, stereo, occ, [depth( device, *source )], source[:2] ):
+    if is_gmsl( device ) and depth_refused( stereo, occ, [depth( device, *source )], source[:2] ):
         return
     since = start( stereo, [depth( device, *source )], frames )
     frames.wait( rs.stream.depth, since )
@@ -569,8 +559,6 @@ def test_depth_and_ir_join_mapping(device, mapping, source, indices):
         stereo_profile( device, rs.stream.infrared, rs.format.y8, *source, index=i ) for i in indices
     ]
     frames.wait( stream_type, start( occ, occ_profile, frames ) )
-    if depth_refused( device, stereo, occ, requests, source ):
-        return
     since = start( stereo, requests, frames )
     frames.wait( rs.stream.depth, since )
     frames.wait( stream_type, since )
@@ -592,9 +580,6 @@ def test_colors_and_occ_2c(device, mapping):
     rgb = colors( device, fps )
     frames.wait( stream_type, start( occ, occ_profile, frames ) )
     for requests in ( rgb, [depth( device, 640, 360, fps )] + rgb ):
-        if not is_gmsl( device ) and not supports_usb_mapping_rebuild( device ):
-            assert rejected( stereo, requests, frames, match="cannot stream together over USB" )
-            continue
         since = start( stereo, requests, frames )
         for profile in requests:
             frames.wait( profile.stream_type(), since, index=profile.stream_index() )
@@ -618,10 +603,6 @@ def test_depth_and_colors_then_occ_2c(device, mapping):
             frames.wait( rs.stream.color, since, index=i )
 
     wait_colors( start( stereo, [depth( device, 640, 360, fps )] + rgb, frames ) )
-    if not is_gmsl( device ) and not supports_usb_mapping_rebuild( device ):
-        assert rejected( occ, occ_profile, frames, match="cannot stream together over USB" )
-        stop( stereo )
-        return
     since = start( occ, occ_profile, frames )
     frames.wait( occ_profile.stream_type(), since )
     frames.wait( rs.stream.depth, since )
@@ -637,7 +618,7 @@ def test_depth_and_colors_then_occ_2c(device, mapping):
 def test_left_mjpeg_with_mapping_2c(device, mapping):
     """Exercise rapid stop and reopen as the camera rebuilds its left Color producer."""
     occ, member = mapping
-    if not is_2c( device ) or not supports_usb_mapping_rebuild( device, 19559 ) or member.fps() != 30:
+    if not is_2c( device ) or member.fps() != 30:
         pytest.skip( "Requires D585 dual RGB with 30 FPS Mapping and left MJPEG" )
     stereo = device.first_depth_sensor()
     left = stereo_profile( device, rs.stream.color, rs.format.mjpeg, 640, 360, index=1 )
@@ -653,33 +634,6 @@ def test_left_mjpeg_with_mapping_2c(device, mapping):
         stop( second[0] )
         frames.wait( first[1].stream_type(), time.monotonic() )
         stop( first[0] )
-
-
-@pytest.mark.device_type_exclude( "GMSL" )
-def test_usb_color_mapping_limits_2c(device, mapping):
-    """Keep incompatible requests out of the shared pipeline even when the first color is valid."""
-    if not is_2c( device ):
-        pytest.skip( "3C colors stream from their own sensor" )
-    occ, profile = mapping
-    fps = profile.fps()
-    stereo, frames = device.first_depth_sensor(), Collector()
-    left = colors( device, fps )[0]
-    mjpeg = stereo_profile( device, rs.stream.color, rs.format.mjpeg, 640, 360, fps, index=2 )
-    hd = stereo_profile( device, rs.stream.color, rs.format.yuyv, 1280, 720, fps, index=1 )
-    mismatch = colors( device, 15 if fps == 30 else 30 )
-    frames.wait( profile.stream_type(), start( occ, profile, frames ) )
-    if supports_usb_mapping_rebuild( device, 19542 ) and fps == 30:
-        since = start( stereo, [hd], frames )
-        frames.wait( rs.stream.color, since, index=1 )
-        frames.wait( profile.stream_type(), since )
-        stop( stereo )
-        frames.wait( profile.stream_type(), time.monotonic() )
-    else:
-        assert rejected( stereo, [hd], frames, match="cannot stream together over USB" )
-    for requests in ( [left, mjpeg], mismatch ):
-        assert rejected( stereo, requests, frames, match="cannot stream together over USB" )
-    frames.wait( profile.stream_type(), time.monotonic() )
-    stop( occ )
 
 
 def test_od_refused_with_rectification(device):

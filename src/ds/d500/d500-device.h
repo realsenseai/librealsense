@@ -142,11 +142,7 @@ namespace librealsense
         stream_profiles camera_active_streams( const sensor_interface & sensor ) const;
 
     protected:
-        // Return true only if a local stream owns the private input and firmware can switch it to the requested profile.
-        virtual bool can_rebuild_private_source( const stream_profile & running, const stream_profile & requested ) const
-        {
-            return false;
-        }
+        virtual bool has_private_input( rs2_stream ) const { return false; }
 
         // The camera's GET_PROFILES records; empty on FW without it. A camera that is not ready is retried until the deadline
         std::vector< ds::d500_stream_record > read_running_profiles(

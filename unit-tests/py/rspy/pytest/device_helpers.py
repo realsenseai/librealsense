@@ -420,27 +420,12 @@ def parse_fw_version(text):
     return tuple(int(p) for p in parts) + (0,) * (4 - len(parts))
 
 
-def _parse_fw_minimum(minimum):
-    """A minimum like 7.62.*.19542 compares builds across branches of the same release."""
-    parts = str(minimum).split('.')
-    if len(parts) == 4 and parts[2] == '*':
-        parts[2] = '0'
-        return parse_fw_version('.'.join(parts)), True
-    return parse_fw_version(minimum), False
-
-
-def fw_at_least(fw, minimum):
-    required, ignore_patch = _parse_fw_minimum(minimum)
-    major, minor, patch, build = parse_fw_version(fw)
-    return (major, minor, 0 if ignore_patch else patch, build) >= required
-
-
 def check_fw_requirement(fw):
     """Raise ValueError on an unparsable ``requires(fw=)`` version, or on a key an earlier key always matches first."""
     keys = list(fw) if isinstance(fw, dict) else []
     for version in (fw.values() if isinstance(fw, dict) else [fw]):
         if version is not None:   # None: no minimum for that spec
-            _parse_fw_minimum(version)
+            parse_fw_version(version)
     for i, key in enumerate(keys):
         first = next((k for k in keys[:i] if k.upper() in key.upper() or _pattern_excluded(key, [k])), None)
         if first:
@@ -462,7 +447,7 @@ def unmet_requirement(device, requires_markers):
         min_fw = marker.kwargs.get('fw')
         if isinstance(min_fw, dict):
             min_fw = next((v for spec, v in min_fw.items() if device.serial_number in devices.by_spec(spec, [])), None)
-        if min_fw and not fw_at_least(fw, min_fw):
+        if min_fw and parse_fw_version(fw) < parse_fw_version(min_fw):
             return f"{device.name} FW {fw} is below the required {min_fw}"
         options = marker.kwargs.get('option', [])
         options = options if isinstance(options, (list, tuple)) else [options]

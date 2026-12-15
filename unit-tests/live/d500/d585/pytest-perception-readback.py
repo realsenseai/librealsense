@@ -72,20 +72,17 @@ def test_dependency_depth_for_occupancy(device, readback):
     assert DEPTH not in running( stereo )
 
 
-def test_running_depth_refuses_incompatible_profile(device, readback):
-    """Occupancy keeps its running Depth profile after an incompatible request."""
+@pytest.mark.device_type( "GMSL" )
+def test_running_depth_opens_only_at_its_profile(device, readback):
+    """While Occupancy runs Depth, another Depth profile is refused and the running one opens."""
     sensor, occ = perception( device, OCC )
     stereo = device.first_depth_sensor()
     sensor.open( occ )
     current = next( p for p in stereo.get_camera_active_streams() if p.stream_type() == DEPTH ).as_video_stream_profile()
-    profiles = [p for p in stereo.get_stream_profiles() if p.stream_type() == DEPTH]
-    other_rate = next( p for p in profiles if p.fps() != current.fps() and p.as_video_stream_profile().width() == current.width()
-                       and p.as_video_stream_profile().height() == current.height() )
-    other_size = next( p for p in profiles if p.fps() == current.fps()
-                       and p.as_video_stream_profile().width() not in ( 640, current.width() ) )
-    for other in ( other_rate, other_size ):
-        with pytest.raises( RuntimeError, match="already runs at" ):
-            stereo.open( other )
+    other = next( p for p in stereo.get_stream_profiles() if p.stream_type() == DEPTH and p.fps() == current.fps()
+                  and ( p.as_video_stream_profile().width(), p.as_video_stream_profile().height() ) != ( current.width(), current.height() ) )
+    with pytest.raises( RuntimeError, match="already runs at" ):
+        stereo.open( other )
     first_frames( stereo, depth( device, current.width(), current.height(), current.fps() ), 10 )
 
 

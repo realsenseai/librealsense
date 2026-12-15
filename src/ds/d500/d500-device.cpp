@@ -1073,7 +1073,7 @@ namespace librealsense
                 stream_profile running;
                 if( record_profile( r, running ) && running.stream == want.stream
                     && ( running.width != want.width || running.height != want.height || running.fps != want.fps )
-                    && ! can_rebuild_private_source( running, want ) )
+                    && ! has_private_input( want.stream ) )
                     throw invalid_value_exception( rsutils::string::from() << get_string( want.stream ) << " already runs at " << running.width << "x"
                                                    << running.height << "@" << running.fps << " on the camera; only that profile can be opened" );
             }

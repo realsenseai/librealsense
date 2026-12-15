@@ -76,8 +76,6 @@ namespace librealsense
             static constexpr uint32_t RS_CAMERA_CID_ALIGNED_DEPTH           = ( RS_CAMERA_CID_BASE + 55 );
             static constexpr uint32_t RS_CAMERA_CID_PASSIVE_DEPTH           = ( RS_CAMERA_CID_BASE + 17 ); // D500 reuses D400's manual-exposure offset
             static constexpr uint32_t RS_CAMERA_CID_BOOT_PRIORITY           = ( RS_CAMERA_CID_BASE + 76 );
-            static constexpr uint32_t RS_CAMERA_CID_OCCG_SEGMENTATION         = ( RS_CAMERA_CID_BASE + 58 );
-            static constexpr uint32_t RS_CAMERA_CID_LPCL_SEGMENTATION         = ( RS_CAMERA_CID_BASE + 59 );
             static constexpr uint32_t RS_CAMERA_CID_PCL_OCCLUSION_REMOVAL   = ( RS_CAMERA_CID_BASE + 60 );
 
             static constexpr uint8_t GVD_VALID_OPCODE = 0x10;
@@ -122,8 +120,6 @@ namespace librealsense
 
             // D500 Mapping XU (ds::mapping_xu); over MIPI its controls are on the Depth node
             static constexpr uint8_t RS_MAPPING_XU_UNIT       = 0x18;
-            static constexpr uint8_t RS_OCCG_SEGMENTATION    = 0x05;
-            static constexpr uint8_t RS_LPCL_SEGMENTATION    = 0x06;
             static constexpr uint8_t RS_PCL_OCCLUSION_REMOVAL = 0x07;
 
             bool is_auto_exposure_control( uint8_t control )
@@ -428,8 +424,6 @@ namespace librealsense
             {
                 switch( control )
                 {
-                case RS_OCCG_SEGMENTATION: return RS_CAMERA_CID_OCCG_SEGMENTATION;
-                case RS_LPCL_SEGMENTATION: return RS_CAMERA_CID_LPCL_SEGMENTATION;
                 case RS_PCL_OCCLUSION_REMOVAL: return RS_CAMERA_CID_PCL_OCCLUSION_REMOVAL;
                 default: throw not_implemented_exception( rsutils::string::from() << "no v4l2 mipi cid for D500 mapping XU control " << std::dec << int( control ) );
                 }
