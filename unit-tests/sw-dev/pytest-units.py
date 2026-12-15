@@ -2,6 +2,7 @@
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
 import logging
+import struct
 import pyrealsense2 as rs
 from pytest_check import check
 import sw_device as sw
@@ -61,3 +62,20 @@ def test_depth_units():
         # sw.py uses 0x69 to fill the buffer, and Z16 is 16-bit so the pixel value should be 0x6969
         # and the units are 0.001, so distance (pixel*units) should be 26.985:
         check.almost_equal( df.get_distance( 0, 0 ), 26.985, abs=0.000001 )
+
+
+def test_depth_distance_with_row_padding():
+    with sw.sensor( "Stereo Module" ) as sensor:
+        depth = sensor.video_stream( "Depth", rs.stream.depth, rs.format.z16 )
+        sensor.start( depth )
+
+        for padding in ( 0, 1, 16 ):
+            f = depth.frame()
+            f.stride += padding
+            f.depth_units = 0.001
+            pixels = bytearray( f.stride * sw.h )
+            struct.pack_into( "=H", pixels, f.stride + f.bpp, 1500 )
+            f.pixels = pixels
+
+            df = rs.depth_frame( sensor.publish( f ) )
+            check.almost_equal( df.get_distance( 1, 1 ), 1.5, abs=0.000001 )
