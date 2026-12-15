@@ -98,12 +98,12 @@ namespace rs2
         char _input_buffer[2048] = {};
         std::string _conversation_id;
         bool _waiting_for_response = false;
-        bool _cancelling = false; // true from cancel until _client->busy() confirms the abort landed
+        bool _cancelling = false; // true from cancel until _client.busy() confirms the abort landed
         std::chrono::steady_clock::time_point _request_started;
         std::string _last_user_message; // kept for the retry affordance on error
 
-        std::shared_ptr<assistant::assistant_chat_client> _client = std::make_shared<assistant::assistant_chat_client>();
-        std::shared_ptr<assistant::assistant_image_cache> _image_cache = std::make_shared<assistant::assistant_image_cache>();
+        assistant::assistant_chat_client _client;
+        assistant::assistant_image_cache _image_cache;
 
         texture_buffer _mark_tex;
         bool _mark_loaded = false;
