@@ -34,6 +34,8 @@ class stream;
 class dds_sensor_proxy;
 class stream_profile_interface;
 
+rs2_stream to_rs2_stream_type( std::string const & type_string );
+
 
 // This is the rs2 device; it proxies to an actual DDS device that does all the actual
 // work. For example:
@@ -84,15 +86,10 @@ public:
 
     bool is_in_recovery_mode() const override;
 
-    // calibration_change_device
-public:
-    void register_calibration_change_callback( rs2_calibration_change_callback_sptr callback ) override
-    {
-        _calib_changed_callbacks.insert( callback );
-    }
+    // open() only sets the requested profiles and start() streams; a second sensor's open-streams control would
+    // revert the first sensor's streams to defaults unless the first is already streaming.
+    bool start_sensors_when_opened() const override { return true; }
 
-private:
-    std::set< rs2_calibration_change_callback_sptr > _calib_changed_callbacks;
 
     // debug_interface
 private:

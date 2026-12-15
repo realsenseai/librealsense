@@ -10,6 +10,7 @@ include(${_rel_path}/pipeline/CMakeLists.txt)
 include(${_rel_path}/usb/CMakeLists.txt)
 include(${_rel_path}/fw-logs/CMakeLists.txt)
 include(${_rel_path}/fw-update/CMakeLists.txt)
+include(${_rel_path}/nn/CMakeLists.txt)
 
 include(${_rel_path}/rum/CMakeLists.txt)
 
@@ -117,6 +118,7 @@ target_sources(${LRS_TARGET}
         "${CMAKE_CURRENT_LIST_DIR}/platform/frame-object.h"
         "${CMAKE_CURRENT_LIST_DIR}/platform/hid-data.h"
         "${CMAKE_CURRENT_LIST_DIR}/platform/hid-device.h"
+        "${CMAKE_CURRENT_LIST_DIR}/platform/hid-raw-device.h"
         "${CMAKE_CURRENT_LIST_DIR}/platform/hid-device-info.h"
         "${CMAKE_CURRENT_LIST_DIR}/platform/mipi-device.h"
         "${CMAKE_CURRENT_LIST_DIR}/platform/mipi-device-info.h"

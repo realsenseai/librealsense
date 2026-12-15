@@ -35,6 +35,7 @@
 #include <rsutils/number/stabilized-value.h>
 #include <rsutils/concurrency/concurrency.h>
 #include "option-model.h"
+#include "control-model.h"
 
 namespace rs2
 {
@@ -89,7 +90,7 @@ namespace rs2
     // True when a sensor exposes depth streams. Some sensors carries both, so this cannot be inferred from the absence of color.
     bool sensor_has_depth_stream( const std::vector< stream_profile > & profiles );
 
-    class subdevice_model
+    class subdevice_model : public std::enable_shared_from_this< subdevice_model >
     {
     public:
         void populate_options( const std::string & opt_base_label, bool * options_invalidated, std::string & error_message );
@@ -127,6 +128,10 @@ namespace rs2
         void pause();
         void resume();
         void wait_for_stop();
+        bool is_stopping();
+        bool open_pending = false;  // a Start waits for a sensor's background stop
+        bool stop_requested = false;  // the last stream was unticked
+        int clicked_stream = -1;  // the unique id of the Perception stream whose section toggle was clicked
 
         void update_ui(std::vector<stream_profile> profiles_vec);
         void get_sorted_profiles(std::vector<stream_profile>& profiles);
@@ -179,7 +184,10 @@ namespace rs2
 
         std::shared_ptr<sensor> s;
         device dev;
+        bool safety_camera = false;  // the device has a safety sensor; its mapping-stream metadata carries the safety zones
         std::shared_ptr< atomic_objects_in_frame > detected_objects;
+        // The device's detection overlay (what the boxes on its color stream read); falls back to this sensor's own
+        std::shared_ptr< atomic_objects_in_frame > overlay_objects() const;
 
         std::map< rs2_option, option_model > options_metadata;
         std::string options_filter;  // live search text filtering the Controls option list by name
@@ -190,6 +198,13 @@ namespace rs2
         std::map<int, bool> stream_enabled;
         std::map<int, bool> prev_stream_enabled;
         std::map<int, std::string> stream_display_names;
+        bool perception = s->is< perception_sensor >();
+        bool incremental_streams = perception && ! dev.is< playback >()
+            && ! ( dev.supports( RS2_CAMERA_INFO_CONNECTION_TYPE )
+                   && dev.get_info( RS2_CAMERA_INFO_CONNECTION_TYPE ) == std::string( "DDS" ) );
+        std::set< rs2_stream > exclusive_streams = perception
+            ? std::set< rs2_stream >{ RS2_STREAM_OCCUPANCY, RS2_STREAM_LABELED_POINT_CLOUD, RS2_STREAM_POINT_CLOUD }
+            : std::set< rs2_stream >{};
 
         subdevice_ui_selection ui;
         subdevice_ui_selection last_valid_ui;
@@ -277,7 +292,23 @@ namespace rs2
 
         std::shared_ptr< dispatcher > set_dispatcher() const { return _set_dispatcher; }
 
+        rs2_stream stream_type_of(int unique_id) const;   // profile stream type for a unique id (ANY if not found)
+        void close_unticked();  // closes the running streams that are no longer ticked
+        void draw_module_dot( ImVec2 center ) const;  // a dot at `center` while the camera runs a stream type for this module
+        void update_running();  // reads the sensor's get_camera_active_streams() in the background, once a second for a few seconds after a stream opens or closes
+        // A Perception stream is a section of the device model: its on/off toggle (the click is handled with the other
+        // stream selections) and its resolution, format and rate
+        void draw_stream_toggle( int uid, std::string const & title, ImVec2 pos, float windows_width, ux_window & window );
+        void draw_stream_body( int uid, control_draw_context & ctx );
+
     private:
+        stream_profile const * pick_perception_profile( int uid );
+        void keep_offered_pair( int uid, bool keep_format );
+        std::set< rs2_stream > _running;  // the stream types the last good read found
+        std::future< std::set< rs2_stream > > _running_read;  // off the UI thread: on USB a read powers the Mapping interface up and down
+        rsutils::time::periodic_timer _running_timer{ std::chrono::seconds( 1 ) };
+        size_t _opened = 0;  // streams the Viewer had open at the last update_running()
+        int _body_uid = -1;  // the Perception stream whose section body draws_streams_and_formats is drawing
         std::vector<int> get_common_fps() const;
         bool draw_resolutions(std::string& error_message, std::string& label, std::function<void()> streaming_tooltip, float col0, float col1);
         bool draw_fps(std::string& error_message, std::string& label, std::function<void()> streaming_tooltip, float col0, float col1);
@@ -288,6 +319,13 @@ namespace rs2
         bool draw_formats_combo_box_multiple_resolutions(std::string& error_message, std::string& label, std::function<void()> streaming_tooltip, float col0, float col1,
             rs2_stream stream_type);
         bool is_multiple_resolutions_supported() const;
+        bool is_d585s() const;
+        bool has_color_streams() const;
+        bool ir_shares_depth_resolution() const;
+        void sync_ir_to_depth_resolution();
+        // In the split resolution UI: whether the profile has the resolution selected for its stream
+        bool is_selected_resolution( const video_stream_profile & profile ) const;
+        bool is_decimation_enabled() const;
         void refresh_multiple_resolutions_state();
         void apply_decimation_resolution_defaults();
         bool decimation_restricts_stream(rs2_stream stream) const;
@@ -308,7 +346,6 @@ namespace rs2
         //   ISP / stereo   : color in YUYV/BGR8/RGBA8/BGRA8 (FW-processed). Coexists with IR1/IR2;
         //                    the raw-only Color 1 is unavailable.
         // Depth is a separate node and coexists with either mode.
-        rs2_stream stream_type_of(int unique_id) const;   // profile stream type for a unique id (ANY if not found)
         int        stream_index_of(int unique_id) const;  // profile stream index for a unique id (0 if not found)
         bool color_uid_is_raw(int unique_id) const;   // this color uid's selected format is RGB8
         // Raw dual-RGB mode is active iff the second color stream (Color 1, index >= 1) is enabled. A lone

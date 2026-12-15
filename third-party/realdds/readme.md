@@ -53,7 +53,7 @@ Most objects in RealDDS are prefixed with `dds_` and exist in the `realdds::` na
 
 # Usage
 
-To enable DDS devices in *librealsense*, make sure `BUILD_WITH_DDS` is turned on in CMake. Make sure to check out the [`rs-dds-adapter` tool](../../tools/dds/dds-adapter) to turn any RealSense camera into a DDS device.
+To enable DDS devices in *librealsense*, make sure `BUILD_WITH_DDS` is turned on in CMake. This requires CMake 3.20 or newer; on Ubuntu 20.04, which ships 3.16, install a newer one (e.g., `pip install cmake`). Make sure to check out the [`rs-dds-adapter` tool](../../tools/dds/dds-adapter) to turn any RealSense camera into a DDS device.
 
 The client for DDS devices is librealsense and anything built with it, notably the Viewer: when built with `BUILD_WITH_DDS`, the Viewer will discover any devices available and should be able to stream from them, control them, and generally treat them like any other device.
 

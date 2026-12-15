@@ -21,6 +21,7 @@ namespace librealsense
             v4l_uvc_device(info,use_memory_map),
             _md_fd(-1),
             _md_name(info.metadata_node_id),
+            _md_use_memory_map(use_memory_map),
             _md_capabilities_assigned(false)
         {
         }
@@ -52,18 +53,11 @@ namespace librealsense
 
         void v4l_uvc_meta_device::streamoff() const
         {
-            bool jetson_platform = is_platform_jetson();
-            // IPU6 platform should stop md, then video
-            if (jetson_platform)
-                v4l_uvc_device::streamoff();
+            // Video first: a metadata STREAMOFF racing video URB completions can panic uvcvideo
+            v4l_uvc_device::streamoff();
 
             if (_md_fd != -1)
-            {
-                // D457 development - added for mipi device, for IR because no metadata there
                 stream_off(_md_fd, _md_type);
-            }
-            if (!jetson_platform)
-                v4l_uvc_device::streamoff();
         }
 
         void v4l_uvc_meta_device::negotiate_kernel_buffers(size_t num) const
@@ -76,7 +70,7 @@ namespace librealsense
                 return;
             }
             req_io_buff(_md_fd, num, _name,
-                        _use_memory_map ? V4L2_MEMORY_MMAP : V4L2_MEMORY_USERPTR,
+                        _md_use_memory_map ? V4L2_MEMORY_MMAP : V4L2_MEMORY_USERPTR,
                         _md_type);
         }
 
@@ -91,7 +85,7 @@ namespace librealsense
                     // D457 development - added for mipi device, for IR because no metadata there
                     if (_md_fd == -1)
                         continue;
-                    _md_buffers.push_back(std::make_shared<buffer>(_md_fd, _md_type, _use_memory_map, i));
+                    _md_buffers.push_back(std::make_shared<buffer>(_md_fd, _md_type, _md_use_memory_map, i));
                 }
             }
             else
@@ -258,7 +252,7 @@ namespace librealsense
 
                 v4l2_buffer buf{};
                 buf.type = _md_type;
-                buf.memory = _use_memory_map ? V4L2_MEMORY_MMAP : V4L2_MEMORY_USERPTR;
+                buf.memory = _md_use_memory_map ? V4L2_MEMORY_MMAP : V4L2_MEMORY_USERPTR;
 
                 // W/O multiplexing this will create a blocking call for metadata node
                 if(xioctl(_md_fd, VIDIOC_DQBUF, &buf) < 0)

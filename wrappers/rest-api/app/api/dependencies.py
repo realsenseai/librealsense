@@ -1,30 +1,30 @@
 # License: Apache 2.0. See LICENSE file in root directory.
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
-from fastapi import Depends
+from fastapi import Depends, Path
 from fastapi.security import OAuth2PasswordBearer
-from typing import Generator
+from typing import Annotated
 
-
+from app.services.camera import Camera
 from app.services.rs_manager import RealSenseManager
-from app.services.webrtc_manager import WebRTCManager
-from app.services.socketio import sio
+from app.services.sensor import Sensor
 
 # OAuth2 setup
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="token")
 
-# Singleton instances
-_realsense_manager = None
-_webrtc_manager = None
+# One, built before any request: requests run on a thread pool, and two building it at once would leak one
+_realsense_manager = RealSenseManager()
+
 
 def get_realsense_manager() -> RealSenseManager:
-    global _realsense_manager
-    if _realsense_manager is None:
-        _realsense_manager = RealSenseManager(sio)
     return _realsense_manager
 
-def get_webrtc_manager() -> WebRTCManager:
-    global _webrtc_manager
-    if _webrtc_manager is None:
-        _webrtc_manager = WebRTCManager(get_realsense_manager())
-    return _webrtc_manager
+
+def get_camera(device_id: str, rs_manager: RealSenseManager = Depends(get_realsense_manager)) -> Camera:
+    """The connected camera a request's path names; 404 if none"""
+    return rs_manager.cameras[device_id]
+
+
+def get_sensor(sensor_index: Annotated[int, Path(ge=0)], camera: Camera = Depends(get_camera)) -> Sensor:
+    """The sensor of that camera a request's path names; 404 if none"""
+    return camera.sensors[sensor_index]

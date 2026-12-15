@@ -28,9 +28,9 @@ namespace librealsense
     std::shared_ptr<align> align::create_align(rs2_stream align_to)
     {
         #if defined(RS2_USE_CUDA)
-        if (rsutils::rs2_is_cuda_available())
+        if (rsutils::rs2_is_gpu_available())
         {
-            LOG_INFO("Using CUDA-optimized align implementation");
+            LOG_INFO("Using GPU-optimized align implementation");
             return std::make_shared<librealsense::align_cuda>(align_to);
         }
         #endif
@@ -284,10 +284,23 @@ namespace librealsense
         std::vector<rs2::frame> output_frames;
         std::vector<rs2::frame> other_frames;
 
+        // Aligned profiles carry a snapshot of the target's intrinsics
+        if( _calibration.changed( f ) )
+            _align_stream_unique_ids.clear();
+
         auto frames = f.as<rs2::frameset>();
         auto depth = frames.first_or_default(RS2_STREAM_DEPTH, RS2_FORMAT_Z16).as<rs2::depth_frame>();
 
         _depth_scale = ((librealsense::depth_frame*)depth.get())->get_units();
+
+        // Backends cache per-depth-profile state; drop it when depth switches profile (e.g. decimation toggled).
+        // Held by shared_ptr so a freed profile's address can't be mistaken for the current one.
+        auto depth_profile = ((librealsense::frame_interface*)depth.get())->get_stream();
+        if (depth_profile != _depth_profile)
+        {
+            _depth_profile = depth_profile;
+            reset_cache(RS2_STREAM_DEPTH, _to_stream_type);
+        }
 
         if (_to_stream_type == RS2_STREAM_DEPTH)
             frames.foreach_rs([&other_frames](const rs2::frame& f) {if ((f.get_profile().stream_type() != RS2_STREAM_DEPTH) && f.is<rs2::video_frame>()) other_frames.push_back(f); });

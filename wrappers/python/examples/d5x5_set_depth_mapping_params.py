@@ -7,7 +7,7 @@ Write occupancy grid and labeled point cloud params to a D5x5 camera.
 Usage: python d5x5_set_depth_mapping_params.py [params.json]
 Defaults to d5x5_depth_mapping_params.json next to this script. Only the keys in the
 file change; the camera keeps the rest. The first write to a never-configured camera
-must include camera_position.
+must include camera_position. Each param is described in doc/perception.md#parameters.
 """
 
 import json
@@ -33,7 +33,9 @@ print(dev.get_info(rs.camera_info.name),
       "| PID", dev.get_info(rs.camera_info.product_id),
       "| FW", dev.get_info(rs.camera_info.firmware_version))
 
-depth_mapping_sensor = dev.first_depth_mapping_sensor()
+# D585 legacy keeps its Depth Mapping Camera; the other D585s serve the params on the Perception sensor
+cameras = [s for s in dev.query_sensors() if s.is_depth_mapping_sensor()]
+depth_mapping_sensor = cameras[0].as_depth_mapping_sensor() if cameras else dev.first_perception_sensor()
 try:
     # Blocks until the camera has applied the params or rejected them
     depth_mapping_sensor.set_depth_mapping_params(params_str)

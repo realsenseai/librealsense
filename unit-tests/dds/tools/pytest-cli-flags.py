@@ -6,12 +6,9 @@
 # valid use of each is accepted; only the *validation* (range / mutual-exclusivity) and the
 # flags' effect are gated on BUILD_WITH_DDS.
 
-import subprocess
-import logging
 import pytest
 from rspy import repo
-
-log = logging.getLogger(__name__)
+from rspy.pytest.tool_runner import run_tool
 
 pytestmark = [pytest.mark.dds]
 
@@ -37,16 +34,7 @@ def _run( *args, timeout=15 ):
     wasn't built (BUILD_TOOLS=OFF)."""
     if not _TOOL:
         pytest.skip( "rs-enumerate-devices not found (built without tools)" )
-    p = subprocess.run(
-        [_TOOL, "-s", *args],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        universal_newlines=True,
-        timeout=timeout,
-        check=False,
-    )
-    log.debug( "rs-enumerate-devices -s %s -> rc=%s\n%s", " ".join( args ), p.returncode, p.stdout )
-    return p
+    return run_tool( [_TOOL, "-s", *args], timeout )
 
 
 def _tool_built_with_dds():
@@ -56,10 +44,7 @@ def _tool_built_with_dds():
     when the tool isn't available so the build-specific tests simply skip."""
     if not _TOOL:
         return None
-    p = subprocess.run(
-        [_TOOL, "-s", "--domain-id", "999"],
-        stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-        universal_newlines=True, timeout=15, check=False )
+    p = run_tool( [_TOOL, "-s", "--domain-id", "999"], timeout=15 )
     return RANGE_MARKER in p.stdout
 
 

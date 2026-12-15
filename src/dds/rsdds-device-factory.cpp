@@ -124,7 +124,7 @@ rsdds_device_factory::rsdds_device_factory( std::shared_ptr< context > const & c
             // 64K) into fragmented packed, but the server may not be able to handle these; certain hardware cannot
             // handle more than 1500 bytes!
             // 
-            // FastDDS does provide a 'udp/max-message-size' setting (as of v2.10.4), but this applies to both send and
+            // FastDDS does provide a 'udp/max-message-size' setting, but this applies to both send and
             // receive. We want to only limit sends! So we use a new property of FastDDS:
             qos.properties().properties().emplace_back( "fastdds.max_message_size", "1470" );
             // (overridable with "max-out-message-bytes" in our settings)

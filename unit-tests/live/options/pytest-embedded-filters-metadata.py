@@ -2,16 +2,17 @@
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
 """Verifies RS2_FRAME_METADATA_EMBEDDED_FILTERS correctly and additively reflects which DPP
-composite-option filters are applied to a depth frame, for Temporal Filter DPP and HDRD/Improved
-Close Range Control. Decimation Filter DPP is excluded - see pytest-decimation-filter-dpp-effect.py,
-its bit never sets (RSDEV-14424).
+composite-option filters are applied to a depth frame, for Temporal Filter DPP and Improved
+Close Range Control. Decimation Filter DPP has its own test, pytest-decimation-filter-dpp-effect.py.
 
-Temporal's bit is documented (1u<<2); HDRD's (1u<<5) is empirically observed only and should be
+Temporal's bit is documented (1u<<2); ICR's (1u<<5) is empirically observed only and should be
 added to the spec. Both together produce 0x24 (0x04 | 0x20), confirming additive bitmask behavior.
 """
 
 import pytest
 import pyrealsense2 as rs
+import pyrsutils as rsutils
+from rspy.pytest.device_helpers import require_min_fw_version
 import logging
 log = logging.getLogger(__name__)
 
@@ -23,9 +24,9 @@ pytestmark = [
 ]
 
 STREAM_WIDTH, STREAM_HEIGHT = 640, 360
-HDRD_WIDTH, HDRD_HEIGHT = 1280, 720  # HDRD only activates at 720p/960p (see rs_hdrd_control.h)
+ICR_WIDTH, ICR_HEIGHT = 1280, 720  # ICR only activates at 720p/960p (see rs_icr_control.h)
 TEMPORAL_APPLIED_BIT = 1 << 2  # documented
-HDRD_APPLIED_BIT = 1 << 5      # empirically observed only, undocumented
+ICR_APPLIED_BIT = 1 << 5      # empirically observed only, undocumented
 
 
 def _find_filter(sensor, composite_option_id):
@@ -102,43 +103,44 @@ def test_temporal_filter_dpp_sets_embedded_filters_metadata_bit(test_device):
         embedded_filter.set_temporal_filter_dpp_config(option_id, cfg)
 
 
-def test_hdrd_control_sets_embedded_filters_metadata_bit(test_device):
-    """Enabling HDRD/Improved Close Range Control before streaming is expected to set RS2_FRAME_
+def test_icr_control_sets_embedded_filters_metadata_bit(test_device):
+    """Enabling Improved Close Range Control before streaming is expected to set RS2_FRAME_
     METADATA_EMBEDDED_FILTERS's empirically-observed bit (1u<<5) on the resulting depth frames,
-    and disabling it again is expected to clear it. Streams at 1280x720 - HDRD only activates at
-    720p/960p (see rs_hdrd_control.h)."""
+    and disabling it again is expected to clear it. Streams at 1280x720 - ICR only activates at
+    720p/960p (see rs_icr_control.h)."""
     dev, ctx = test_device
+    require_min_fw_version(dev, rsutils.version(7, 62, 0, 0), "Improved Close Range 8-parameter control")
     depth_sensor = dev.first_depth_sensor()
-    option_id = rs.composite_option_id.hdrd_control
+    option_id = rs.composite_option_id.icr_control
     embedded_filter = _find_filter(depth_sensor, option_id)
     if embedded_filter is None:
-        pytest.skip("HDRD control composite option not supported on this device")
+        pytest.fail("FW 7.62 or newer must expose the ICR control composite option")
     try:
         embedded_filter.get_composite_option(option_id)
     except RuntimeError as e:
-        pytest.skip(f"HDRD control registered but not functional on this device/FW: {e}")
+        pytest.fail(f"ICR control registered but not functional: {e}")
 
     try:
-        cfg = embedded_filter.get_hdrd_control(option_id)
-        cfg.enable = 1
-        embedded_filter.set_hdrd_control(option_id, cfg)
-        frame = _stream_one_depth_frame(dev, ctx, HDRD_WIDTH, HDRD_HEIGHT)
-        assert frame is not None, "No depth frame received with HDRD control enabled"
+        cfg = embedded_filter.get_icr_control(option_id)
+        cfg.mode = 1  # Downscale HDR
+        embedded_filter.set_icr_control(option_id, cfg)
+        frame = _stream_one_depth_frame(dev, ctx, ICR_WIDTH, ICR_HEIGHT)
+        assert frame is not None, "No depth frame received with ICR control enabled"
         value = _embedded_filters_value(frame)
-        assert value & HDRD_APPLIED_BIT, (
-            f"RS2_FRAME_METADATA_EMBEDDED_FILTERS = {value:#x}, HDRD bit (1<<5) not set "
-            f"with HDRD control enabled")
+        assert value & ICR_APPLIED_BIT, (
+            f"RS2_FRAME_METADATA_EMBEDDED_FILTERS = {value:#x}, ICR bit (1<<5) not set "
+            f"with ICR control enabled")
 
-        cfg = embedded_filter.get_hdrd_control(option_id)
-        cfg.enable = 0
-        embedded_filter.set_hdrd_control(option_id, cfg)
-        frame = _stream_one_depth_frame(dev, ctx, HDRD_WIDTH, HDRD_HEIGHT)
-        assert frame is not None, "No depth frame received with HDRD control disabled"
+        cfg = embedded_filter.get_icr_control(option_id)
+        cfg.mode = 0  # Off
+        embedded_filter.set_icr_control(option_id, cfg)
+        frame = _stream_one_depth_frame(dev, ctx, ICR_WIDTH, ICR_HEIGHT)
+        assert frame is not None, "No depth frame received with ICR control disabled"
         value = _embedded_filters_value(frame)
-        assert not (value & HDRD_APPLIED_BIT), (
-            f"RS2_FRAME_METADATA_EMBEDDED_FILTERS = {value:#x}, HDRD bit (1<<5) still set "
-            f"with HDRD control disabled")
+        assert not (value & ICR_APPLIED_BIT), (
+            f"RS2_FRAME_METADATA_EMBEDDED_FILTERS = {value:#x}, ICR bit (1<<5) still set "
+            f"with ICR control disabled")
     finally:
-        cfg = embedded_filter.get_hdrd_control(option_id)
-        cfg.enable = 0
-        embedded_filter.set_hdrd_control(option_id, cfg)
+        cfg = embedded_filter.get_icr_control(option_id)
+        cfg.mode = 0  # Off
+        embedded_filter.set_icr_control(option_id, cfg)

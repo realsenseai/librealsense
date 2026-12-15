@@ -356,7 +356,7 @@ namespace librealsense
 
             // Each KS reply entry is exactly `length` bytes wide - the old 4-byte cap was correct
             // for scalar PU/CT controls (length <=4 there) but silently truncated multi-field
-            // composite XU controls (e.g. rs2_hdrd_control's 38 bytes) to their first 4 bytes.
+            // composite XU controls (e.g. rs2_icr_control's 38 bytes) to their first 4 bytes.
             auto option_range_size = std::max(sizeof(uint32_t), (size_t)length);
             switch (pHeader->MembersFlags)
             {
@@ -1014,8 +1014,25 @@ namespace librealsense
         {
             bool quit = false;
             CComPtr<IMFMediaType> pMediaType = nullptr;
+            auto is_native = [this]( const GUID & subtype )
+            {
+                return _native_formats.count( normalize_fourcc( reinterpret_cast< const big_endian< uint32_t > & >( subtype.Data1 ) ) ) > 0;
+            };
             for (unsigned int sIndex = 0; sIndex < _streams.size(); ++sIndex)
             {
+                // RealSense pins are always filtered: streaming a host-decoded type there (NV12 from MJPEG) can stop
+                // the color stream until a HW reset (#15362). Other cameras are filtered only if the pin has a native
+                // media type; when MF offers host-provided types only (e.g. a webcam behind the Windows frame server
+                // exposing NV12 alone), those are the pin's only usable formats.
+                bool filter_pin = ( _info.vid == VID_INTEL_CAMERA || _info.vid == VID_REALSENSE_CAMERA ) && ! _native_formats.empty();
+                GUID subtype;
+                DWORD n_types = 0;
+                for( CComPtr< IMFMediaType > type; ! _native_formats.empty() && ! filter_pin
+                     && SUCCEEDED( _reader->GetNativeMediaType( sIndex, n_types, &type.p ) ); ++n_types, type.Release() )
+                    filter_pin = SUCCEEDED( type->GetGUID( MF_MT_SUBTYPE, &subtype ) ) && is_native( subtype );
+                if( n_types && ! filter_pin )
+                    LOG_DEBUG( "No native media type on pin " << sIndex << " - keeping all MF-reported types" );
+
                 for (auto k = 0;; k++)
                 {
                     auto hr = _reader->GetNativeMediaType(sIndex, k, &pMediaType.p);
@@ -1028,7 +1045,6 @@ namespace librealsense
                         break;
                     }
 
-                    GUID subtype;
                     CHECK_HR(pMediaType->GetGUID(MF_MT_SUBTYPE, &subtype));
 
                     unsigned width = 0;
@@ -1054,7 +1070,7 @@ namespace librealsense
                     // Drop media types MF reports but the device does not advertise in its USB configuration descriptor.
                     // e.g. camera stack exposes an NV12 decoded from MJPEG. Streaming such a host-injected type via the
                     // native path can fail, so expose only true device formats.
-                    if( ! _native_formats.empty() && _native_formats.find( normalize_fourcc( device_fourcc ) ) == _native_formats.end() )
+                    if( filter_pin && ! is_native( subtype ) )
                     {
                         LOG_DEBUG( "Dropping non-native media type " << fourcc( device_fourcc ) << " " << width << "x"
                                    << height << " @" << currFps << "Hz (not in USB configuration descriptor)" );
@@ -1402,6 +1418,21 @@ namespace librealsense
                 }
             }
             stop_stream_cleanup(profile, elem);
+        }
+
+        // Media Foundation stops an endpoint only with its source: restart the source, and the XU controls on it
+        void wmf_uvc_device::close_pin( stream_profile profile )
+        {
+            // A refused start has closed the pin already, and left its reader failing every call
+            if( ! _profiles.empty() )
+                close( profile );
+            if( ! _profiles.empty() )
+                return;
+            std::lock_guard< named_mutex > lock( _systemwide_lock );  // XU calls and the HW monitor wait for the restart
+            set_power_state( D3 );
+            set_power_state( D0 );
+            for( auto & c : _ks_controls )
+                init_xu( { 0, 0, c.first, {} } );  // only the node is used
         }
 
         // ReSharper disable once CppMemberFunctionMayBeConst

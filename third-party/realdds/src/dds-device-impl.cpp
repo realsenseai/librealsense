@@ -668,10 +668,11 @@ json dds_device::impl::query_embedded_filter(const std::shared_ptr< dds_embedded
 void dds_device::impl::write_control_message( json const & j, json * reply )
 {
     assert( _control_writer != nullptr );
+    // Locked before writing: a reply that arrives before its _replies entry exists is dropped
+    std::unique_lock< std::mutex > lock( _replies_mutex );
     auto this_sequence_number = topics::flexible_msg( j ).write_to( *_control_writer );
     if( reply )
     {
-        std::unique_lock< std::mutex > lock( _replies_mutex );
         auto & actual_reply = _replies[this_sequence_number];  // create it; initialized to null json
         if( ! _replies_cv.wait_for( lock,
                                     std::chrono::milliseconds( _reply_timeout_ms ),

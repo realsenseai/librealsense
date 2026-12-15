@@ -1,12 +1,12 @@
 # License: Apache 2.0. See LICENSE file in root directory.
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
-import subprocess
 import logging
 import json
 import os
 import pytest
 from rspy import repo, config_file
+from rspy.pytest.tool_runner import run_tool
 
 log = logging.getLogger(__name__)
 
@@ -22,14 +22,7 @@ def test_rs_dds_config_runs(module_device_setup):
     assert exe_path, "rs-dds-config not found"
 
     # No args: enables DDS by default and checks if it can connect to a supporting device
-    p = subprocess.run(
-        [exe_path],
-        stdout=None,
-        stderr=subprocess.STDOUT,
-        universal_newlines=True,
-        timeout=10,
-        check=False,
-    )
+    p = run_tool([exe_path], timeout=10)
     assert p.returncode == 0
 
 
@@ -54,13 +47,6 @@ def test_transient_sdk_domain_id_does_not_persist(module_device_setup):
     domain = 1 if before != 1 else 2
     # --no-reset => no device change; a domain with no device may exit non-zero, which is fine:
     # the point of this test is purely that the config file is left untouched.
-    subprocess.run(
-        [exe_path, '--transient-sdk-domain-id', str(domain), '--no-reset'],
-        stdout=None,
-        stderr=subprocess.STDOUT,
-        universal_newlines=True,
-        timeout=15,
-        check=False,
-    )
+    run_tool([exe_path, '--transient-sdk-domain-id', str(domain), '--no-reset'], timeout=15)
     after = _config_domain()
     assert after == before, f"--transient-sdk-domain-id must not persist (config domain {before} -> {after})"

@@ -412,6 +412,55 @@ const char * get_string( rs2_accel_sensitivity value )
 #undef CASE
 }
 
+const char * get_string( rs2_tracker_state value )
+{
+#define CASE( X ) STRCASE( TRACKER_STATE, X )
+    switch( value )
+    {
+        CASE( UNSPECIFIED )
+        CASE( INACTIVE )
+        CASE( DYNAMIC_INITIALIZATION )
+        CASE( RUNNING )
+        CASE( INERTIAL_ONLY )
+    default:
+        assert( ! is_valid( value ) );
+        return UNKNOWN_VALUE;
+    }
+#undef CASE
+}
+
+const char * get_string( rs2_tracker_error value )
+{
+#define CASE( X ) STRCASE( TRACKER_ERROR, X )
+    switch( value )
+    {
+        CASE( NONE )
+        CASE( VISION )
+        CASE( SPEED )
+        CASE( OTHER )
+    default:
+        assert( ! is_valid( value ) );
+        return UNKNOWN_VALUE;
+    }
+#undef CASE
+}
+
+const char * get_string( rs2_tracker_confidence value )
+{
+#define CASE( X ) STRCASE( TRACKER_CONFIDENCE, X )
+    switch( value )
+    {
+        CASE( FAILED )
+        CASE( LOW )
+        CASE( MEDIUM )
+        CASE( HIGH )
+    default:
+        assert( ! is_valid( value ) );
+        return UNKNOWN_VALUE;
+    }
+#undef CASE
+}
+
 const char * get_string( rs2_extension value )
 {
 #define CASE( X ) STRCASE( EXTENSION, X )
@@ -487,6 +536,8 @@ const char * get_string( rs2_extension value )
     CASE( PERCEPTION_SENSOR )
     CASE( PERCEPTION_PROFILE )
     CASE( GPU_FRAME )
+    CASE( NN_LOADER )
+    CASE( COLORED_POINTS )
     default:
         assert( ! is_valid( value ) );
         return UNKNOWN_VALUE;
@@ -645,7 +696,7 @@ std::string const & get_string_( rs2_option value )
         CASE( THRESHOLD )
         CASE( DOWNSCALE_RATIO )
         CASE( READOUT_SHAPING )
-        CASE( DETECTION_DISTANCE )
+        CASE( OBJECT_DETECTION_DISTANCE )
         CASE( SENSORS_CONFIG_MODE )
         CASE( DUAL_RGB_RECTIFICATION )
         CASE( EMITTER_MODE )
@@ -656,7 +707,10 @@ std::string const & get_string_( rs2_option value )
         CASE( DUAL_RGB_GAIN )
         CASE( ACCEL_SENSITIVITY )
         CASE( OCCUPANCY_GRID_SEGMENTATION )
-        arr[RS2_OPTION_LPCL_SEGMENTATION] = "LPCL Segmentation";
+        CASE( LABELED_POINT_CLOUD_SEGMENTATION )
+        CASE( POINT_CLOUD_OCCLUSION_REMOVAL )
+        CASE( BOOT_PRIORITY )
+        CASE( TRACKER_FEATURE_OVERLAY )
 #undef CASE
         return arr;
     }();
@@ -683,6 +737,20 @@ const char * get_string( rs2_eth_link_priority value )
 #undef CASE
 }
 
+const char * get_string( rs2_nn_target value )
+{
+#define CASE( X ) STRCASE( NN_TARGET, X )
+    switch( value )
+    {
+        CASE( FLASH )
+        CASE( DDR )
+    default:
+        assert( ! is_valid( value ) );
+        return UNKNOWN_VALUE;
+    }
+#undef CASE
+}
+
 // rs2_composite_option_id: a separate id space from rs2_option - a plain static name array, no
 // options_registry involvement (no dynamic per-device custom-name registration, unlike
 // rs2_option below). std::string const& return type mirrors rs2_option_type's get_string().
@@ -694,7 +762,7 @@ std::string const & get_string( rs2_composite_option_id value )
 #define CASE( X ) STRARR( arr, COMPOSITE_OPTION, X );
         CASE( DECIMATION_FILTER_DPP )
         CASE( TEMPORAL_FILTER_DPP )
-        CASE( HDRD_CONTROL )
+        CASE( ICR_CONTROL )
 #undef CASE
         return arr;
     }();
@@ -782,6 +850,7 @@ const char * get_string( rs2_format value )
     CASE( M420 )
     CASE( NV12 )
     CASE( H264 )
+    CASE( XYZRGB32F )
     default:
         assert( ! is_valid( value ) );
         return UNKNOWN_VALUE;
@@ -887,7 +956,7 @@ std::string const & get_string( rs2_frame_metadata_value value )
         CASE( SUB_PRESET_INFO )
         CASE( CALIB_INFO )
         CASE( CRC )
-        CASE( SAFETY_DEPTH_FRAME_COUNTER )
+        CASE( DEPTH_FRAME_COUNTER )
         CASE( SAFETY_LEVEL1 )
         CASE( SAFETY_LEVEL1_ORIGIN )
         CASE( SAFETY_LEVEL2 )
@@ -948,6 +1017,15 @@ std::string const & get_string( rs2_frame_metadata_value value )
         CASE( OCCUPANCY_CELL_SIZE )
         CASE( OCCUPANCY_GRID_ORIGIN_X )
         CASE( OCCUPANCY_GRID_ORIGIN_Y )
+        CASE( COLOR_FRAME_COUNTER )
+        CASE( COLOR_SYNC_DELTA )
+        CASE( SEGMENTATION_MODE )
+        CASE( SEGMENTATION_CLASSES )
+        CASE( PCL_OCCLUSION_REMOVAL )
+        CASE( AE_POLICY )
+        CASE( TRACKER_STATE )
+        CASE( TRACKER_ERROR )
+        CASE( TRACKER_RESET_COUNT )
         CASE( NUMBER_OF_3D_VERTICES )
         CASE( SAFETY_PRESET_ERROR_TYPE )
         CASE( SAFETY_PRESET_ERROR_PARAM_1 )
@@ -1146,5 +1224,9 @@ const char * rs2_calib_location_to_string(rs2_calib_location calib_location) { r
 const char * rs2_embedded_filter_type_to_string(rs2_embedded_filter_type embedded_filter_type) { return librealsense::get_string(embedded_filter_type); }
 const char * rs2_gyro_sensitivity_to_string( rs2_gyro_sensitivity mode ){return librealsense::get_string( mode );}
 const char * rs2_accel_sensitivity_to_string( rs2_accel_sensitivity mode ){return librealsense::get_string( mode );}
+const char * rs2_tracker_state_to_string( rs2_tracker_state state ) { return librealsense::get_string( state ); }
+const char * rs2_tracker_error_to_string( rs2_tracker_error error ) { return librealsense::get_string( error ); }
+const char * rs2_tracker_confidence_to_string( rs2_tracker_confidence confidence ) { return librealsense::get_string( confidence ); }
 const char * rs2_eth_link_priority_to_string( rs2_eth_link_priority priority ){return librealsense::get_string( priority );}
+const char * rs2_nn_target_to_string( rs2_nn_target target ) { return librealsense::get_string( target ); }
 const char * rs2_composite_option_id_to_string( rs2_composite_option_id id ) { return librealsense::get_string( id ).c_str(); }

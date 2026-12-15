@@ -6,6 +6,7 @@
 #include "d500-private.h"
 
 #include <atomic>
+#include <chrono>
 #include <memory>
 #include <functional>
 #include "hw_monitor_extended_buffers.h"
@@ -18,6 +19,7 @@
 #include "ds/ds-device-common.h"
 #include "backend-device.h"
 #include "d500-auto-calibration.h"
+#include <src/device-calibration.h>
 #include <src/core/video.h>
 #include <src/depth-sensor.h>
 
@@ -44,6 +46,7 @@ namespace librealsense
         void set_frame_metadata_modifier( on_frame_md callback ) override;
         void open( const stream_profiles & requests ) override;
         void close() override;
+        stream_profiles get_camera_active_streams() const override;
         rs2_intrinsics get_color_intrinsics( const stream_profile & profile ) const;
         stream_profiles init_stream_profiles() override;
         float get_depth_scale() const override;
@@ -52,7 +55,7 @@ namespace librealsense
         float get_preset_max_value() const override;
 
         embedded_filters get_supported_embedded_filters() const override { return _embedded_filters; }
-        void add_embedded_filter( std::shared_ptr< embedded_filter_interface > filter ) { _embedded_filters.push_back( filter ); }
+        void add_embedded_filter( std::shared_ptr< embedded_filter_interface > filter );
 
         // Streams contributed by feature mixins (e.g. dual-color) that this sensor physically carries. They are
         // assigned to matching profiles (by stream type + index) during init_stream_profiles.
@@ -85,24 +88,11 @@ namespace librealsense
         , public d500_auto_calibrated
         , public updatable
         , public extendable_interface
+        , public calibration_change_device
     {
     public:
         std::shared_ptr<synthetic_sensor> create_depth_device(std::shared_ptr<context> ctx,
             const std::vector<platform::uvc_device_info>& all_device_infos);
-
-        // Adds a rule that vetoes stream combinations this device cannot run: feature mixins register
-        // their hardware's restrictions at construction, and each throws when a request violates it.
-        void add_stream_combination_validator( std::function< void( const stream_profiles & ) > validator )
-        {
-            _stream_combination_validators.push_back( std::move( validator ) );
-        }
-
-        // Throws if the profiles cannot stream together. A device with no registered rule allows everything.
-        void stream_combination_allowed_or_throw( const stream_profiles & requests ) const
-        {
-            for( auto & validator : _stream_combination_validators )
-                validator( requests );
-        }
 
         synthetic_sensor& get_depth_sensor()
         {
@@ -144,7 +134,17 @@ namespace librealsense
         // Runtime opt-in for update_device_interface on GMSL only (see d500_mipi_device).
         bool extend_to( rs2_extension extension_type, void ** ptr ) override;
 
+        // Polls GET_PROFILES until the camera has `ids` applied (open) or inactive (close); throws on timeout. FW without it returns at once.
+        void wait_for_streams( const std::vector< uint32_t > & ids, bool open ) const;
+        // Throws if a request is a Depth or Color the camera already runs at another profile
+        void profile_allowed_or_throw( const stream_profiles & requests ) const;
+        // What the sensor opened, plus its profiles that the camera runs according to GET_PROFILES
+        stream_profiles camera_active_streams( const sensor_interface & sensor ) const;
+
     protected:
+        // The camera's GET_PROFILES records; empty on FW without it. A camera that is not ready is retried until the deadline
+        std::vector< ds::d500_stream_record > read_running_profiles(
+            std::chrono::steady_clock::time_point deadline = std::chrono::steady_clock::now() + ds::MUX_NOT_READY_TIMEOUT ) const;
         std::shared_ptr<ds_device_common> _ds_device_common;
 
         std::vector<uint8_t> get_d500_raw_calibration_table(ds::d500_calibration_table_id table_id) const;
@@ -171,6 +171,20 @@ namespace librealsense
         // different FW versions. Called from each subclass ctor; no-op below the required FW.
         void register_dpp_embedded_filters();
         void set_imu_type( const std::vector< uint8_t > & gvd_buf, ds::d500_gvd_parsed_fields * parsed_fields );
+        static bool is_xu_published( const std::shared_ptr< uvc_sensor > & ep, const platform::extension_unit & xu,
+                                     uint8_t control, int size, rs2_option id = RS2_OPTION_COUNT,
+                                     platform::control_range * range = nullptr );
+        static bool is_pu_published( const std::shared_ptr< uvc_sensor > & ep, const platform::processing_unit & pu,
+                                     rs2_option id );
+        // GMSL MUX control: have the camera produce a stream multiplexed on the IR node at this profile, or stop it
+        void enable_muxed_stream( uint32_t stream_id, bool on, uint32_t width, uint32_t height, uint32_t fps, uint8_t format = 0 );
+        // The USB GET_PROFILES XU reply; empty when the device has no such control, throws if the read fails
+        virtual std::vector< uint8_t > read_profiles_xu() const;
+        // The GMSL GET_PROFILES reply; empty on camera FW without the command, throws if it fails
+        std::vector< uint8_t > read_profiles_mux( std::chrono::steady_clock::time_point deadline ) const;
+        // MUX_CONTROL command; a camera that is not ready is retried until the deadline
+        std::vector< uint8_t > send_mux( command const & cmd, hwmon_response_type & response,
+                                         std::chrono::steady_clock::time_point deadline ) const;
         friend class d500_depth_sensor;
 
         std::shared_ptr<hw_monitor_extended_buffers> _hw_monitor;
@@ -197,7 +211,9 @@ namespace librealsense
         bool _is_symmetrization_enabled = true;
         bool _is_mipi_device = false;
 
-        std::vector< std::function< void( const stream_profiles & ) > > _stream_combination_validators;
+        // The camera answers GET_PROFILES: GMSL assumes it and clears it on a "not supported" answer, USB probes the control at init
+        mutable std::atomic< bool > _profiles_supported{ false };
+
         // Populated in init() only when _is_mipi_device is true.
         std::unique_ptr< d500_mipi_device > _mipi_device;
     };

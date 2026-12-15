@@ -60,8 +60,6 @@ else:
     # The client is LibRS
     #
     from rspy import librs as rs
-    if log.isEnabledFor( logging.DEBUG ):
-        rs.log_to_console( rs.log_severity.debug )
 
     @pytest.fixture(scope='module')
     def remote_and_sensor():
@@ -162,4 +160,4 @@ else:
         with pytest.raises( RuntimeError, match=re.escape( 'option is read-only: R/O Option' ) ):
             s.set_option_value( ro, 'Blah' )
 
-    # Serialization of DDS devices now implemented using advanced_mode interface, tested under live-options-presets UT
+    # Serialization of DDS devices now implemented using advanced_mode interface, tested under live/options/pytest-advanced-mode.py

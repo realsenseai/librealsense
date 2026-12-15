@@ -33,27 +33,24 @@ export const mockMotionSensorProfiles: SupportedStreamProfile[] = profiles([
 ], (p) => (p.stream_type === 'accel' && p.fps === 100) || (p.stream_type === 'gyro' && p.fps === 200))
 
 export const mockDepthSensor: SensorInfo = {
-  sensor_id: '123456789-sensor-0',
+  sensor_index: 0,
   name: 'Stereo Module',
-  type: 'depth',
-  supported_stream_profiles: mockDepthSensorProfiles,
-  options: [],
+  stream_profiles: mockDepthSensorProfiles,
+  active_streams: [],
 }
 
 export const mockColorSensor: SensorInfo = {
-  sensor_id: '123456789-sensor-1',
+  sensor_index: 1,
   name: 'RGB Camera',
-  type: 'color',
-  supported_stream_profiles: mockColorSensorProfiles,
-  options: [],
+  stream_profiles: mockColorSensorProfiles,
+  active_streams: [],
 }
 
 export const mockMotionSensor: SensorInfo = {
-  sensor_id: '123456789-sensor-2',
+  sensor_index: 2,
   name: 'Motion Module',
-  type: 'motion',
-  supported_stream_profiles: mockMotionSensorProfiles,
-  options: [],
+  stream_profiles: mockMotionSensorProfiles,
+  active_streams: [],
 }
 
 export const mockSensors: SensorInfo[] = [
@@ -72,7 +69,6 @@ export const mockDepthOptions: OptionInfo[] = [
     min_value: 1,
     max_value: 165000,
     step: 1,
-    units: 'μs',
     read_only: false,
   },
   {
@@ -93,7 +89,6 @@ export const mockDepthOptions: OptionInfo[] = [
     min_value: 0,
     max_value: 360,
     step: 30,
-    units: 'mW',
     read_only: false,
   },
 ]
@@ -102,7 +97,6 @@ export const mockDepthOptions: OptionInfo[] = [
 export const mockFilters = {
   'Decimation Filter': {
     enabled: false,
-    default_enabled: false,
     options: [
       {
         option_id: 'filter_magnitude',
@@ -121,8 +115,8 @@ export const mockFilters = {
       },
     ],
   },
-  'Spatial Filter': { enabled: false, default_enabled: false, options: [] },
-  'Temporal Filter': { enabled: false, default_enabled: false, options: [] },
+  'Spatial Filter': { enabled: false, options: [] },
+  'Temporal Filter': { enabled: false, options: [] },
 }
 
 export const mockColorOptions: OptionInfo[] = [
@@ -134,7 +128,6 @@ export const mockColorOptions: OptionInfo[] = [
     min_value: 1,
     max_value: 10000,
     step: 1,
-    units: 'μs',
     read_only: false,
   },
   {

@@ -4,7 +4,9 @@
 import numpy as np
 import pytest
 import pyrealsense2 as rs
+import time
 from pytest_check import check
+from rspy.timer import Timer
 
 
 def prepare_video_stream(width, height, bpp):
@@ -149,13 +151,10 @@ def play_frames(filename, pixels, video_frame, motion_frame, motion_frame_data, 
     s.close()
 
 
-################################################################################################
-def test_record_software_device(tmp_path):
+def record_software_device(filename):
     W = 640
     H = 480
     BPP = 2
-
-    filename = str(tmp_path / "recording.db3")
 
     video_frame = rs.software_video_frame()
     motion_frame = rs.software_motion_frame()
@@ -185,5 +184,32 @@ def test_record_software_device(tmp_path):
     motion_frame = prepare_motion_frame(motion_frame, motion_frame_data, motion_stream_profile)
 
     record_frames(filename, sd, sync, video_frame, motion_frame, sensor, stream_profiles)
-    play_frames(filename, pixels, video_frame, motion_frame, motion_frame_data, extrinsics)
+    return pixels, video_frame, motion_frame, motion_frame_data, extrinsics
+
+
+################################################################################################
+def test_record_software_device(tmp_path):
+    filename = str(tmp_path / "recording.db3")
+    play_frames(filename, *record_software_device(filename))
+
+
+def test_stop_right_after_start(tmp_path):
+    """Stopping a playback sensor right after start leaves playback stopped"""
+    filename = str(tmp_path / "recording.db3")
+    record_software_device(filename)
+    ctx = rs.context()
+    for _ in range(30):
+        dev = ctx.load_device(filename)
+        s = dev.query_sensors()[0]
+        s.open(s.get_stream_profiles())
+        s.start(rs.frame_queue(1))
+        s.stop()
+        timer = Timer(2)  # a stop that was processed in order still takes a moment to show
+        timer.start()
+        while dev.as_playback().current_status() == rs.playback_status.playing and not timer.has_expired():
+            time.sleep(0.01)
+        assert dev.as_playback().current_status() != rs.playback_status.playing
+        s.close()
+        s = dev = None
+        ctx.unload_device(filename)
 ################################################################################################

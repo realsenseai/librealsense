@@ -160,7 +160,7 @@ template<>
 struct type_caster< rsutils::json >
 {
 public:
-    PYBIND11_TYPE_CASTER( rsutils::json, _( "json" ) );
+    PYBIND11_TYPE_CASTER( rsutils::json, _( "typing.Any" ) );  // any JSON-compatible Python value
 
     bool load( handle src, bool )
     {

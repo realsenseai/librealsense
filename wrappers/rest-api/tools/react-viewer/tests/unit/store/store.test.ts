@@ -2,10 +2,13 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { http, HttpResponse } from 'msw'
 import { server } from '../../mocks/server'
 import { useAppStore } from '@/store'
-import { firmwareStatus } from '@/api/types'
+import { firmwareStatus, isStreaming, type OptionMap, type SupportedStreamProfile } from '@/api/types'
 import { resetStore, createMockDevice, createMockDeviceState, createMockSensor, createMockOption } from '../../utils/test-utils'
 import { mockDevice } from '../../mocks/fixtures/devices'
 import { mockDepthSensorProfiles, mockSensors } from '../../mocks/fixtures/sensors'
+
+// A device with one sensor streaming
+const STREAMING = { sensorStreamingStatus: { 0: { sensor_index: 0, is_streaming: true } } }
 
 describe('AppStore', () => {
   beforeEach(() => {
@@ -18,10 +21,9 @@ describe('AppStore', () => {
     function enumerateWith(firmwareVersion: string) {
       const device = createMockDevice({
         device_id: 'fw-1',
-        serial_number: 'fw-1',
-        firmware_version: firmwareVersion,
+        info: { serial_number: 'fw-1', firmware_version: firmwareVersion },
       })
-      server.use(http.get('/api/v1/devices/', () => HttpResponse.json([device])))
+      server.use(http.get('/api/v1/devices/', () => HttpResponse.json([device.info])))
       return device
     }
 
@@ -87,15 +89,15 @@ describe('AppStore', () => {
   })
 
   describe('View Mode', () => {
-    it('switches to 3d', async () => {
-      await useAppStore.getState().setViewMode('3d')
+    it('switches to 3d', () => {
+      useAppStore.getState().setViewMode('3d')
 
       expect(useAppStore.getState().viewMode).toBe('3d')
     })
 
-    it('switches back to 2d', async () => {
-      await useAppStore.getState().setViewMode('3d')
-      await useAppStore.getState().setViewMode('2d')
+    it('switches back to 2d', () => {
+      useAppStore.getState().setViewMode('3d')
+      useAppStore.getState().setViewMode('2d')
 
       expect(useAppStore.getState().viewMode).toBe('2d')
     })
@@ -139,12 +141,66 @@ describe('AppStore', () => {
       
       expect(useAppStore.getState().chatMessages).toEqual([])
     })
+
+    it('sets an option the chatbot names by its label through its ID', async () => {
+      const key = 'sensors/0/options'
+      const option = createMockOption({ option_id: 'laser_power', current_value: 150 })
+      useAppStore.setState({
+        deviceStates: { [mockDevice.device_id]: createMockDeviceState(mockDevice, {
+          sensors: [createMockSensor()],
+          controls: { [key]: { section: 'Controls', name: '', options: [option] } },
+        }) },
+        pendingSettings: { deviceId: mockDevice.device_id,
+          optionChanges: [{ sensorId: 'Stereo Module', optionId: 'Laser Power', value: 200 }] },
+      })
+      const fields: unknown[] = []
+      server.use(http.put('/api/v1/devices/:deviceId/sensors/0/options/:field', ({ params }) => {
+        fields.push(params.field)
+        return new HttpResponse(null)
+      }))
+
+      await useAppStore.getState().applyProposedSettings()
+
+      expect(fields).toEqual(['laser_power'])
+    })
+  })
+
+  describe('Post-processing defaults', () => {
+    // Activates the mock device; the filters the viewer turns on, in the order it does, go to the returned list
+    async function activate(filters: Record<string, { enabled: boolean; options: OptionMap }>) {
+      const enabled: string[] = []
+      server.use(
+        http.get('/api/v1/devices/:deviceId/sensors/:sensorIndex/filters/', ({ params }) =>
+          HttpResponse.json(params.sensorIndex === '0' ? filters : {})),
+        http.put('/api/v1/devices/:deviceId/sensors/:sensorIndex/filters/:name/enabled', async ({ params, request }) => {
+          if (((await request.json()) as { value: boolean }).value) enabled.push(params.name as string)
+          return HttpResponse.json({})
+        }),
+      )
+      await useAppStore.getState().toggleDeviceActive(mockDevice)
+      await vi.waitFor(() => expect(useAppStore.getState().deviceStates[mockDevice.device_id]?.controls).not.toEqual({}))
+      return enabled
+    }
+    const off = { enabled: false, options: {} }
+
+    it('starts a fresh device with the legacy viewer filters', async () => {
+      const enabled = await activate({ 'Decimation Filter': off, 'Spatial Filter': off, 'Temporal Filter': off,
+        'Hole Filling Filter': off, 'Threshold Filter': off })
+      // One at a time, last first: wait for all, or a late one lands in the next test
+      await vi.waitFor(() => expect(enabled).toEqual(['Temporal Filter', 'Spatial Filter', 'Decimation Filter']))
+    })
+
+    it('keeps the filters a client already chose on the server', async () => {
+      const enabled = await activate({ 'Spatial Filter': { ...off, enabled: true }, 'Temporal Filter': off })
+      await new Promise((r) => setTimeout(r, 50)) // a default would be sent at once
+      expect(enabled).toEqual([])
+    })
   })
 
   describe('Device States', () => {
     it('stores device state by device_id', () => {
       const device = createMockDevice()
-      const deviceState = createMockDeviceState(device, { isActive: true })
+      const deviceState = createMockDeviceState(device)
       
       useAppStore.setState({
         devices: [device],
@@ -155,19 +211,13 @@ describe('AppStore', () => {
       expect(state.deviceStates[device.device_id]).toEqual(deviceState)
     })
 
-    it('getActiveDevices returns only active devices', () => {
+    it('getActiveDevices returns the activated devices: those with a state', () => {
       const device1 = createMockDevice({ device_id: 'device-1' })
       const device2 = createMockDevice({ device_id: 'device-2' })
-      
-      const state1 = createMockDeviceState(device1, { isActive: true })
-      const state2 = createMockDeviceState(device2, { isActive: false })
-      
+
       useAppStore.setState({
         devices: [device1, device2],
-        deviceStates: {
-          [device1.device_id]: state1,
-          [device2.device_id]: state2,
-        },
+        deviceStates: { [device1.device_id]: createMockDeviceState(device1) },
       })
       
       const activeDevices = useAppStore.getState().getActiveDevices()
@@ -177,8 +227,8 @@ describe('AppStore', () => {
 
     it('isAnyDeviceStreaming returns true when a device is streaming', () => {
       const device = createMockDevice()
-      const deviceState = createMockDeviceState(device, { isActive: true, isStreaming: true })
-      
+      const deviceState = createMockDeviceState(device, STREAMING)
+
       useAppStore.setState({
         devices: [device],
         deviceStates: { [device.device_id]: deviceState },
@@ -189,8 +239,8 @@ describe('AppStore', () => {
 
     it('isAnyDeviceStreaming returns false when no devices are streaming', () => {
       const device = createMockDevice()
-      const deviceState = createMockDeviceState(device, { isActive: true, isStreaming: false })
-      
+      const deviceState = createMockDeviceState(device)
+
       useAppStore.setState({
         devices: [device],
         deviceStates: { [device.device_id]: deviceState },
@@ -201,30 +251,24 @@ describe('AppStore', () => {
   })
 
   describe('fetchDevices', () => {
-    const presentDevice = createMockDevice({ device_id: 'present-1', serial_number: 'present-1' })
-    const goneDevice = createMockDevice({ device_id: 'gone-1', serial_number: 'gone-1' })
-
-    function mockDevicesEndpoint(list: ReturnType<typeof createMockDevice>[]) {
-      server.use(
-        http.get('/api/v1/devices/', () => HttpResponse.json(list))
-      )
-    }
+    const presentDevice = createMockDevice({ device_id: 'present-1', info: { serial_number: 'present-1' } })
+    const goneDevice = createMockDevice({ device_id: 'gone-1', info: { serial_number: 'gone-1' } })
 
     it('never drops a caller: every fetch reaches the backend', async () => {
-      const seen: (string | null)[] = []
+      let seen = 0
       server.use(
-        http.get('/api/v1/devices/', async ({ request }) => {
-          seen.push(new URL(request.url).searchParams.get('force_refresh'))
+        http.get('/api/v1/devices/', async () => {
+          seen += 1
           await new Promise((resolve) => setTimeout(resolve, 20))
-          return HttpResponse.json([presentDevice])
+          return HttpResponse.json([presentDevice.info])
         })
       )
 
-      const cached = useAppStore.getState().fetchDevices(false)
-      await useAppStore.getState().fetchDevices(true)
-      await cached
+      const first = useAppStore.getState().fetchDevices()
+      await useAppStore.getState().fetchDevices()
+      await first
 
-      expect(seen).toEqual([null, 'true'])
+      expect(seen).toBe(2)
       expect(useAppStore.getState().devices.map((d) => d.device_id)).toEqual(['present-1'])
     })
 
@@ -236,9 +280,9 @@ describe('AppStore', () => {
           if (call === 1) {
             // First request is slow and returns a list the second one supersedes.
             await new Promise((resolve) => setTimeout(resolve, 40))
-            return HttpResponse.json([goneDevice])
+            return HttpResponse.json([goneDevice.info])
           }
-          return HttpResponse.json([presentDevice])
+          return HttpResponse.json([presentDevice.info])
         })
       )
 
@@ -262,7 +306,6 @@ describe('AppStore', () => {
         framerate: 30,
       }
       const deviceState = createMockDeviceState(device, {
-        isActive: true,
         streamConfigs: [config],
       })
       
@@ -278,7 +321,7 @@ describe('AppStore', () => {
   })
 
   describe('Stream profiles', () => {
-    const depthId = `${mockDevice.device_id}-sensor-0`
+    const depthId = 0
 
     async function loadSensors() {
       useAppStore.setState({ deviceStates: { [mockDevice.device_id]: createMockDeviceState(mockDevice) } })
@@ -286,9 +329,24 @@ describe('AppStore', () => {
       return useAppStore.getState().deviceStates[mockDevice.device_id]
     }
 
+    it("applies a chatbot option change to the sensor at its index, whatever name it gives", async () => {
+      await loadSensors()
+      let written = ''
+      server.use(http.put('/api/v1/devices/:deviceId/sensors/:sensorIndex/options/:optionId', ({ params }) => {
+        written = `${params.sensorIndex}/${params.optionId}`
+        return HttpResponse.json(null)
+      }))
+      useAppStore.setState({ pendingSettings: { deviceId: mockDevice.device_id,
+        optionChanges: [{ sensorIndex: 1, sensorId: 'no such name', optionId: 'exposure', value: 5 }] } })
+
+      await useAppStore.getState().applyProposedSettings()
+
+      expect(written).toBe('1/exposure')
+    })
+
     function captureStart() {
       const bodies: unknown[] = []
-      server.use(http.post('/api/v1/devices/:deviceId/sensors/:sensorId/start', async ({ request }) => {
+      server.use(http.post('/api/v1/devices/:deviceId/sensors/:sensorIndex/open', async ({ request }) => {
         bodies.push(await request.json())
         return HttpResponse.json(null)
       }))
@@ -301,8 +359,8 @@ describe('AppStore', () => {
     it('starts every stream on the SDK default, and infrared at the default depth resolution/fps', async () => {
       const state = await loadSensors()
       const pick = (s: string) => state.streamConfigs.find(c => c.stream_type === s)!
-      expect(state.sensorConfigs[depthId]).toMatchObject({ resolution: { width: 848, height: 480 }, framerate: 30 })
-      expect(pick('infrared-1')).toMatchObject({ format: 'y8', resolution: { width: 848, height: 480 }, framerate: 30 })
+      expect(pick('depth')).toMatchObject({ resolution: { width: 848, height: 480 }, framerate: 30 })
+expect(pick('infrared-1')).toMatchObject({ format: 'y8', resolution: { width: 848, height: 480 }, framerate: 30 })
       expect(pick('color')).toMatchObject({ format: 'rgb8', resolution: { width: 1280, height: 720 }, framerate: 30 })
       expect([pick('accel').framerate, pick('gyro').framerate]).toEqual([100, 200])
     })
@@ -310,12 +368,12 @@ describe('AppStore', () => {
     it('hides infrared index 0', async () => {
       const ir0 = { ...rowOf('infrared', 'y8', 848, 30), stream_index: 0 }
       server.use(http.get('/api/v1/devices/:deviceId/sensors/', () =>
-        HttpResponse.json([{ ...mockSensors[0], supported_stream_profiles: [...mockDepthSensorProfiles, ir0] }])))
+        HttpResponse.json([{ ...mockSensors[0], stream_profiles: [...mockDepthSensorProfiles, ir0] }])))
 
       const state = await loadSensors()
 
       expect(state.streamConfigs.map(c => c.stream_type)).not.toContain('infrared-0')
-      expect(state.sensors[0].supported_stream_profiles).not.toContainEqual(ir0)
+      expect(state.sensors[0].stream_profiles).not.toContainEqual(ir0)
     })
 
     it('starts the sensor with the listed profile of each enabled stream', async () => {
@@ -328,7 +386,7 @@ describe('AppStore', () => {
 
       expect(bodies).toEqual([{ profiles: [rowOf('depth', 'z16', 848, 30), rowOf('infrared', 'y8', 848, 30)] }])
       expect(useAppStore.getState().deviceStates[mockDevice.device_id].sensorStreamingStatus[depthId])
-        .toMatchObject({ is_streaming: true, stream_types: ['depth', 'infrared-1'] })
+        .toMatchObject({ is_streaming: true, profiles: [rowOf('depth', 'z16', 848, 30), rowOf('infrared', 'y8', 848, 30)] })
     })
 
     it('does not start a format the selected resolution lacks', async () => {
@@ -342,45 +400,109 @@ describe('AppStore', () => {
       expect(bodies).toEqual([])
       expect(useAppStore.getState().error).toBe('infrared-1 has no y16 profile at 848x480 30fps')
     })
+
+    // A sensor some client already streams, as the server lists it
+    function serveActive(active: SupportedStreamProfile[]) {
+      server.use(http.get('/api/v1/devices/:deviceId/sensors/', () =>
+        HttpResponse.json([mockSensors[0], ...mockSensors.slice(1)].map((s, i) =>
+          ({ ...s, ...(i === 0 ? { active_streams: active } : {}) })))))
+    }
+
+    it('picks up the streams another client started', async () => {
+      const running = [rowOf('depth', 'z16', 1280, 15), rowOf('infrared', 'y8', 1280, 15)]
+      serveActive(running)
+
+      const state = await loadSensors()
+
+      expect(state.sensorStreamingStatus[depthId]).toMatchObject({ is_streaming: true, profiles: running })
+expect(state.streamConfigs.filter(c => c.sensor_index === depthId).map(c => [c.stream_type, c.enable]))
+        .toEqual([['depth', true], ['infrared-1', true]])
+      expect(state.streamConfigs.filter(c => c.sensor_index === depthId).map(c => [c.resolution.width, c.framerate]))
+        .toEqual([[1280, 15], [1280, 15]])
+      expect(isStreaming(state)).toBe(true)
+    })
+
+    it('follows a stop another client made, as the server pushes it', async () => {
+      serveActive([rowOf('depth', 'z16', 848, 30)])
+      await loadSensors()
+
+      useAppStore.getState().applyStreaming(mockDevice.device_id, { [depthId]: [] })
+
+      const state = useAppStore.getState().deviceStates[mockDevice.device_id]
+      expect(state.sensorStreamingStatus[depthId]).toMatchObject({ is_streaming: false, profiles: [] })
+      expect(isStreaming(state)).toBe(false)
+    })
+
+    it('shows a sensor whose close failed as the server still has it', async () => {
+      serveActive([rowOf('depth', 'z16', 848, 30)])
+      await loadSensors()
+      server.use(http.post('/api/v1/devices/:deviceId/sensors/:sensorIndex/:step', () =>
+        HttpResponse.json({ detail: 'refused' }, { status: 400 })))
+
+      await useAppStore.getState().stopSensorStreaming(mockDevice.device_id, depthId)
+
+      expect(useAppStore.getState().deviceStates[mockDevice.device_id].sensorStreamingStatus[depthId])
+        .toMatchObject({ is_streaming: true, pendingOp: null })
+      expect(useAppStore.getState().error).toMatch(/Failed to stop sensor/)
+    })
+
+    it('shows a sensor whose stop failed as stopped: the device is gone', async () => {
+      serveActive([rowOf('depth', 'z16', 848, 30)])
+      await loadSensors()
+      server.use(
+        http.post('/api/v1/devices/:deviceId/sensors/:sensorIndex/:step', () =>
+          HttpResponse.json({ detail: 'Not found' }, { status: 404 })),
+        http.get('/api/v1/devices/:deviceId/sensors/', () =>
+          HttpResponse.json({ detail: 'Not found' }, { status: 404 })))
+
+      await useAppStore.getState().stopSensorStreaming(mockDevice.device_id, depthId)
+
+      expect(useAppStore.getState().deviceStates[mockDevice.device_id].sensorStreamingStatus[depthId])
+        .toMatchObject({ is_streaming: false, pendingOp: null })
+      expect(useAppStore.getState().error).toMatch(/Failed to stop sensor/)
+    })
+
+    it('keeps the profile objects while they stay the same, so tiles keep their sockets', async () => {
+      const running = [rowOf('depth', 'z16', 848, 30)]
+      serveActive(running)
+      const before = (await loadSensors()).sensorStreamingStatus[depthId].profiles
+
+      useAppStore.getState().applyStreaming(mockDevice.device_id, { [depthId]: running.map(p => ({ ...p })) })
+
+      expect(useAppStore.getState().deviceStates[mockDevice.device_id].sensorStreamingStatus[depthId].profiles).toBe(before)
+    })
+
+    it('a pushed status keeps a stop in flight and which streams this page started', async () => {
+      serveActive([rowOf('depth', 'z16', 848, 30)])
+      await loadSensors()
+      useAppStore.setState((s) => {
+        const ds = s.deviceStates[mockDevice.device_id]
+        return { deviceStates: { [mockDevice.device_id]: { ...ds, sensorStreamingStatus: {
+          [depthId]: { ...ds.sensorStreamingStatus[depthId], pendingOp: 'stopping', startedHere: true } } } } }
+      })
+
+      useAppStore.getState().applyStreaming(mockDevice.device_id, { [depthId]: [rowOf('depth', 'z16', 848, 30)] })
+
+      expect(useAppStore.getState().deviceStates[mockDevice.device_id].sensorStreamingStatus[depthId])
+        .toMatchObject({ pendingOp: 'stopping', startedHere: true, is_streaming: false })
+    })
+
+    it('a start whose push came first keeps the pushed profile objects', async () => {
+      await loadSensors()
+      captureStart()
+      const pushed = { ...rowOf('depth', 'z16', 848, 30) }
+      useAppStore.getState().applyStreaming(mockDevice.device_id, { [depthId]: [pushed] })
+
+      await useAppStore.getState().startSensorStreaming(mockDevice.device_id, depthId)
+
+      expect(useAppStore.getState().deviceStates[mockDevice.device_id].sensorStreamingStatus[depthId])
+        .toMatchObject({ is_streaming: true, startedHere: true })
+      expect(useAppStore.getState().deviceStates[mockDevice.device_id].sensorStreamingStatus[depthId].profiles![0]).toBe(pushed)
+    })
   })
 
   describe('Aggregate Getters', () => {
-    it('isStreaming reflects device streaming state', () => {
-      const device = createMockDevice()
-      const deviceState = createMockDeviceState(device, {
-        isActive: true,
-        isStreaming: true,
-      })
-      
-      useAppStore.setState({
-        devices: [device],
-        deviceStates: { [device.device_id]: deviceState },
-      })
-      
-      // Check isStreaming through the getter
-      const state = useAppStore.getState()
-      const isAnyStreaming = Object.values(state.deviceStates).some(ds => ds.isStreaming)
-      expect(isAnyStreaming).toBe(true)
-    })
-
-    it('isStreaming getter returns false when no devices are streaming', () => {
-      const device = createMockDevice()
-      const deviceState = createMockDeviceState(device, {
-        isActive: true,
-        isStreaming: false,
-      })
-      
-      useAppStore.setState({
-        devices: [device],
-        deviceStates: { [device.device_id]: deviceState },
-      })
-      
-      const state = useAppStore.getState()
-      const isAnyStreaming = Object.values(state.deviceStates).some(ds => ds.isStreaming)
-      expect(isAnyStreaming).toBe(false)
-    })
-
-    it('isAnyDeviceStreaming tracks deviceStates after a state update', () => {
+it('isAnyDeviceStreaming tracks deviceStates after a state update', () => {
       const device = createMockDevice()
 
       expect(useAppStore.getState().isAnyDeviceStreaming()).toBe(false)
@@ -388,11 +510,89 @@ describe('AppStore', () => {
       useAppStore.setState({
         devices: [device],
         deviceStates: {
-          [device.device_id]: createMockDeviceState(device, { isActive: true, isStreaming: true }),
+          [device.device_id]: createMockDeviceState(device, STREAMING),
         },
       })
 
       expect(useAppStore.getState().isAnyDeviceStreaming()).toBe(true)
     })
+  })
+})
+
+describe('refreshControlGroup', () => {
+  it('reads the group another client wrote and shows what the device now holds', async () => {
+    const device = createMockDevice()
+    const option = createMockOption({ option_id: 'exposure', current_value: 100 })
+    const ds = createMockDeviceState(device, {
+      controls: { 'sensors/0/options': { section: 'Controls', sensorIndex: 0, name: '', options: [option] } },
+    })
+    useAppStore.setState({ deviceStates: { [device.device_id]: ds } })
+    const { option_id, ...wire } = option
+    server.use(http.get('/api/v1/devices/:deviceId/sensors/0/options/', () =>
+      HttpResponse.json({ [option_id]: { ...wire, current_value: 200 } })))
+
+    await useAppStore.getState().refreshControlGroup(device.device_id, 'sensors/0/options')
+
+    expect(useAppStore.getState().deviceStates[device.device_id].controls['sensors/0/options'].options[0].current_value)
+      .toBe(200)
+  })
+  it('hides an option the device cannot read now, as a temperature while not streaming', async () => {
+    const device = createMockDevice()
+    const option = createMockOption({ option_id: 'asic_temperature', current_value: 30 })
+    useAppStore.setState({ deviceStates: { [device.device_id]: createMockDeviceState(device, {
+      controls: { 'sensors/0/options': { section: 'Controls', sensorIndex: 0, name: '', options: [option] } } }) } })
+    const { option_id, ...wire } = option
+    server.use(http.get('/api/v1/devices/:deviceId/sensors/0/options/', () =>
+      HttpResponse.json({ [option_id]: { ...wire, current_value: null } })))
+
+    await useAppStore.getState().applyOptionsChanged(device.device_id, 'sensors/0/options', { asic_temperature: null })
+
+    expect(useAppStore.getState().deviceStates[device.device_id].controls['sensors/0/options'].options).toEqual([])
+  })
+  it('shows the values the SDK reported without reading the group again', async () => {
+    const device = createMockDevice()
+    const options = [createMockOption({ option_id: 'exposure', current_value: 100 }),
+      createMockOption({ option_id: 'enable_auto_exposure', current_value: 1 })]
+    useAppStore.setState({ deviceStates: { [device.device_id]: createMockDeviceState(device, {
+      controls: { 'sensors/0/options': { section: 'Controls', sensorIndex: 0, name: '', options } } }) } })
+    let reads = 0
+    server.use(http.get('/api/v1/devices/:deviceId/sensors/0/options/', () => { reads++; return HttpResponse.json({}) }))
+
+    await useAppStore.getState().applyOptionsChanged(device.device_id, 'sensors/0/options',
+      { exposure: 5000, enable_auto_exposure: 0 })
+
+    expect(useAppStore.getState().deviceStates[device.device_id].controls['sensors/0/options'].options
+      .map(o => o.current_value)).toEqual([5000, 0])
+    expect(reads).toBe(0)
+  })
+  it('shows what the device took after its own write, which may be clamped', async () => {
+    const device = createMockDevice()
+    useAppStore.setState({ deviceStates: { [device.device_id]: createMockDeviceState(device, {
+      controls: { colorizer: { section: 'Controls', sensorIndex: 0, name: '',
+        options: [createMockOption({ option_id: 'max_distance', current_value: 6 })] } } }) } })
+    server.use(
+      http.put('/api/v1/devices/:deviceId/colorizer/max_distance', () => HttpResponse.json(null)),
+      http.get('/api/v1/devices/:deviceId/colorizer/max_distance', () => HttpResponse.json({ current_value: 16 })))
+
+    await useAppStore.getState().setControl(device.device_id, 'colorizer', 'max_distance', 99)
+
+    expect(useAppStore.getState().deviceStates[device.device_id].controls.colorizer.options[0].current_value).toBe(16)
+  })
+
+  it('keeps a write that went through when reading it back fails, and reads the group again', async () => {
+    const device = createMockDevice()
+    useAppStore.setState({ error: null, deviceStates: { [device.device_id]: createMockDeviceState(device, {
+      controls: { colorizer: { section: 'Controls', sensorIndex: 0, name: '',
+        options: [createMockOption({ option_id: 'max_distance', current_value: 6 })] } } }) } })
+    server.use(
+      http.put('/api/v1/devices/:deviceId/colorizer/max_distance', () => HttpResponse.json(null)),
+      http.get('/api/v1/devices/:deviceId/colorizer/max_distance', () => new HttpResponse(null, { status: 404 })),
+      http.get('/api/v1/devices/:deviceId/colorizer/', () =>
+        HttpResponse.json({ max_distance: createMockOption({ option_id: 'max_distance', current_value: 9 }) })))
+
+    await useAppStore.getState().setControl(device.device_id, 'colorizer', 'max_distance', 9)
+
+    expect(useAppStore.getState().error).toBeNull()
+    expect(useAppStore.getState().deviceStates[device.device_id].controls.colorizer.options[0].current_value).toBe(9)
   })
 })

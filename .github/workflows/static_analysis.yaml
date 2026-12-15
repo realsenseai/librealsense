@@ -5,104 +5,71 @@ on:
     branches: ['**']
   pull_request:
     branches: ['**']
+  workflow_dispatch:
     
 permissions: read-all
 
 jobs:
-  CppCheck:
-    name: CppCheck
-    timeout-minutes: 30
-    runs-on: ubuntu-22.04
+  ClangTidy:
+    name: clang-tidy
+    timeout-minutes: 20
+    runs-on: ubuntu-24.04
+    # PRs check only the lines they change and fail on any finding; development pushes and manual runs scan everything as a report
+    if: github.event_name != 'push' || github.ref == 'refs/heads/development'
+    strategy:
+      # Full scans are split across parallel jobs to keep wall time down
+      matrix:
+        shard: ${{ fromJSON( github.event_name == 'pull_request' && '[0]' || '[0,1,2,3]' ) }}
+    env:
+      SCOPE: include src common tools examples third-party/realdds third-party/rsutils
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd #v6.0.2
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 #v6.1.0
+        with:
+          fetch-depth: 0
 
-      - name: Install 
-        shell: bash
+      - name: Install
         run: |
-          sudo apt-get update;
-          sudo apt-get install -qq cppcheck;
-        
-      - name: Run
-        shell: bash
-        #Selected run options:
-        #  ./xxx            :   Folders to scan
-        #  --quiet          :   Don't show current checked configuration in log
-        #  --std=c++11      :   Use C++11 standard (default but worth mentioning)
-        #  --xml            :   Output in XML format
-        #  -j4              :   Run parallel jobs for a faster scan. current HW is 2 core (https://docs.github.com/en/actions/using-github-hosted-runners/about-github-hosted-runners) using 4 to future proof
-        #  --enable         :   Additional check to run. options are [all, warning, style, performance, protability, information, unusedFunction, missingInclude]
-        #  -I               :   Include directories
-        #  -i               :   Ignore directories. Ignore third-party libs that we don't want to check
-        #  --suppress       :   Don't issue errors about files matching the expression (when -i for folders is not enough)
-        #  --force          :   Check all configurations, takes a very long time (~2 hours) and did not find additional errors. Removed.
-        #  --max-configs=6  :   Using less configuration permutations (default is 12) to reduce run time. Detects less errors. Removed.
-        #  -Dxxx            :   preprocessor configuration to use. Relevant flags taken from build on Ubuntu.
-        run: > 
-          cppcheck ./src ./include ./common ./tools ./examples ./third-party/realdds ./third-party/rsutils
-          --quiet --std=c++11 --xml -j4 --enable=warning
-          -I./src -I./include -I./third-party/rsutils/include -I./common
-          -i./src/mf -i./src/uvc -i./src/win -i./src/winusb --suppress=*:third-party/json.hpp
-          -DBUILD_WITH_DDS -DHWM_OVER_XU -DRS2_USE_V4L2_BACKEND -DUNICODE -DUSING_UDEV -DCHECK_FOR_UPDATES -D__linux__
-          &> cppcheck_run.log
+          sudo apt-get update
+          sudo apt-get install -qq clang-19 clang-tidy-19 libcurl4-openssl-dev libudev-dev libusb-1.0-0-dev libglfw3-dev libgl1-mesa-dev libglu1-mesa-dev libgtk-3-dev
 
-      - name: Diff
-        id: diff-step
-        continue-on-error: true 
-        shell: bash
+      - name: Configure
         run: |
-          python3 .github/workflows/cppcheck-parse.py --severity E cppcheck_run.log | sort --key 3 > cppcheck_run.parsed.log
-          python3 .github/workflows/cppcheck-parse.py --severity E .github/workflows/cppcheck_run.log | sort --key 3 > cppcheck_run.parsed.golden
-          diff cppcheck_run.parsed.golden cppcheck_run.parsed.log \
-            &&  echo "No diffs found in cppcheck_run.log"
+          CC=clang-19 CXX=clang++-19 cmake -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DBUILD_WITH_DDS=ON -DCHECK_FOR_UPDATES=ON -DENABLE_STATS=ON
 
-      - name: Ensure cppcheck_run.parsed.log was updated
-        id: diff-parsed-step
-        continue-on-error: true 
-        shell: bash
+      - name: Analyze changed lines
+        if: github.event_name == 'pull_request'
         run: |
-          diff cppcheck_run.parsed.golden .github/workflows/cppcheck_run.parsed.log \
-            &&  echo "No diffs found in cppcheck_run.parsed.log"
+          git diff -U0 origin/${{ github.base_ref }}...HEAD -- $SCOPE \
+            | clang-tidy-diff-19.py -clang-tidy-binary clang-tidy-19 -p1 -path build -j4 -quiet -iregex '.*\.(cpp|cc|h|hpp)' 2>&1 | tee clang-tidy.log || true
+          grep -qE 'Traceback|^Failed:|^Terminated by' clang-tidy.log && exit 1
+          # Annotate the PR diff with each finding, and fail if there are any; compile errors are not line-filtered, so they are skipped
+          grep -v '\[clang-diagnostic-error\]' clang-tidy.log > clang-tidy.findings.log || true
+          sed -nE "s#^$GITHUB_WORKSPACE/([^:]+):([0-9]+):([0-9]+): (warning|error): (.*)#::error file=\1,line=\2,col=\3::\5#p" clang-tidy.findings.log | sort -u
+          grep -qE ': (warning|error):' clang-tidy.findings.log || exit 0
+          echo "For a false positive, add // NOLINT(<check-name>) on the flagged line, with the check name shown in [brackets]"
+          exit 1
+
+      - name: Analyze full tree
+        if: github.event_name != 'pull_request'
+        run: |
+          files=$(jq -r '.[].file' build/compile_commands.json | grep -E "^$GITHUB_WORKSPACE/(${SCOPE// /|})/.*\.(cpp|cc)$" | sort -u | awk 'NR % 4 == ${{ matrix.shard }}')
+          run-clang-tidy-19 -clang-tidy-binary clang-tidy-19 -p build -j4 -quiet $files > clang-tidy.log 2>&1 || true
+          grep -E ': (warning|error):' clang-tidy.log | sort -u > clang-tidy.findings.log || true
+          echo "### clang-tidy: $(wc -l < clang-tidy.findings.log) findings" >> $GITHUB_STEP_SUMMARY
+          grep -oE '\[[a-z][^]]*\]$' clang-tidy.findings.log | sort | uniq -c | sort -rn | sed 's/^/    /' >> $GITHUB_STEP_SUMMARY
 
       - name: Upload logs
+        if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a #v7.0.1
-        with: 
-          name: cppcheck_log
-          path: |
-            cppcheck_run.log
-            cppcheck_run.parsed.log
-  
-      - name: Provide correct exit status
-        shell: bash
-        run: |
-          ERROR_COUNT=$(grep cppcheck_run.log -e "severity=\"error\"" -c)  || ERROR_COUNT=0
-          EXPECTED_ERROR_COUNT=$(grep .github/workflows/cppcheck_run.log -e "severity=\"error\"" -c)  || EXPECTED_ERROR_COUNT=0
-          if [ $ERROR_COUNT -eq $EXPECTED_ERROR_COUNT ]
-          then
-            echo "cppcheck_run succeeded, found" $ERROR_COUNT "errors, as expected"
-            if [ ${{steps.diff-step.outcome}} == "failure" ]
-            then
-               echo "however, the ---> DIFF FAILED <---"
-            elif [ ${{steps.diff-parsed-step.outcome}} == "failure" ]
-            then
-               echo "however, the ---> PARSED log was not UPDATED <---"
-            else
-               exit 0
-            fi
-          elif [ $ERROR_COUNT -lt $EXPECTED_ERROR_COUNT ]
-          then
-            echo "cppcheck_run ---> SUCCEEDED <--- but found" $ERROR_COUNT "errors when expecting" $EXPECTED_ERROR_COUNT
-          else
-            echo "cppcheck_run ---> FAILED <--- with" $ERROR_COUNT "errors; expecting" $EXPECTED_ERROR_COUNT
-          fi
-          echo "see the diff step above, or the 'cppcheck_log' artifact (under Summary) for details"
-          echo "commit all files in the artifact to .github/workflows/ if these are valid results"
-          exit 1
+        with:
+          name: clang-tidy-log-${{ matrix.shard }}
+          path: clang-tidy*.log
 #---------------------------------------------------------------------------------------------------#
   ValgrindCheck:
     name: Valgrind Memory Leak Check
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd #v6.0.2
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 #v6.1.0
       
       - name: Install Valgrind
         run: |
@@ -159,7 +126,7 @@ jobs:
     name: ASAN Memory Leak Check
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd #v6.0.2
+    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 #v6.1.0
     
     - name: Install Dependencies
       run: |
@@ -217,43 +184,133 @@ jobs:
             else
                 echo "No ASAN output file found. No errors detected."
             fi
-  # We verify the minimal CMake version we support is preserved when building with default CMake flags
+#---------------------------------------------------------------------------------------------------#
+  # ThreadSanitizer over the camera-free tests; fails on any report not suppressed in tsan.supp
+  TSanCheck:
+    name: TSan Race Check
+    timeout-minutes: 90
+    runs-on: ubuntu-24.04
+    env:
+      LRS_RUN_CONFIG: RelWithDebInfo
+      TSAN_OPTIONS: suppressions=${{ github.workspace }}/.github/workflows/tsan.supp:history_size=4:log_path=${{ github.workspace }}/tsan/log
+      # The OpenCV wheel's uninstrumented worker threads race inside OpenCV itself
+      OPENCV_FOR_THREADS_NUM: 1
+    steps:
+    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 #v6.1.0
+
+    - uses: ./.github/actions/install-linux-deps
+
+    - uses: ./.github/actions/linux-build
+      with:
+        cmake-options: >-
+          -DBUILD_EXAMPLES=false
+          -DBUILD_GRAPHICAL_EXAMPLES=false
+          -DBUILD_UNIT_TESTS=true
+          -DBUILD_PYTHON_BINDINGS=true
+          -DCHECK_FOR_UPDATES=false
+          -DCMAKE_C_FLAGS="-fsanitize=thread -fno-omit-frame-pointer"
+          -DCMAKE_CXX_FLAGS="-fsanitize=thread -fno-omit-frame-pointer"
+          -DCMAKE_EXE_LINKER_FLAGS=-fsanitize=thread
+          -DCMAKE_SHARED_LINKER_FLAGS=-fsanitize=thread
+          -DCMAKE_MODULE_LINKER_FLAGS=-fsanitize=thread
+
+    # setarch -R disables ASLR: gcc-13 TSan dies with "unexpected memory mapping" under high-entropy ASLR
+    - name: C++ unit-tests
+      id: cpp
+      continue-on-error: true
+      run: |
+        mkdir -p tsan
+        setarch $(uname -m) -R python3 unit-tests/run-unit-tests.py --no-color --stdout --not-live --context "linux"
+
+    # Python isn't instrumented, so libtsan is preloaded; after setarch, or setarch itself loads it and dies
+    # Races are timing-dependent: a single pass missed the playback race in 2 of 6 runs, so run 3 passes
+    - name: pytest
+      id: pytest
+      continue-on-error: true
+      run: |
+        python3 -m pip install -r unit-tests/requirements.txt
+        setarch $(uname -m) -R env LD_PRELOAD=$(gcc -print-file-name=libtsan.so) python3 -m pytest unit-tests/ --color=no -s --not-live --context "linux" --count 3
+
+    - name: Upload TSan logs
+      if: always()
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a #v7.0.1
+      with:
+        name: tsan-logs
+        path: tsan/
+
+    - name: Check TSan results
+      run: |
+        cat tsan/log.* 2>/dev/null || true
+        echo "### TSan: $(cat tsan/log.* 2>/dev/null | grep -c '^WARNING: ThreadSanitizer') reports" >> $GITHUB_STEP_SUMMARY
+        cat tsan/log.* 2>/dev/null | grep '^SUMMARY: ThreadSanitizer' | sort | uniq -c | sed 's/^/    /' >> $GITHUB_STEP_SUMMARY || true
+        cat $GITHUB_STEP_SUMMARY
+        test "${{ steps.cpp.outcome }}" = success -a "${{ steps.pytest.outcome }}" = success -a -z "$(ls tsan)"
+  # We verify the minimal CMake version we support is preserved when building with default CMake flags.
+  # Fast path: download only the declared minimal CMake version and try to configure with it.
+  #            If that works, we are done (a minimal version lower than declared is fine too).
+  # Slow path: only if the fast path fails, run nlohmann/cmake_min_version over all CMake releases
+  #            to report which version actually is the minimal working one, so the fix is clear.
   minimal_cmake_version:
     name: "Minimal CMake version"
     timeout-minutes: 30
     runs-on: ubuntu-22.04
+    env:
+      EXPECTED_CMAKE_MAJOR_VER: 3
+      EXPECTED_CMAKE_MINOR_VER: 10
+      # First release of the minimal version line (the real floor), used for the fast path only
+      EXPECTED_CMAKE_PATCH_VER: 0
+      # SHA-256 of cmake-<ver>-Linux-x86_64.tar.gz from Kitware/CMake's matching GitHub release
+      EXPECTED_CMAKE_SHA256: 6b5ea290042fac96023fd5387cd65cc69fdf4f48bad91177eb8697ba37e3deb3
     steps:
       - name: Checkout
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd #v6.0.2
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 #v6.1.0
 
       - name: "Install Dependencies"
         run: |
-          work_dir=$(pwd)       
-          # Go back from RealSense directory to parent directory  
-          cd ..
-          
+          echo "Install LibRealSense pre-installed packages requirements"
+          sudo apt-get update
+          sudo apt-get install -y libglfw3-dev libgl1-mesa-dev libglu1-mesa-dev
+
+      - name: "Download minimal CMake"
+        run: |
+          ver="${EXPECTED_CMAKE_MAJOR_VER}.${EXPECTED_CMAKE_MINOR_VER}.${EXPECTED_CMAKE_PATCH_VER}"
+          url="https://github.com/Kitware/CMake/releases/download/v${ver}/cmake-${ver}-Linux-x86_64.tar.gz"
+          echo "Downloading $url"
+          mkdir -p "$RUNNER_TEMP/cmake-min"
+          curl -fsSL "$url" -o "$RUNNER_TEMP/cmake-min.tar.gz"
+          echo "${EXPECTED_CMAKE_SHA256}  $RUNNER_TEMP/cmake-min.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/cmake-min.tar.gz" -C "$RUNNER_TEMP/cmake-min" --strip-components=1
+          "$RUNNER_TEMP/cmake-min/bin/cmake" --version
+
+      - name: "Configure with minimal CMake"
+        id: fast_path
+        continue-on-error: true
+        run: |
+          mkdir -p "$RUNNER_TEMP/build-min-cmake"
+          cd "$RUNNER_TEMP/build-min-cmake"
+          "$RUNNER_TEMP/cmake-min/bin/cmake" "$GITHUB_WORKSPACE"
+
+      - name: "Find actual minimal CMake version"
+        if: steps.fast_path.outcome == 'failure'
+        id: slow_path
+        # Diagnostic only - a failure here (e.g. network) must not hide the final check's message
+        continue-on-error: true
+        run: |
+          work_dir=$(pwd)
+          cd "$RUNNER_TEMP"
+
           git clone https://github.com/nlohmann/cmake_min_version.git
           cd cmake_min_version
           # We clone a specific commit which we tested the process as working
           git checkout 687dc56e1cf52c865cebf6ac94ad67906d6e1369
-          
-          echo "Install LibRealSense pre-installed packages requirements"
-          sudo apt-get update 
-          sudo apt-get install libglfw3-dev libgl1-mesa-dev libglu1-mesa-dev at
-          
+
           python3 -mvenv venv
           venv/bin/pip3 install -r requirements.txt
-          
-      - name: "Get Current CMake version"
-        id: cmake_version
-        run: |
-          work_dir=$(pwd)
-          cd ..
-          
-          cd cmake_min_version
+
+          # Download the first patch of every CMake minor release and binary-search for the minimal working one
           venv/bin/python3 cmake_downloader.py --first_minor
           output=$(venv/bin/python3 cmake_min_version.py $work_dir)
-          
+
           # Sample of Expected Output of cmake_min_version.py ***
           # [  0%] CMake 3.9.2    ✔ works
           # [ 12%] CMake 3.2.2    ✘ error
@@ -264,55 +321,30 @@ jobs:
           # [ 80%] CMake 3.7.2    ✘ error
           #        CMakeLists.txt:16 (target_compile_features)
           # [100%] Minimal working version: CMake 3.8.0
-          
+          #
           # cmake_minimum_required(VERSION 3.8.0)
-          
+
           echo "$output"
-                    
+
           # Retrieve CMake minimal version from the last line of the tool output.
-          current_cmake_version=$(echo ${output} | grep -oP "VERSION \d+\.\d+" || echo "VERSION NOT FOUND")
-          
-          if [ "$current_cmake_version" == "VERSION NOT FOUND" ]
-          then
-            echo "Error - CMake version not found."
-            exit 1
-          fi
-          
-          current_cmake_major_ver=$(echo $current_cmake_version | grep -oP "\d+\.\d+" | cut -d'.' -f 1)
-          current_cmake_minor_ver=$(echo $current_cmake_version | grep -oP "\d+\.\d+" | cut -d'.' -f 2)
-          
-          # Saving cmake output in GitHub output
-          echo "current_cmake_major_ver=$current_cmake_major_ver" >> $GITHUB_OUTPUT
-          echo "current_cmake_minor_ver=$current_cmake_minor_ver" >> $GITHUB_OUTPUT
-        
+          actual=$(echo ${output} | grep -oP "VERSION \d+\.\d+" | grep -oP "\d+\.\d+" || echo "NOT FOUND")
+          echo "actual_cmake_version=$actual" >> $GITHUB_OUTPUT
+
       - name: "Check minimal CMake version"
         env:
-          EXPECTED_CMAKE_MAJOR_VER: 3
-          EXPECTED_CMAKE_MINOR_VER: 10
-          CURRENT_CMAKE_MAJOR_VER: ${{ steps.cmake_version.outputs.current_cmake_major_ver }}
-          CURRENT_CMAKE_MINOR_VER: ${{ steps.cmake_version.outputs.current_cmake_minor_ver }}
-
+          FAST_PATH_OUTCOME: ${{ steps.fast_path.outcome }}
+          ACTUAL_CMAKE_VERSION: ${{ steps.slow_path.outputs.actual_cmake_version }}
         run: |
-          if [ $CURRENT_CMAKE_MAJOR_VER -lt ${EXPECTED_CMAKE_MAJOR_VER} ]
+          EXPECTED="${EXPECTED_CMAKE_MAJOR_VER}.${EXPECTED_CMAKE_MINOR_VER}"
+          [ -z "$ACTUAL_CMAKE_VERSION" ] && ACTUAL_CMAKE_VERSION="(could not determine, see the 'Find actual minimal CMake version' step)"
+          if [ "$FAST_PATH_OUTCOME" == "success" ]
           then
-            STATUS="PASSED"
-          elif [ $CURRENT_CMAKE_MAJOR_VER -eq ${EXPECTED_CMAKE_MAJOR_VER} ] && [ $CURRENT_CMAKE_MINOR_VER -eq ${EXPECTED_CMAKE_MINOR_VER} ]
-          then
-            STATUS="PASSED"
-          elif [ $CURRENT_CMAKE_MAJOR_VER -eq ${EXPECTED_CMAKE_MAJOR_VER} ] && [ $CURRENT_CMAKE_MINOR_VER -lt ${EXPECTED_CMAKE_MINOR_VER} ]
-          then
-            STATUS="PASSED"
+            echo "The test PASSED, LibRS configures with the minimal CMake version ${EXPECTED}"
           else
-            STATUS="FAILED"
-          fi
-          
-          if [ $STATUS == "PASSED" ]
-          then
-            echo "The test PASSED, current CMake version is $CURRENT_CMAKE_MAJOR_VER.$CURRENT_CMAKE_MINOR_VER and it is not higher than VERSION ${EXPECTED_CMAKE_MAJOR_VER}.${EXPECTED_CMAKE_MINOR_VER}"
-          else
-            echo "Error - The minimal CMake version required for LibRS is ${EXPECTED_CMAKE_MAJOR_VER}.${EXPECTED_CMAKE_MINOR_VER} but on this build the minimal CMake version that works is $CURRENT_CMAKE_MAJOR_VER.$CURRENT_CMAKE_MINOR_VER"
+            echo "Error - The minimal CMake version required for LibRS is ${EXPECTED} but on this build the minimal CMake version that works is ${ACTUAL_CMAKE_VERSION}"
+            echo "See the 'Configure with minimal CMake' step above for the CMake error with version ${EXPECTED}"
             exit 1
-          fi              
+          fi
 
   build_flags_docs:
     name: "Generate build-flags.html"
@@ -320,7 +352,7 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - name: Checkout
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd #v6.0.2
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 #v6.1.0
 
       - name: Build docs 
         run: |

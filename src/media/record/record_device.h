@@ -50,6 +50,7 @@ namespace librealsense
         void tag_profiles(stream_profiles profiles) const override { m_device->tag_profiles(profiles); }
         bool compress_while_record() const override { return true; }
         bool contradicts(const stream_profile_interface* a, const std::vector<stream_profile>& others) const override { return m_device->contradicts(a, others); }
+        bool start_sensors_when_opened() const override { return m_device->start_sensors_when_opened(); }
 
     private:
         template <typename T> void write_device_extension_changes(const T& ext);
@@ -75,7 +76,6 @@ namespace librealsense
 
         std::mutex m_mutex;
         bool m_is_recording;
-        std::once_flag m_first_frame_flag;
         uint64_t m_cached_data_size;
         std::once_flag m_first_call_flag;
         void initialize_recording();

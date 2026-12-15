@@ -104,13 +104,150 @@ namespace rs2
     {
         return type == RS2_STREAM_OCCUPANCY
             || type == RS2_STREAM_LABELED_POINT_CLOUD
-            || type == RS2_STREAM_OBJECT_DETECTION;
+            || type == RS2_STREAM_POINT_CLOUD
+            || type == RS2_STREAM_OBJECT_DETECTION
+            || type == RS2_STREAM_POSE;
     }
 
-    static void draw_beta_badge()
+    void subdevice_model::update_running()
     {
-        ImGui::SameLine();
+        auto const opened = s->get_active_streams().size();  // SDK-side, no camera read
+        if( opened != _opened )
+        {
+            _opened = opened;
+            dev_model->running_window.start();
+        }
+        if( _running_read.valid() && _running_read.wait_for( std::chrono::seconds( 0 ) ) == std::future_status::ready )
+        {
+            try
+            {
+                _running = _running_read.get();
+            }
+            catch( const std::exception & e )  // keeps the last good read
+            {
+                LOG_DEBUG( "Reading the running streams of " << s->get_info( RS2_CAMERA_INFO_NAME ) << " failed: " << e.what() );
+            }
+        }
+        if( _running_read.valid() || dev_model->running_window.has_expired() || ! _running_timer )
+            return;
+        _running_read = std::async( std::launch::async, [sensor = s]
+        {
+            std::set< rs2_stream > running;
+            for( auto const & p : sensor->get_camera_active_streams() )
+                running.insert( p.stream_type() );
+            return running;
+        } );
+    }
+
+    void subdevice_model::draw_module_dot( ImVec2 center ) const
+    {
+        std::string text;
+        for( auto type : _running )
+            text += ( text.empty() ? "Active: " : ", " ) + std::string( rs2_stream_to_string( type ) );
+        if( text.empty() )
+            return;
+        ImGui::GetWindowDrawList()->AddCircleFilled( center, 3.5f, ImColor( greenish ) );
+        if( ImGui::IsMouseHoveringRect( { center.x - 8, center.y - 8 }, { center.x + 8, center.y + 8 } ) )
+            RsImGui::CustomTooltip( "%s", text.c_str() );
+    }
+
+    // A Perception stream is one profile: when its format and rate don't meet in a profile, the one the user just
+    // changed stays and the other moves (at startup the format moves)
+    void subdevice_model::keep_offered_pair( int uid, bool keep_format )
+    {
+        auto const & fpses = fps_values_per_stream[uid];
+        auto const & formats_of = format_values[uid];
+        if( fpses.empty() || formats_of.empty() )
+            return;
+        int & format_id = ui.selected_format_id[uid];
+        int & fps_id = ui.selected_fps_id[uid];
+        auto const offered = [&]( int i, int j )
+        {
+            return std::any_of( profiles.begin(), profiles.end(), [&]( const stream_profile & p )
+                                { return p.unique_id() == uid && p.format() == formats_of[i] && p.fps() == fpses[j]; } );
+        };
+        if( offered( format_id, fps_id ) )
+            return;
+        for( int k = 0; k < (int)( keep_format ? fpses.size() : formats_of.size() ); ++k )
+            if( keep_format ? offered( format_id, k ) : offered( k, fps_id ) )
+            {
+                ( keep_format ? fps_id : format_id ) = k;
+                return;
+            }
+        for( int j = 0; j < (int)fpses.size(); ++j )
+            for( int i = 0; i < (int)formats_of.size(); ++i )
+                if( offered( i, j ) )
+                {
+                    format_id = i;
+                    fps_id = j;
+                    return;
+                }
+    }
+
+    static void draw_beta_badge( bool same_line = true )
+    {
+        if( same_line )
+            ImGui::SameLine();
         RsImGui::BetaBadge("Beta feature - still maturing, behavior and output may change");
+    }
+
+    // The camera's Object Detection Distance control only turns the FW calculation on or off; the combo adds the
+    // viewer's own estimate as a third choice and drives the overlay from the chosen mode
+    static bool draw_detection_distance_combo( option_model & opt_model, std::string & error_message,
+                                               notifications_model & model )
+    {
+        // The overlay state is the device's (shared by its color subdevice), not this sensor's own: on D500 the
+        // control sits on the Perception sensor while the boxes are drawn on the RGB stream
+        auto const objects = opt_model.dev->overlay_objects();
+        if( ! objects )
+            return false;
+
+        static const char * const labels[] = { "Off", "Application", "Camera" };
+        static const detection_distance_source sources[] = { detection_distance_source::none,
+                                                             detection_distance_source::application,
+                                                             detection_distance_source::camera };
+
+        std::string const txt = rsutils::string::from() << opt_model.shown_name << ":";
+        float const combo_position_x = ImGui::GetCursorPosX() + ImGui::CalcTextSize( txt.c_str() ).x + 5;
+        ImGui::Text( "%s", txt.c_str() );
+        if( ImGui::IsItemHovered() )
+            RsImGui::CustomTooltip( "Distance shown on the object detection boxes\n"
+                                    "Off: no distance\n"
+                                    "Application: estimated by the application from the depth stream\n"
+                                    "Camera: calculated by the camera" );
+
+        ImGui::SameLine();
+        ImGui::SetCursorPosX( combo_position_x );
+        ImGui::PushItemWidth( ImGui::GetContentRegionAvail().x - 25 );
+        ImGui::PushStyleColor( ImGuiCol_TextSelectedBg, { 1, 1, 1, 1 } );
+
+        int selected = 0;
+        for( int i = 0; i < 3; ++i )
+            if( sources[i] == objects->distance_source )
+                selected = i;
+
+        bool changed = false;
+        try
+        {
+            if( RsImGui::CustomComboBox( opt_model.id.c_str(), &selected, labels, 3 ) )
+            {
+                objects->distance_source = sources[selected];
+                model.add_log( rsutils::string::from() << "Setting Object Detection Distance to " << labels[selected] );
+                // A recording replays the FW distances it captured; only a live camera takes the control
+                float const control_value = detection_distance_control_value( sources[selected] );
+                if( ! opt_model.dev->dev.is< playback >() && opt_model.value_as_float() != control_value )
+                    opt_model.set_option_async( opt_model.opt, control_value );
+                changed = true;
+            }
+        }
+        catch( const error & e )
+        {
+            error_message = error_to_string( e );
+        }
+
+        ImGui::PopStyleColor();
+        ImGui::PopItemWidth();
+        return changed;
     }
 
     void subdevice_model::populate_options( const std::string & opt_base_label,
@@ -137,6 +274,17 @@ namespace rs2
                     if( viewer.not_model )
                         viewer.not_model->add_log( e.what(), RS2_LOG_SEVERITY_WARN );
                 }
+            }
+
+            auto distance_opt = options_metadata.find( RS2_OPTION_OBJECT_DETECTION_DISTANCE );
+            auto const overlay = overlay_objects();
+            if( distance_opt != options_metadata.end() && overlay )
+            {
+                distance_opt->second.custom_draw_method = draw_detection_distance_combo;
+                // Start from the camera's control; a repopulate keeps Application, the one choice the control can't show
+                overlay->distance_source
+                    = follow_detection_distance_control( overlay->distance_source,
+                                                         distance_opt->second.value_as_float() );
             }
 
             s->on_options_changed( [this]( const options_list & list )
@@ -200,6 +348,8 @@ namespace rs2
         // "starts out 'started'" disagrees with the constructor in src/dispatcher.cpp.)
         _set_dispatcher->start();
         supported_options = s->get_supported_options();
+        for (auto&& dev_sensor : dev.query_sensors())
+            safety_camera |= dev_sensor.is<safety_sensor>();
         restore_processing_block("colorizer", depth_colorizer);
         restore_processing_block("yuy2rgb", yuy2rgb);
         restore_processing_block("m420_to_rgb", m420_to_rgb);
@@ -459,6 +609,7 @@ namespace rs2
             auto default_resolution = std::make_pair(1280, 720);
             auto default_fps = 30;
             std::map<int, int> def_fps_per_stream;   // per-stream default-profile FPS (by unique_id)
+            std::map<rs2_stream, std::pair<int, int>> def_res_per_stream;   // seeds the split resolution UI
             for (auto&& profile : sensor_profiles)
             {
                 std::stringstream res;
@@ -467,6 +618,7 @@ namespace rs2
                     if (profile.is_default())
                     {
                         default_resolution = std::pair<int, int>(vid_prof.width(), vid_prof.height());
+                        def_res_per_stream[profile.stream_type()] = default_resolution;
                         default_fps = profile.fps();
 
                         if (is_rgb_camera)
@@ -535,7 +687,7 @@ namespace rs2
 
             // Compute common FPS once and reuse it for mode decision and shared default (video streams)
             auto common_fps = get_common_fps();
-            show_single_fps_list = !common_fps.empty() && !res_values.empty();
+            show_single_fps_list = !common_fps.empty() && !res_values.empty() && !perception;  // each Perception stream has its own FPS
 
             int selection_index{};
 
@@ -566,20 +718,34 @@ namespace rs2
                     ui.selected_shared_fps_id = selection_index;
             }
 
-            for (auto format_array : format_values)
+            for (auto const & format_array : format_values)
             {
-                if (get_default_selection_index(format_array.second, def_format[format_array.first], &selection_index))
+                int id = format_array.first;
+                auto const & fmts = format_array.second;
+                if (get_default_selection_index(fmts, def_format[id], &selection_index))
+                    ui.selected_format_id[id] = selection_index;
+                else  // No default profile: take the first format the stream offers at its selected FPS
                 {
-                    ui.selected_format_id[format_array.first] = selection_index;
+                    int fps = show_single_fps_list ? shared_fps_values[ui.selected_shared_fps_id] : fps_values_per_stream[id][ui.selected_fps_id[id]];
+                    auto it = std::find_if(fmts.begin(), fmts.end(), [&](rs2_format f) {
+                        return std::any_of(profiles.begin(), profiles.end(), [&](const stream_profile& p)
+                                           { return p.unique_id() == id && p.fps() == fps && p.format() == f; }); });
+                    if (it != fmts.end())
+                        ui.selected_format_id[id] = int(it - fmts.begin());
                 }
             }
+
+            if (perception)
+                for (auto const & f : formats)
+                    keep_offered_pair(f.first, false);
 
             if (is_multiple_resolutions_supported())
             {
                 ui.is_multiple_resolutions = true;
                 for (auto res_array : resolutions_per_stream)
                 {
-                    ui.selected_stream_to_res[res_array.first] = default_resolution;
+                    auto def = def_res_per_stream.find(res_array.first);
+                    ui.selected_stream_to_res[res_array.first] = def != def_res_per_stream.end() ? def->second : default_resolution;
                 }
             }
             else
@@ -626,6 +792,14 @@ namespace rs2
         }
         _opt_base_label = ss.str();
         populate_options(_opt_base_label.c_str(), &_options_invalidated, error_message);
+    }
+
+    std::shared_ptr< atomic_objects_in_frame > subdevice_model::overlay_objects() const
+    {
+        if( dev_model )
+            if( auto device_objects = dev_model->get_detected_objects() )
+                return device_objects;
+        return detected_objects;
     }
 
     subdevice_model::~subdevice_model()
@@ -815,7 +989,7 @@ namespace rs2
     {
         bool res = false;
 
-        if (!streaming)
+        if (!streaming && !perception)
         {
             ImGui::Text("Available Streams:");
         }
@@ -824,14 +998,15 @@ namespace rs2
         for (auto&& f : formats)
         {
             // Format
-            if (f.second.size() == 0)
+            if (f.second.size() == 0 || (_body_uid >= 0 && f.first != _body_uid))
                 continue;
 
             auto formats_chars = get_string_pointers(f.second);
             const bool beta = is_beta_stream(stream_type_of(f.first));
-            if (!streaming || (streaming && stream_enabled[f.first]))
+            const bool live_toggle = streaming && incremental_streams;
+            if (_body_uid < 0 && (!streaming || stream_enabled[f.first] || live_toggle))
             {
-                if (streaming)
+                if (streaming && !live_toggle)
                 {
                     label = rsutils::string::from()
                         << stream_display_names[f.first] << (show_single_fps_list ? "" : " stream:");
@@ -852,7 +1027,56 @@ namespace rs2
                     }
                     const bool mode_locked = is_stream_mode_locked(f.first) || aligned_off;
                     if (mode_locked) ImGui::BeginDisabled();
-                    if (ImGui::Checkbox(label.c_str(), &stream_enabled[f.first]))
+                    bool toggled;
+                    if (perception)  // the stream's own section draws the toggle
+                    {
+                        toggled = clicked_stream == f.first;
+                        if (toggled)
+                        {
+                            clicked_stream = -1;
+                            stream_enabled[f.first] = !stream_enabled[f.first];
+                        }
+                    }
+                    else
+                        toggled = ImGui::Checkbox(label.c_str(), &stream_enabled[f.first]);
+                    // Exclusive streams run one at a time: ticking one unticks the others, like radio buttons
+                    if (toggled && stream_enabled[f.first] && exclusive_streams.count(stream_type_of(f.first)))
+                        for (auto& kv : stream_enabled)
+                            if (kv.first != f.first && exclusive_streams.count(stream_type_of(kv.first)))
+                                kv.second = false;
+                    if (toggled && live_toggle)
+                    {
+                        auto const uid = f.first;
+                        try
+                        {
+                            if (stream_enabled[uid])
+                            {
+                                close_unticked();
+                                auto const selected = get_selected_profiles(false);
+                                auto const it = std::find_if(selected.begin(), selected.end(), [uid](const stream_profile& p) { return p.unique_id() == uid; });
+                                if (it == selected.end())
+                                    throw std::runtime_error("Selected value is not supported");
+                                // Closing a sensor's last stream closes the sensor, so the new one starts it again
+                                if (s->get_active_streams().empty())
+                                    play({ *it }, viewer, dev_model->dev_syncer);
+                                else
+                                    s->open(*it);
+                                viewer.begin_stream(shared_from_this(), *it);
+                            }
+                            else if (std::none_of(stream_enabled.begin(), stream_enabled.end(), [](const std::pair<const int, bool>& kv) { return kv.second; }))
+                                stop_requested = true;  // the sensor's Stop code turns it off
+                            else
+                                close_unticked();
+                        }
+                        catch (const std::exception& e)
+                        {
+                            error_message = e.what();
+                            stream_enabled[uid] = !stream_enabled[uid];
+                            if (s->get_active_streams().empty())
+                                stop_requested = true;
+                        }
+                    }
+                    else if (toggled)
                     {
                         prev_stream_enabled = tmp;
                         res = true;
@@ -893,11 +1117,13 @@ namespace rs2
                     }
                     if (mode_locked) ImGui::EndDisabled();
                 }
-                if (beta)
+                if (beta && ! perception)
                     draw_beta_badge();
             }
+            if (perception && _body_uid < 0)
+                continue;  // the stream's section draws the rest
 
-            if (stream_enabled[f.first])
+            if (stream_enabled[f.first] || _body_uid >= 0)
             {
                 if (show_single_fps_list)
                 {
@@ -940,7 +1166,7 @@ namespace rs2
                 ImGui::SetCursorPosX(col0);
                 // FPS
                 // Draw combo-box with all FPS options for this device
-                if (!show_single_fps_list && !fpses_per_stream[f.first].empty() && stream_enabled[f.first])
+                if (!show_single_fps_list && !fpses_per_stream[f.first].empty() && (stream_enabled[f.first] || _body_uid >= 0))
                 {
                     auto fps_chars = get_string_pointers(fpses_per_stream[f.first]);
                     ImGui::Text("Frame Rate (FPS):");
@@ -970,6 +1196,126 @@ namespace rs2
         }
 
         return res;
+    }
+
+    void subdevice_model::draw_stream_toggle( int uid, std::string const & title, ImVec2 pos, float windows_width, ux_window & window )
+    {
+        bool const enabled = stream_enabled[uid];
+        char const * const blocker = streaming && ! enabled ? dev_model->stream_blocker( *this, uid ) : nullptr;
+        bool const locked = ( streaming && ! incremental_streams ) || blocker;  // no stream can join a running sensor
+        RsImGui_ScopePushFont( window.get_font() );
+        if( is_beta_stream( stream_type_of( uid ) ) )
+        {
+            ImGui::SetCursorPos( { pos.x + ImGui::GetTreeNodeToLabelSpacing() + ImGui::CalcTextSize( title.c_str() ).x
+                                       + ImGui::GetStyle().ItemSpacing.x,
+                                   pos.y } );
+            draw_beta_badge( false );   // placed after the title above
+        }
+        ImGui::SetCursorPos( { windows_width - 42, pos.y - 3 } );
+        if( locked )
+            ImGui::BeginDisabled();
+        {
+            RsImGui_ScopePushStyleColor( ImGuiCol_Button, sensor_bg );
+            RsImGui_ScopePushStyleColor( ImGuiCol_ButtonHovered, sensor_bg );
+            RsImGui_ScopePushStyleColor( ImGuiCol_ButtonActive, sensor_bg );
+            RsImGui_ScopePushStyleColor( ImGuiCol_Text, enabled ? light_blue : redish );
+            RsImGui_ScopePushStyleColor( ImGuiCol_TextSelectedBg, ( enabled ? light_blue : redish ) + 0.1f );
+            std::string const label = rsutils::string::from()
+                << " " << ( enabled ? textual_icons::toggle_on : textual_icons::toggle_off ) << "##" << uid << "," << s->get_info( RS2_CAMERA_INFO_NAME );
+            if( ImGui::Button( label.c_str(), { window.get_font_size() * 2.f, window.get_font_size() * 1.5f } ) )
+                clicked_stream = uid;
+        }
+        if( locked )
+            ImGui::EndDisabled();
+        if( blocker && ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
+            RsImGui::CustomTooltip( "%s", blocker );
+    }
+
+    // A Perception stream opens the first profile of its format and rate, or the one of the picked resolution when
+    // that rate has it
+    stream_profile const * subdevice_model::pick_perception_profile( int uid )
+    {
+        auto const format = format_values[uid][ui.selected_format_id[uid]];
+        auto const fps = fps_values_per_stream[uid][ui.selected_fps_id[uid]];
+        auto const wanted = ui.selected_stream_to_res.find( stream_type_of( uid ) );
+        stream_profile const * first = nullptr;
+        for( auto const & p : profiles )
+        {
+            if( p.unique_id() != uid || p.fps() != fps || p.format() != format )
+                continue;
+            if( ! first )
+                first = &p;
+            auto const v = p.as< video_stream_profile >();
+            if( v && wanted != ui.selected_stream_to_res.end() && std::make_pair( v.width(), v.height() ) == wanted->second )
+                return &p;
+        }
+        return first;
+    }
+
+    // The resolution of a Perception stream, then its format and rate through the stream selection code
+    void subdevice_model::draw_stream_body( int uid, control_draw_context & ctx )
+    {
+        float const col0 = ImGui::GetCursorPosX();
+        float const col1 = col0 + 8.5f * ImGui::GetFontSize();
+        auto const streaming_tooltip = [&]
+        {
+            if( ! allow_change_resolution_while_streaming && streaming && ImGui::IsItemHovered() )
+                RsImGui::CustomTooltip( "Can't modify while streaming" );
+        };
+        auto const type = stream_type_of( uid );
+        auto const & stream_res = resolutions_per_stream[type];
+        // Object Detection is a detection list: its host-side buffer shape is no resolution
+        if( type != RS2_STREAM_OBJECT_DETECTION && ! stream_res.empty() )
+        {
+            std::vector< std::string > names;
+            for( auto const & r : stream_res )
+                names.push_back( std::to_string( r.first ) + " x " + std::to_string( r.second ) );
+            int res_id = 0;
+            if( auto const * pick = pick_perception_profile( uid ) )
+                if( auto const shown = pick->as< video_stream_profile >() )
+                    res_id = (int)( std::find( stream_res.begin(), stream_res.end(), std::make_pair( shown.width(), shown.height() ) ) - stream_res.begin() ) % (int)names.size();
+            ImGui::Text( "Resolution:" );
+            streaming_tooltip();
+            ImGui::SameLine();
+            ImGui::SetCursorPosX( col1 );
+            if( ! allow_change_resolution_while_streaming && streaming )
+                ImGui::Text( "%s", names[res_id].c_str() );
+            else
+            {
+                auto const res_chars = get_string_pointers( names );
+                ImGui::PushItemWidth( ImGui::GetContentRegionAvail().x - 25 );
+                ImGui::PushStyleColor( ImGuiCol_TextSelectedBg, { 1, 1, 1, 1 } );
+                std::string const label = rsutils::string::from() << "##" << s->get_info( RS2_CAMERA_INFO_NAME ) << uid << " resolution";
+                if( RsImGui::CustomComboBox( label.c_str(), &res_id, res_chars.data(), (int)res_chars.size() ) )
+                {
+                    // The current rate may not offer it: move to the first rate that does
+                    ui.selected_stream_to_res[type] = stream_res[res_id];
+                    bool offered = false;
+                    if( auto const * picked = pick_perception_profile( uid ) )
+                        if( auto const v = picked->as< video_stream_profile >() )
+                            offered = std::make_pair( v.width(), v.height() ) == stream_res[res_id];
+                    if( ! offered )
+                        for( auto const & p : profiles )
+                            if( auto const v = p.as< video_stream_profile >() )
+                                if( p.unique_id() == uid && p.format() == format_values[uid][ui.selected_format_id[uid]]
+                                    && std::make_pair( v.width(), v.height() ) == stream_res[res_id] )
+                                {
+                                    auto const & fpses = fps_values_per_stream[uid];
+                                    ui.selected_fps_id[uid] = (int)( std::find( fpses.begin(), fpses.end(), p.fps() ) - fpses.begin() );
+                                    break;
+                                }
+                }
+                ImGui::PopStyleColor();
+                ImGui::PopItemWidth();
+            }
+            ImGui::SetCursorPosX( col0 );
+        }
+        struct body_reset { int & uid; ~body_reset() { uid = -1; } } reset{ _body_uid };
+        _body_uid = uid;
+        std::string label;
+        int const format_before = ui.selected_format_id[uid];
+        draw_streams_and_formats( ctx.error_message, label, streaming_tooltip, col0, col1 );
+        keep_offered_pair( uid, ui.selected_format_id[uid] != format_before );
     }
 
     int subdevice_model::get_res_id_in_resolutions_array(const std::vector<const char*>& res_chars, const std::pair<int, int>& res) const
@@ -1021,18 +1367,15 @@ namespace rs2
     {
         // D585S (PID 0B6B): FW-side decimation kicks in only when depth is 640x360,
         // so depth is free and IR/color are pinned only in that specific case.
-        const bool is_d585s = dev.supports(RS2_CAMERA_INFO_PRODUCT_ID)
-            && std::string(dev.get_info(RS2_CAMERA_INFO_PRODUCT_ID)) == "0B6B";
-        if (is_d585s)
+        if (is_d585s())
         {
             if (stream == RS2_STREAM_DEPTH) return false;
             auto it = ui.selected_stream_to_res.find(RS2_STREAM_DEPTH);
             return it != ui.selected_stream_to_res.end()
                 && it->second == decimation_mandated_res(RS2_STREAM_DEPTH);
         }
-        // Other D500 with the user-toggle decimation on (that is what put us in the
-        // split UI): FW mandates depth 640x360 + IR/color 1280x720 - restrict every stream.
-        return true;
+        // Other D500 with the user-toggle decimation on: FW mandates depth 640x360 + IR/color 1280x720.
+        return is_decimation_enabled();
     }
 
     bool subdevice_model::draw_resolutions_combo_box_multiple_resolutions(std::string& error_message, std::string& label, std::function<void()> streaming_tooltip, float col0, float col1,
@@ -1125,8 +1468,11 @@ namespace rs2
             if (f.second.size() == 0)
                 continue;
 
-            if (stream_type == RS2_STREAM_DEPTH && f.second[0] != std::string("Z16") ||
-                stream_type == RS2_STREAM_INFRARED && f.second[0] == std::string("Z16"))
+            // Color has a section of its own; any other non-Z16 stream is listed with IR, or with depth when IR shares its resolution
+            rs2_stream section = stream_type_of(f.first) == RS2_STREAM_COLOR ? RS2_STREAM_COLOR
+                               : f.second[0] == std::string("Z16") || ir_shares_depth_resolution() ? RS2_STREAM_DEPTH
+                                                                                                   : RS2_STREAM_INFRARED;
+            if (section != stream_type)
                 continue;
 
             auto formats_chars = get_string_pointers(f.second);
@@ -1217,12 +1563,18 @@ namespace rs2
     {
         bool res = false;
 
-        std::vector<rs2_stream> relevant_streams = { RS2_STREAM_DEPTH, RS2_STREAM_INFRARED };
+        std::vector<rs2_stream> relevant_streams = { RS2_STREAM_DEPTH };
+        if (!ir_shares_depth_resolution())
+            relevant_streams.push_back(RS2_STREAM_INFRARED);
+        if (has_color_streams())
+            relevant_streams.push_back(RS2_STREAM_COLOR);
         for (auto&& stream_type : relevant_streams)
         {
             // resolution
             // Draw combo-box with all resolution options for this stream type
             res |= draw_resolutions_combo_box_multiple_resolutions(error_message, label, streaming_tooltip, col0, col1, stream_type);
+            if (stream_type == RS2_STREAM_DEPTH)
+                sync_ir_to_depth_resolution();
 
             if (draw_streams_selector) 
             {
@@ -1240,8 +1592,8 @@ namespace rs2
         ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 10);
         bool res = false;
 
-        // The split depth/IR resolution UI only makes sense when the embedded decimation
-        // filter is ON; re-evaluate here so toggling the filter switches modes live.
+        // Outside dual-color, the split resolution UI follows the embedded decimation filter;
+        // re-evaluate here so toggling the filter switches modes live.
         refresh_multiple_resolutions_state();
 
         std::string label = rsutils::string::from()
@@ -1273,7 +1625,8 @@ namespace rs2
         }
         else
         {
-            res |= draw_resolutions(error_message, label, streaming_tooltip, col0, col1);
+            if (!perception)
+                res |= draw_resolutions(error_message, label, streaming_tooltip, col0, col1);
 
             if (draw_fps_selector)
             {
@@ -1428,7 +1781,7 @@ namespace rs2
                 score_b++;
 
             auto a_vp = a.as<video_stream_profile>();
-            auto b_vp = a.as<video_stream_profile>();
+            auto b_vp = b.as<video_stream_profile>();
             if (!a_vp || !b_vp)
                 return score_a < score_b;
 
@@ -1456,7 +1809,11 @@ namespace rs2
                     score_b++;
             }
 
-            return score_a < score_b;
+            // On a tie prefer the frame rate closest to the selected one, then the higher one
+            if (score_a != score_b)
+                return score_a < score_b;
+            auto dist_a = std::abs(a.fps() - fps), dist_b = std::abs(b.fps() - fps);
+            return dist_a != dist_b ? dist_a < dist_b : a.fps() > b.fps();
             });
     }
 
@@ -1474,18 +1831,10 @@ namespace rs2
         auto fps = shared_fps_values[ui.selected_shared_fps_id];
         int width = 0;
         int height = 0;
-        std::vector<std::pair<int, int>> selected_resolutions;
         if (!ui.is_multiple_resolutions)
         {
             width = res_values[ui.selected_res_id].first;
             height = res_values[ui.selected_res_id].second;
-        }
-        else
-        {
-            for (auto it = resolutions_per_stream.begin(); it != resolutions_per_stream.end(); ++it)
-            {
-                selected_resolutions.push_back(ui.selected_stream_to_res[it->first]);
-            }
         }
 
         std::vector<stream_profile> sorted_profiles = profiles;
@@ -1508,16 +1857,7 @@ namespace rs2
             std::map<int, std::map<int, stream_profile>> profiles_by_fps;
             for (auto&& p : sorted_profiles)
             {
-                if (check_profile(p, [&](video_stream_profile vsp)
-                    {
-                        bool res = false;
-                        std::pair<int, int> cur_res;
-                        if (p.stream_type() == RS2_STREAM_DEPTH)
-                            cur_res = selected_resolutions[0];
-                        else
-                            cur_res = selected_resolutions[1];
-                        return (vsp.width() == cur_res.first && vsp.height() == cur_res.second);
-                    },
+                if (check_profile(p, [&](video_stream_profile vsp) { return is_selected_resolution(vsp); },
                     profiles_by_fps, results, p.fps(), num_streams, def_p))
                     break;
             }
@@ -1612,20 +1952,7 @@ namespace rs2
                 }
                 else
                 {
-                    if (check_profile(p, [&](video_stream_profile vid_prof)
-                        {
-                            bool res = false;
-                            for (int i = 0; i < selected_resolutions.size(); ++i)
-                            {
-                                auto cur_res = selected_resolutions[i];
-                                if (p.fps() == fps && vid_prof.width() == cur_res.first && vid_prof.height() == cur_res.second)
-                                {
-                                    res = true;
-                                    break;
-                                }
-                            }
-                            return res;
-                        },
+                    if (check_profile(p, [&](video_stream_profile vid_prof) { return p.fps() == fps && is_selected_resolution(vid_prof); },
                         profiles_by_format, results, p.format(), num_streams, def_p))
                         break;
                 }
@@ -1694,8 +2021,12 @@ namespace rs2
         // this stays a no-op on EVERY other camera -- standard D4xx (color on a separate sensor /
         // single color) never reach the color>=2 check anyway, but the D500 dual-RGB (separate color
         // sensors, 2 colors + stereo on one sensor) would, and it has no such imager conflict.
-        if (!dev.supports(RS2_CAMERA_INFO_PRODUCT_ID)
-            || std::string(dev.get_info(RS2_CAMERA_INFO_PRODUCT_ID)) != "ABCC")   // RS401_GMSL_PID
+        // Over USB the D401 enumerates as a D405 (0B5B) and follows the same single-mode rules; a plain
+        // D405 has no Color 1, so the check below keeps it out.
+        if (!dev.supports(RS2_CAMERA_INFO_PRODUCT_ID))
+            return false;
+        const std::string pid = dev.get_info(RS2_CAMERA_INFO_PRODUCT_ID);
+        if (pid != "ABCC" && pid != "0B5B")   // RS401_GMSL_PID, RS405_PID
             return false;
 
         // Treat this as a dual-RGB subdevice only when it actually exposes a second color stream
@@ -1815,6 +2146,16 @@ namespace rs2
         }
     }
 
+    void subdevice_model::close_unticked()
+    {
+        std::vector< stream_profile > closing;
+        for( auto && p : s->get_active_streams() )
+            if( ! stream_enabled[p.unique_id()] )
+                closing.push_back( p );
+        if( ! closing.empty() )
+            s->close( closing );
+    }
+
     bool subdevice_model::is_stream_mode_locked(int unique_id) const
     {
         if (!is_dual_color_subdevice())
@@ -1900,11 +2241,46 @@ namespace rs2
         if( std::string( s->get_info( RS2_CAMERA_INFO_NAME ) ) != "Stereo Module" ) return false;
 
         // D585S: FW-side decimation always on, option not exposed.
-        if( dev.supports( RS2_CAMERA_INFO_PRODUCT_ID )
-            && std::string( dev.get_info( RS2_CAMERA_INFO_PRODUCT_ID ) ) == "0B6B" )
+        if( is_d585s() )
             return true;
 
-        // Other D500: show split UI only when the user-toggleable decimation is enabled.
+        // Dual-color carries color on this sensor, at a resolution of its own. Other D500 split only
+        // when the user-toggleable decimation is enabled.
+        return has_color_streams() || is_decimation_enabled();
+    }
+
+    bool subdevice_model::is_d585s() const
+    {
+        return dev.supports( RS2_CAMERA_INFO_PRODUCT_ID )
+            && std::string( dev.get_info( RS2_CAMERA_INFO_PRODUCT_ID ) ) == "0B6B";
+    }
+
+    bool subdevice_model::has_color_streams() const
+    {
+        return resolutions_per_stream.count( RS2_STREAM_COLOR ) > 0;
+    }
+
+    bool subdevice_model::ir_shares_depth_resolution() const
+    {
+        // Without decimation, dual-color IR delivers no frames at any resolution but depth's
+        return has_color_streams() && ! is_decimation_enabled();
+    }
+
+    bool subdevice_model::is_selected_resolution( const video_stream_profile & profile ) const
+    {
+        auto it = ui.selected_stream_to_res.find( profile.stream_type() );
+        return it != ui.selected_stream_to_res.end() && it->second == std::make_pair( profile.width(), profile.height() );
+    }
+
+    void subdevice_model::sync_ir_to_depth_resolution()
+    {
+        auto depth = ui.selected_stream_to_res.find( RS2_STREAM_DEPTH );
+        if( depth != ui.selected_stream_to_res.end() && ir_shares_depth_resolution() )
+            ui.selected_stream_to_res[RS2_STREAM_INFRARED] = depth->second;
+    }
+
+    bool subdevice_model::is_decimation_enabled() const
+    {
         // Read the cached is_enabled() (kept fresh via on_options_changed) so this stays
         // cheap on the per-frame draw path.
         for( auto & ef : embedded_filters )
@@ -1976,6 +2352,9 @@ namespace rs2
         // Viewer-only convenience for the split-resolution UI: land the combo boxes on
         // the FW-mandated decimation pairing (see decimation_mandated_res) so streaming
         // starts cleanly. Dual-color carries color on this same sensor, so pin it too.
+        // D585S has no decimation toggle, so its depth keeps the SDK default profile.
+        if( ! is_decimation_enabled() )
+            return;
         auto force = [&]( rs2_stream stream ) {
             auto res = decimation_mandated_res( stream );
             if( res.first == 0 || res.second == 0 ) return;
@@ -2025,6 +2404,8 @@ namespace rs2
     std::vector<stream_profile> subdevice_model::get_selected_profiles(bool enforce_inter_stream_policies)
     {
         std::vector<stream_profile> results;
+        if (ui.is_multiple_resolutions)
+            sync_ir_to_depth_resolution();
 
         std::stringstream error_message;
         error_message << "The profile ";
@@ -2085,7 +2466,9 @@ namespace rs2
                                 {
                                     if (!ui.is_multiple_resolutions)
                                     {
-                                        if (vid_prof.width() == width && vid_prof.height() == height)
+                                        // A perception stream runs at its own size: the picked profile of its rate and format
+                                        if (perception ? &p == pick_perception_profile(stream)
+                                                       : vid_prof.width() == width && vid_prof.height() == height)
                                             results.push_back(p);
                                     }
                                     else
@@ -2140,6 +2523,12 @@ namespace rs2
             local.get();
     }
 
+    bool subdevice_model::is_stopping()
+    {
+        std::lock_guard< std::mutex > lock( _stop_mutex );
+        return _stop_future.valid() && _stop_future.wait_for( std::chrono::seconds( 0 ) ) != std::future_status::ready;
+    }
+
     void subdevice_model::stop(std::shared_ptr<notifications_model> not_model)
     {
         if (not_model)
@@ -2148,11 +2537,11 @@ namespace rs2
         // --- Immediate UI state (synchronous) ---
         streaming = false;
         _pause = false;
+        stop_requested = false;
 
         if (ui.is_multiple_resolutions)
         {
-            streaming_map[RS2_STREAM_DEPTH] = false;
-            streaming_map[RS2_STREAM_INFRARED] = false;
+            streaming_map.clear();
         }
 
         if (sensor_has_color_stream(profiles))
@@ -2178,8 +2567,11 @@ namespace rs2
             {
                 if (prev_stop.valid())
                     prev_stop.get();
+                // Closing a sensor's last stream live already closed it
+                bool const opened = ! sensor_ptr->get_active_streams().empty();
 
-                sensor_ptr->stop();
+                if (opened)
+                    sensor_ptr->stop();
 
                 queues.foreach([&](frame_queue& q)
                     {
@@ -2187,7 +2579,8 @@ namespace rs2
                         while (q.poll_for_frame(&f));
                     });
 
-                sensor_ptr->close();
+                if (opened)
+                    sensor_ptr->close();
 
                 // Invalidate after close() so options whose read-only depends on is_opened() refresh correctly.
                 _options_invalidated = true;
@@ -2313,29 +2706,54 @@ namespace rs2
         ss << "...";
         viewer.not_model->add_log(ss.str());
 
+        auto enqueue = [&](frame f, int id)
+        {
+            {
+                std::lock_guard< std::mutex > lock( viewer.ppf.frames_queue_mutex );
+                auto queue = viewer.ppf.frames_queue.find( id );
+                if( queue == viewer.ppf.frames_queue.end() )
+                    return;
+
+                queue->second.enqueue( f );
+            }
+
+            on_frame();
+        };
+
+        // The decoder needs every access unit in order, so decode ahead of the queues that drop frames. Decoded frames
+        // bypass the syncer: the device cannot match their profile.
+        auto h264 = std::make_shared< std::map< int, rs2::h264_decoder > >();
+        if( rs2::h264_decoder::is_supported() )
+            for( auto & p : profiles )
+                if( p.format() == RS2_FORMAT_H264 )
+                {
+                    int const id = p.unique_id();
+                    auto & decoder = ( *h264 )[id];
+                    decoder.start( [&, id, enqueue, mapped = -1]( frame f ) mutable
+                        {
+                            if( f.get_profile().unique_id() != mapped )
+                            {
+                                mapped = f.get_profile().unique_id();
+                                std::lock_guard< std::mutex > lock( viewer.streams_mutex );
+                                viewer.streams_origin[mapped] = id;
+                            }
+                            enqueue( f, id );
+                        } );
+                }
+
         s->open(profiles);
         try {
-            s->start([&, syncer](frame f)
+            s->start([&, syncer, enqueue, h264](frame f)
                 {
-                    // The condition here must match the condition inside render_loop()!
-                    if (viewer.synchronization_enable)
-                    {
-                        syncer->invoke(f);
-                    }
+                    auto id = f.get_profile().unique_id();
+                    auto decoder = h264->find( id );
+                    // The synchronization condition here must match the condition inside render_loop()!
+                    if( decoder != h264->end() )
+                        decoder->second.invoke( f );
+                    else if( viewer.synchronization_enable )
+                        syncer->invoke( f );
                     else
-                    {
-                        auto id = f.get_profile().unique_id();
-                        {
-                            std::lock_guard< std::mutex > lock( viewer.ppf.frames_queue_mutex );
-                            auto queue = viewer.ppf.frames_queue.find( id );
-                            if( queue == viewer.ppf.frames_queue.end() )
-                                return;
-
-                            queue->second.enqueue( f );
-                        }
-
-                        on_frame();
-                    }
+                        enqueue( f, id );
                 });
         }
 
@@ -2352,7 +2770,9 @@ namespace rs2
         {
             for (size_t i = 0; i < profiles.size(); i++)
             {
-                streaming_map[profiles[i].stream_type()] = true;
+                // IR that shares depth's resolution is listed in depth's section
+                auto type = profiles[i].stream_type();
+                streaming_map[type == RS2_STREAM_INFRARED && ir_shares_depth_resolution() ? RS2_STREAM_DEPTH : type] = true;
             }
         }
 
@@ -2376,6 +2796,19 @@ namespace rs2
         // update() in the future (or below this point) is not silently throttled.
         // `value` stays fresh during the gate via options_watcher -> on_options_changed.
         const bool user_writing = last_user_set_stopwatch.get_elapsed_ms() < 500;
+
+        // Object Detection Distance can change outside the combo (another app, ROS, a FW reset). Follow it here, every frame,
+        // so the overlay matches the camera even with the panel collapsed. While a combo write is pending,
+        // value_as_float() returns the requested value, so this doesn't undo the user's choice. A recording's control
+        // is fixed, so there only the combo sets the source.
+        if( ! dev.is< playback >() )
+        {
+            auto it = options_metadata.find( RS2_OPTION_OBJECT_DETECTION_DISTANCE );
+            auto const overlay = overlay_objects();
+            if( overlay && it != options_metadata.end() && it->second.supported )
+                overlay->distance_source
+                    = follow_detection_distance_control( overlay->distance_source, it->second.value_as_float() );
+        }
 
         if (!user_writing && _options_invalidated)
         {
@@ -2485,7 +2918,7 @@ namespace rs2
     void subdevice_model::set_extrinsics_from_depth_if_needed()
     {
         std::string sensor_name = s->get_info(RS2_CAMERA_INFO_NAME);
-        if (device_has_depth_mapping(dev) && sensor_name == "Depth Mapping Camera")
+        if (device_has_depth_mapping(dev) && (sensor_name == "Depth Mapping Camera" || perception))
         {
             //_labeled_point_cloud_to_depth_extrinsics
             stream_profile depth_profile;

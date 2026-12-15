@@ -14,6 +14,7 @@ These Examples demonstrate how to use the python wrapper of the SDK.
 8. [D400 self-calibration demo](./depth_auto_calibration_example.py) - Provides a reference implementation for D400 Self-Calibration Routines flow. The scripts performs On-Chip Calibration, followed by Focal-Length calibration and finally, the Tare Calibration sub-routines. Follow the [White Paper Link](https://dev.realsenseai.com/docs/self-calibration-for-depth-cameras) for in-depth description of the provided calibration methods.
 9. [Numpy To Frame](./numpy_to_frame.py) - Example of how to convert a numpy array to a pyrealsense frame using a software device.
 10. [Stream alignment using SW device](./align-with-software-device.py) - Demonstrates how to align depth and RGB images using a software device.
+11. [Pose Tracking](./pose-tracking-example.py) - Streams the pose of the D585 on-device tracker with its state and covariance.
 ## Pointcloud Visualization
 
 1. [OpenCV software renderer](https://github.com/realsenseai/librealsense/blob/development/wrappers/python/examples/opencv_pointcloud_viewer.py)

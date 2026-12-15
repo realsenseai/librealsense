@@ -178,6 +178,8 @@ namespace librealsense
                 }
                 break;
             case ds::D585S_PID:
+                default_585S( p );
+                break;
             case ds::D585_LEGACY_PID:
             case ds::D535_2C_PID:
             case ds::D585_2C_PID:
@@ -187,7 +189,7 @@ namespace librealsense
             case ds::D585_3C_PID:
             case ds::D585F_PID:
             case ds::D585_3C_PROTO_PID:
-                default_585S( p );
+                default_585( p );
                 break;
             case ds::RS405U_PID:
                 default_405u( p );
@@ -629,6 +631,18 @@ namespace librealsense
         set( val, advanced_mode_traits< STColorCorrection >::group );
         if( _preset_opt )
             _preset_opt->set( RS2_RS400_VISUAL_PRESET_CUSTOM );
+    }
+
+    void ds_advanced_mode_base::set( const STDepthTableControl & table, EtAdvancedModeRegGroup cmd ) const
+    {
+        set< STDepthTableControl >( table, cmd );
+        // Advanced controls and JSON/presets share this write path. Keep the
+        // depth sensor's cached scale in sync without writing the table twice.
+        if( auto option = _depth_sensor->get_option_handler( RS2_OPTION_DEPTH_UNITS ) )
+        {
+            if( auto observable = dynamic_cast< observable_option * >( option.get() ) )
+                observable->notify( static_cast< float >( table.depthUnits ) * 0.000001f );
+        }
     }
 
     void ds_advanced_mode_base::set_depth_table_control( const STDepthTableControl & val )

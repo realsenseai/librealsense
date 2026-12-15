@@ -29,6 +29,7 @@ librealsense::record_device::record_device(std::shared_ptr<librealsense::device_
 
     m_device = device;
     m_ros_writer = serializer;
+    write_header();  // up front, so a recording that gets no frames still loads
     (*m_write_thread)->start(); //Start thread before creating the sensors (since they might write right away)
     m_sensors = create_record_sensors(m_device);
     LOG_DEBUG("Created record_device");
@@ -159,19 +160,6 @@ void librealsense::record_device::write_data(size_t sensor_index, librealsense::
         {
             return; //Recording is paused
         }
-        std::call_once(m_first_frame_flag, [&]()
-        {
-            try
-            {
-                write_header();
-            }
-            catch (const std::exception& e)
-            {
-                LOG_ERROR("Failed to write header. " << e.what());
-                on_error( std::string( "Failed to write header. " ) + e.what() );
-            }
-        });
-
         try
         {
             const uint32_t device_index = 0;
@@ -379,8 +367,8 @@ bool librealsense::record_device::extend_to(rs2_extension extension_type, void**
 void librealsense::record_device::pause_recording()
 {
     LOG_INFO("Record Pause called");
-
-    (*m_write_thread)->invoke([this](dispatcher::cancellable_timer c)
+    auto time_of_pause = std::chrono::high_resolution_clock::now();  // not when the write thread gets to it
+    (*m_write_thread)->invoke([this, time_of_pause](dispatcher::cancellable_timer c)
     {
         LOG_DEBUG("Record pause invoked");
 
@@ -388,7 +376,7 @@ void librealsense::record_device::pause_recording()
             return;
 
         //unregister_callbacks();
-        m_time_of_pause = std::chrono::high_resolution_clock::now();
+        m_time_of_pause = time_of_pause;
         m_is_recording = false;
         LOG_DEBUG("Time of pause: " << std::dec << m_time_of_pause.time_since_epoch().count());
     });
@@ -398,13 +386,13 @@ void librealsense::record_device::pause_recording()
 void librealsense::record_device::resume_recording()
 {
     LOG_INFO("Record resume called");
-    (*m_write_thread)->invoke([this](dispatcher::cancellable_timer c)
+    auto now = std::chrono::high_resolution_clock::now();
+    (*m_write_thread)->invoke([this, now](dispatcher::cancellable_timer c)
     {
         LOG_DEBUG("Record resume invoked");
         if (m_is_recording)
             return;
 
-        auto now = std::chrono::high_resolution_clock::now();
         auto current_pause_duration = now - m_time_of_pause;
 
         // Only accumulate pause duration if we already initialized the recording base time (first frame arrived)

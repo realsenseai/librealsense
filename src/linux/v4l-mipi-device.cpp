@@ -10,6 +10,10 @@
 
 #include <cstring>
 
+#ifdef RS2_USE_CUDA_ZEROCOPY
+#include "../cuda/cuda-frame-memory.h"  // rs_frame_zc_enabled
+#endif
+
 #include <errno.h>
 #include <sys/ioctl.h>
 
@@ -19,7 +23,44 @@ namespace librealsense
     {
         v4l_mipi_device::v4l_mipi_device(const uvc_device_info& info, bool use_memory_map):
             v4l_uvc_meta_device(info,use_memory_map)
-        {}
+        {
+            // USERPTR video buffers here are DMA targets of the capture hardware (see buffer). The metadata
+            // node stays on MMAP: its buffers are tiny and the SDK never hands them to consumers.
+            _userptr_dma = true;
+            _md_use_memory_map = true;
+        }
+
+        bool v4l_mipi_device::use_userptr_capture()
+        {
+#ifdef RS2_USE_CUDA_ZEROCOPY
+            return rs_frame_zc_enabled();
+#else
+            return false;
+#endif
+        }
+
+        void v4l_mipi_device::map_device_descriptor()
+        {
+            v4l_uvc_meta_device::map_device_descriptor();
+            if( _use_memory_map )
+                return;
+            // The USERPTR path supports single-planar capture only; keep MMAP for a multi-planar node.
+            if( _dev.buf_type != V4L2_BUF_TYPE_VIDEO_CAPTURE )
+            {
+                LOG_DEBUG( "MIPI " << _name << ": multi-planar capture, using MMAP buffers" );
+                _use_memory_map = true;
+                return;
+            }
+            // Ask the driver before any buffer exists: a queue without USERPTR rejects the memory type (EINVAL).
+            v4l2_requestbuffers req = {};
+            req.type = _dev.buf_type;
+            req.memory = V4L2_MEMORY_USERPTR;
+            if( xioctl( _fd, VIDIOC_REQBUFS, &req ) < 0 && errno == EINVAL )
+            {
+                LOG_WARNING( "MIPI " << _name << ": driver does not support USERPTR capture, using MMAP buffers" );
+                _use_memory_map = true;
+            }
+        }
 
         v4l_mipi_device::~v4l_mipi_device()
         {}
@@ -32,7 +73,7 @@ namespace librealsense
 
             if (xioctl(_fd, VIDIOC_G_EXT_CTRLS, &ctrls_block) < 0)
             {
-                if (errno == EIO || errno == EAGAIN) // TODO: Log?
+                if (errno == EIO || errno == EAGAIN || errno == EBUSY) // TODO: Log?
                     return false;
 
                 throw linux_backend_exception(rsutils::string::from()
@@ -57,7 +98,7 @@ namespace librealsense
             v4l2_ext_controls ctrls_block{ control.id & 0xffff0000, 1, 0, 0, 0, &control };
             if (xioctl(_fd, VIDIOC_S_EXT_CTRLS, &ctrls_block) < 0)
             {
-                if (errno == EIO || errno == EAGAIN) // TODO: Log?
+                if (errno == EIO || errno == EAGAIN || errno == EBUSY) // TODO: Log?
                     return false;
 
                 throw linux_backend_exception(rsutils::string::from()
@@ -106,7 +147,7 @@ namespace librealsense
             int retVal = xioctl(_fd, VIDIOC_S_EXT_CTRLS, &ctrls_block);
             if (retVal < 0)
             {
-                if (errno == EIO || errno == EAGAIN) // TODO: Log?
+                if (errno == EIO || errno == EAGAIN || errno == EBUSY) // TODO: Log?
                     return false;
 
                 throw linux_backend_exception(rsutils::string::from()
@@ -147,7 +188,7 @@ namespace librealsense
             }
 
             // sending error on ioctl failure
-            if (errno == EIO || errno == EAGAIN) // TODO: Log?
+            if (errno == EIO || errno == EAGAIN || errno == EBUSY) // TODO: Log?
                 return false;
             throw linux_backend_exception(rsutils::string::from() << "xioctl(VIDIOC_G_EXT_CTRLS) failed on control " << static_cast<int>(control) << ", errno=" << errno);
         }
@@ -160,6 +201,9 @@ namespace librealsense
             if(0 > ioctl(_fd,VIDIOC_QUERY_EXT_CTRL,&xctrl_query)){
                 throw linux_backend_exception(rsutils::string::from() << "xioctl(VIDIOC_QUERY_EXT_CTRL) failed, errno=" << errno);
             }
+            // The driver registers controls the FW lacks as disabled
+            if( xctrl_query.flags & V4L2_CTRL_FLAG_DISABLED )
+                throw not_implemented_exception( rsutils::string::from() << xctrl_query.name << " is disabled by the driver" );
 
             if ((xctrl_query.elems !=1 ) ||
                 (xctrl_query.minimum < std::numeric_limits<int32_t>::min()) ||
@@ -205,6 +249,17 @@ namespace librealsense
         void v4l_mipi_device::set_metadata_attributes(buffers_mgr& buf_mgr, __u32 bytesused, uint8_t* md_start)
         {
             buf_mgr.set_md_attributes(bytesused, md_start);
+        }
+
+        void v4l_mipi_device::streamoff() const
+        {
+            if (is_platform_jetson())
+                return v4l_uvc_meta_device::streamoff();
+
+            // IPU6: stop metadata first, then video
+            if (_md_fd != -1)
+                stream_off(_md_fd, _md_type);
+            v4l_uvc_device::streamoff();
         }
 
         bool v4l_mipi_device::is_platform_jetson() const
