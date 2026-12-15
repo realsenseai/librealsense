@@ -31,6 +31,7 @@ namespace intent
     // Wire layout and IDs are RS_INTENT_* from the generated contract; records are type u8, flags u8, length u16, then
     // the value padded to 4 bytes
     const uint8_t STATE_DISABLED = 0;  // the STATE record of a stream that is not declared
+    const uint16_t LIBRARY_RULE_BASE = 0x8000;  // Constraint Library rules, sent with a sentence
 
     struct record
     {
@@ -552,9 +553,21 @@ namespace intent
         return names.empty() ? "detail " + std::to_string( s.detail ) : names;
     }
 
-    // The device's sentence; in its generic line ("<message> [<RESULT>]; s=.. b=.. r=.. d=..") the SDK names what the ids
-    // refer to: the declared entry ("Intent streams[1] Point Cloud XYZ32F 1280x720 @ 15: Backend unavailable, device
-    // rule 10"), else the stream or control at the end ("Control mismatch (Emitter On Off)"), else the sensor
+    static std::string result_name( uint8_t result )
+    {
+        switch( result )
+        {
+#define CASE( X ) case RS_INTENT_RESULT_##X: return rsutils::string::make_less_screamy( #X );
+        CASE( BUSY ) CASE( INVALID ) CASE( INCOMPLETE ) CASE( CONSTRAINT ) CASE( WRONG_STATE ) CASE( STREAM_MISMATCH )
+        CASE( CONTROL_STATE ) CASE( READ_ONLY ) CASE( ADMISSION_REJECT ) CASE( INTERNAL )
+#undef CASE
+        }
+        return "result " + std::to_string( result );
+    }
+
+    // A Constraint Library rule's sentence; else the Status fields, naming what the ids refer to: the declared entry
+    // ("Intent streams[1] Point Cloud XYZ32F 1280x720 @ 15: Constraint, device rule 10"), else the stream or control at
+    // the end ("Control State (Emitter On Off)"), else the sensor
     std::string d500_intent_device::reject_reason( const status & s, const declaration * decl )
     {
         std::string name;
@@ -564,7 +577,7 @@ namespace intent
             if( auto c = find_bound( _bound_controls, s.sensor, s.id ) )
                 name = control_name( *c );
         rsutils::string::from reason;
-        if( s.text.find( "]; s=" ) == std::string::npos )
+        if( s.kind == RS_INTENT_RESULT_CONSTRAINT && s.id >= LIBRARY_RULE_BASE && ! s.text.empty() )
             reason << s.text;
         else
         {
@@ -575,7 +588,7 @@ namespace intent
             }
             else if( name.empty() && s.sensor )
                 reason << sensor_name( s.sensor ) << ": ";
-            reason << s.text.substr( 0, s.text.find( " [" ) );
+            reason << result_name( s.kind );
             if( s.kind == RS_INTENT_RESULT_CONSTRAINT )
                 reason << ", device rule " << s.id;
             if( s.detail )
