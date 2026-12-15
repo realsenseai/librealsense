@@ -537,22 +537,21 @@ namespace librealsense
                                                                   "On = XYZRGB points hidden from the RGB camera get no color" ),
                     mapping_open, mapping_open_reason ) );
 
-        // Not every transport exposes these controls (no GMSL driver CIDs yet)
-        if( is_xu_published( raw_mapping_sensor, ds::mapping_xu, ds::d500_mapping_xu_id::OCCUPANCY_GRID_SEGMENTATION,
+        if( is_xu_published( xu_host, ds::mapping_xu, ds::d500_mapping_xu_id::OCCUPANCY_GRID_SEGMENTATION,
                              sizeof( uint8_t ), RS2_OPTION_OCCUPANCY_GRID_SEGMENTATION ) )
             occupancy_ep->register_option( RS2_OPTION_OCCUPANCY_GRID_SEGMENTATION,
                 std::make_shared< locked_option >(
-                    std::make_shared< uvc_xu_option< uint8_t > >( raw_mapping_sensor,
+                    std::make_shared< uvc_xu_option< uint8_t > >( xu_host,
                                                                   ds::mapping_xu,
                                                                   ds::d500_mapping_xu_id::OCCUPANCY_GRID_SEGMENTATION,
                                                                   "Off = depth-only labeling, On = segmentation labels in the occupancy grid" ),
                     mapping_open, mapping_open_reason ) );
 
-        if( is_xu_published( raw_mapping_sensor, ds::mapping_xu, ds::d500_mapping_xu_id::LPCL_SEGMENTATION,
+        if( is_xu_published( xu_host, ds::mapping_xu, ds::d500_mapping_xu_id::LPCL_SEGMENTATION,
                              sizeof( uint8_t ), RS2_OPTION_LABELED_POINT_CLOUD_SEGMENTATION ) )
             occupancy_ep->register_option( RS2_OPTION_LABELED_POINT_CLOUD_SEGMENTATION,
                 std::make_shared< locked_option >(
-                    std::make_shared< uvc_xu_option< uint8_t > >( raw_mapping_sensor,
+                    std::make_shared< uvc_xu_option< uint8_t > >( xu_host,
                                                                   ds::mapping_xu,
                                                                   ds::d500_mapping_xu_id::LPCL_SEGMENTATION,
                                                                   "Off = depth-only labeling, On = segmentation labels in the labeled point cloud" ),
