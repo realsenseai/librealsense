@@ -29,10 +29,19 @@ namespace rs2
             }
         });
 
-        bool res;
-        const unsigned int timeout_ms = 5000;
-        if (!sptr_q->dequeue(&res, timeout_ms) || !res)
+        // Waits in short slices, so shutdown() releases a worker waiting here for a UI frame that won't come
+        bool res = false;
+        const unsigned int timeout_ms = 5000, slice_ms = 100;
+        for (unsigned int waited = 0; !_shutting_down && waited < timeout_ms && !sptr_q->dequeue(&res, slice_ms); waited += slice_ms) {}
+        if (!res)
             throw std::runtime_error("Assistant invoke operation failed!");
+    }
+
+    void assistant_model::shutdown()
+    {
+        _shutting_down = true;
+        _client->shutdown();
+        _image_cache->shutdown();
     }
 
     void assistant_model::draw(ux_window& win, float bottom_clearance)

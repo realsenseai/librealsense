@@ -12,6 +12,7 @@
 #include <string>
 #include <chrono>
 #include <memory>
+#include <atomic>
 
 namespace rs2
 {
@@ -56,8 +57,12 @@ namespace rs2
 
         void invoke(std::function<void()> action);
 
+        // Aborts and waits for every background request, on the UI thread, before the viewer exits.
+        void shutdown();
+
     private:
         single_consumer_queue<std::function<void()>> dispatch_queue;
+        std::atomic<bool> _shutting_down{ false };
 
         // assistant-launcher.cpp
         void draw_launcher_button(ux_window& win, float bottom_clearance);
