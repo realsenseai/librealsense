@@ -135,11 +135,7 @@ namespace rs2
                                return bv && bv.unique_id() == v.unique_id() && bv.width() == v.width() && bv.height() == v.height() && bv.fps() == v.fps();
                            } ) )
                         continue;
-                    auto const res = std::find( res_values.begin(), res_values.end(), std::make_pair( v.width(), v.height() ) );
-                    if( ui.is_multiple_resolutions )
-                        ui.selected_stream_to_res[v.stream_type()] = { v.width(), v.height() };
-                    else if( res != res_values.end() )
-                        ui.selected_res_id = static_cast< int >( res - res_values.begin() );
+                    select_resolution( v.width(), v.height(), v.stream_type() );
                     auto const & fpses = show_single_fps_list ? shared_fps_values : fps_values_per_stream[p.unique_id()];
                     auto const fps = std::find( fpses.begin(), fpses.end(), v.fps() );
                     if( fps != fpses.end() )
