@@ -141,6 +141,7 @@ namespace librealsense
 
             auto_reset_event                        _is_flushed;
             manual_reset_event                      _has_started;
+            DWORD                                   _starting_pin = UINT32_MAX;
             HRESULT                                 _readsample_result = S_OK;
 
             uint16_t                                _streamIndex;

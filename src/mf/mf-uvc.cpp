@@ -87,7 +87,9 @@ namespace librealsense
                 CComPtr<IMFAttributes>  spSample;
                 HRESULT hr = S_OK;
 
-                CHECK_HR(hr = pSample->QueryInterface(IID_PPV_ARGS(&spSample)));
+                LOG_HR(hr = pSample->QueryInterface(IID_PPV_ARGS(&spSample)));
+                if (FAILED(hr))
+                    return false;
                 LOG_HR(hr = spSample->GetUnknown(MFSampleExtension_CaptureMetadata, IID_PPV_ARGS(&spUnknown)));
 
                 if (SUCCEEDED(hr))
@@ -98,9 +100,15 @@ namespace librealsense
                     DWORD                           dwMaxLength = 0;
                     DWORD                           dwCurrentLength = 0;
 
-                    CHECK_HR(hr = spUnknown->QueryInterface(IID_PPV_ARGS(&spMetadata)));
-                    CHECK_HR(hr = spMetadata->GetUnknown(MF_CAPTURE_METADATA_FRAME_RAWSTREAM, IID_PPV_ARGS(&spBuffer)));
-                    CHECK_HR(hr = spBuffer->Lock((BYTE**)&pMetadata, &dwMaxLength, &dwCurrentLength));
+                    LOG_HR(hr = spUnknown->QueryInterface(IID_PPV_ARGS(&spMetadata)));
+                    if (FAILED(hr))
+                        return false;
+                    LOG_HR(hr = spMetadata->GetUnknown(MF_CAPTURE_METADATA_FRAME_RAWSTREAM, IID_PPV_ARGS(&spBuffer)));
+                    if (FAILED(hr))
+                        return false;
+                    LOG_HR(hr = spBuffer->Lock((BYTE**)&pMetadata, &dwMaxLength, &dwCurrentLength));
+                    if (FAILED(hr))
+                        return false;
 
                     if (nullptr == pMetadata) // Bail, no data.
                         return false;
@@ -178,22 +186,26 @@ namespace librealsense
             auto owner = _owner.lock();
             if (owner && owner->_reader)
             {
-                if (FAILED(hrStatus))
+                // Earlier pins keep delivering callbacks while the next pin starts.
+                // Only its own first callback can complete the pending ReadSample.
+                if (!owner->_is_started)
                 {
-                    owner->_readsample_result = hrStatus;
-                    if (dwStreamFlags == MF_SOURCE_READERF_ERROR)
+                    std::lock_guard<std::mutex> lock(owner->_streams_mutex);
+                    if (dwStreamIndex == owner->_starting_pin)
                     {
-                        // Signal the opener so it fails fast instead of waiting the full
-                        // timeout. Don't tear down on this MF callback thread during startup:
-                        // flush() would wait for OnFlush on the same work queue and deadlock.
-                        // The opener unwinds the open on its own thread via stream_on.
-                        if (owner->_is_started)
-                            owner->close_all();
+                        owner->_starting_pin = UINT32_MAX;
+                        owner->_readsample_result = hrStatus;
                         owner->_has_started.set();
-                        return S_OK;
+                        if (FAILED(hrStatus))
+                            return S_OK;  // stream_on unwinds on the opener thread
                     }
                 }
-                owner->_has_started.set();
+                if (FAILED(hrStatus) && (dwStreamFlags & MF_SOURCE_READERF_ERROR))
+                {
+                    if (owner->_is_started)
+                        owner->close_all();
+                    return S_OK;
+                }
 
                 LOG_HR(owner->_reader->ReadSample(dwStreamIndex, 0, nullptr, nullptr, nullptr, nullptr));
 
@@ -1190,9 +1202,10 @@ namespace librealsense
 
                                     _streams[mfp.index].profile = profile;
                                     _streams[mfp.index].callback = callback;
+                                    _has_started.reset();
+                                    _starting_pin = mfp.index;
                                 }
 
-                                _readsample_result = S_OK;
                                 CHECK_HR(_reader->ReadSample(mfp.index, 0, nullptr, nullptr, nullptr, nullptr));
 
                                 const auto timeout_ms = RS2_DEFAULT_TIMEOUT;
@@ -1202,7 +1215,9 @@ namespace librealsense
                                     if (FAILED(_readsample_result))
                                     {
                                         if (_readsample_result == MF_E_HW_MFT_FAILED_START_STREAMING)
-                                            throw windows_backend_exception("Device or resource busy");
+                                            throw windows_backend_exception(rsutils::string::from()
+                                                << "Device or resource busy (HRESULT 0x" << std::hex
+                                                << static_cast<uint32_t>(_readsample_result) << ")");
                                         throw windows_backend_exception(rsutils::string::from()
                                             << "Sensor failed to start streaming (HRESULT 0x"
                                             << std::hex << static_cast<uint32_t>(_readsample_result) << ")");
