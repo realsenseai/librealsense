@@ -4,6 +4,9 @@
 #ifdef BUILD_WITH_LIBCURL
 #include <curl/curl.h>
 #include <mutex>
+#ifndef _WIN32
+#include <openssl/crypto.h>  // libcurl's TLS backend on every non-Windows platform
+#endif
 #endif
 
 #include "curl-wrapper.h"
@@ -111,6 +114,8 @@ namespace rs2
             curl_easy_setopt( curl, CURLOPT_XFERINFOFUNCTION, progress_callback );
             curl_easy_setopt( curl, CURLOPT_XFERINFODATA, &st );
             curl_easy_setopt( curl, CURLOPT_NOPROGRESS, ( st.fn || st.abort ) ? 0L : 1L );
+            // An aborted transfer must not wait for a DNS lookup that never answers
+            curl_easy_setopt( curl, CURLOPT_QUICK_EXIT, st.abort ? 1L : 0L );
         }
 
         curl_wrapper::curl_wrapper( const std::atomic< bool > * abort )
@@ -119,7 +124,15 @@ namespace rs2
             // One-time libcurl init before the first curl_easy_init anywhere. Thread-safe on the
             // libcurl we build (>=7.84), so callers never touch curl global state themselves.
             static std::once_flag curl_global_once;
-            std::call_once( curl_global_once, []() { curl_global_init( CURL_GLOBAL_DEFAULT ); } );
+            std::call_once( curl_global_once, []()
+            {
+#ifndef _WIN32
+                // A detached request thread may still be inside OpenSSL at exit, so skip its exit-time
+                // cleanup. Only the first OpenSSL init in the process decides this: keep it first.
+                OPENSSL_init_crypto( OPENSSL_INIT_NO_ATEXIT, nullptr );
+#endif
+                curl_global_init( CURL_GLOBAL_DEFAULT );
+            } );
             _curl = curl_easy_init();
         }
 
