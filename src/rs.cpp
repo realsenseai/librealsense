@@ -925,6 +925,24 @@ rs2_stream rs2_get_option_stream(const rs2_options* options, rs2_option option, 
 }
 HANDLE_EXCEPTIONS_AND_RETURN(RS2_STREAM_ANY, options, option)
 
+// The index of an "enum" string option's choice, as rs2_get_option reports it; -1 if the value isn't a choice
+static float enum_index( librealsense::option & option, json const & value )
+{
+    auto r = option.get_range();
+    if( r.min == 0.f && r.step == 1.f )
+    {
+        for( auto i = 0.f; i <= r.max; i += r.step )
+        {
+            auto desc = option.get_value_description( i );
+            if( ! desc )
+                break;
+            if( value == desc )
+                return i;
+        }
+    }
+    return -1.f;
+}
+
 float rs2_get_option(const rs2_options* options, rs2_option option_id, rs2_error** error) BEGIN_API_CALL
 {
     VALIDATE_NOT_NULL(options);
@@ -941,19 +959,9 @@ float rs2_get_option(const rs2_options* options, rs2_option option_id, rs2_error
 
     case RS2_OPTION_TYPE_STRING: {
         // We can convert "enum" options to a float value
-        auto r = option.get_range();
-        if( r.min == 0.f && r.step == 1.f )
-        {
-            json value = option.get_value();
-            for( auto i = 0.f; i <= r.max; i += r.step )
-            {
-                auto desc = option.get_value_description( i );
-                if( ! desc )
-                    break;
-                if( value == desc )
-                    return i;
-            }
-        }
+        auto i = enum_index( option, option.get_value() );
+        if( i >= 0.f )
+            return i;
         throw not_implemented_exception( "use rs2_get_option_value to get string values" );
     }
 
@@ -1074,13 +1082,8 @@ void rs2_set_option_value( rs2_options const * options, rs2_option_value const *
     case RS2_OPTION_TYPE_STRING:
         option.set_value( option_value->as_string );
         // RUM records an enum choice by its index; free text has no index and isn't recorded
-        for( applied = range.min; applied <= range.max; ++applied )
-        {
-            auto desc = option.get_value_description( applied );
-            if( desc && ! strcmp( desc, option_value->as_string ) )
-                break;
-        }
-        if( applied > range.max )
+        applied = enum_index( option, option_value->as_string );
+        if( applied < 0.f )
             return;
         break;
 
