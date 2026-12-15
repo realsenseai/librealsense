@@ -88,7 +88,6 @@ def test_is_streaming_under_intent( intent_dev ):
     check_is_streaming( intent_dev )
 
 
-@pytest.mark.known_issue( "RSDEV-17701", reason="FW reports no running streams in its Intent status while no Intent is set" )
 def test_is_streaming_without_intent( intent_dev ):
     check_is_streaming( intent_dev )
 
