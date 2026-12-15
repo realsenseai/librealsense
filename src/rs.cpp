@@ -1050,25 +1050,38 @@ void rs2_set_option_value( rs2_options const * options, rs2_option_value const *
     if( option_value->type != option_type )
         throw invalid_value_exception( "expected " + get_string( option_type ) + " type" );
     auto range = option.get_range();
+    float applied = 0;  // what RUM records: a number, or an enum's choice index
     switch( option_type )
     {
     case RS2_OPTION_TYPE_FLOAT:
         VALIDATE_RANGE( option_value->as_float, range.min, range.max );
         option.set_value( option_value->as_float );
+        applied = option_value->as_float;
         break;
 
     case RS2_OPTION_TYPE_INTEGER:
         VALIDATE_RANGE( option_value->as_integer, range.min, range.max );
         option.set_value( option_value->as_integer );
+        applied = float( option_value->as_integer );
         break;
 
     case RS2_OPTION_TYPE_BOOLEAN:
         VALIDATE_RANGE( option_value->as_integer, range.min, range.max );
         option.set_value( (bool)option_value->as_integer );
+        applied = float( (bool)option_value->as_integer );
         break;
 
     case RS2_OPTION_TYPE_STRING:
         option.set_value( option_value->as_string );
+        // RUM records an enum choice by its index; free text has no index and isn't recorded
+        for( applied = range.min; applied <= range.max; ++applied )
+        {
+            auto desc = option.get_value_description( applied );
+            if( desc && ! strcmp( desc, option_value->as_string ) )
+                break;
+        }
+        if( applied > range.max )
+            return;
         break;
 
     case RS2_OPTION_TYPE_RECT:
@@ -1076,11 +1089,12 @@ void rs2_set_option_value( rs2_options const * options, rs2_option_value const *
                                          option_value->as_rect.y1,
                                          option_value->as_rect.x2,
                                          option_value->as_rect.y2 } ) );
-        break;
+        return;  // not a number, so RUM doesn't record it
 
     default:
         throw not_implemented_exception( "unexpected option type " + get_string( option_type ) );
     }
+    librealsense::rum::hooks::on_set_option( *options->options, option_value->id, applied, range.def );
 }
 HANDLE_EXCEPTIONS_AND_RETURN( , options, option_value )
 
