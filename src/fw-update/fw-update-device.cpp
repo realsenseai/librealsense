@@ -138,8 +138,8 @@ namespace librealsense
             uint32_t transferred = 0;
             auto sts = messenger->control_transfer(0xa1 /*DFU_GETSTATUS_PACKET*/, RS2_DFU_GET_STATUS, 0, 0, (uint8_t*)&status, sizeof(status), transferred, 5000);
 
-            if (poll_sts)
-                *poll_sts = sts;
+            if (poll_sts)  // a reply shorter than the 6-byte DFU status is reported as unreadable, like GETSTATE
+                *poll_sts = sts == platform::RS2_USB_STATUS_SUCCESS && transferred < 6 ? platform::RS2_USB_STATUS_OTHER : sts;
             if (sts != platform::RS2_USB_STATUS_SUCCESS)
                 return false;
 
