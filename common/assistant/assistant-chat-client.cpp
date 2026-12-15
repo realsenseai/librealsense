@@ -1,10 +1,6 @@
 // License: Apache 2.0. See LICENSE file in root directory.
 // Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
-#ifdef ENABLE_AI_ASSISTANT
-#include <thread>
-#endif
-
 #include "assistant-chat-client.h"
 #include <rsutils/string/from.h>
 
@@ -59,11 +55,10 @@ namespace rs2
             _busy = true;
             _cancel_requested = false;
 
-            auto me = shared_from_this();
-            std::thread t([me, message, conversation_id, invoke, on_event, on_error]() mutable {
+            _workers.start([this, message, conversation_id, invoke, on_event, on_error]() {
                 try
                 {
-                    me->run(message, conversation_id, invoke, on_event, on_error);
+                    run(message, conversation_id, invoke, on_event, on_error);
                 }
                 catch (const std::exception& ex)
                 {
@@ -74,9 +69,8 @@ namespace rs2
                 {
                     safe_invoke(invoke, [on_error]() { on_error("Unknown error while talking to the assistant."); });
                 }
-                me->_busy = false;
+                _busy = false;
             });
-            t.detach();
         }
 
         void assistant_chat_client::cancel()
@@ -142,11 +136,10 @@ namespace rs2
 
         void assistant_chat_client::check_health(invoke_fn invoke, std::function<void(bool)> on_result)
         {
-            auto me = shared_from_this();
-            std::thread t([me, invoke, on_result]() {
+            _workers.start([this, invoke, on_result]() {
                 try
                 {
-                    http::curl_wrapper curl;
+                    http::curl_wrapper curl(_workers.abort_flag());
                     bool healthy = curl.get(std::string(BASE_URL) + "/api/health",
                         [](const char*, size_t) { return true; }, {}, false, ONE_SHOT_TIMEOUT_SEC);
                     safe_invoke(invoke, [on_result, healthy]() { on_result(healthy); });
@@ -156,21 +149,19 @@ namespace rs2
                     safe_invoke(invoke, [on_result]() { on_result(false); }); // an exception is a failed check
                 }
             });
-            t.detach();
         }
 
         void assistant_chat_client::send_reaction(const std::string& conversation_id, int value,
             invoke_fn invoke, error_callback on_error)
         {
-            auto me = shared_from_this();
-            std::thread t([me, conversation_id, value, invoke, on_error]() {
+            _workers.start([this, conversation_id, value, invoke, on_error]() {
                 try
                 {
                     rsutils::json body_json;
                     body_json["conversationId"] = conversation_id;
                     body_json["value"] = value;
 
-                    http::curl_wrapper curl;
+                    http::curl_wrapper curl(_workers.abort_flag());
                     long status = 0;
                     bool ok = curl.post_json(std::string(BASE_URL) + "/api/reactions",
                         body_json.dump(), "X-RS-Integration: viewer", &status);
@@ -191,7 +182,6 @@ namespace rs2
                     safe_invoke(invoke, [on_error]() { on_error("Unknown error while sending feedback."); });
                 }
             });
-            t.detach();
         }
 #endif
     }
