@@ -4,7 +4,6 @@
 # Perception streams on D555/D585, over USB and GMSL, in 2C and 3C.
 # Object Detection (PD), Occupancy, LPCL and Point Cloud run without host Depth or Color capture.
 # With graph-rebuild firmware, Occupancy/LPCL can share any native Depth size at the Mapping frame rate.
-# The camera decides which USB inputs can join a running Perception stream.
 
 import itertools
 import pytest
