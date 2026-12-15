@@ -897,19 +897,36 @@ namespace intent
 
     // The device checks the requests at stream start (see throw_if_start_refused), but sees one stream for Infrared 1
     // and 2, so only the SDK can refuse an undeclared eye. Also tells this application another one replaced its Intent.
+    // Other opens skip the Status read, and a failed read is fatal only to an application that set an Intent.
     void d500_intent_device::intent_allows_or_throw( const stream_profiles & requests )
     {
         std::lock_guard< std::mutex > lock( _intent_mutex );
-        if( ! intent_unsupported_reason().empty() )
+        bool const infrared = std::any_of( requests.begin(), requests.end(), []( const std::shared_ptr< stream_profile_interface > & sp )
+                                           { return sp->get_stream_type() == RS2_STREAM_INFRARED; } );
+        if( ( _own_intent.empty() && ! infrared ) || ! intent_unsupported_reason().empty() )
             return;
-        if( read_intent_status().state == RS_INTENT_STATE_UNSET )
+        status s;
+        std::vector< uint8_t > bytes;
+        try
+        {
+            s = read_intent_status();
+            if( s.state != RS_INTENT_STATE_UNSET )
+                bytes = read_intent_records();
+        }
+        catch( std::exception const & e )
+        {
+            if( ! _own_intent.empty() )
+                throw;
+            LOG_INFO( "Intent: status failed before stream start, the device checks the Intent: " << e.what() );
+            return;
+        }
+        if( s.state == RS_INTENT_STATE_UNSET )
         {
             if( _own_intent.empty() )
                 return;
             _own_intent.clear();
             throw wrong_api_call_sequence_exception( "The Intent this application set was cleared by another application" );
         }
-        auto const bytes = read_intent_records();
         if( ! _own_intent.empty() && bytes != _own_intent )
         {
             _own_intent.clear();
