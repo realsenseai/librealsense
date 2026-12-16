@@ -534,6 +534,7 @@ namespace librealsense
                     mapping_open, mapping_open_reason ) );
         };
 
+        // Over USB only firmware with XYZRGB exposes occlusion removal.
         if( _is_mipi_device || _xyzrgb_format_control )
             register_mapping_option( ds::d500_mapping_xu_id::PCL_OCCLUSION_REMOVAL, RS2_OPTION_POINT_CLOUD_OCCLUSION_REMOVAL,
                                      "On = XYZRGB points hidden from the RGB camera get no color" );
