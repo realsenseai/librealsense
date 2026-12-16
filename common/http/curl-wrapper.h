@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <string>
 #include <functional>
@@ -23,7 +24,9 @@ namespace rs2
             // Throttled progress: (bytes so far, total); return false to abort. total may be 0 if unknown.
             typedef std::function< bool( uint64_t now, uint64_t total ) > progress_func;
 
-            curl_wrapper();
+            // `abort`, when given, is checked throughout every transfer (connect and TLS handshake included);
+            // once it reads true the transfer fails within about a second.
+            explicit curl_wrapper( const std::atomic< bool > * abort = nullptr );
             ~curl_wrapper();
             curl_wrapper( const curl_wrapper & ) = delete;
             curl_wrapper & operator=( const curl_wrapper & ) = delete;
@@ -53,6 +56,7 @@ namespace rs2
 
         private:
             void * _curl;
+            const std::atomic< bool > * _abort;
         };
     }
 }

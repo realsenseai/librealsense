@@ -29,10 +29,19 @@ namespace rs2
             }
         });
 
-        bool res;
-        const unsigned int timeout_ms = 5000;
-        if (!sptr_q->dequeue(&res, timeout_ms) || !res)
+        // Waits in short slices, so shutdown() releases a worker waiting here for a UI frame that won't come
+        bool res = false;
+        const unsigned int timeout_ms = 5000, slice_ms = 100;
+        for (unsigned int waited = 0; !_shutting_down && waited < timeout_ms && !sptr_q->dequeue(&res, slice_ms); waited += slice_ms) {}
+        if (!res)
             throw std::runtime_error("Assistant invoke operation failed!");
+    }
+
+    void assistant_model::shutdown()
+    {
+        _shutting_down = true;
+        _client.shutdown();
+        _image_cache.shutdown();
     }
 
     void assistant_model::draw(ux_window& win, float bottom_clearance)
@@ -47,7 +56,7 @@ namespace rs2
         // cancel() only requests an abort; the background thread may take a moment to notice and
         // unwind. Keep _waiting_for_response true (Stop shown, Send disabled) until busy() confirms
         // it landed, so a send in that window can't hit send()'s "still busy" rejection.
-        if (_cancelling && !_client->busy())
+        if (_cancelling && !_client.busy())
         {
             _cancelling = false;
             _waiting_for_response = false;
@@ -57,7 +66,7 @@ namespace rs2
         {
             _health_check_started = true;
             std::weak_ptr<assistant_model> self = shared_from_this();
-            _client->check_health(
+            _client.check_health(
                 [self](std::function<void()> a) { if (auto s = self.lock()) s->invoke(a); },
                 [self](bool healthy) { if (auto s = self.lock()) s->_health = healthy ? assistant_health::healthy : assistant_health::unhealthy; });
         }
@@ -99,8 +108,8 @@ namespace rs2
     {
         // run() deliberately returns without calling on_error on a user-requested cancel, so
         // nothing will update streaming on its own - do it directly here. _waiting_for_response
-        // clears once draw() sees _client->busy() go false (see draw()), not immediately.
-        _client->cancel();
+        // clears once draw() sees _client.busy() go false (see draw()), not immediately.
+        _client.cancel();
         if (!_messages.empty() && _messages.back().role == assistant_chat_message::assistant_role)
             _messages.back().streaming = false;
         _cancelling = true;
@@ -123,7 +132,7 @@ namespace rs2
             return; // nothing to attribute the reaction to yet
 
         std::weak_ptr<assistant_model> self = shared_from_this();
-        _client->send_reaction(_conversation_id, value,
+        _client.send_reaction(_conversation_id, value,
             [self](std::function<void()> a) { if (auto s = self.lock()) s->invoke(a); },
             [](const std::string&) {}); // best-effort feedback; a failed send isn't surfaced to the user
     }
@@ -138,7 +147,7 @@ namespace rs2
         _request_started = std::chrono::steady_clock::now();
 
         std::weak_ptr<assistant_model> self = shared_from_this();
-        _client->send(text, _conversation_id,
+        _client.send(text, _conversation_id,
             [self](std::function<void()> action) { if (auto s = self.lock()) s->invoke(action); },
             [self](const assistant::sse_event& event) { if (auto s = self.lock()) s->handle_event(event); },
             [self](const std::string& message) { if (auto s = self.lock()) s->handle_error(message); });

@@ -503,18 +503,6 @@ def mapping(device, request):
             sensor.set_option( option, original )
 
 
-def depth_refused(stereo, occ, requests, size):
-    """When the camera runs Depth for the Mapping stream `occ` at another size than `size`, checks that opening
-    `requests` is refused, stops `occ` and returns True."""
-    running = next( ( p.as_video_stream_profile() for p in stereo.get_camera_active_streams() if p.stream_type() == rs.stream.depth ), None )
-    if running is None or ( running.width(), running.height() ) == size:
-        return False
-    with pytest.raises( RuntimeError, match="already runs at" ):
-        stereo.open( requests )
-    stop( occ )
-    return True
-
-
 @pytest.mark.parametrize( 'source', DEPTH_SOURCES, ids=[f"{w}x{h}" for w, h, _ in DEPTH_SOURCES] )
 def test_occ_after_depth(device, mapping, source):
     """With Depth running, Occupancy/LPCL starts with any native size at its frame rate."""
@@ -532,13 +520,11 @@ def test_occ_after_depth(device, mapping, source):
 
 @pytest.mark.parametrize( 'source', DEPTH_SOURCES, ids=[f"{w}x{h}" for w, h, _ in DEPTH_SOURCES] )
 def test_depth_joins_occ(device, mapping, source):
-    """Native Depth can join either Mapping stream at the profile the camera runs it at, any other one is refused."""
+    """Native Depth can join either Mapping stream at the same rate."""
     occ, occ_profile = mapping
     stream_type = occ_profile.stream_type()
     stereo, frames = device.first_depth_sensor(), Collector()
     frames.wait( stream_type, start( occ, occ_profile, frames ) )
-    if depth_refused( stereo, occ, [depth( device, *source )], source[:2] ):
-        return
     since = start( stereo, [depth( device, *source )], frames )
     frames.wait( rs.stream.depth, since )
     frames.wait( stream_type, since )
@@ -560,8 +546,6 @@ def test_depth_and_ir_join_mapping(device, mapping, source, indices):
         stereo_profile( device, rs.stream.infrared, rs.format.y8, *source, index=i ) for i in indices
     ]
     frames.wait( stream_type, start( occ, occ_profile, frames ) )
-    if depth_refused( stereo, occ, requests, source ):
-        return
     since = start( stereo, requests, frames )
     frames.wait( rs.stream.depth, since )
     frames.wait( stream_type, since )

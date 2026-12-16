@@ -114,6 +114,7 @@ set(ASSISTANT_FILES
     "${CMAKE_CURRENT_LIST_DIR}/assistant/assistant-sse-event.h"
     "${CMAKE_CURRENT_LIST_DIR}/assistant/assistant-sse-parser.h"
     "${CMAKE_CURRENT_LIST_DIR}/assistant/assistant-sse-parser.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/assistant/assistant-workers.h"
     "${CMAKE_CURRENT_LIST_DIR}/assistant/assistant-chat-client.h"
     "${CMAKE_CURRENT_LIST_DIR}/assistant/assistant-chat-client.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/assistant/assistant-image-decoder.h"
