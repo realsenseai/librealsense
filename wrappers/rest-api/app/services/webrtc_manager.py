@@ -9,7 +9,8 @@ import threading
 import time
 from typing import Dict, List, Optional, Any, Tuple
 import numpy as np
-from aiortc import RTCPeerConnection, RTCSessionDescription, RTCIceCandidate, RTCConfiguration, RTCIceServer
+from aiortc import RTCPeerConnection, RTCSessionDescription, RTCConfiguration, RTCIceServer
+from aiortc.sdp import candidate_from_sdp
 from aiortc.mediastreams import MediaStreamError, VideoStreamTrack, VIDEO_CLOCK_RATE, VIDEO_TIME_BASE
 from av import VideoFrame
 from app.core.errors import RealSenseError
@@ -239,18 +240,17 @@ class WebRTCManager:
 
         # Add ICE candidate
         try:
-            candidate_obj = RTCIceCandidate(
-                component=1,
-                foundation="0",
-                ip="0.0.0.0",
-                port=0,
-                priority=0,
-                protocol="udp",
-                type="host",
-                sdpMid=sdp_mid,
-                sdpMLineIndex=sdp_mline_index
-            )
-            candidate_obj.candidate = candidate
+            # Parse the SDP string: aiortc's addIceCandidate reads the
+            # structured fields, so a placeholder object with the raw string
+            # attached would register 0.0.0.0:0 and stall ICE connectivity.
+            if candidate and candidate.strip():
+                candidate_obj = candidate_from_sdp(
+                    candidate.removeprefix("candidate:")
+                )
+                candidate_obj.sdpMid = sdp_mid
+                candidate_obj.sdpMLineIndex = sdp_mline_index
+            else:
+                candidate_obj = None
 
             await pc.addIceCandidate(candidate_obj)
             return True
