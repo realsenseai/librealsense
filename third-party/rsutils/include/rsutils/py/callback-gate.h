@@ -51,12 +51,13 @@ public:
         _cv.notify_all();
     }
 
-    // Call without the GIL: a running callback may be waiting for it. Waits up to 2 s for running callbacks.
+    // Call without the GIL: a running callback may be waiting for it. Waits up to max_wait for running callbacks.
     void close()
     {
+        auto const max_wait = std::chrono::seconds( 2 );
         std::unique_lock< std::mutex > lock( _m );
         _open = false;
-        _cv.wait_for( lock, std::chrono::seconds( 2 ), [this] { return ! _in_flight; } );
+        _cv.wait_for( lock, max_wait, [this] { return ! _in_flight; } );
     }
 
     static void close_at_exit()
