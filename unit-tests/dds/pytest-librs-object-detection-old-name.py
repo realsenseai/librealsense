@@ -37,9 +37,9 @@ if rspy.log.nested is not None:
         "topic-root": "realsense/test-librs-object-detection-old/" + MOCK_SERIAL
     } )
 
-    od = dds.object_detection_stream_server( 'Object Detection', 'Perception' )
+    od = dds.object_detection_stream_server( 'ObjectDetection', 'Perception' )  # as the D555 FW names it
     od.init_profiles( [dds.perception_stream_profile( 30 )], 0 )
-    od.init_options( [dds.option.from_json( ['Detection Distance', 0, 0, 1, 1, 0, 'The name older FW publishes'] )] )
+    od.init_options( [dds.option.from_json( ['Object Distance', 0, 0, 1, 1, 0, 'The name older FW publishes'] )] )
     depth = dds.depth_stream_server( 'Depth', 'Stereo Module' )  # LibRS expects a depth sensor
     depth.init_profiles( [dds.video_stream_profile( 30, dds.video_encoding.z16, 640, 480 )], 0 )
     depth.init_options( [] )
@@ -76,8 +76,9 @@ else:
     #############################################################################################
     #
     def test_old_name_maps_to_object_detection_distance(device):
-        """Older FW's 'Detection Distance' is Object Detection Distance, owned by the Object Detection stream."""
+        """Older FW's 'Object Distance' is Object Detection Distance, owned by the Object Detection stream."""
         perception = next( s for s in device.query_sensors() if s.get_info( rs.camera_info.name ) == 'Perception' )
+        check.equal( perception.get_stream_profiles()[0].stream_name(), 'Object Detection' )
         assert perception.supports( rs.option.object_detection_distance )
         check.equal( perception.get_option_stream( rs.option.object_detection_distance ), rs.stream.object_detection )
         perception.set_option( rs.option.object_detection_distance, 1 )
