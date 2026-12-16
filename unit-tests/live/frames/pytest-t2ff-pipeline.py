@@ -27,12 +27,14 @@ pytestmark = [
 
 
 MAX_DELAY = 1.0  # [sec]
-MAX_DELAY_D585_GMSL = 2.0  # [sec] first stream after a reset takes 1.1-1.6 s on D585 over GMSL; not on restart
+MAX_DELAY_D585_GMSL = 2.0  # [sec] FW before 7.63: first stream after a reset takes 1.1-1.6 s on D585 over GMSL; not on restart
 MAX_DELAY_COLOR_FROM_DEPTH = 2.0  # [sec] D401/D405 color powers up the RGB ISP on start: ~0.4 s more than depth, 1.2-1.4 s on Jetson GMSL
 
 
 def max_delay_for(dev, restart):
-    return MAX_DELAY_D585_GMSL if is_d585_on_gmsl(dev) and not restart else MAX_DELAY
+    slow_first_start = is_d585_on_gmsl(dev) and not restart and \
+        parse_fw_version(dev.get_info(rs.camera_info.firmware_version)) < (7, 63, 0, 0)
+    return MAX_DELAY_D585_GMSL if slow_first_start else MAX_DELAY
 
 
 @pytest.fixture(scope="module")

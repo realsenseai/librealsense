@@ -99,7 +99,9 @@ def default_fps(dev):
 def first_depth_frame_delay(sensor_device, restart):
     dev, ctx = sensor_device
     product_name = dev.get_info(rs.camera_info.name)
-    max_delay = 1.5 if is_d585_on_gmsl(dev) and not restart else 1  # slow first start after reset on D585 GMSL
+    slow_first_start = is_d585_on_gmsl(dev) and not restart and \
+        parse_fw_version(dev.get_info(rs.camera_info.firmware_version)) < (7, 63, 0, 0)
+    max_delay = 1.5 if slow_first_start else 1  # FW before 7.63 starts slowly after a reset on D585 GMSL
     os_name = platform.system()
 
     log.info(f"Testing first depth frame delay on {product_name} device - {os_name} OS")
