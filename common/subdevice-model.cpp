@@ -111,7 +111,9 @@ namespace rs2
 
     void subdevice_model::update_running()
     {
-        auto const opened = s->get_active_streams().size();  // SDK-side, no camera read
+        std::vector< int > opened;  // SDK-side, no camera read; a switch keeps the count, so compare the streams
+        for( auto const & p : s->get_active_streams() )
+            opened.push_back( p.unique_id() );
         if( opened != _opened )
         {
             _opened = opened;
@@ -121,21 +123,41 @@ namespace rs2
         {
             try
             {
-                _running = _running_read.get();
+                auto const running = _running_read.get();
+                _running.clear();
+                for( auto const & p : running )
+                {
+                    _running.insert( p.stream_type() );
+                    // Not streaming, so the camera runs it for a Perception stream: when that profile is new, Start opens it
+                    auto const v = p.as< video_stream_profile >();
+                    if( streaming || perception || ! v
+                        || std::any_of( _camera_profiles.begin(), _camera_profiles.end(), [&]( const stream_profile & b ) {
+                               auto const bv = b.as< video_stream_profile >();
+                               return bv && bv.unique_id() == v.unique_id() && bv.width() == v.width() && bv.height() == v.height() && bv.fps() == v.fps();
+                           } ) )
+                        continue;
+                    select_resolution( v.width(), v.height(), v.stream_type() );
+                    auto const & fpses = show_single_fps_list ? shared_fps_values : fps_values_per_stream[p.unique_id()];
+                    auto const fps = std::find( fpses.begin(), fpses.end(), v.fps() );
+                    if( fps != fpses.end() )
+                        ( show_single_fps_list ? ui.selected_shared_fps_id : ui.selected_fps_id[p.unique_id()] )
+                            = static_cast< int >( fps - fpses.begin() );
+                }
+                _camera_profiles = running;
             }
             catch( const std::exception & e )  // keeps the last good read
             {
                 LOG_DEBUG( "Reading the running streams of " << s->get_info( RS2_CAMERA_INFO_NAME ) << " failed: " << e.what() );
             }
         }
-        if( _running_read.valid() || dev_model->running_window.has_expired() || ! _running_timer )
+        // One read per device every 100 ms: the sensors take turns, each waiting its own turn before the device's tick
+        if( _running_read.valid() || dev_model->running_window.has_expired()
+            || _running_since.get_elapsed() < dev_model->subdevices.size() * running_read_period || ! dev_model->running_timer )
             return;
+        _running_since.reset();
         _running_read = std::async( std::launch::async, [sensor = s]
         {
-            std::set< rs2_stream > running;
-            for( auto const & p : sensor->get_camera_active_streams() )
-                running.insert( p.stream_type() );
-            return running;
+            return sensor->get_camera_active_streams();
         } );
     }
 
@@ -343,6 +365,7 @@ namespace rs2
         // depth ≪ 16.
         _set_dispatcher( std::make_shared< dispatcher >( 64u, "subdevice-set-option" ) )
     {
+        _running_since.reset( {} );  // the first read isn't delayed
         // dispatcher's worker thread starts in _was_stopped=true; invoke() is a
         // silent no-op until start() is called. (The header comment claiming it
         // "starts out 'started'" disagrees with the constructor in src/dispatcher.cpp.)
