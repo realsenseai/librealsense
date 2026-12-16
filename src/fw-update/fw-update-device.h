@@ -55,6 +55,8 @@ namespace librealsense
         RS2_DFU_ABORT = 6
     } rs2_dfu_command;
 
+    const uint32_t DFU_STATUS_PAYLOAD_SIZE = 6;  // GETSTATUS reply size per DFU 1.1; sizeof(dfu_status_payload) is padded to 8
+
     struct dfu_status_payload {
         uint32_t    bStatus : 8;
         uint32_t    bwPollTimeout : 24;
@@ -156,9 +158,9 @@ namespace librealsense
     protected:
         void update_usb(const void* fw_image, int fw_image_size, rs2_update_progress_callback_sptr = nullptr) const;
         void update_mipi(const void* fw_image, int fw_image_size, rs2_update_progress_callback_sptr = nullptr) const;
-        rs2_dfu_state get_dfu_state(std::shared_ptr<platform::usb_messenger> messenger) const;
+        rs2_dfu_state get_dfu_state(std::shared_ptr<platform::usb_messenger> messenger, platform::usb_status * sts = nullptr) const;
         void detach(std::shared_ptr<platform::usb_messenger> messenger) const;
-        bool wait_for_state(std::shared_ptr<platform::usb_messenger> messenger, const rs2_dfu_state state, size_t timeout = 1000) const;
+        bool wait_for_state(std::shared_ptr<platform::usb_messenger> messenger, const rs2_dfu_state state, size_t timeout = 1000, platform::usb_status * poll_sts = nullptr) const;
         virtual void dfu_manifest_phase(const platform::rs_usb_messenger& messenger, rs2_update_progress_callback_sptr update_progress_callback) const;
         void read_device_info(std::shared_ptr<platform::usb_messenger> messenger);
         std::string parse_serial_number(const std::vector<uint8_t>& buffer) const;

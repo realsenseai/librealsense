@@ -38,7 +38,7 @@ namespace librealsense
         return fw_version.str();
     }
 
-    rs2_dfu_state update_device::get_dfu_state(std::shared_ptr<platform::usb_messenger> messenger) const
+    rs2_dfu_state update_device::get_dfu_state(std::shared_ptr<platform::usb_messenger> messenger, platform::usb_status * sts) const
     {
         uint8_t state = RS2_DFU_STATE_DFU_ERROR;
         uint32_t transferred = 0;
@@ -48,6 +48,8 @@ namespace librealsense
                                     "This is often an indication of outdated or missing udev-rules.\n"
                                     "If using Debian package, run sudo apt-get install librealsense2-dkms\n"
                                     "If building from source, run ./scripts/setup_udev_rules.sh");
+        if (sts)  // a successful transfer without the state byte is still an unreadable state
+            *sts = res == platform::RS2_USB_STATUS_SUCCESS && transferred != 1 ? platform::RS2_USB_STATUS_OTHER : res;
         return res == platform::RS2_USB_STATUS_SUCCESS ? (rs2_dfu_state)state : RS2_DFU_STATE_DFU_ERROR;
     }
 
@@ -127,7 +129,7 @@ namespace librealsense
         return os << (int)state;
     }
 
-    bool update_device::wait_for_state(std::shared_ptr<platform::usb_messenger> messenger, const rs2_dfu_state state, size_t timeout) const
+    bool update_device::wait_for_state(std::shared_ptr<platform::usb_messenger> messenger, const rs2_dfu_state state, size_t timeout, platform::usb_status * poll_sts) const
     {
         std::chrono::milliseconds elapsed_milliseconds;
         auto start = std::chrono::system_clock::now();
@@ -136,6 +138,8 @@ namespace librealsense
             uint32_t transferred = 0;
             auto sts = messenger->control_transfer(0xa1 /*DFU_GETSTATUS_PACKET*/, RS2_DFU_GET_STATUS, 0, 0, (uint8_t*)&status, sizeof(status), transferred, 5000);
 
+            if (poll_sts)  // a short status reply is reported as unreadable, like GETSTATE
+                *poll_sts = sts == platform::RS2_USB_STATUS_SUCCESS && transferred < DFU_STATUS_PAYLOAD_SIZE ? platform::RS2_USB_STATUS_OTHER : sts;
             if (sts != platform::RS2_USB_STATUS_SUCCESS)
                 return false;
 
@@ -240,9 +244,11 @@ namespace librealsense
 
             auto curr_block = ((uint8_t*)fw_image + offset);
             auto sts = messenger->control_transfer(0x21 /*DFU_DOWNLOAD_PACKET*/, RS2_DFU_DOWNLOAD, block_number, 0, curr_block, uint32_t(chunk_size), transferred, 5000);
-            if (sts != platform::RS2_USB_STATUS_SUCCESS || !wait_for_state(messenger, RS2_DFU_STATE_DFU_DOWNLOAD_IDLE, 1000))
+            platform::usb_status poll_sts = platform::RS2_USB_STATUS_SUCCESS;
+            if (sts != platform::RS2_USB_STATUS_SUCCESS || !wait_for_state(messenger, RS2_DFU_STATE_DFU_DOWNLOAD_IDLE, 1000, &poll_sts))
             {
-                auto state = get_dfu_state(messenger);
+                platform::usb_status state_sts;
+                auto state = get_dfu_state(messenger, &state_sts);
                 // the update process may be interrupted by another thread that trys to create another fw_update_device.
                 // this retry mechanism should overcome such scenario.
                 // we limit the number of retries in order to avoid infinite loop.
@@ -250,6 +256,12 @@ namespace librealsense
                     continue;
 
                 auto sn = get_serial_number();
+                // device state unknown: report the transport failure, not the cached DFU lock flag
+                if (state_sts != platform::RS2_USB_STATUS_SUCCESS)
+                    throw std::runtime_error("Device: " + sn + " failed to download firmware block " + std::to_string(block_number)
+                                             + "\nDFU_DNLOAD: " + platform::usb_status_to_string.at(sts)
+                                             + (sts == platform::RS2_USB_STATUS_SUCCESS ? ", DFU_GETSTATUS: " + platform::usb_status_to_string.at(poll_sts) : "")
+                                             + ", DFU_GETSTATE: " + platform::usb_status_to_string.at(state_sts));
                 if(_is_dfu_locked)
                     throw std::runtime_error("Device: " + sn  + " is locked for update.\nUse firmware version higher than: " + _highest_fw_version);
                 else if (state == RS2_DFU_STATE_DFU_ERROR)
