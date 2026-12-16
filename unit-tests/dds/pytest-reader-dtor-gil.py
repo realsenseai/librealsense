@@ -53,8 +53,8 @@ os._exit( 0 )
 
 
 def _python( code, domain, topic ):
-    env = dict( os.environ, PYTHONPATH=os.pathsep.join( p for p in sys.path if p ) )
-    return subprocess.Popen( [sys.executable, '-c', code, str( domain ), topic], env=env,
+    # conftest exports PYTHONPATH so the child finds the built pyrealdds
+    return subprocess.Popen( [sys.executable, '-c', code, str( domain ), topic],
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True )
 
 
