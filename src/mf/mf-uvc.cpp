@@ -187,8 +187,9 @@ namespace librealsense
                     std::lock_guard<std::mutex> lock(owner->_streams_mutex);
                     if (FAILED(hrStatus))
                     {
-                        LOG_ERROR("ReadSample failed on pin " << dwStreamIndex << " (HRESULT 0x"
-                                  << std::hex << static_cast<uint32_t>(hrStatus) << ")");
+                        LOG_ERROR("ReadSample failed on pin " << dwStreamIndex << ": "
+                                  << rsutils::hresult::hr_to_string(hrStatus));
+                        // Keep the first failure even if another pin subsequently starts.
                         if (SUCCEEDED(owner->_readsample_result))
                             owner->_readsample_result = hrStatus;
                         owner->_has_started.set();
@@ -197,10 +198,7 @@ namespace librealsense
                         return S_OK;
                     }
                     if (dwStreamIndex == owner->_starting_pin)
-                    {
-                        owner->_starting_pin = wmf_uvc_device::MAX_PINS;
                         owner->_has_started.set();
-                    }
                 }
                 if (FAILED(hrStatus) && (dwStreamFlags & MF_SOURCE_READERF_ERROR))
                 {
@@ -1202,11 +1200,8 @@ namespace librealsense
                                     if (_streams[mfp.index].callback)
                                         throw std::runtime_error("Camera already streaming via this stream index!");
 
-                                    // An earlier pin may have failed while we selected this media type.
-                                    check_startup_error();
                                     _streams[mfp.index].profile = profile;
                                     _streams[mfp.index].callback = callback;
-                                    _has_started.reset();
                                     _starting_pin = mfp.index;
                                 }
 
@@ -1334,17 +1329,6 @@ namespace librealsense
             throw std::runtime_error(rsutils::string::from() << "No camera terminal node precedes processing-unit node " << node);
         }
 
-        // Called under _streams_mutex. A later pin's success must not erase an earlier error.
-        void wmf_uvc_device::check_startup_error() const
-        {
-            if (_readsample_result == MF_E_HW_MFT_FAILED_START_STREAMING)
-                throw windows_backend_exception("Device or resource busy");
-            if (FAILED(_readsample_result))
-                throw windows_backend_exception(rsutils::string::from()
-                    << "Sensor failed to start streaming (HRESULT 0x"
-                    << std::hex << static_cast<uint32_t>(_readsample_result) << ")");
-        }
-
         void wmf_uvc_device::stream_on(std::function<void(const notification& n)> error_handler)
         {
             if (_profiles.empty())
@@ -1357,14 +1341,24 @@ namespace librealsense
 
             try
             {
-                std::unique_lock<std::mutex> lock(_streams_mutex);
-                _readsample_result = S_OK;
+                {
+                    std::lock_guard<std::mutex> lock(_streams_mutex);
+                    _readsample_result = S_OK;
+                    _has_started.reset();
+                }
                 for (uint32_t i = 0; i < _profiles.size(); ++i)
                 {
-                    lock.unlock();
                     play_profile(_profiles[i], _frame_callbacks[i]);
-                    lock.lock();
-                    check_startup_error();
+                    std::lock_guard<std::mutex> lock(_streams_mutex);
+                    if (_readsample_result == MF_E_HW_MFT_FAILED_START_STREAMING)
+                        throw windows_backend_exception("Device or resource busy");
+                    if (FAILED(_readsample_result))
+                        throw windows_backend_exception(rsutils::string::from()
+                            << "Sensor failed to start streaming (HRESULT 0x"
+                            << std::hex << static_cast<uint32_t>(_readsample_result) << ")");
+                    // Retire the pin even on timeout. A late tick must not wake the next wait.
+                    _starting_pin = MAX_PINS;
+                    _has_started.reset();
                 }
 
                 _streaming = true;
