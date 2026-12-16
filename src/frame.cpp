@@ -223,7 +223,7 @@ float depth_frame::get_distance( int x, int y ) const
         return ( (depth_frame *)_original.frame )->get_distance( x, y );
 
     int const bytes_per_pixel = get_bpp() / 8;
-    auto const * row = get_frame_data() + static_cast< size_t >( y ) * get_stride();
+    uint8_t const * row = get_frame_data() + static_cast< size_t >( y ) * get_stride();
     uint64_t pixel = 0;
     switch( bytes_per_pixel )
     {

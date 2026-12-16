@@ -9,6 +9,11 @@ namespace librealsense
     size_t           get_image_size                 (int width, int height, rs2_format format);
     int              get_image_bpp                  (rs2_format format);
 
+    inline bool is_compressed_video_format( rs2_format format )
+    {
+        return format == RS2_FORMAT_MJPEG || format == RS2_FORMAT_H264 || format == RS2_FORMAT_Z16H;
+    }
+
     template<class SOURCE, class SPLIT_A, class SPLIT_B> void split_frame( uint8_t * const dest[], int count, const SOURCE * source, SPLIT_A split_a, SPLIT_B split_b)
     {
         if (dest)

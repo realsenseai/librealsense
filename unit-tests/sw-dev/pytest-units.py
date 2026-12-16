@@ -82,3 +82,20 @@ def test_depth_distance_with_row_padding():
             df = rs.depth_frame( sensor.publish( f ) )
             check.equal( df.get_stride_in_bytes(), row_bytes )
             check.almost_equal( df.get_distance( 1, 1 ), 1.5, abs=0.000001 )
+
+
+def test_default_video_stride():
+    for stream_type, fmt, bpp, expected in (
+        ( rs.stream.color, rs.format.rgb8, 3, sw.w * 3 ),
+        ( rs.stream.infrared, rs.format.y8, 1, sw.w ),
+        ( rs.stream.color, rs.format.mjpeg, 1, 0 ),
+        ( rs.stream.color, rs.format.h264, 1, 0 ),
+        ( rs.stream.depth, rs.format.z16h, 2, 0 ),
+    ):
+        with sw.sensor( "Software" ) as sensor:
+            stream = sensor.video_stream( "Video", stream_type, fmt, bpp )
+            sensor.start( stream )
+            f = stream.frame()
+            f.stride = 0
+            video = sensor.publish( f ).as_video_frame()
+            check.equal( video.get_stride_in_bytes(), expected, str( fmt ) )

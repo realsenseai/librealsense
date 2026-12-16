@@ -3,6 +3,7 @@
 
 #include "software-sensor.h"
 #include "software-device.h"
+#include "image.h"
 #include "stream.h"
 #include "option.h"
 #include "core/video-frame.h"
@@ -343,8 +344,7 @@ void software_sensor::on_video_frame( rs2_software_video_frame const & software_
         data.depth_units = 0.f;
 
     int stride = software_frame.stride;
-    if( ! stride && vid_profile->get_stream_type() == RS2_STREAM_DEPTH
-        && vid_profile->get_format() != RS2_FORMAT_Z16H )
+    if( ! stride && ! is_compressed_video_format( vid_profile->get_format() ) )
         stride = vid_profile->get_width() * software_frame.bpp;
 
     auto frame = allocate_new_video_frame( vid_profile, stride, software_frame.bpp, std::move( data ) );
