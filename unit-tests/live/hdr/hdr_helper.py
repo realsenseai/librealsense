@@ -115,7 +115,7 @@ def _run_hdr_batches(hdr_config, resolution, is_auto):
     seq_id_0_gain = 0
     valid_batch = True
     had_any_valid_batch = False
-    for i in range(0, batch_size * (batches_needed + max_discarded_batches)):
+    for i in range(0, batch_size * (batches_needed + max_discarded_batches + 2)):  # +2: warm-up batch and first resync to seq_id 0
         if batches_done == batches_needed:
             break
         data = pipe.wait_for_frames()
