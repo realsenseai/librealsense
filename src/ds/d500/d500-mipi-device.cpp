@@ -2,7 +2,6 @@
 // Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
 #include "d500-mipi-device.h"
-#include "d500-private.h"
 #include "ds/ds-device-common.h"
 #include "fw-update/dfu-write.h"
 
@@ -38,7 +37,7 @@ namespace librealsense
 
         // Reset outside perform_dfu_write. A nested guard would resume watchers while the outer guard is active.
         // Wait for the reconnect thread before reporting 100%.
-        _device_common->hardware_reset( ds::D500_RECONNECT_DELAY, /* synchronous */ true );
+        _device_common->hardware_reset( /* synchronous */ true );
         if( update_progress_callback )
             update_progress_callback->on_update_progress( 1.f );
     }

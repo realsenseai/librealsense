@@ -66,8 +66,8 @@ namespace librealsense
     }
 
     // Non-MIPI devices only need the reset command. On MIPI, simulate a disconnect and reconnect.
-    // Synchronous resets propagate send errors and wait for the reconnect worker to finish.
-    void ds_device_common::hardware_reset( std::chrono::milliseconds reconnect_delay, bool synchronous )
+    // Synchronous resets wait for the reconnect worker to finish.
+    void ds_device_common::hardware_reset( bool synchronous, std::chrono::milliseconds reconnect_delay )
     {
         command cmd( ds::HWRST );
         cmd.require_response = false;
@@ -81,14 +81,11 @@ namespace librealsense
         }
         catch( const std::exception & e )
         {
-            // A timeout can mean the device reset before ACK or the command never arrived.
-            // Only a best-effort MIPI reset can proceed without knowing which happened.
-            if( _is_mipi && !synchronous )
-            {
-                LOG_DEBUG( "MIPI reset command completion unknown: " << e.what() );
-            }
-            else
+            if( !_is_mipi )
                 throw;
+
+            // MIPI devices can reset before acknowledging HWRST. Reconnect even if the send timed out.
+            LOG_DEBUG( "MIPI reset command completion unknown: " << e.what() );
         }
 
         if( _is_mipi )

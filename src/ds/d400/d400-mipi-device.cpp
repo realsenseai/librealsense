@@ -17,7 +17,7 @@ namespace librealsense
 
     void d400_mipi_device::hardware_reset()
     {
-        _ds_device_common->hardware_reset( std::chrono::seconds( 5 ) );
+        _ds_device_common->hardware_reset();
     }
 
     void d400_mipi_device::update_signed_firmware(const std::vector<uint8_t>& image,

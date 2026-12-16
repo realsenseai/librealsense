@@ -45,7 +45,8 @@ namespace librealsense
         bool is_camera_in_advanced_mode() const;
         bool is_locked( const uint8_t * gvd_buff, uint32_t offset );
 
-        void hardware_reset( std::chrono::milliseconds reconnect_delay, bool synchronous = false );
+        void hardware_reset( bool synchronous = false,
+                             std::chrono::milliseconds reconnect_delay = std::chrono::seconds( 5 ) );
 
         void pause_options_watchers();
         void unpause_options_watchers();
