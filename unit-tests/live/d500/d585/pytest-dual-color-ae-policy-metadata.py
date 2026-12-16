@@ -18,7 +18,7 @@ pytestmark = [
     pytest.mark.device_each( "D585 Dual RGB" ),
     pytest.mark.device_each( "D585 Proto Dual RGB" ),
     pytest.mark.context( "nightly" ),
-    pytest.mark.known_issue( "RSDEV-17876", device_type="GMSL", reason="FW never sets the AE policy valid flag over GMSL" ),
+    pytest.mark.known_issue( "RSDEV-17876", device_type="GMSL", reason="FW regression seen on 7.63: no AE policy metadata over GMSL" ),
 ]
 
 AE_POLICY = rs.frame_metadata_value.ae_policy
