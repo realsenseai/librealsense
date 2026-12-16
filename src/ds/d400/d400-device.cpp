@@ -321,9 +321,10 @@ namespace librealsense
 
     rs2_intrinsics d400_depth_sensor::get_color_intrinsics( const stream_profile & profile ) const
     {
-        // D401/D405 over USB with the raw dual-RGB FW use the same crop + scale model; without it a D405
-        // keeps the plain per-resolution intrinsics below.
-        if( is_dual_rgb() )
+        // Raw dual-RGB Color 1 / Color 2 (D401 GMSL, D401/D405 over USB with the raw dual-RGB FW) use the crop + scale
+        // model. ISP Color 0 is scaled by the ISP, not by the host, so it keeps the plain per-resolution intrinsics
+        // below, as on a D405 without the raw FW.
+        if( is_dual_rgb() && profile.index != 0 )
         {
             // D401 dual-RGB: every output resolution is produced by demosaicing the native 1288x808
             // image, center-cropping to the output aspect ratio, then bilinear-scaling (see
@@ -358,7 +359,7 @@ namespace librealsense
             return out;
         }
 
-        if( _owner->_pid == ds::RS405_PID )
+        if( _owner->_pid == ds::RS405_PID || _owner->_pid == ds::RS401_GMSL_PID )
             return ds::get_d405_color_stream_intrinsic( *_owner->_color_calib_table_raw,
                                                         profile.width,
                                                         profile.height );

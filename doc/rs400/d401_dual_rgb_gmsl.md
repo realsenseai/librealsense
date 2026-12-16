@@ -77,7 +77,7 @@ rs2::video_frame left  = fs.get_color_frame(1);  // Color 1
 rs2::video_frame right = fs.get_color_frame(2);  // Color 2
 ```
 
-`get_color_frame()` without an index returns `Color` (index 0), which does not stream in this mode. `rs2::align` to color aligns depth to the first color frame in the set, which is `Color 2` when both raw colors stream; stream `Color 1` alone with depth to align to the left imager.
+`get_color_frame()` without an index returns `Color` (index 0), which does not stream in this mode. A color request without an index for a mode only the raw pair offers (e.g. `RGB8` 1280x720 at 60 fps on a D405 with FW 5.17.6.13) resolves to `Color 1`, so there too `get_color_frame()` returns an empty frame: use `get_color_frame(1)`. `rs2::align` to color aligns depth to the first color frame in the set, which is `Color 2` when both raw colors stream; stream `Color 1` alone with depth to align to the left imager.
 
 **ISP color together with depth and infrared:**
 
@@ -115,9 +115,9 @@ On the D401 GMSL all controls are exposed on a single **Stereo Module** sensor (
 
 ## Frame metadata
 
-The two modes deliver color through different hardware paths, so the color frames carry different metadata. In ISP mode `Color` carries the RGB (ISP) record. In raw dual-RGB mode `Color` and `Color 1` both carry the depth / infrared record, the same one as `Depth` and `Infrared 1/2`.
+The two modes deliver color through different hardware paths, so the color frames carry different metadata. In ISP mode `Color` carries the RGB (ISP) record. In raw dual-RGB mode `Color 1` and `Color 2` both carry the depth / infrared record, the same one as `Depth` and `Infrared 1/2`.
 
-| Metadata attributes | `Color`, ISP mode | `Color` and `Color 1`, raw dual-RGB |
+| Metadata attributes | `Color`, ISP mode | `Color 1` and `Color 2`, raw dual-RGB |
 |---------------------|:-----------------:|:-----------------------------------:|
 | Frame Counter, Frame Timestamp, Sensor Timestamp, Actual Exposure, Gain Level, Auto Exposure, Input Width, Input Height | ✓ | ✓ |
 | Brightness, Contrast, Saturation, Sharpness, Hue, Gamma, Manual White Balance, Auto White Balance Temperature, Backlight Compensation, Power Line Frequency, Low Light Compensation | ✓ | |
@@ -125,7 +125,7 @@ The two modes deliver color through different hardware paths, so the color frame
 
 Measured on firmware 5.17.5.15. The host-side attributes (Time Of Arrival, Backend Timestamp, Raw Frame Size) are on every frame and are not listed.
 
-> On firmware older than 5.17.5.11, `Color` in raw dual-RGB mode carries only Frame Counter and Frame Timestamp.
+> On firmware older than 5.17.5.11, `Color 1` (the left imager) carries only Frame Counter and Frame Timestamp.
 
 ## Limitations
 
