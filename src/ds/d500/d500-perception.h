@@ -24,11 +24,15 @@ namespace librealsense
                                                                             bool with_object_detection,
                                                                             std::shared_ptr< uvc_sensor > xu_host );
 
+        // Custom NN or Object Detection while one is open, otherwise RS2_STREAM_ANY
+        rs2_stream running_perception_stream() const;
+
     private:
         std::shared_ptr< platform::uvc_device > find_od_device( std::shared_ptr< const d500_info > const &, std::string & port );
 
     protected:
         std::shared_ptr< stream_interface > _object_detection_stream;
+        std::shared_ptr< stream_interface > _custom_nn_stream;
         uint8_t _object_detection_device_idx = 0;
     };
 
@@ -38,7 +42,8 @@ namespace librealsense
     public:
         explicit d500_perception_sensor( d500_perception * owner, std::shared_ptr< raw_sensor_base > raw_sensor,
                                          std::shared_ptr< stream_interface > object_detection_stream,
-                                         std::shared_ptr< stream_interface > pose_stream );
+                                         std::shared_ptr< stream_interface > pose_stream,
+                                         std::shared_ptr< stream_interface > custom_nn_stream );
 
         stream_profiles init_stream_profiles() override;
         void open( const stream_profiles & requests ) override;
@@ -54,5 +59,6 @@ namespace librealsense
     protected:
         std::shared_ptr< stream_interface > _object_detection_stream;
         std::shared_ptr< stream_interface > _pose_stream;
+        std::shared_ptr< stream_interface > _custom_nn_stream;
     };
 }

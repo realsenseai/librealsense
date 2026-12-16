@@ -30,7 +30,7 @@ void validate_nn_upload_args( size_t size, rs2_nn_target target, int slot, bool 
 
 bool is_nn_stream( rs2_stream stream )
 {
-    return stream == RS2_STREAM_OBJECT_DETECTION;
+    return stream == RS2_STREAM_OBJECT_DETECTION || stream == RS2_STREAM_CUSTOM_NN;
 }
 
 }  // namespace librealsense
