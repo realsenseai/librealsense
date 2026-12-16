@@ -147,6 +147,7 @@ PYBIND11_MODULE(NAME, m) {
         RealSense DDS Server Python Bindings
     )pbdoc";
     m.attr( "__version__" ) = "0.1";  // RS2_API_VERSION_STR;
+    rsutils::py::callback_gate::close_at_exit();
 
     // Configure the same logger as librealsense, and default to only errors by default...
     rsutils::configure_elpp_logger();

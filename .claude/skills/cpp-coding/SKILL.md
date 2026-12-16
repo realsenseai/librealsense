@@ -41,6 +41,7 @@ Use this protocol to ensure all C++ code modifications align with the project's 
 *   **Siblings**: when adding a format, option, SKU or device to one list or switch, update every other place holding the same set (V4L / RSUSB / MF backends, compressed-format lists, record/playback in `src/media/`, Python bindings, viewer, REST API).
 *   **New virtuals**: a new method on a base interface needs a working default for every implementor (UVC/synthetic, `software_sensor`, DDS proxy, record, playback).
 *   **Locks**: when changing locking or GIL release, check every other entry point that takes the same lock or touches the same state.
+*   **Python callbacks**: a Python callback that native threads call goes through `rsutils::py::gated()` or `FN_FWD` (`rsutils/py/callback-gate.h`), never a bare `gil_scoped_acquire`: once Python starts exiting, a thread asking for the GIL aborts or hangs the process.
 *   **Compressed formats** (MJPEG, H264, Z16H): frame size isn't width × height × bpp; use `get_data_size()`.
 *   **Safety switches**: don't disable a feature (e.g. zero-copy) "to be safe" without a concrete failure path.
 *   **Cached state**: fill a cached device/option value (FW value, watcher baseline) at open/subscribe, before the first query or change event, on every backend.

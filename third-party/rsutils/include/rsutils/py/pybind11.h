@@ -27,6 +27,7 @@
 
 // and enable a bridge to/from rsutils::json
 #include "json.h"
+#include "callback-gate.h"
 
 
 namespace py = pybind11;
@@ -39,8 +40,16 @@ using namespace pybind11::literals;
 #define FN_FWD_CALL( CLS, FN_NAME, CODE )                                                                              \
     try                                                                                                                \
     {                                                                                                                  \
-        py::gil_scoped_acquire gil;                                                                                    \
-        CODE                                                                                                           \
+        rsutils::py::gil_in_gate gil;                                                                                  \
+        if( gil )                                                                                                      \
+            try                                                                                                        \
+            {                                                                                                          \
+                CODE                                                                                                   \
+            }                                                                                                          \
+            catch( py::error_already_set const & e )                                                                   \
+            {                                                                                                          \
+                throw std::runtime_error( e.what() ); /* freeing a Python error needs the GIL */                       \
+            }                                                                                                          \
     }                                                                                                                  \
     catch( std::exception const & e )                                                                                  \
     {                                                                                                                  \

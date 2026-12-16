@@ -21,6 +21,7 @@ PYBIND11_MODULE(NAME, m) {
     )pbdoc";
     m.attr("__version__") = RS2_API_VERSION_STR;
     m.attr("__full_version__") = RS2_API_FULL_VERSION_STR;
+    rsutils::py::callback_gate::close_at_exit();
 
     init_c_files(m);
     init_types(m);
