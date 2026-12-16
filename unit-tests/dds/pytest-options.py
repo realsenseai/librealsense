@@ -3,6 +3,8 @@
 
 import pytest
 import logging
+import threading
+import time
 import pyrealdds as dds
 from rspy import test, config_file
 import rspy.log
@@ -99,6 +101,20 @@ if rspy.log.nested is not None:
     def close_server():
         global server
         server = None
+
+    def test_slow_set_option( delay ):
+        # One stream with one profile and a single option whose reply the server delays
+        s1p1 = dds.video_stream_profile( 9, dds.video_encoding.rgb, 10, 10 )
+        s1 = dds.depth_stream_server( "s1", "sensor" )
+        s1.init_profiles( [s1p1], 0 )
+        s1.init_options( [dds.option.from_json( ["Gain", 16, 16, 248, 1, 16, "UVC image gain"] )] )
+        global server
+        server = dds.device_server( participant, info.topic_root )
+        server.init( [s1], [], {} )
+
+        def _slow_set_option( _server, _option, _value ):
+            time.sleep( delay )
+        server.on_set_option( _slow_set_option )
 
 else:
     #############################################################################################
@@ -226,3 +242,33 @@ else:
 
         remote.run( 'close_server()' )
 #############################################################################################
+    def test_gil_released_while_waiting_for_option_reply(remote_server_and_participant):
+        remote, participant = remote_server_and_participant
+
+        delay = 0.5
+        remote.run( f'test_slow_set_option( {delay} )' )
+        device = dds.device( participant, info )
+        device.wait_until_ready()
+        option = next( o for o in device.streams()[0].options() if o.get_name() == 'Gain' )
+
+        ticks = [0]
+        stop = threading.Event()
+
+        def ticker():
+            while not stop.is_set():
+                ticks[0] += 1
+                time.sleep( 0.01 )
+
+        thread = threading.Thread( target=ticker, daemon=True )
+        thread.start()
+        t0 = time.time()
+        device.set_option_value( option, 20 )
+        duration = time.time() - t0
+        stop.set()
+        thread.join( timeout=1 )
+
+        check.greater( duration, delay * 0.6, 'the server should delay the option reply' )
+        check.greater( ticks[0], 10, 'another Python thread must keep running while waiting' )
+
+        remote.run( 'close_server()' )
+        device = None

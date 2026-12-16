@@ -363,6 +363,7 @@ rs2_device* rs2_device_hub_wait_for_device(const rs2_device_hub* hub, rs2_error*
 {
     VALIDATE_NOT_NULL(hub);
     auto dev = hub->hub->wait_for_device();
+    rum::hooks::on_device( *dev );
     return new rs2_device{ dev };
 }
 HANDLE_EXCEPTIONS_AND_RETURN(nullptr, hub)
@@ -925,6 +926,24 @@ rs2_stream rs2_get_option_stream(const rs2_options* options, rs2_option option, 
 }
 HANDLE_EXCEPTIONS_AND_RETURN(RS2_STREAM_ANY, options, option)
 
+// The index of an "enum" string option's choice, as rs2_get_option reports it; -1 if the value isn't a choice
+static float enum_index( librealsense::option & option, json const & value )
+{
+    auto r = option.get_range();
+    if( r.min == 0.f && r.step == 1.f )
+    {
+        for( auto i = 0.f; i <= r.max; i += r.step )
+        {
+            auto desc = option.get_value_description( i );
+            if( ! desc )
+                break;
+            if( value == desc )
+                return i;
+        }
+    }
+    return -1.f;
+}
+
 float rs2_get_option(const rs2_options* options, rs2_option option_id, rs2_error** error) BEGIN_API_CALL
 {
     VALIDATE_NOT_NULL(options);
@@ -941,19 +960,9 @@ float rs2_get_option(const rs2_options* options, rs2_option option_id, rs2_error
 
     case RS2_OPTION_TYPE_STRING: {
         // We can convert "enum" options to a float value
-        auto r = option.get_range();
-        if( r.min == 0.f && r.step == 1.f )
-        {
-            json value = option.get_value();
-            for( auto i = 0.f; i <= r.max; i += r.step )
-            {
-                auto desc = option.get_value_description( i );
-                if( ! desc )
-                    break;
-                if( value == desc )
-                    return i;
-            }
-        }
+        auto i = enum_index( option, option.get_value() );
+        if( i >= 0.f )
+            return i;
         throw not_implemented_exception( "use rs2_get_option_value to get string values" );
     }
 
@@ -1050,25 +1059,33 @@ void rs2_set_option_value( rs2_options const * options, rs2_option_value const *
     if( option_value->type != option_type )
         throw invalid_value_exception( "expected " + get_string( option_type ) + " type" );
     auto range = option.get_range();
+    float applied = 0;  // what RUM records: a number, or an enum's choice index
     switch( option_type )
     {
     case RS2_OPTION_TYPE_FLOAT:
         VALIDATE_RANGE( option_value->as_float, range.min, range.max );
         option.set_value( option_value->as_float );
+        applied = option_value->as_float;
         break;
 
     case RS2_OPTION_TYPE_INTEGER:
         VALIDATE_RANGE( option_value->as_integer, range.min, range.max );
         option.set_value( option_value->as_integer );
+        applied = float( option_value->as_integer );
         break;
 
     case RS2_OPTION_TYPE_BOOLEAN:
         VALIDATE_RANGE( option_value->as_integer, range.min, range.max );
         option.set_value( (bool)option_value->as_integer );
+        applied = float( (bool)option_value->as_integer );
         break;
 
     case RS2_OPTION_TYPE_STRING:
         option.set_value( option_value->as_string );
+        // RUM records an enum choice by its index; free text has no index and isn't recorded
+        applied = enum_index( option, option_value->as_string );
+        if( applied < 0.f )
+            return;
         break;
 
     case RS2_OPTION_TYPE_RECT:
@@ -1076,11 +1093,12 @@ void rs2_set_option_value( rs2_options const * options, rs2_option_value const *
                                          option_value->as_rect.y1,
                                          option_value->as_rect.x2,
                                          option_value->as_rect.y2 } ) );
-        break;
+        return;  // not a number, so RUM doesn't record it
 
     default:
         throw not_implemented_exception( "unexpected option type " + get_string( option_type ) );
     }
+    librealsense::rum::hooks::on_set_option( *options->options, option_value->id, applied, range.def );
 }
 HANDLE_EXCEPTIONS_AND_RETURN( , options, option_value )
 
@@ -2761,6 +2779,7 @@ rs2_device* rs2_pipeline_profile_get_device(rs2_pipeline_profile* profile, rs2_e
     VALIDATE_NOT_NULL(profile);
 
     auto dev = profile->profile->get_device();
+    rum::hooks::on_device( *dev );
     return new rs2_device{ dev };
 }
 HANDLE_EXCEPTIONS_AND_RETURN(nullptr, profile)

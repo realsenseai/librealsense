@@ -54,6 +54,25 @@ def test_app_runs_accumulate_across_sessions( rum_report ):
     assert "pytest-rum-child-lower" not in apps
 
 
+@pytest.mark.device_each( "D400*" )
+@pytest.mark.device_each( "D500*" )
+def test_pipeline_device_appears_in_report( test_device, rum_report ):
+    # Only a fresh process can catch it: here the test_device fixture already registered the device.
+    dev, _ = test_device
+    rum_report()
+    os.remove( rs.rum.get_report_path() )   # an entry from earlier runs would hide the bug
+    serial = dev.get_info( rs.camera_info.serial_number )
+    run_child( f"cfg = rs.config(); cfg.enable_device( '{serial}' ); cfg.enable_stream( rs.stream.depth )\n"
+               "pipe = rs.pipeline(); pipe.start( cfg )\n"
+               "for _ in range( 10 ): pipe.wait_for_frames()\n"
+               "pipe.stop()" )
+    name = dev.get_info( rs.camera_info.name )
+    conn = dev.get_info( rs.camera_info.connection_type ) if dev.supports( rs.camera_info.connection_type ) else ""
+    entry = saved_report().get( "devices", {} ).get( f"{name}-{conn}" )
+    assert entry is not None
+    assert any( lbl.startswith( "Depth-" ) for lbl in entry.get( "streams", {} ) )
+
+
 @pytest.mark.parametrize( "name", [ "", "x" * 33, "has space", "slash/name", "ünicode" ] )
 def test_invalid_app_name_rejected( name ):
     with pytest.raises( RuntimeError ):

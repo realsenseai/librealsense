@@ -7,6 +7,12 @@ include(ExternalProject)
 # (i.e turn off BUILD_SHARED_LIBS which is used on LRS build as well)
 function(get_pybind11)
 
+    # pybind11 (classic mode) reads only PYTHON_EXECUTABLE; also accept FindPython's Python_EXECUTABLE.
+    # Comparing with the last synced value tells which of the two a reconfigure changed.
+    if( Python_EXECUTABLE AND "${PYTHON_EXECUTABLE}" STREQUAL "${_LRS_PYTHON_EXECUTABLE}" )
+        set( PYTHON_EXECUTABLE "${Python_EXECUTABLE}" CACHE FILEPATH "Python interpreter for the Python bindings" FORCE )
+    endif()
+
     message( STATUS #CHECK_START
         "Fetching pybind11..." )
     #list( APPEND CMAKE_MESSAGE_INDENT "  " )  # Indent outputs
@@ -58,6 +64,10 @@ function(get_pybind11)
 
     set_target_properties( pybind11 PROPERTIES FOLDER "3rd Party" )
 
+    # Have FindPython (PYTHON_INSTALL_DIR below) use the interpreter pybind11 resolved
+    set( Python_EXECUTABLE "${PYTHON_EXECUTABLE}" CACHE FILEPATH "Python interpreter for the Python bindings" FORCE )
+    set( _LRS_PYTHON_EXECUTABLE "${PYTHON_EXECUTABLE}" CACHE INTERNAL "" )
+
     # Besides pybind11, any python module will also need to be installed using:
     #     install(
     #         TARGETS ${PROJECT_NAME}
@@ -69,11 +79,18 @@ function(get_pybind11)
     if( CMAKE_VERSION VERSION_LESS 3.12 )
       find_package(PythonInterp REQUIRED)
       find_package(PythonLibs REQUIRED)
-      set( PYTHON_INSTALL_DIR "${CMAKE_INSTALL_LIBDIR}/python${PYTHON_VERSION_MAJOR}.${PYTHON_VERSION_MINOR}/pyrealsense2" CACHE PATH "Installation directory for Python bindings")
+      set( python_install_dir_default "${CMAKE_INSTALL_LIBDIR}/python${PYTHON_VERSION_MAJOR}.${PYTHON_VERSION_MINOR}/pyrealsense2" )
     else()
       find_package(Python REQUIRED COMPONENTS Interpreter Development)
-      set( PYTHON_INSTALL_DIR "${Python_SITEARCH}/pyrealsense2" CACHE PATH "Installation directory for Python bindings")
+      set( python_install_dir_default "${Python_SITEARCH}/pyrealsense2" )
     endif()
+
+    # Refresh the cached default when Python changes, while preserving a custom install directory.
+    if( DEFINED _LRS_PYTHON_INSTALL_DIR_DEFAULT AND "${PYTHON_INSTALL_DIR}" STREQUAL "${_LRS_PYTHON_INSTALL_DIR_DEFAULT}" )
+        unset( PYTHON_INSTALL_DIR CACHE )
+    endif()
+    set( PYTHON_INSTALL_DIR "${python_install_dir_default}" CACHE PATH "Installation directory for Python bindings" )
+    set( _LRS_PYTHON_INSTALL_DIR_DEFAULT "${python_install_dir_default}" CACHE INTERNAL "" )
 
     message( STATUS #CHECK_PASS
         "Fetching pybind11 - Done" )

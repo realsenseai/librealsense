@@ -36,19 +36,6 @@ namespace librealsense
     // A custom network's output shares the OD pin as GREY 1024 x H, H from the installed model
     constexpr uint32_t CUSTOM_NN_WIDTH = 1024;
     constexpr const char * CUSTOM_NN_STREAM_NAME = "Custom NN";
-    namespace
-    {
-        // The camera stream ids of the Perception streams among `profiles`
-        std::vector< uint32_t > member_ids( const stream_profiles & profiles )
-        {
-            std::vector< uint32_t > ids;
-            for( auto const & p : profiles )
-                for( auto const & s : ds::STREAMS )
-                    if( s.stream == p->get_stream_type() )
-                        ids.push_back( s.id );
-            return ids;
-        }
-    }
 
     d500_perception::d500_perception( std::shared_ptr< const d500_info > const & dev_info )
         : device( dev_info )
@@ -262,52 +249,11 @@ namespace librealsense
         if( mapping != requests.end() )
             _owner->select_mapping_stream( { *mapping } );
         synthetic_sensor::open( requests );
-        try
-        {
-            _owner->wait_for_streams( member_ids( requests ), true );
-        }
-        catch( ... )  // only the delta unwinds; the streams that run are untouched
-        {
-            try
-            {
-                close_streams( requests );
-            }
-            catch( const std::exception & e )
-            {
-                LOG_ERROR( "Unwinding the failed open: " << e.what() );
-            }
-            throw;
-        }
     }
 
     stream_profiles d500_perception_sensor::get_camera_active_streams() const
     {
         return _owner->camera_active_streams( *this );
-    }
-
-    void d500_perception_sensor::close()
-    {
-        auto const ids = member_ids( get_active_streams() );
-        synthetic_sensor::close();
-        _owner->wait_for_streams( ids, false );
-    }
-
-    void d500_perception_sensor::close_streams( const stream_profiles & profiles )
-    {
-        std::lock_guard< std::recursive_mutex > lock( _synthetic_configure_lock );
-        synthetic_sensor::close_streams( profiles );
-        if( ! get_active_streams().empty() )  // else the base called close(), which confirmed
-            _owner->wait_for_streams( member_ids( profiles ), false );
-    }
-
-    void d500_perception_sensor::start( rs2_frame_callback_sptr callback )
-    {
-        synthetic_sensor::start( callback );
-    }
-
-    void d500_perception_sensor::stop()
-    {
-        synthetic_sensor::stop();
     }
 
     std::string d500_perception_sensor::get_depth_mapping_params() const

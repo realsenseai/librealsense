@@ -93,6 +93,7 @@ namespace rs2
 
         ~viewer_model()
         {
+            assistant->shutdown();
             // Stopping post processing filter rendering thread
             ppf.stop();
             streams.clear();

@@ -324,6 +324,8 @@ namespace rs2
         std::atomic<bool> _active;
     };
 
+    constexpr std::chrono::milliseconds running_read_period{ 100 };  // how often the Viewer reads what the camera runs
+
     class device_model
     {
     public:
@@ -369,7 +371,8 @@ namespace rs2
         std::vector<std::shared_ptr<subdevice_model>> subdevices;
         std::shared_ptr<syncer_model> syncer;
         std::shared_ptr<rs2::asynchronous_syncer> dev_syncer;
-        rsutils::time::timer running_window{ std::chrono::seconds( 5 ) };  // the sensors read the camera's running streams until it expires
+        rsutils::time::timer running_window{ std::chrono::seconds( 3 ) };  // the sensors read the camera's running streams until it expires
+        rsutils::time::periodic_timer running_timer{ running_read_period };  // one camera read per tick, for all the sensors
         bool is_streaming() const;
         bool is_color_streaming() const;
         bool metadata_supported = false;

@@ -11,7 +11,7 @@ Detailed how-to guides for common tasks are maintained as agent skills under `.c
 | `.claude/skills/cpp-coding/SKILL.md` | Adding or modifying CPP code |
 | `.claude/skills/build/SKILL.md` | Building the project (CMake configure, compile, flags) |
 | `.claude/skills/testing/SKILL.md` | Running, filtering, and debugging unit tests |
-| `.claude/skills/pytest-infra/SKILL.md` | Writing a new pytest test, modifying pytest/hub infrastructure |
+| `.claude/skills/pytest-infra/SKILL.md` | Choosing, designing, writing or extending a test, modifying pytest/hub infrastructure |
 | `.claude/skills/d585-config-mode/SKILL.md` | Switching a D585 between 3C (dedicated color sensor) and 2C (dual RGB) |
 | `.claude/skills/pr-create/SKILL.md` | Opening a pull request, pushing commits to it, updating its description |
 | `.claude/skills/pr-review/SKILL.md` | Reviewing a pull request, replying to review comments on one |
@@ -62,6 +62,7 @@ These rules apply to every code change.
 - **Comments are sparse.** Keep comments to 1–2 lines unless the code is large and genuinely complex. Don't restate what the code already says. Never reference Jenkins build numbers or Jira tickets in comments.
 - **Check before you add.** Before introducing a check, loop, or helper, verify the same logic doesn't already exist elsewhere in the call chain. If a function has a single caller, consider inlining it there. Never add a second copy of logic that can be merged with an existing one — consolidate first, don't layer.
 - **Clean up after removal.** When deleting a function, block, or feature, search the same patch for everything that only existed to serve it — defines, variables, struct fields, forward declarations, comments — and remove them too. Leave no dead code behind.
+- **Keep docs in sync.** When a public name changes (API, option, REST endpoint or field, CLI flag, pytest marker), update its docstrings, READMEs, `doc/` and skills in the same patch.
 - **Avoid environment variables.** Don't introduce new environment variables to gate or configure behavior; prefer existing options, parameters, and config mechanisms.
 
 ## Build System
