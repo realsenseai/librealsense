@@ -411,6 +411,72 @@ if [ -n "${rs_devices}" ]; then
   exit 0 # exit for Tegra
 fi # done for Jetson
 
+# Qualcomm CAMSS (QCS6490 / RB3 Gen 2)
+# The camera driver enables one path per sensor stream before the media device
+# appears. Follow each enabled path from its video node back to the sensor: the
+# VFE line's CSID control rdiN_stream names the stream its RDI captures, which
+# d4xx numbers depth, color, ir, imu 0..3 and their embedded metadata 4..6.
+# Cameras are numbered by I2C address, which also names their DFU node.
+mdev=""
+for m in /dev/media*; do
+  [[ -c "${m}" ]] && ${media_util} -d "${m}" -p 2>/dev/null | head -5 | grep -qE '^driver[[:space:]]+qcom-camss' && mdev=${m} && break
+done
+if [ -n "${mdev}" ]; then
+  [[ $quiet -eq 0 ]] && printf "Bus\tCamera\tSensor\tNode Type\tVideo Node\tRS Link\n"
+  # One line per device node ("NODE entity node") and enabled link ("LINK src pad sink pad")
+  topo=$(${media_util} -d "${mdev}" -p | awk '
+    /^- entity [0-9]+: / { e = $0; sub(/^- entity [0-9]+: /, "", e); sub(/ \([0-9]+ pads?,.*$/, "", e) }
+    /device node name/ { print "NODE\t" e "\t" $NF }
+    /^[[:space:]]+pad[0-9]+:/ { p = $1; gsub(/[^0-9]/, "", p) }
+    /^[[:space:]]+-> "/ && /ENABLED/ {
+      l = $0; sub(/^[[:space:]]+-> "/, "", l)
+      s = l; sub(/".*$/, "", s)
+      sp = l; sub(/^[^"]*":/, "", sp); sub(/[^0-9].*$/, "", sp)
+      print "LINK\t" e "\t" p "\t" s "\t" sp
+    }')
+  camss_node() { echo "${topo}" | awk -F'\t' -v e="$1" '$1 == "NODE" && $2 == e { print $3 }'; }
+  # The entity whose enabled link feeds entity $1, pad $2
+  camss_src() { echo "${topo}" | awk -F'\t' -v e="$1" -v p="$2" '$1 == "LINK" && $4 == e && $5 == p { print $2; exit }'; }
+
+  sensor_names=(depth color ir imu)
+  paths=()
+  while IFS=$'\t' read -r line node; do
+    [[ -z "${node}" ]] && continue
+    rdi=${line##*_rdi}
+    csid=$(camss_src "${line}" 0)
+    [[ "${csid}" =~ ^msm_csid[0-9]+$ ]] || continue
+    sensor=$(camss_src "$(camss_src "${csid}" 0)" 0)
+    i2c=$(echo "${sensor}" | grep -oE '[0-9]+-[0-9a-fA-F]{4}$')
+    stream=$(${v4l2_util} -d "$(camss_node "${csid}")" -C "rdi${rdi}_stream" 2>/dev/null | awk '{ print $2 }')
+    [[ -z "${i2c}" || -z "${stream}" ]] && continue
+    paths+=("${i2c}"$'\t'"${stream}"$'\t'"$(camss_node "${node}")"$'\t'"${node}")
+  done <<< "$(echo "${topo}" | awk -F'\t' '$1 == "LINK" && $4 ~ /^msm_vfe[0-9]+_(video|meta)[0-9]+$/ { print $2 "\t" $4 }')"
+
+  cams=($(printf '%s\n' "${paths[@]}" | cut -f1 | sort -u))
+  for ((cam = 0; cam < ${#cams[@]}; cam++)); do
+    for path in "${paths[@]}"; do
+      IFS=$'\t' read -r i2c stream vid node <<< "${path}"
+      [[ "${i2c}" != "${cams[$cam]}" ]] && continue
+      if [[ ${stream} -lt 4 && "${node}" == *_video* ]]; then
+        create_video_link "${vid}" "/dev/video-rs-${sensor_names[$stream]}-${cam}" "mipi" "${cam}" "${sensor_names[$stream]}" "Streaming"
+      elif [[ ${stream} -ge 4 && ${stream} -lt 7 && "${node}" == *_meta* && ${metadata_enabled} -eq 1 ]]; then
+        name=${sensor_names[$((stream - 4))]}
+        create_video_link "${vid}" "/dev/video-rs-${name}-md-${cam}" "mipi" "${cam}" "${name}" "Metadata"
+      fi
+    done
+    dev_dfu_name="/dev/d4xx-dfu-${cams[$cam]}"
+    dev_dfu_ln="/dev/d4xx-dfu-${cam}"
+    if [[ -e "${dev_dfu_name}" ]]; then
+      [[ $quiet -eq 0 ]] && printf '%s\t%d\t%s\tFirmware \t%s\t%s\n' " i2c " ${cam} "d4xx   " ${dev_dfu_name} ${dev_dfu_ln}
+      if [[ $info -eq 0 ]]; then
+        [[ -e "${dev_dfu_ln}" ]] && unlink "${dev_dfu_ln}"
+        ln -s "${dev_dfu_name}" "${dev_dfu_ln}"
+      fi
+    fi
+  done
+  exit 0 # exit for CAMSS
+fi
+
 #ADL-P IPU6
 mdev=$(${v4l2_util} --list-devices | grep -A1 ipu6 | grep media)
 if [ -n "${mdev}" ]; then
