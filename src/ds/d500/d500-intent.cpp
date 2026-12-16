@@ -31,7 +31,6 @@ namespace intent
     // Wire layout and IDs are RS_INTENT_* from the generated contract; records are type u8, flags u8, length u16, then
     // the value padded to 4 bytes
     const uint8_t STATE_DISABLED = 0;  // the STATE record of a stream that is not declared
-    const uint16_t LIBRARY_RULE_BASE = 0x8000;  // Constraint Library rules, sent with a sentence
 
     // The device stream that serves an SDK stream
     struct branch
@@ -620,7 +619,7 @@ namespace intent
             if( auto c = find_bound( s.sensor, s.id ) )
                 name = control_name( *c );
         rsutils::string::from reason;
-        if( s.kind == RS_INTENT_RESULT_CONSTRAINT && s.id >= LIBRARY_RULE_BASE && ! s.text.empty() )
+        if( s.kind == RS_INTENT_RESULT_CONSTRAINT && s.id >= RS_INTENT_RULE_LIBRARY_BASE && ! s.text.empty() )
             reason << s.text;
         else
         {

@@ -1,13 +1,13 @@
 {
   "upstream_repository": "https://github.com/RealSenseAI-Internal/Software_D5x5_Constrains_Library",
-  "upstream_commit": "0f3663fcaa1a39a75beb634747836ab1c5ac6a3e",
+  "upstream_commit": "4e86f4070ead770ef2a4883899b181519577be2e",
   "upstream_directory": "intent",
-  "dictionary_sha256": "367f0c983604a58860141b530ea26ed428c4c6a9c6a901ee69b018b9efa3fb24",
+  "dictionary_sha256": "4c21e7954ddcc53d6bb8e75045bf013411d2f3f1edd05dd0ff9f0a8705365f84",
   "major": 1,
   "minor": 0,
   "patch": 0,
   "consumer": "sdk-minimal",
   "files": {
-    "rs_intent_tlv.h": "0588ba191f09b9ebb1d9d23c793e41cb084c8be9b26a10c2c6e5bfbf63d776c2"
+    "rs_intent_tlv.h": "ca3928621c0ba6f3b49dfa9f2aabfa7b8ed5dcffb343c1123232b14c3c50b0c6"
   }
 }
