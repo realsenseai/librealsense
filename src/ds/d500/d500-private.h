@@ -234,7 +234,7 @@ namespace librealsense
                         return code;
             throw invalid_value_exception( rsutils::string::from() << "Stream " << id << " has no format " << rs2_format_to_string( format ) );
         }
-        // How long a camera that is not ready (a Mapping switch draining) is retried, and how long an open or close waits for the camera to confirm
+        // How long a camera that is not ready (a Mapping switch draining) is retried
         const std::chrono::milliseconds MUX_NOT_READY_TIMEOUT{ 1500 };
         enum d500_mux_action : uint32_t
         {
