@@ -12,25 +12,7 @@ namespace librealsense
 {
     namespace intent
     {
-        // The device stream that serves an SDK stream
-        struct branch
-        {
-            rs2_stream stream;
-            int index;
-            uint8_t sensor_id;  // RS_INTENT_SENSOR_*
-            uint8_t id;         // RS_INTENT_BRANCH_*
-        };
-
-        // A control whose state the Intent binds; the others (e.g. illumination) pass through as the device lists them
-        struct bound_control
-        {
-            uint8_t sensor_id;                  // RS_INTENT_SENSOR_*
-            uint8_t kind;                       // RS_INTENT_CONTROL_SCALAR / COMPOSITE_DPP / HWMC
-            uint16_t id;                        // RS_INTENT_CONTROL_*
-            int option;                         // rs2_composite_option_id for a COMPOSITE_DPP control (its first
-                                                // parameter is the state), else rs2_option
-        };
-
+        struct bound_control;
         struct declaration;
         struct status;
     }
@@ -42,9 +24,7 @@ namespace librealsense
         , public intent_device_interface
     {
     public:
-        // The device's streams and the controls its Intent binds
-        d500_intent_device( std::shared_ptr< const d500_info > const & dev_info, std::vector< intent::branch > branches,
-                            std::vector< intent::bound_control > controls );
+        d500_intent_device( std::shared_ptr< const d500_info > const & dev_info );
 
         void set_intent( const std::string & json ) override;
         void validate_intent( const std::string & json ) override;
@@ -74,8 +54,6 @@ namespace librealsense
         sensor_interface * control_sensor( uint8_t sensor_id );
         bool current_state( const intent::bound_control & control, uint8_t & state );
 
-        std::vector< intent::branch > const _branches;
-        std::vector< intent::bound_control > const _bound_controls;
         std::mutex _intent_mutex;
         bool _intent_probed = false;
         std::string _intent_unsupported;
