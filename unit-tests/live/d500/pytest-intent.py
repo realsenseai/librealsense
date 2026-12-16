@@ -15,6 +15,7 @@ pytestmark = [
     pytest.mark.device_each( "D585" ),
     pytest.mark.device_exclude( "D585S" ),   # not an intent device
     pytest.mark.device_type_exclude( "DDS" ),
+    pytest.mark.requires( fw="7.63.58809.19650" ),   # FW that takes native formats and control states
 ]
 
 
@@ -35,10 +36,6 @@ def ir_profiles( dev ):   # Infrared 1 and 2 Y8 profiles of the same size and ra
     ir2 = next( p for p in irs if p.stream_index() == 2
                 and ( p.width(), p.height(), p.fps() ) == ( ir1.width(), ir1.height(), ir1.fps() ) )
     return ir1, ir2
-
-
-# Until the FW takes native formats and native control states, it rejects the SDK's declarations
-fw_takes_native = pytest.mark.known_issue( "RSDEV-15834", reason="FW expects SDK format names and boolean Sync states" )
 
 
 @pytest.fixture
@@ -82,7 +79,6 @@ def check_is_streaming( intent_dev ):   # reported while a depth stream runs, an
     assert not intent_dev.is_streaming()
 
 
-@fw_takes_native
 def test_is_streaming_under_intent( intent_dev ):
     intent_dev.set_intent( json.dumps( { "streams": [ stream_entry( depth_profile( intent_dev ) ) ] } ) )
     check_is_streaming( intent_dev )
@@ -92,7 +88,6 @@ def test_is_streaming_without_intent( intent_dev ):
     check_is_streaming( intent_dev )
 
 
-@fw_takes_native
 def test_set_get_clear( intent_dev ):
     unset = json.loads( intent_dev.get_intent() )
     assert unset["streams"] == []
@@ -114,7 +109,6 @@ def test_set_get_clear( intent_dev ):
     assert not intent_dev.is_intent_set()
 
 
-@fw_takes_native
 def test_undeclared_stream_rejected( intent_dev ):
     p = depth_profile( intent_dev )
     intent_dev.set_intent( json.dumps( { "streams": [ stream_entry( p ) ] } ) )
@@ -131,7 +125,6 @@ def test_undeclared_stream_rejected( intent_dev ):
     depth.close()
 
 
-@fw_takes_native
 def test_control_state_refused( intent_dev ):
     # A bound control in another state than declared: the device refuses the first start and names the control
     depth = intent_dev.first_depth_sensor()
@@ -143,7 +136,6 @@ def test_control_state_refused( intent_dev ):
         depth.open( p )
 
 
-@fw_takes_native
 @pytest.mark.parametrize( "eye", [ 1, 2 ] )
 def test_single_eye( intent_dev, eye ):
     # Both eyes come from one native stream; the SDK alone keeps the undeclared eye closed
@@ -157,7 +149,6 @@ def test_single_eye( intent_dev, eye ):
     depth.close()
 
 
-@fw_takes_native
 def test_pipeline_as_intent( intent_dev ):
     pipe = rs.pipeline()
     cfg = rs.config()
