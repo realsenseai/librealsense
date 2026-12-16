@@ -55,7 +55,7 @@ namespace librealsense
         void register_occupancy_metadata(std::shared_ptr<uvc_sensor> raw_mapping_ep);
         void register_point_cloud_metadata(std::shared_ptr<uvc_sensor> raw_mapping_ep);
 
-        bool has_private_input( rs2_stream stream ) const override;
+        bool has_active_usb_perception() const override;
 
         // Selects mapping stream e.g. PCL XYZ vs XYZRGB; FW reads selection at the UVC commit that follows
         void select_mapping_stream( const stream_profiles & requests ) const;

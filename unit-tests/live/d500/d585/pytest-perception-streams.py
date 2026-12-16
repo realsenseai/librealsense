@@ -616,9 +616,10 @@ def test_depth_and_colors_then_occ_2c(device, mapping):
 @pytest.mark.device_type_exclude( "GMSL" )
 def test_left_mjpeg_with_mapping_2c(device, mapping):
     """Exercise rapid stop and reopen as the camera rebuilds its left Color producer."""
-    occ, member = mapping
-    if not is_2c( device ) or member.fps() != 30:
-        pytest.skip( "Requires D585 dual RGB with 30 FPS Mapping and left MJPEG" )
+    if not is_2c( device ):
+        pytest.skip( "3C colors stream from their own sensor" )
+    _, profile = mapping
+    occ, member = perception( device, profile.stream_type(), fps=30 )
     stereo = device.first_depth_sensor()
     left = stereo_profile( device, rs.stream.color, rs.format.mjpeg, 640, 360, index=1 )
     for mapping_first in ( False, True ):

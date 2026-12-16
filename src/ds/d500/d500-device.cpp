@@ -1064,6 +1064,8 @@ namespace librealsense
 
     void d500_device::profile_allowed_or_throw( const stream_profiles & requests ) const
     {
+        if( has_active_usb_perception() )
+            return;
         auto const records = read_running_profiles();
         for( auto const & req : requests )
         {
@@ -1072,8 +1074,7 @@ namespace librealsense
             {
                 stream_profile running;
                 if( record_profile( r, running ) && running.stream == want.stream
-                    && ( running.width != want.width || running.height != want.height || running.fps != want.fps )
-                    && ! has_private_input( want.stream ) )
+                    && ( running.width != want.width || running.height != want.height || running.fps != want.fps ) )
                     throw invalid_value_exception( rsutils::string::from() << get_string( want.stream ) << " already runs at " << running.width << "x"
                                                    << running.height << "@" << running.fps << " on the camera; only that profile can be opened" );
             }

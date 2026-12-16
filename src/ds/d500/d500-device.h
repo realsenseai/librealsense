@@ -136,13 +136,13 @@ namespace librealsense
 
         // Polls GET_PROFILES until the camera has `ids` applied (open) or inactive (close); throws on timeout. FW without it returns at once.
         void wait_for_streams( const std::vector< uint32_t > & ids, bool open ) const;
-        // Reject a different running Depth or Color profile unless local USB Perception owns the private input.
+        // While USB Perception is active locally, firmware decides whether it can change a running profile.
         void profile_allowed_or_throw( const stream_profiles & requests ) const;
         // What the sensor opened, plus its profiles that the camera runs according to GET_PROFILES
         stream_profiles camera_active_streams( const sensor_interface & sensor ) const;
 
     protected:
-        virtual bool has_private_input( rs2_stream ) const { return false; }
+        virtual bool has_active_usb_perception() const { return false; }
 
         // The camera's GET_PROFILES records; empty on FW without it. A camera that is not ready is retried until the deadline
         std::vector< ds::d500_stream_record > read_running_profiles(

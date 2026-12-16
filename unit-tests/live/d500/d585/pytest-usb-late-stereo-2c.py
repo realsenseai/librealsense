@@ -3,7 +3,7 @@
 
 import pytest
 import pyrealsense2 as rs
-from rspy.pytest.device_helpers import parse_fw_version
+from rspy.pytest.device_helpers import require_min_fw_version
 from perception_helper import device, perception, stereo_profile, depth, start, stop, wait_for, first_frames
 
 
@@ -27,11 +27,7 @@ def start_stereo(stereo, pins):
 ] )
 def test_usb_late_stereo_2c(device, member, fmt, depth_fps):
     """A local Perception owner can switch its private input without losing the output."""
-    # The first master daily manifest with both USB rebuild changes is 19660.
-    # The patch field varies by branch, so a minimum on the whole version would also admit older builds.
-    fw = device.get_info( rs.camera_info.firmware_version )
-    if parse_fw_version( fw )[3] < 19660:
-        pytest.skip( f"Late 2C USB Color and Depth require FW build 19660 or newer (found {fw})" )
+    require_min_fw_version( device, 19660, "late 2C USB Color and Depth", build_only=True )
 
     if member == PD:
         sensor, profile = perception( device, member, fmt, fps=30 )

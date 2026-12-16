@@ -333,19 +333,10 @@ namespace librealsense
         return it == profiles.end() ? nullptr : *it;
     }
 
-    bool d500_depth_mapping::has_private_input( rs2_stream stream ) const
+    bool d500_depth_mapping::has_active_usb_perception() const
     {
-        // GET_PROFILES includes inputs started by Perception. Only a local consumer can renegotiate them.
-        if( _is_mipi_device || _is_safety_layout || _depth_mapping_idx < 0
-            || ( stream != RS2_STREAM_DEPTH && stream != RS2_STREAM_COLOR ) )
-            return false;
-        auto const active = get_sensor( _depth_mapping_idx ).get_active_streams();
-        if( find_stream( active, RS2_STREAM_OCCUPANCY ) || find_stream( active, RS2_STREAM_LABELED_POINT_CLOUD ) )
-            return true;
-        auto const cloud = find_stream( active, RS2_STREAM_POINT_CLOUD );
-        if( stream == RS2_STREAM_DEPTH )
-            return cloud != nullptr;
-        return find_stream( active, RS2_STREAM_OBJECT_DETECTION ) || ( cloud && cloud->get_format() == RS2_FORMAT_XYZRGB32F );
+        return ! _is_mipi_device && ! _is_safety_layout && _depth_mapping_idx >= 0
+            && ! get_sensor( _depth_mapping_idx ).get_active_streams().empty();
     }
 
     std::shared_ptr<synthetic_sensor> d500_depth_mapping::create_depth_mapping_device(std::shared_ptr<context> ctx,
