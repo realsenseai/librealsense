@@ -388,9 +388,10 @@ void librealsense::record_device::pause_recording()
         //unregister_callbacks();
         m_time_of_pause = time_of_pause;
         m_is_recording = false;
+        m_ros_writer->flush();
         LOG_DEBUG("Time of pause: " << std::dec << m_time_of_pause.time_since_epoch().count());
     });
-    (*m_write_thread)->flush();
+    flush_write_thread( **m_write_thread );
     LOG_INFO("Record paused");
 }
 void librealsense::record_device::resume_recording()

@@ -60,6 +60,9 @@ void librealsense::record_sensor::init()
         else
         {
             disable_sensor_hooks();
+            // Applications can stop the underlying sensor directly.
+            if( _on_stop )
+                _on_stop();
         }
     });
 
@@ -162,9 +165,6 @@ void librealsense::record_sensor::start( rs2_frame_callback_sptr callback )
 void librealsense::record_sensor::stop()
 {
     m_sensor.stop();
-    // Whatever was recorded must be on disk by the time the caller sees the stop return
-    if( _on_stop )
-        _on_stop();
 }
 bool librealsense::record_sensor::is_streaming() const
 {
