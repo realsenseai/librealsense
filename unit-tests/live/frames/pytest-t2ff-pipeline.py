@@ -28,8 +28,8 @@ pytestmark = [
 
 MAX_DELAY = 1.0  # [sec]
 MAX_DELAY_COLOR_FROM_DEPTH = 2.0  # [sec] D401/D405 color powers up the RGB ISP on start: ~0.4 s more than depth, 1.2-1.4 s on Jetson GMSL
-slow_first_start_d585_gmsl = pytest.mark.known_issue("RSDEV-16641", device="D585", device_type="GMSL", fw_below="7.63",
-                                                     reason="first stream after a reset takes 1.1-1.6 s, fixed by 7.63")
+slow_first_start_d585_gmsl = pytest.mark.known_issue("RSDEV-16641", device="D585", device_type="GMSL",
+                                                     reason="first stream after a reset takes 1.0-1.6 s")
 
 
 @pytest.fixture(scope="module")
