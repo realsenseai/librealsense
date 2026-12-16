@@ -1,7 +1,7 @@
 # License: Apache 2.0. See LICENSE file in root directory.
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
-# Shared helpers for the D401 dual-RGB tests, on GMSL and over USB (where it enumerates as a D405). Depth,
+# Shared helpers for the D401 dual-RGB tests, on GMSL and over USB (named D401 or D405). Depth,
 # IR and both color streams live on the depth sensor; Color 1 exists only on FW with the raw path.
 
 import time
@@ -53,7 +53,7 @@ def has_color1( sensor ):
 def skip_without_color1( dev ):
     """Skip unless the device publishes Color 1. On GMSL that needs both FW 5.17.4.13+ (the SDK's gate) and a
     MIPI driver exposing the raw format; over USB, FW that advertises the raw pins. Checking the result covers
-    all of these, whichever FW/driver version added it. A plain D405 never publishes it and always skips."""
+    all of these, whichever FW/driver version added it. A camera whose FW does not advertise the raw pins skips."""
     if has_color1( dev.first_depth_sensor() ):
         return
     fw = dev.get_info( rs.camera_info.firmware_version ) if dev.supports( rs.camera_info.firmware_version ) else "unknown"
