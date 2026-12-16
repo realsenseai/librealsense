@@ -69,13 +69,16 @@ def test_depth_distance_with_row_padding():
         depth = sensor.video_stream( "Depth", rs.stream.depth, rs.format.z16 )
         sensor.start( depth )
 
-        for padding in ( 0, 1, 16 ):
+        packed_stride = sw.w * 2
+        for stride in ( 0, packed_stride, packed_stride + 1, packed_stride + 16 ):
             f = depth.frame()
-            f.stride += padding
+            f.stride = stride
             f.depth_units = 0.001
-            pixels = bytearray( f.stride * sw.h )
-            struct.pack_into( "=H", pixels, f.stride + f.bpp, 1500 )
+            row_bytes = stride or packed_stride
+            pixels = bytearray( row_bytes * sw.h )
+            struct.pack_into( "=H", pixels, row_bytes + f.bpp, 1500 )
             f.pixels = pixels
 
             df = rs.depth_frame( sensor.publish( f ) )
+            check.equal( df.get_stride_in_bytes(), row_bytes )
             check.almost_equal( df.get_distance( 1, 1 ), 1.5, abs=0.000001 )

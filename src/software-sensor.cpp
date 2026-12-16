@@ -342,7 +342,12 @@ void software_sensor::on_video_frame( rs2_software_video_frame const & software_
     else
         data.depth_units = 0.f;
 
-    auto frame = allocate_new_video_frame( vid_profile, software_frame.stride, software_frame.bpp, std::move( data ) );
+    int stride = software_frame.stride;
+    if( ! stride && vid_profile->get_stream_type() == RS2_STREAM_DEPTH
+        && vid_profile->get_format() != RS2_FORMAT_Z16H )
+        stride = vid_profile->get_width() * software_frame.bpp;
+
+    auto frame = allocate_new_video_frame( vid_profile, stride, software_frame.bpp, std::move( data ) );
     if( frame )
         invoke_new_frame( frame, software_frame.pixels, on_release.detach() );
 }
