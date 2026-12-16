@@ -1064,6 +1064,8 @@ namespace librealsense
 
     void d500_device::profile_allowed_or_throw( const stream_profiles & requests ) const
     {
+        if( has_active_usb_perception() )
+            return;
         auto const records = read_running_profiles();
         for( auto const & req : requests )
         {

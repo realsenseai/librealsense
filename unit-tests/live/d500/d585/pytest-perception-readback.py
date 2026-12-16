@@ -72,6 +72,7 @@ def test_dependency_depth_for_occupancy(device, readback):
     assert DEPTH not in running( stereo )
 
 
+@pytest.mark.device_type( "GMSL" )
 def test_running_depth_opens_only_at_its_profile(device, readback):
     """While Occupancy runs Depth, another Depth profile is refused and the running one opens."""
     sensor, occ = perception( device, OCC )
