@@ -67,7 +67,7 @@ namespace librealsense
 
     // Non-MIPI devices only need the reset command. On MIPI, simulate a disconnect and reconnect.
     // Synchronous resets wait for the reconnect worker to finish.
-    void ds_device_common::hardware_reset( bool synchronous, std::chrono::milliseconds reconnect_delay )
+    void ds_device_common::hardware_reset( bool synchronous )
     {
         command cmd( ds::HWRST );
         cmd.require_response = false;
@@ -89,7 +89,7 @@ namespace librealsense
         }
 
         if( _is_mipi )
-            simulate_device_reconnect( _owner->get_device_info(), reconnect_delay, synchronous );
+            simulate_device_reconnect( _owner->get_device_info(), synchronous );
     }
 
     void ds_device_common::pause_options_watchers()
@@ -107,16 +107,14 @@ namespace librealsense
     }
 
     // Create fake invoke_devices_changed_callbacks notifications, causing a disconnection followed by a reconnection.
-    void ds_device_common::simulate_device_reconnect( std::shared_ptr< const device_info > dev_info,
-                                                      std::chrono::milliseconds reconnect_delay,
-                                                      bool synchronous )
+    void ds_device_common::simulate_device_reconnect( std::shared_ptr< const device_info > dev_info, bool synchronous )
     {
         // limitation: the user must hold the context from which the device was created.
         auto non_const_device_info = std::const_pointer_cast< librealsense::device_info >( dev_info );
         std::vector< std::shared_ptr< device_info > > devices{ non_const_device_info };
         auto ctx = std::weak_ptr< context >( dev_info->get_context() );
         std::thread fake_notification(
-            [ctx, devs = std::move( devices ), reconnect_delay]()
+            [ctx, devs = std::move( devices )]()
             {
                 try
                 {
@@ -124,7 +122,7 @@ namespace librealsense
                     {
                         strong->invoke_devices_changed_callbacks( devs, {} );
                         // MIPI devices do not re-enumerate, so give them time to restart.
-                        std::this_thread::sleep_for( reconnect_delay );
+                        std::this_thread::sleep_for( std::chrono::seconds( 5 ) );
                     }
                     if( auto strong = ctx.lock() )
                     {

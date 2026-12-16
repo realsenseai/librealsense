@@ -45,8 +45,7 @@ namespace librealsense
         bool is_camera_in_advanced_mode() const;
         bool is_locked( const uint8_t * gvd_buff, uint32_t offset );
 
-        void hardware_reset( bool synchronous = false,
-                             std::chrono::milliseconds reconnect_delay = std::chrono::seconds( 5 ) );
+        void hardware_reset( bool synchronous = false );
 
         void pause_options_watchers();
         void unpause_options_watchers();
@@ -55,9 +54,8 @@ namespace librealsense
         std::shared_ptr< uvc_sensor > get_raw_depth_sensor();
 
         // MIPI devices do not re-enumerate on reset; fake a disconnect-reconnect so the SDK rebuilds the device.
-        static void simulate_device_reconnect( std::shared_ptr< const device_info > dev_info,
-                                               std::chrono::milliseconds reconnect_delay,
-                                               bool synchronous );
+        // Synchronous blocks for the restart delay plus re-enumeration; never call it from a devices-changed callback.
+        static void simulate_device_reconnect( std::shared_ptr< const device_info > dev_info, bool synchronous );
 
         device* _owner;
         std::shared_ptr<hw_monitor> _hw_monitor;
