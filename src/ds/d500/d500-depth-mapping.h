@@ -19,7 +19,7 @@ namespace librealsense
     extern const std::map< uint32_t, rs2_stream > mapping_fourcc_to_rs2_stream;
 
     std::shared_ptr< stream_profile_interface > find_stream( const stream_profiles & profiles, rs2_stream type );
-    bool is_pcl_transport( const platform::stream_profile & p );
+    bool is_pcl_transport( const platform::stream_profile & p, bool mipi );
 
     class d500_depth_mapping : public virtual d500_device
     {

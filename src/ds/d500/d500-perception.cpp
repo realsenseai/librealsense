@@ -185,7 +185,7 @@ namespace librealsense
                                               []() { return std::make_shared< identity_processing_block >(); } );
 
         // Object Detection and Occupancy are both GREY; Object Detection is the first sub-device's
-        raw_od_ep->set_stream_id_resolver( [with_object_detection, pins = od_device.get()](
+        raw_od_ep->set_stream_id_resolver( [with_object_detection, pins = od_device.get(), mipi = _is_mipi_device](
             const std::vector< platform::stream_profile > &, const platform::stream_profile & p, rs2_stream & type, std::vector< int > & )
         {
             auto pin = p.pin_index;
@@ -193,7 +193,7 @@ namespace librealsense
             // leave it untyped so it isn't offered as Object Detection
             if( with_object_detection && pins->decode_pin( pin ) == 0 )
                 type = p.width == 1024 ? RS2_STREAM_ANY : RS2_STREAM_OBJECT_DETECTION;
-            else if( is_pcl_transport( p ) )
+            else if( is_pcl_transport( p, mipi ) )
                 type = RS2_STREAM_POINT_CLOUD;
         } );
         if( ! _mapping_devs.empty() )

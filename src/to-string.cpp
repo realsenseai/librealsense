@@ -711,6 +711,7 @@ std::string const & get_string_( rs2_option value )
         CASE( POINT_CLOUD_OCCLUSION_REMOVAL )
         CASE( BOOT_PRIORITY )
         CASE( TRACKER_FEATURE_OVERLAY )
+        CASE( PCL_SEGMENTATION )
 #undef CASE
         return arr;
     }();

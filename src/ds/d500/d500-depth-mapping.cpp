@@ -80,12 +80,20 @@ namespace librealsense
     // pcl_code( format ) is both the requested PCL format and the metadata point_format.
     namespace {
 
-    struct pcl_profile { rs2_format format; uint32_t width, height, fps; uint16_t profile_id; uint8_t point_stride; };
+    struct pcl_profile
+    {
+        rs2_format format;
+        uint32_t width, height, fps;
+        uint16_t profile_id;
+        uint8_t point_stride;
+        bool gmsl_only = false;
+    };
     uint8_t pcl_code( rs2_format format ) { return ds::stream_format_code( ds::MUX_POINT_CLOUD_STREAM, format ); }
     const pcl_profile pcl_profiles[] = { { RS2_FORMAT_XYZ32F, 640, 480, 30, 0x0001, 12 },
                                          { RS2_FORMAT_XYZ32F, 1280, 720, 15, 0x0002, 12 },
                                          { RS2_FORMAT_XYZRGB32F, 640, 480, 15, 0x0003, 16 },
-                                         { RS2_FORMAT_XYZRGB32F, 1280, 720, 15, 0x0004, 16 } };
+                                         { RS2_FORMAT_XYZRGB32F, 1280, 720, 15, 0x0004, 16 },
+                                         { RS2_FORMAT_XYZ32F, 640, 360, 30, 0x0005, 12, true } };
 
     // The table entry for a requested Point Cloud profile or nullptr
     const pcl_profile * find_pcl_profile( const stream_profile_interface & profile )
@@ -102,11 +110,11 @@ namespace librealsense
     }  // namespace
 
     // True for a device point-cloud transport profile: GREY carries no point format, so any table resolution matches
-    bool is_pcl_transport( const platform::stream_profile & p )
+    bool is_pcl_transport( const platform::stream_profile & p, bool mipi )
     {
         return p.format == rs_fourcc( 'G', 'R', 'E', 'Y' )
             && std::any_of( std::begin( pcl_profiles ), std::end( pcl_profiles ), [&]( const pcl_profile & t ) {
-                   return t.width == p.width && t.height == p.height && t.fps == p.fps;
+                   return ( mipi || ! t.gmsl_only ) && t.width == p.width && t.height == p.height && t.fps == p.fps;
                } );
     }
 
@@ -535,6 +543,17 @@ namespace librealsense
                                                                   ds::mapping_xu,
                                                                   ds::d500_mapping_xu_id::PCL_OCCLUSION_REMOVAL,
                                                                   "On = XYZRGB points hidden from the RGB camera get no color" ),
+                    mapping_open, mapping_open_reason ) );
+
+        if( _is_mipi_device
+            && is_xu_published( xu_host, ds::mapping_xu, ds::d500_mapping_xu_id::PCL_SEGMENTATION,
+                                sizeof( uint8_t ), RS2_OPTION_PCL_SEGMENTATION ) )
+            occupancy_ep->register_option( RS2_OPTION_PCL_SEGMENTATION,
+                std::make_shared< locked_option >(
+                    std::make_shared< uvc_xu_option< uint8_t > >( xu_host,
+                                                                 ds::mapping_xu,
+                                                                 ds::d500_mapping_xu_id::PCL_SEGMENTATION,
+                                                                 "On = use floor segmentation for the 640x360 XYZ point cloud" ),
                     mapping_open, mapping_open_reason ) );
 
         // Not every transport exposes these controls (no GMSL driver CIDs yet)
