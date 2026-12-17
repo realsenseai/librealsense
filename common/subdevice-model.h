@@ -368,6 +368,8 @@ namespace rs2
         const float SHORT_RANGE_MAX_DISTANCE = 4.0f;  // 4 meters
         rs2_extrinsics _extrinsics_from_depth;
         std::atomic_bool _destructing;
+        // Guards options_metadata between the UI thread, the only one adding and erasing, and the options-changed callback
+        std::mutex _options_mutex;
         std::mutex _stop_mutex;
         std::future<void> _stop_future;
 

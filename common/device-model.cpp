@@ -2931,8 +2931,9 @@ namespace rs2
                     {
                         if( viewer.is_option_skipped( opt ) )
                             continue;
+                        // Reading the stream of an option the sensor no longer has throws, and would close the Viewer
                         auto it = supported_options.find( opt );
-                        if( it == supported_options.end() )
+                        if( it == supported_options.end() || ! sub->s->supports( opt ) )
                             continue;
                         if (std::find(drawing_order.begin(), drawing_order.end(), opt) == drawing_order.end())
                         {
