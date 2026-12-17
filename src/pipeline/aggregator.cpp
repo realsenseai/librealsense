@@ -23,6 +23,13 @@ namespace librealsense
                                                { handle_frame( std::move( frame ), source ); } ) );
         }
 
+        void aggregator::set_output_callback(rs2_frame_callback_sptr callback)
+        {
+            std::lock_guard<std::mutex> lock(_mutex);
+            processing_block::set_output_callback(callback);
+            _has_output_callback = callback != nullptr;
+        }
+
         void aggregator::handle_frame(frame_holder frame, synthetic_source_interface* source)
         {
             if (!_accepting) {
@@ -33,8 +40,6 @@ namespace librealsense
                 return;
             }
             std::lock_guard<std::mutex> lock(_mutex);
-            // a user callback means no wait_for_frames/poll_for_frames: don't feed the sync queue
-            bool const has_callback = _source.get_callback() != nullptr;
             auto comp = dynamic_cast<composite_frame*>(frame.frame);
             if (comp)
             {
@@ -57,7 +62,7 @@ namespace librealsense
                 for (auto&& s : _last_set)
                 {
                     // Unsynchronized frames reach the callback individually.
-                    if (!has_callback
+                    if (!_has_output_callback
                         || std::find(_streams_to_sync_ids.begin(), _streams_to_sync_ids.end(), s.first)
                             != _streams_to_sync_ids.end())
                         output.push_back(s.second.clone());
@@ -69,16 +74,17 @@ namespace librealsense
                     LOG_ERROR("Failed to allocate composite frame");
                     return;
                 }
-                if (has_callback)
+                if (_has_output_callback)
                     source->frame_ready(std::move(result));
                 else
                     _queue->enqueue(std::move(result));
             }
             else
             {
-                source->frame_ready(frame.clone());
+                if (_has_output_callback)
+                    source->frame_ready(frame.clone());
                 _last_set[frame->get_stream()->get_unique_id()] = frame.clone();
-                if (!has_callback && _streams_to_sync_ids.empty()
+                if (!_has_output_callback && _streams_to_sync_ids.empty()
                     && _last_set.size() == _streams_to_aggregate_ids.size())
                 {
                     // prepare the output frame set for wait_for_frames/poll_frames calls
