@@ -16,6 +16,8 @@
 #include <vector>
 #include <map>
 #include <cstddef>
+#include <chrono>
+#include <thread>
 
 #include "ds/ds-timestamp.h"
 #include "ds/ds-options.h"
@@ -31,6 +33,7 @@ using rs_fourcc = rsutils::type::fourcc;
 #include <src/metadata-parser.h>
 #include <rsutils/json.h>
 #include <rsutils/number/crc32.h>
+#include <rsutils/time/timer.h>
 #include <set>
 #include <cstring>
 
@@ -495,8 +498,17 @@ namespace librealsense
         if( _is_d585s )
             return;
 
-        _raw_depth_mapping_ep = raw_mapping_sensor;  // the depth mapping params share the Mapping XU
+        _raw_depth_mapping_ep = raw_mapping_sensor;  // stream selection and profiles go through the Mapping interface
+        // Over MIPI the params and the PCL occlusion control are reached through the depth node; over USB they are on the Mapping sensor
+        auto const xu_host = _is_mipi_device ? get_raw_depth_sensor() : raw_mapping_sensor;
         raw_mapping_sensor->register_xu( ds::mapping_xu ); // make sure the XU is initialized every time we power the camera
+        if( xu_host != raw_mapping_sensor )
+            xu_host->register_xu( ds::mapping_xu );
+        // Over GMSL the params are a depth node control that older FW or driver do not publish
+        if( ! _is_mipi_device
+            || is_xu_published( xu_host, ds::mapping_xu, ds::d500_mapping_xu_id::DEPTH_MAPPING_PARAMS,
+                                ds::DEPTH_MAPPING_PARAMS_LEN ) )
+            _params_xu_host = xu_host;
 
         _supports_stream_selection = is_xu_published( raw_mapping_sensor, ds::mapping_xu, ds::d500_mapping_xu_id::STREAM_SELECT,
                                                       sizeof( uint8_t ) );
@@ -524,8 +536,7 @@ namespace librealsense
         };
         std::string const mapping_open_reason = "Not settable while a Mapping stream (Occupancy Grid, Labeled PCL or Point Cloud) is open";
 
-        // Mapping XU controls: Depth node over MIPI, Mapping node over USB
-        auto const xu_host = _is_mipi_device ? get_raw_depth_sensor() : raw_mapping_sensor;
+        // Mapping XU controls are served by xu_host: Depth node over MIPI, Mapping node over USB
         auto register_mapping_option = [&]( ds::d500_mapping_xu_id control, rs2_option option, const char * description )
         {
             if( is_xu_published( xu_host, ds::mapping_xu, control, sizeof( uint8_t ), option ) )
@@ -1071,7 +1082,7 @@ void d500_depth_mapping::register_processing_blocks( std::shared_ptr< d500_depth
 
     // FW replies with the header followed by { "result": { "code", "message" }, "configured", "params" }.
     // "result" is the outcome of the last SET ("OK", "OUT_OF_RANGE", ...; "IDLE" before any); the rest is read from flash.
-    static rsutils::json read_depth_mapping_reply( uvc_sensor & raw_ep )
+    static rsutils::json read_depth_mapping_reply_once( uvc_sensor & raw_ep )
     {
         std::vector< uint8_t > reply( ds::DEPTH_MAPPING_PARAMS_LEN, 0 );
         raw_ep.invoke_powered( [&]( platform::uvc_device & dev )
@@ -1093,6 +1104,26 @@ void d500_depth_mapping::register_processing_blocks( std::shared_ptr< d500_depth
         if( reply_json.is_discarded() || ! reply_json.is_object() )
             throw io_exception( "Depth mapping params reply is not a JSON object" );
         return reply_json;
+    }
+
+    // FW serves GET from a copy it prepares off the I2C thread. Right after boot, or after the table changed some
+    // other way, that copy is not current yet and FW answers NOT_READY; it clears within milliseconds.
+    static rsutils::json read_depth_mapping_reply( uvc_sensor & raw_ep )
+    {
+        static constexpr std::chrono::milliseconds not_ready_timeout( 500 );
+        static constexpr std::chrono::milliseconds not_ready_retry_interval( 10 );
+
+        rsutils::time::timer timer( not_ready_timeout );
+        while( true )
+        {
+            auto reply = read_depth_mapping_reply_once( raw_ep );
+            if( reply.nested( "result", "code" ).string_ref_or_empty() != "NOT_READY" )
+                return reply;
+            if( timer.has_expired() )
+                throw io_exception( rsutils::string::from() << "Depth mapping params reply was still NOT_READY after "
+                                                            << not_ready_timeout.count() << " ms" );
+            std::this_thread::sleep_for( not_ready_retry_interval );
+        }
     }
 
     // A missing key means FW broke the reply contract; say which key instead of surfacing a bare json error
@@ -1117,19 +1148,24 @@ void d500_depth_mapping::register_processing_blocks( std::shared_ptr< d500_depth
         return reply;
     }
 
+    uvc_sensor & d500_depth_mapping::params_xu_host() const
+    {
+        if( ! _params_xu_host )
+            throw not_implemented_exception( "Depth mapping params are not supported on this device, FW or driver version" );
+        return *_params_xu_host;
+    }
+
     std::string d500_depth_mapping::get_depth_mapping_params() const
     {
-        if( ! _raw_depth_mapping_ep )
-            throw not_implemented_exception( "Depth mapping params are not supported on this device" );
+        auto & raw_ep = params_xu_host();
         std::lock_guard< std::mutex > lock( _depth_mapping_params_mutex );
-        auto reply = read_depth_mapping_reply( *_raw_depth_mapping_ep );
+        auto reply = read_depth_mapping_reply( raw_ep );
         return depth_mapping_reply_field( reply, "params" ).dump();
     }
 
     void d500_depth_mapping::set_depth_mapping_params( const std::string & params_json_str ) const
     {
-        if( ! _raw_depth_mapping_ep )
-            throw not_implemented_exception( "Depth mapping params are not supported on this device" );
+        auto & raw_ep = params_xu_host();
 
         ds::depth_mapping_params_header header;
         const size_t max_json_size = ds::DEPTH_MAPPING_PARAMS_LEN - sizeof( header );
@@ -1144,7 +1180,6 @@ void d500_depth_mapping::register_processing_blocks( std::shared_ptr< d500_depth
 
         // Held across SET_CUR and the GET that explains a failure, so that GET reads this call's result
         std::lock_guard< std::mutex > lock( _depth_mapping_params_mutex );
-        auto & raw_ep = *_raw_depth_mapping_ep;
         std::vector< uint8_t > data( ds::DEPTH_MAPPING_PARAMS_LEN, 0 );
         std::memcpy( data.data(), &header, sizeof( header ) );
         std::copy( params_json_str.begin(), params_json_str.end(), data.begin() + sizeof( header ) );
@@ -1174,9 +1209,9 @@ void d500_depth_mapping::register_processing_blocks( std::shared_ptr< d500_depth
         {
             reply = read_depth_mapping_reply( raw_ep );
         }
-        catch( std::exception const & )
+        catch( std::exception const & e )
         {
-            throw io_exception( failed );
+            throw io_exception( failed + " (reading the reply: " + e.what() + ")" );
         }
         auto & result = depth_mapping_reply_field( reply, "result" );
         auto & code_field = depth_mapping_reply_field( result, "code" );
