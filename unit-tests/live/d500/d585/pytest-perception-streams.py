@@ -468,9 +468,6 @@ def xfail_fw_starvation(request, device, stream, segmented):
         return
     if segmented and is_2c( device ) and size != ( 640, 360 ):
         reason = "RSDEV-16467: 2C segmentation starves Occupancy/LPCL unless Depth is 640x360"
-    elif segmented and stream == 'labeled_point_cloud' \
-            and rsutils.version( device.get_info( rs.camera_info.firmware_version ) ) < rsutils.version( "7.62.47495" ):
-        reason = "RSDEV-16828: LPCL with segmentation on delivers no frames before FW 7.62.47495"
     elif not segmented and not is_2c( device ) and stream == 'labeled_point_cloud' and size == ( 1280, 720 ) \
             and 'indices' in params:
         reason = "3C LPCL sometimes stops when Depth + IR join at 1280x720"
