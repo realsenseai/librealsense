@@ -34,6 +34,7 @@ using rs_fourcc = rsutils::type::fourcc;
 
 #include <rsutils/string/from.h>
 #include <rsutils/string/hexdump.h>
+#include <rsutils/time/timer.h>
 #include <rsutils/version.h>
 
 #include <vector>
@@ -1037,6 +1038,32 @@ namespace librealsense
             return false;
         profile = { known->formats[r.format], known->stream, 0, r.width, r.height, r.fps };
         return true;
+    }
+
+    void d500_device::wait_for_streams( const stream_profiles & profiles ) const
+    {
+        rsutils::time::timer const timeout( ds::STREAMS_START_TIMEOUT );
+        while( _profiles_supported && ! timeout.has_expired() )
+        {
+            try
+            {
+                auto const records = read_running_profiles();
+                auto const runs = [&]( const std::shared_ptr< stream_profile_interface > & p ) {
+                    stream_profile running;
+                    return p->get_stream_type() == RS2_STREAM_POSE  // the camera reports no Pose record
+                        || std::any_of( records.begin(), records.end(), [&]( const ds::d500_stream_record & r ) { return record_profile( r, running ) && running.stream == p->get_stream_type(); } );
+                };
+                if( std::all_of( profiles.begin(), profiles.end(), runs ) )
+                    return;
+            }
+            catch( const std::exception & e )
+            {
+                LOG_DEBUG( "GET_PROFILES while waiting for the opened streams: " << e.what() );
+            }
+            std::this_thread::sleep_for( ds::STREAMS_START_POLL );
+        }
+        if( _profiles_supported )
+            LOG_WARNING( "The camera does not run the opened streams " << ds::STREAMS_START_TIMEOUT.count() << " ms after their open" );
     }
 
     sensor_interface::stream_profiles d500_device::camera_active_streams( const sensor_interface & sensor ) const
