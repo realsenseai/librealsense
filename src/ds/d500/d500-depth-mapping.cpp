@@ -101,6 +101,17 @@ namespace librealsense
 
     }  // namespace
 
+    // RSUSB reports both Occupancy and Labeled Point Cloud as GREY.
+    // Identify the payload by size and keep the original format for UVC negotiation.
+    bool is_labeled_point_cloud_transport( const platform::stream_profile & p, bool safety_layout )
+    {
+        if( p.format != rs_fourcc( 'G', 'R', 'E', 'Y' ) )
+            return false;
+        if( safety_layout )
+            return p.width == 2880 && ( p.height == 1040 || p.height == 260 || p.height == 32 );
+        return p.width == 640 && p.height == 360;
+    }
+
     // True for a device point-cloud transport profile: GREY carries no point format, so any table resolution matches
     bool is_pcl_transport( const platform::stream_profile & p )
     {
@@ -363,6 +374,13 @@ namespace librealsense
             mapping_device,
             std::unique_ptr<frame_timestamp_reader>(new global_timestamp_reader(std::move(ds_timestamp_reader_metadata), _tf_keeper, enable_global_time_option)),
             this);
+
+        raw_mapping_ep->set_stream_id_resolver( [](
+            const std::vector< platform::stream_profile > &, const platform::stream_profile & p, rs2_stream & type, std::vector< int > & )
+        {
+            if( is_labeled_point_cloud_transport( p, true ) )
+                type = RS2_STREAM_LABELED_POINT_CLOUD;
+        } );
 
         auto mapping_ep = std::make_shared<d500_depth_mapping_camera>(this,
             raw_mapping_ep,
