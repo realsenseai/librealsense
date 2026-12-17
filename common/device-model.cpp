@@ -411,6 +411,7 @@ namespace rs2
         {
             if( sub->streaming )
                 continue;
+            sub->refresh_multiple_resolutions_state();
             auto const profiles = _intent.declared_profiles( *sub );
             if( profiles.empty() )
                 for( auto & kv : sub->stream_enabled )

@@ -364,6 +364,8 @@ namespace rs2
         bool is_depth_mapping_camera_streaming_alone();
         const char * stream_blocker( const subdevice_model & sub, int unique_id ) const;  // why the Viewer greys this stream, or null
         bool has_perception() const;
+        bool intent_set() const { return _intent.is_set(); }
+        std::vector< stream_profile > declared_profiles( const subdevice_model & sub ) const { return _intent.declared_profiles( sub ); }
         const char * intent_blocker( int unique_id ) const;  // why the Global Intent keeps this stream closed, or null
         void follow_intent();  // the sensors' stream selection follows the Intent set on the camera
 
