@@ -507,7 +507,7 @@ def mapping(device, request):
 
 @pytest.mark.parametrize( 'source', DEPTH_SOURCES, ids=[f"{w}x{h}" for w, h, _ in DEPTH_SOURCES] )
 @pytest.mark.parametrize( 'mapping', [pytest.param( p, id=i, marks=pytest.mark.known_issue( "RSDEV-17887", device_type="GMSL",
-    reason="segmented Mapping stays not ready while Depth streams" ) if p[1] else () ) for i, p in MAPPINGS.items()], indirect=True )
+    fw_below="7.63.58822", reason="segmented Mapping stays not ready while Depth streams" ) if p[1] else () ) for i, p in MAPPINGS.items()], indirect=True )
 def test_occ_after_depth(device, mapping, source):
     """With Depth running, Occupancy/LPCL starts with any native size at its frame rate."""
     occ, occ_profile = mapping
