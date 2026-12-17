@@ -5,6 +5,7 @@
 
 #include "ds/ds-private.h"
 #include "d500-info.h"
+#include "d500-private.h"
 #include "ds/ds-timestamp.h"
 #include <src/global_timestamp_reader.h>
 #include <src/backend.h>
@@ -26,7 +27,7 @@ namespace librealsense
     // block of 83+ bytes) and the ODET blob padded to 2347 bytes; 3 KB, so reserved on every capture
     const platform::muxed_stream od_muxed_stream
         = { "Object Detection",
-            6,
+            ds::MUX_OBJECT_DETECTION_STREAM,
             { uint32_t( md_type::META_DATA_INTEL_OBJECT_DETECTION_ID ), uint32_t( md_type::META_DATA_INTEL_OBJECT_DETECTION_ID ), 83, false },
             { 2347, 1, rs_fourcc( 'G', 'R', 'E', 'Y' ), 2347, true } };
 
