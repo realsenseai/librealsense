@@ -15,6 +15,7 @@ log = logging.getLogger(__name__)
 pytestmark = [
     pytest.mark.device_each( "D585" ),
     pytest.mark.device_exclude( "D585S" ),  # the safety SKU has no decimation/temporal embedded filters
+    pytest.mark.device_exclude( "Dual RGB" ),  # by design, color is captured half a frame period off depth (RSDEV-16967)
     pytest.mark.context( "nightly" ),
 ]
 
@@ -87,8 +88,6 @@ def filter_setup( test_device, request ):
         toggle.set( initial[t] )
 
 
-@pytest.mark.known_issue( "RSDEV-16967", device="Dual RGB", run=False,
-                          reason="color is captured half a frame period off depth in dual RGB" )
 @pytest.mark.parametrize( "filter_setup", FILTERS, indirect=True )
 def test_rgb_depth_sync( test_device, filter_setup ):
     dev, ctx = test_device
