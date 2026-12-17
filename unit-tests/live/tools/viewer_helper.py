@@ -12,12 +12,12 @@ log = logging.getLogger(__name__)
 # Fail on D500; to be restored once fixed
 D500_SKIPPED_TESTS = ['select_resolution_and_stream', 'stream_all_sensors',
                       'stream_each_sensor_individually', 'mem_leak_depth_start_stop']
-_D500_EXTRA = ['restore_factory', 'advanced_write_back', 'set_exposure', 'global_search', 'post_processing_value_persists']
+_D500_EXTRA = ['advanced_write_back', 'set_exposure', 'global_search', 'post_processing_value_persists']
 # Per device: (name, connection type or None for any) -> more tests to skip
 D500_DEVICE_SKIPPED_TESTS = {
     ('D555', None): ['global_search'],
-    ('D585S', None): _D500_EXTRA,
-    ('D585 Prototype', 'USB'): ['hardware_reset'] + [t for t in _D500_EXTRA if t != 'restore_factory'],
+    ('D585S', None): ['restore_factory'] + _D500_EXTRA,
+    ('D585 Prototype', 'USB'): ['hardware_reset'] + _D500_EXTRA,
 }
 
 
