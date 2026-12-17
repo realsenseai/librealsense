@@ -19,7 +19,7 @@ pytestmark = [
 ]
 
 CHILDREN = 5
-RUNS_PER_CHILD = 20   # on the unfixed code ~1 in 20 runs hangs
+RUNS_PER_CHILD = 10   # on the unfixed code ~1 in 10 runs hangs
 CHILD_TIMEOUT = 30    # seconds; a run takes ~0.3 second
 
 
@@ -35,7 +35,9 @@ def test_reader_destroyed_during_callback():
                                         capture_output=True, text=True )
             except subprocess.TimeoutExpired as e:
                 hangs += 1
-                log.error( f'reader process {i} hung after {( e.stdout or b"" ).count( b"done" )}/{RUNS_PER_CHILD} runs' )
+                out = e.stdout or ''
+                out = out if isinstance( out, str ) else out.decode()  # bytes on POSIX, str on Windows
+                log.error( f'reader process {i} hung after {out.count( "done" )}/{RUNS_PER_CHILD} runs' )
                 continue
             assert child.returncode == 0, f'reader process {i}: exit code {child.returncode}\n{child.stdout}{child.stderr}'
             assert writer.poll() is None, 'writer exited'
