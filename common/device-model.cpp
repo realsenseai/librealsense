@@ -2941,8 +2941,9 @@ namespace rs2
                     {
                         if( viewer.is_option_skipped( opt ) )
                             continue;
+                        // Turning Advanced Mode off removes options from the sensor
                         auto it = supported_options.find( opt );
-                        if( it == supported_options.end() )
+                        if( it == supported_options.end() || ! sub->s->supports( opt ) )
                             continue;
                         if (std::find(drawing_order.begin(), drawing_order.end(), opt) == drawing_order.end())
                         {
