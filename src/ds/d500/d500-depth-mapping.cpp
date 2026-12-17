@@ -499,7 +499,7 @@ namespace librealsense
             return;
 
         _raw_depth_mapping_ep = raw_mapping_sensor;  // stream selection and profiles go through the Mapping interface
-        // Over MIPI the params and the PCL occlusion control are reached through the depth node; over USB they are on the Mapping sensor
+        // The Mapping XU (params, PCL occlusion, segmentation) is served by the depth node over MIPI and by the Mapping sensor over USB
         auto const xu_host = _is_mipi_device ? get_raw_depth_sensor() : raw_mapping_sensor;
         raw_mapping_sensor->register_xu( ds::mapping_xu ); // make sure the XU is initialized every time we power the camera
         if( xu_host != raw_mapping_sensor )
@@ -536,7 +536,6 @@ namespace librealsense
         };
         std::string const mapping_open_reason = "Not settable while a Mapping stream (Occupancy Grid, Labeled PCL or Point Cloud) is open";
 
-        // Mapping XU controls are served by xu_host: Depth node over MIPI, Mapping node over USB
         auto register_mapping_option = [&]( ds::d500_mapping_xu_id control, rs2_option option, const char * description )
         {
             if( is_xu_published( xu_host, ds::mapping_xu, control, sizeof( uint8_t ), option ) )

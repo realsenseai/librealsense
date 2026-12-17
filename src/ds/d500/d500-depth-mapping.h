@@ -73,9 +73,7 @@ namespace librealsense
         std::shared_ptr<stream_interface> _point_cloud_stream;
         std::shared_ptr<stream_interface> _pcl_stream;  // device point cloud (RS2_STREAM_POINT_CLOUD)
         std::shared_ptr<uvc_sensor> _raw_depth_mapping_ep;
-        // The sensor that serves the depth mapping params: the Mapping interface over USB, the depth node over GMSL,
-        // where the perception streams are muxed slots with no controls of their own. Null when FW or driver
-        // does not publish the params over GMSL.
+        // Serves the depth mapping params (see xu_host in register_options); null when FW or driver does not publish them over GMSL
         std::shared_ptr<uvc_sensor> _params_xu_host;
         uvc_sensor & params_xu_host() const;  // throws not_implemented when the params are not published
         bool _depth_mapping_active = false;
