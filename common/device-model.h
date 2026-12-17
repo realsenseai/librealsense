@@ -14,6 +14,7 @@
 #include "dds-model.h"
 #include "nn-upload-model.h"
 #include "hdr-model.h"
+#include "intent-model.h"
 #include "textual-icons.h"
 
 ImVec4 from_rgba(uint8_t r, uint8_t g, uint8_t b, uint8_t a, bool consistent_color = false);
@@ -363,6 +364,8 @@ namespace rs2
         bool is_depth_mapping_camera_streaming_alone();
         const char * stream_blocker( const subdevice_model & sub, int unique_id ) const;  // why the Viewer greys this stream, or null
         bool has_perception() const;
+        const char * intent_blocker( int unique_id ) const;  // why the Global Intent keeps this stream closed, or null
+        void follow_intent();  // the sensors' stream selection follows the Intent set on the camera
 
         void open_hdr_config_tool_window();
 
@@ -463,6 +466,7 @@ namespace rs2
         dds_model _dds_model;
         nn_upload_model _nn_upload_model;
         hdr_model _hdr_model;
+        intent_model _intent;
 
         bool _is_d500_device;
     };
