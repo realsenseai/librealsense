@@ -33,6 +33,8 @@ namespace librealsense
                 return;
             }
             std::lock_guard<std::mutex> lock(_mutex);
+            // a user callback means no wait_for_frames/poll_for_frames: don't feed the sync queue
+            bool const has_callback = _source.get_callback() != nullptr;
             auto comp = dynamic_cast<composite_frame*>(frame.frame);
             if (comp)
             {
@@ -75,13 +77,15 @@ namespace librealsense
                 source->frame_ready(async_fref.clone());
 
                 // for sync pipeline usage - push the aggregated to the output queue
-                _queue->enqueue(sync_fref.clone());
+                if (!has_callback)
+                    _queue->enqueue(sync_fref.clone());
             }
             else
             {
                 source->frame_ready(frame.clone());
                 _last_set[frame->get_stream()->get_unique_id()] = frame.clone();
-                if (_streams_to_sync_ids.empty() && _last_set.size() == _streams_to_aggregate_ids.size())
+                if (!has_callback && _streams_to_sync_ids.empty()
+                    && _last_set.size() == _streams_to_aggregate_ids.size())
                 {
                     // prepare the output frame set for wait_for_frames/poll_frames calls
                     std::vector<frame_holder> sync_set;
