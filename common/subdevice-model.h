@@ -199,9 +199,7 @@ namespace rs2
         std::map<int, bool> prev_stream_enabled;
         std::map<int, std::string> stream_display_names;
         bool perception = s->is< perception_sensor >();
-        bool incremental_streams = perception && ! dev.is< playback >()
-            && ! ( dev.supports( RS2_CAMERA_INFO_CONNECTION_TYPE )
-                   && dev.get_info( RS2_CAMERA_INFO_CONNECTION_TYPE ) == std::string( "DDS" ) );
+        bool incremental_streams = perception && ! dev.is< playback >();
         std::set< rs2_stream > exclusive_streams = perception
             ? std::set< rs2_stream >{ RS2_STREAM_OCCUPANCY, RS2_STREAM_LABELED_POINT_CLOUD, RS2_STREAM_POINT_CLOUD }
             : std::set< rs2_stream >{};
