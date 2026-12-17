@@ -225,6 +225,7 @@ namespace librealsense
         if( mapping != requests.end() )
             _owner->select_mapping_stream( { *mapping } );
         synthetic_sensor::open( requests );
+        _owner->wait_for_streams( requests );  // until the camera runs them, it refuses other commits, such as Depth's
     }
 
     stream_profiles d500_perception_sensor::get_camera_active_streams() const

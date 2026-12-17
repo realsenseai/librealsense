@@ -136,6 +136,8 @@ namespace librealsense
 
         // What the sensor opened, plus its profiles that the camera runs according to GET_PROFILES
         stream_profiles camera_active_streams( const sensor_interface & sensor ) const;
+        // Polls GET_PROFILES every 100 ms, up to MUX_NOT_READY_TIMEOUT, until the camera runs the given streams
+        void wait_for_streams( const stream_profiles & profiles ) const;
 
     protected:
         // The camera's GET_PROFILES records; empty on FW without it

@@ -1028,6 +1028,29 @@ namespace librealsense
         return true;
     }
 
+    void d500_device::wait_for_streams( const stream_profiles & profiles ) const
+    {
+        for( auto const deadline = std::chrono::steady_clock::now() + ds::MUX_NOT_READY_TIMEOUT; _profiles_supported && std::chrono::steady_clock::now() < deadline; std::this_thread::sleep_for( std::chrono::milliseconds( 100 ) ) )
+        {
+            try
+            {
+                auto const records = read_running_profiles();
+                auto const runs = [&]( const std::shared_ptr< stream_profile_interface > & p ) {
+                    stream_profile running;
+                    return p->get_stream_type() == RS2_STREAM_POSE  // the camera reports no Pose record
+                        || std::any_of( records.begin(), records.end(), [&]( const ds::d500_stream_record & r ) { return record_profile( r, running ) && running.stream == p->get_stream_type(); } );
+                };
+                if( std::all_of( profiles.begin(), profiles.end(), runs ) )
+                    return;
+            }
+            catch( const std::exception & e )
+            {
+                LOG_DEBUG( "GET_PROFILES while waiting for the opened streams: " << e.what() );
+            }
+        }
+        LOG_WARNING( "The camera does not run the opened streams " << ds::MUX_NOT_READY_TIMEOUT.count() << " ms after their open" );
+    }
+
     sensor_interface::stream_profiles d500_device::camera_active_streams( const sensor_interface & sensor ) const
     {
         auto result = sensor.get_active_streams();

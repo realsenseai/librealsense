@@ -80,7 +80,7 @@ The other values of `rs2_point_cloud_label` are not used by D5x5 cameras.
 
 #### Active streams
 
-`open( profiles )` and `close()` on the Perception sensor return once the camera accepts the request; the camera starts or stops the streams shortly after, and `get_camera_active_streams()` shows them once it has.
+`open( profiles )` on the Perception sensor returns once the camera runs the opened streams (up to 1.5 s); `close()` returns once the camera accepts the request, and the camera stops the streams shortly after. `get_camera_active_streams()` shows what the camera runs.
 
 Opening Depth or Color at another profile than the one the camera runs for a Perception stream is accepted: the camera switches to it, and the Perception stream keeps running on it.
 
