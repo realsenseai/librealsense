@@ -135,7 +135,7 @@ def stop_perception(perception_sensor):
 
 def skip_if_set_needs_perception_closed(dev, filter_type):
     """In dual RGB, opening perception builds the shared depth + color pipeline, and by design the FW rejects a decimation
-    change from then on (RSDEV-16969)."""
+    change from then on."""
     if filter_type == rs.embedded_filter_type.decimation and is_d585_dual_rgb( dev.get_info( rs.camera_info.name ) ):
         pytest.skip( "Dual RGB does not support changing decimation while perception is open" )
 
