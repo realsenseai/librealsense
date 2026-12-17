@@ -2,11 +2,9 @@
 Copyright(c) 2017 RealSense, Inc. All Rights Reserved. */
 
 #include "pyrealsense2.h"
-#include <librealsense2/hpp/rs_internal.hpp>
 #include <librealsense2/hpp/rs_device.hpp>
 #include <librealsense2/hpp/rs_safety_sensor.hpp>
-#include <librealsense2/hpp/rs_record_playback.hpp> // for downcasts
-#include <librealsense2/hpp/rs_nn.hpp>
+#include <librealsense2/hpp/rs_intent.hpp>
 #include <common/metadata-helper.h>
 
 #include <iostream>
@@ -46,16 +44,6 @@ void init_device(py::module &m) {
         .def("get_firmware_min_version", &rs2::device::get_firmware_min_version,
              "Get the minimum firmware version supported by this device's SKU (e.g. \"5.10.0.17\"). "
              "Throws if the device does not implement the FW-update protocol or has no defined minimum.")
-        .def(BIND_DOWNCAST(device, debug_protocol))
-        .def(BIND_DOWNCAST(device, playback))
-        .def(BIND_DOWNCAST(device, recorder))
-        .def(BIND_DOWNCAST(device, updatable))
-        .def(BIND_DOWNCAST(device, update_device))
-        .def(BIND_DOWNCAST(device, auto_calibrated_device))
-        .def(BIND_DOWNCAST(device, device_calibration))
-        .def(BIND_DOWNCAST(device, calibration_change_device))
-        .def(BIND_DOWNCAST(device, firmware_logger))
-        .def(BIND_DOWNCAST(device, nn_loader))
         .def("__repr__", [](const rs2::device &self) {
             std::ostringstream ss;
             auto name = self.get_info( RS2_CAMERA_INFO_NAME );
@@ -261,6 +249,20 @@ void init_device(py::module &m) {
             },
             "Register (only once!) a callback that gets called for each change in calibration", "callback"_a );
 
+
+    py::class_< rs2::intent_device, rs2::device, py_holder< rs2::intent_device > > intent_device( m, "intent_device",
+        "Device that takes a Global Intent: the streams and bound-control values it will be used with" );
+    intent_device.def( py::init< rs2::device >(), "device"_a )
+        .def( "set_intent", &rs2::intent_device::set_intent, "Declare the Intent JSON: streams not listed are disabled, "
+              "bound controls not listed keep their current values. Only while no stream of the device runs.", "json"_a )
+        .def( "validate_intent", &rs2::intent_device::validate_intent,
+              "Check the Intent JSON, device side included, without storing it", "json"_a )
+        .def( "clear_intent", &rs2::intent_device::clear_intent, "Clear the Intent. Only while no stream of the device runs." )
+        .def( "is_intent_set", &rs2::intent_device::is_intent_set, "Whether an Intent is set, by any application" )
+        .def( "is_streaming", &rs2::intent_device::is_streaming,
+              "Whether any stream of the device runs, by any application; the Intent is set or cleared only when none does" )
+        .def( "get_intent", &rs2::intent_device::get_intent,
+              "The Intent set on the device as JSON; with none, no streams and the bound controls' current values" );
 
     py::class_<rs2::calibration_change_device, rs2::device, py_holder<rs2::calibration_change_device>> calibration_change_device(m, "calibration_change_device");
     calibration_change_device.def(py::init<rs2::device>(), "device"_a)

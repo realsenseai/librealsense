@@ -12,9 +12,9 @@
 #include <src/context.h>
 #include "image.h"
 
-#include <sensor_msgs/msg/Image.h>
-#include <sensor_msgs/msg/Imu.h>
-#include <sensor_msgs/msg/CameraInfo.h>
+#include <realdds/topics/ros2/sensor_msgs/msg/Image.h>
+#include <realdds/topics/ros2/sensor_msgs/msg/Imu.h>
+#include <realdds/topics/ros2/sensor_msgs/msg/CameraInfo.h>
 
 #include <rsutils/string/string-utilities.h>
 

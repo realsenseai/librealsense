@@ -25,10 +25,7 @@ void init_pipeline(py::module &m) {
     {
         std::shared_ptr<rs2_pipeline> _ptr;
     };
-    py::class_<pipeline_wrapper>(m, "pipeline_wrapper")
-        .def(py::init([](rs2::pipeline p) { return pipeline_wrapper{ p }; }));
-
-    py::implicitly_convertible<rs2::pipeline, pipeline_wrapper>();
+    py::class_<pipeline_wrapper> pipeline_wrapper_class(m, "pipeline_wrapper");
     
     py::class_<rs2::config> config(m, "config", "The config allows pipeline users to request filters for the pipeline streams and device selection and configuration.\n"
                                    "This is an optional step in pipeline creation, as the pipeline resolves its streaming device internally.\n"
@@ -72,6 +69,8 @@ void init_pipeline(py::module &m) {
              "The stream can still be enabled due to pipeline computer vision module request. This call removes any filter on the stream configuration.", "stream"_a, "index"_a = -1)
         .def("disable_all_streams", &rs2::config::disable_all_streams, "Disable all device stream explicitly, to remove any requests on the streams profiles.\n"
              "The streams can still be enabled due to pipeline computer vision module request. This call removes any filter on the streams configuration.")
+        .def("set_as_intent", &rs2::config::set_as_intent, "Run the pipeline under a Global Intent: start() "
+             "declares the resolved streams and stop() clears it. Off by default.", "as_intent"_a)
         .def("resolve", [](rs2::config* c, pipeline_wrapper pw) -> rs2::pipeline_profile { return c->resolve(pw._ptr); }, "Resolve the configuration filters, "
              "to find a matching device and streams profiles.\n"
              "The method resolves the user configuration filters for the device and streams, and combines them with the requirements of the computer vision modules "
@@ -101,7 +100,7 @@ void init_pipeline(py::module &m) {
              "blocks, according to each module requirements and threading model.\n"
              "During the loop execution, the application can access the camera streams by calling wait_for_frames() or poll_for_frames().\n"
              "The streaming loop runs until the pipeline is stopped.\n"
-             "Starting the pipeline is possible only when it is not started. If the pipeline was started, an exception is raised.\n")
+             "Starting the pipeline is possible only when it is not started. If the pipeline was started, an exception is raised.\n", py::call_guard<py::gil_scoped_release>())
         .def("start", (rs2::pipeline_profile(rs2::pipeline::*)(const rs2::config&)) &rs2::pipeline::start, "Start the pipeline streaming according to the configuraion.\n"
              "The pipeline streaming loop captures samples from the device, and delivers them to the attached computer vision modules and processing blocks, according to "
              "each module requirements and threading model.\n"
@@ -112,12 +111,12 @@ void init_pipeline(py::module &m) {
              "When the rs2::config is provided to the method, the pipeline tries to activate the config resolve() result.\n"
              "If the application requests are conflicting with pipeline computer vision modules or no matching device is available on the platform, the method fails.\n"
              "Available configurations and devices may change between config resolve() call and pipeline start, in case devices are connected or disconnected, or another "
-             "application acquires ownership of a device.", "config"_a)
-        .def("start", [](rs2::pipeline& self, std::function<void(rs2::frame)> f) { return self.start(f); }, "Start the pipeline streaming with its default configuration.\n"
+             "application acquires ownership of a device.", "config"_a, py::call_guard<py::gil_scoped_release>())
+        .def("start", [](rs2::pipeline& self, std::function<void(rs2::frame)> f) { return self.start(rsutils::py::gated(std::move(f))); }, "Start the pipeline streaming with its default configuration.\n"
              "The pipeline captures samples from the device, and delivers them to the provided frame callback.\n"
              "Starting the pipeline is possible only when it is not started. If the pipeline was started, an exception is raised.\n"
-             "When starting the pipeline with a callback both wait_for_frames() and poll_for_frames() will throw exception.", "callback"_a)
-        .def("start", [](rs2::pipeline& self, const rs2::config& config, std::function<void(rs2::frame)> f) { return self.start(config, f); }, "Start the pipeline streaming according to the configuraion.\n"
+             "When starting the pipeline with a callback both wait_for_frames() and poll_for_frames() will throw exception.", "callback"_a, py::call_guard<py::gil_scoped_release>())
+        .def("start", [](rs2::pipeline& self, const rs2::config& config, std::function<void(rs2::frame)> f) { return self.start(config, rsutils::py::gated(std::move(f))); }, "Start the pipeline streaming according to the configuraion.\n"
              "The pipeline captures samples from the device, and delivers them to the provided frame callback.\n"
              "Starting the pipeline is possible only when it is not started. If the pipeline was started, an exception is raised.\n"
              "When starting the pipeline with a callback both wait_for_frames() and poll_for_frames() will throw exception.\n"
@@ -125,11 +124,11 @@ void init_pipeline(py::module &m) {
              "When the rs2::config is provided to the method, the pipeline tries to activate the config resolve() result.\n"
              "If the application requests are conflicting with pipeline computer vision modules or no matching device is available on the platform, the method fails.\n"
              "Available configurations and devices may change between config resolve() call and pipeline start, in case devices are connected or disconnected, "
-             "or another application acquires ownership of a device.", "config"_a, "callback"_a)
+             "or another application acquires ownership of a device.", "config"_a, "callback"_a, py::call_guard<py::gil_scoped_release>())
         .def("start", [](rs2::pipeline& self, rs2::frame_queue& queue) { return self.start(queue); },"Start the pipeline streaming with its default configuration.\n"
              "The pipeline captures samples from the device, and delivers them to the provided frame queue.\n"
              "Starting the pipeline is possible only when it is not started. If the pipeline was started, an exception is raised.\n"
-             "When starting the pipeline with a callback both wait_for_frames() and poll_for_frames() will throw exception.", "queue"_a)
+             "When starting the pipeline with a callback both wait_for_frames() and poll_for_frames() will throw exception.", "queue"_a, py::call_guard<py::gil_scoped_release>())
         .def("start", [](rs2::pipeline& self, const rs2::config& config, rs2::frame_queue queue) { return self.start(config, queue); }, "Start the pipeline streaming according to the configuraion.\n"
             "The pipeline captures samples from the device, and delivers them to the provided frame queue.\n"
             "Starting the pipeline is possible only when it is not started. If the pipeline was started, an exception is raised.\n"
@@ -138,7 +137,7 @@ void init_pipeline(py::module &m) {
             "When the rs2::config is provided to the method, the pipeline tries to activate the config resolve() result.\n"
             "If the application requests are conflicting with pipeline computer vision modules or no matching device is available on the platform, the method fails.\n"
             "Available configurations and devices may change between config resolve() call and pipeline start, in case devices are connected or disconnected, "
-            "or another application acquires ownership of a device.", "config"_a, "queue"_a)
+            "or another application acquires ownership of a device.", "config"_a, "queue"_a, py::call_guard<py::gil_scoped_release>())
         .def("stop", &rs2::pipeline::stop, "Stop the pipeline streaming.\n"
              "The pipeline stops delivering samples to the attached computer vision modules and processing blocks, stops the device streaming and releases "
              "the device resources used by the pipeline. It is the application's responsibility to release any frame reference it owns.\n"
@@ -148,6 +147,8 @@ void init_pipeline(py::module &m) {
              "In case of different frame rates of the streams, the frames set include a matching frame of the slow stream, which may have been included in previous frames set.\n"
              "The method blocks the calling thread, and fetches the latest unread frames set.\n"
              "Device frames, which were produced while the function wasn't called, are dropped. To avoid frame drops, this method should be called as fast as the device frame rate.\n"
+             "When streams run at different frame rates and one stream arrives later than the others, several frames sets can become available at once. Only the latest is kept, so frames of the faster stream are dropped even when called at the device frame rate.\n"
+             "To receive every frames set, start the pipeline with a callback.\n"
              "The application can maintain the frames handles to defer processing. However, if the application maintains too long history, "
              "the device may lack memory resources to produce new frames, and the following call to this method shall fail to retrieve new "
              "frames, until resources become available.", "timeout_ms"_a = 5000, py::call_guard<py::gil_scoped_release>())
@@ -161,17 +162,24 @@ void init_pipeline(py::module &m) {
              "If available, it fetches the latest frames set.\n"
              "Device frames, which were produced while the function wasn't called, are dropped.\n"
              "To avoid frame drops, this method should be called as fast as the device frame rate.\n"
+             "When streams run at different frame rates and one stream arrives later than the others, several frames sets can become available at once. Only the latest is kept, so frames of the faster stream are dropped even when called at the device frame rate.\n"
+             "To receive every frames set, start the pipeline with a callback.\n"
              "The application can maintain the frames handles to defer processing. However, if the application maintains too long "
              "history, the device may lack memory resources to produce new frames, and the following calls to this method shall "
-             "return no new frames, until resources become available.")
+             "return no new frames, until resources become available.", py::call_guard<py::gil_scoped_release>())
         .def("try_wait_for_frames", [](const rs2::pipeline &self, unsigned int timeout_ms) {
             rs2::frameset fs;
             auto success = self.try_wait_for_frames(&fs, timeout_ms);
             return std::make_tuple(success, fs);
         }, "timeout_ms"_a = 5000, py::call_guard<py::gil_scoped_release>())
-        .def("get_active_profile", &rs2::pipeline::get_active_profile) // No docstring in C++
+        .def("get_active_profile", &rs2::pipeline::get_active_profile, py::call_guard<py::gil_scoped_release>()) // No docstring in C++
         .def( "set_device", &rs2::pipeline::set_device,
               "The function is used to assign the device, useful when the user wish to set controls that cannot be set while streaming. ",
               "device"_a );
+
+    // Bound after pipeline is registered, so the generated stubs name Python types
+    pipeline_wrapper_class.def(py::init([](rs2::pipeline p) { return pipeline_wrapper{ p }; }));
+    py::implicitly_convertible<rs2::pipeline, pipeline_wrapper>();
+
     /** end rs_pipeline.hpp **/
 }

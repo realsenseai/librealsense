@@ -27,7 +27,10 @@ using rs_fourcc = rsutils::type::fourcc;
 
 namespace librealsense
 {
-    // Image and calibration encodings published by the color pins.
+    static const firmware_version MIN_FW_COLORED_IR_AE_POLICY( "7.58.45946.14332" );
+    static const firmware_version MIN_FW_AE_POLICY_METADATA( "7.62.48509.18628" );
+
+    // Image, compressed and calibration encodings published by the color pins.
     // The 16-bit raw can have several spellings: RW16 over USB (V4L2 passes it through, WMF normalizes it to BYR2)
     // and BA10 or GR16 over GMSL, depending on the d4xx driver version.
     static const std::map< uint32_t, rs2_format > color_pin_formats = {
@@ -35,6 +38,8 @@ namespace librealsense
         { rs_fourcc( 'N', 'V', '1', '2' ), RS2_FORMAT_NV12 },
         { rs_fourcc( 'Y', 'U', 'Y', '2' ), RS2_FORMAT_YUYV },
         { rs_fourcc( 'Y', 'U', 'Y', 'V' ), RS2_FORMAT_YUYV },
+        { rs_fourcc( 'M', 'J', 'P', 'G' ), RS2_FORMAT_MJPEG },
+        { rs_fourcc( 'H', '2', '6', '4' ), RS2_FORMAT_H264 },
         { rs_fourcc( 'B', 'A', '1', '0' ), RS2_FORMAT_RAW16 },
         { rs_fourcc( 'R', 'W', '1', '6' ), RS2_FORMAT_RAW16 },
         { rs_fourcc( 'B', 'Y', 'R', '2' ), RS2_FORMAT_RAW16 },
@@ -63,10 +68,10 @@ namespace librealsense
         raw_depth_sensor->set_stream_id_resolver( [this]( const std::vector< platform::stream_profile > & all,
                                                           const platform::stream_profile & p,
                                                           rs2_stream & type,
-                                                          int & index )
-                                                  { resolve_color_stream( all, p, type, index ); } );
-        depth_sensor.set_frame_stream_resolver( RS2_STREAM_COLOR,
-                                                [this]( const frame_interface * f, int & index ) { return resolve_color_frame( f, index ); } );
+                                                          std::vector< int > & indexes )
+                                                  { resolve_color_stream( all, p, type, indexes ); } );
+        raw_depth_sensor->set_frame_stream_resolver( [this]( const frame_interface * f, int & index )
+                                                     { return resolve_color_frame( f, index ); } );
 
         // NV12 registered before M420 so RGB targets resolve to NV12 when present, and to M420 when it is not
         // (converter breaks ties by registration order).
@@ -80,8 +85,8 @@ namespace librealsense
                                                       [target]() { return std::make_shared< m420_converter >( target ); } );
         }
 
-        // Expose native image and calibration encodings as passthrough color profiles.
-        for( auto native : { RS2_FORMAT_NV12, RS2_FORMAT_M420, RS2_FORMAT_YUYV, RS2_FORMAT_RAW16 } )
+        // Expose native image, compressed and calibration encodings as passthrough color profiles.
+        for( auto native : { RS2_FORMAT_NV12, RS2_FORMAT_M420, RS2_FORMAT_YUYV, RS2_FORMAT_MJPEG, RS2_FORMAT_H264, RS2_FORMAT_RAW16 } )
             depth_sensor.register_processing_block( { { native, RS2_STREAM_COLOR } },
                                                       { { native, RS2_STREAM_COLOR, 1 }, { native, RS2_STREAM_COLOR, 2 } },
                                                       []() { return std::make_shared< identity_processing_block >(); } );
@@ -100,6 +105,12 @@ namespace librealsense
         register_passive_depth_option();
         register_ae_policy_option();
         register_color_options( dev_info );
+
+        // The firmware refuses it ("SW Not Ready") while color shares the imagers
+        if( auto emitter = depth_sensor.get_option_handler( RS2_OPTION_EMITTER_ON_OFF ) )
+            depth_sensor.register_option( RS2_OPTION_EMITTER_ON_OFF,
+                std::make_shared< locked_option >( emitter, [this] { return color_shares_imagers(); },
+                    "Emitter On/Off cannot be changed while color is open together with depth or infrared" ) );
     }
 
     // The rule below only bites once a color stream shares the depth sensor's imagers.
@@ -113,6 +124,13 @@ namespace librealsense
     {
         return std::any_of( requests.begin(), requests.end(), [type]( auto & p )
                             { return p && p->get_stream_type() == type; } );
+    }
+
+    bool d500_dual_color::color_shares_imagers()
+    {
+        auto const active = get_depth_sensor().get_active_streams();
+        return color_requested( active )
+            && ( stream_requested( active, RS2_STREAM_DEPTH ) || stream_requested( active, RS2_STREAM_INFRARED ) );
     }
 
     // Produce a friendly stream name to the user, e.g. "Depth" / "Color 1"
@@ -179,7 +197,7 @@ namespace librealsense
 
     void d500_dual_color::register_ae_policy_option()
     {
-        if( _fw_version < firmware_version( "7.58.45946.14332" ) )
+        if( _fw_version < MIN_FW_COLORED_IR_AE_POLICY )
             return;
         if( ! is_xu_published( get_raw_depth_sensor(), ds::depth_xu, ds::d500_xu_id::COLORED_IR_AE_POLICY,
                                sizeof( uint8_t ), RS2_OPTION_DEPTH_AUTO_EXPOSURE_MODE ) )
@@ -222,7 +240,7 @@ namespace librealsense
             if( auto laser = depth_sensor.get_option_handler( id ) )
                 depth_sensor.register_option( id, std::make_shared< passive_depth_locked_option >( laser, _passive_depth_mode ) );
 
-        // The emitter is part of the exposure schedule the firmware fixes at stream start, so it locks there too.
+        // The emitter also locks while streaming in Alternating, see passive_depth_locked_option.
         if( auto emitter = depth_sensor.get_option_handler( RS2_OPTION_EMITTER_ENABLED ) )
             depth_sensor.register_option( RS2_OPTION_EMITTER_ENABLED,
                                           std::make_shared< passive_depth_locked_option >( emitter, _passive_depth_mode,
@@ -251,7 +269,8 @@ namespace librealsense
 
         // Each control is probed before it is built - registering an unpublished one would only add a
         // dead control, and building one to find that out wastes an object.
-        for( auto id : { RS2_OPTION_BACKLIGHT_COMPENSATION, RS2_OPTION_BRIGHTNESS, RS2_OPTION_CONTRAST,
+        // Backlight compensation is deliberately not exposed: it is not a supported D585 RGB control.
+        for( auto id : { RS2_OPTION_BRIGHTNESS, RS2_OPTION_CONTRAST,
                          RS2_OPTION_SATURATION, RS2_OPTION_GAMMA, RS2_OPTION_SHARPNESS, RS2_OPTION_HUE } )
             if( is_pu_published( raw_ep, rgb_pu, id ) )
                 color_ep.register_option( id, make_rgb_option( id ) );
@@ -369,6 +388,22 @@ namespace librealsense
         // all DS color sensors - reuse the shared registration on the depth sensor.
         ds_color_common color_md( get_raw_depth_sensor(), depth_sensor, _fw_version, _hw_monitor, this );
         color_md.register_metadata();
+
+        if( _fw_version >= MIN_FW_AE_POLICY_METADATA )
+        {
+            // Depth/IR and RGB frames share the sensor but not the layout; each parser validates its own configuration struct
+            auto const depth_configuration_offset = metadata_raw_mode_offset + offsetof( md_depth_mode, depth_y_mode )
+                                                  + offsetof( md_depth_y_normal_mode, intel_configuration );
+            auto const rgb_configuration_offset = metadata_raw_mode_offset + offsetof( md_rgb_mode, rgb_mode )
+                                                + offsetof( md_rgb_normal_mode, intel_configuration );
+
+            depth_sensor.register_metadata( RS2_FRAME_METADATA_AE_POLICY,
+                make_attribute_parser( &md_configuration::ae_policy, md_configuration_attributes::ae_policy_attribute,
+                                       depth_configuration_offset ) );
+            depth_sensor.register_metadata( RS2_FRAME_METADATA_AE_POLICY,
+                make_attribute_parser( &md_rgb_configuration::rgb_ae_policy, md_configuration_attributes::ae_policy_attribute,
+                                       rgb_configuration_offset ) );
+        }
     }
 
     void d500_dual_color::register_color_extrinsics()
@@ -387,7 +422,8 @@ namespace librealsense
     // Color 2 in descending pin order, so the color indexes line up with the infrared 1 / 2 imagers (the lowest
     // color pin is co-located with the right / infrared-2 imager).
     void d500_dual_color::resolve_color_stream( const std::vector< platform::stream_profile > & all,
-                                              const platform::stream_profile & p, rs2_stream & type, int & index )
+                                              const platform::stream_profile & p, rs2_stream & type,
+                                              std::vector< int > & indexes )
     {
         if( ! color_pin_formats.count( p.format ) )
             return;
@@ -411,20 +447,20 @@ namespace librealsense
             ++rank;
         }
 
-        _color_pins = static_cast< int >( color_pins.size() );
         type = RS2_STREAM_COLOR;
         // A single pin carries both sources multiplexed; resolve_color_frame assigns Color 1 / 2 per frame.
         // Separate pins are assigned in descending order so the highest pin -> Color 1, matching infrared 1 / 2.
-        index = _color_pins == 1 ? 0 : _color_pins - rank;
+        int const pin_count = static_cast< int >( color_pins.size() );
+        if( pin_count == 1 )
+            indexes = { 1, 2 };
+        else
+            indexes = { pin_count - rank };
     }
 
     // Configuration metadata v4 names the source of every frame on a multiplexed pin; without it such a pin
-    // carries the left source only. Separate pins keep the identity assigned at enumeration.
+    // carries the left source only. Only the multiplexed pin is resolved; separate pins keep their enumerated identity.
     bool d500_dual_color::resolve_color_frame( const frame_interface * f, int & index )
     {
-        if( _color_pins != 1 )
-            return true;
-
         constexpr size_t configuration_offset = metadata_raw_mode_offset + offsetof( md_rgb_mode, rgb_mode )
                                               + offsetof( md_rgb_normal_mode, intel_configuration );
         constexpr uint32_t source_index_version = 4;

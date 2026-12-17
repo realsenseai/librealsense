@@ -7,8 +7,15 @@
 
 namespace librealsense
 {
+    // Unpacks tightly packed NV12 into Y8/Y16/RGB8/RGBA8/BGR8/BGRA8
+    void unpack_nv12( rs2_format dst_format, rs2_stream dst_stream, uint8_t * const d[], const uint8_t * s,
+                      int w, int h, int actual_size );
+
     class LRS_EXTENSION_API color_converter : public functional_processing_block
     {
+    public:
+        void reserve_output_frame( const video_stream_profile_interface & profile );
+
     protected:
         color_converter(const char* name, rs2_format target_format, rs2_stream target_stream = RS2_STREAM_COLOR) :
             functional_processing_block(name, target_format, target_stream, RS2_EXTENSION_VIDEO_FRAME) {};

@@ -160,13 +160,19 @@ namespace librealsense
                     update_last_pushed_frame();
                     
                 };
-                m_dispatchers.at(stream_id)->invoke(callback, !is_real_time);
+                // close() clears the dispatchers from another thread; the copy keeps this one alive while we wait on it
+                std::shared_ptr< dispatcher > stream_dispatcher;
+                {
+                    std::lock_guard< std::mutex > l( m_mutex );
+                    stream_dispatcher = m_dispatchers.at( stream_id );
+                }
+                stream_dispatcher->invoke(callback, !is_real_time);
 
                 // On non-real-time, we want the playback to run in synchronous mode:
                 // The playback will dispatch each frame and wait for it callback to finish before
                 // moving on to the next one.
                 if( ! is_real_time )
-                    m_dispatchers.at( stream_id )->flush();
+                    stream_dispatcher->flush();
             }
         }
     };

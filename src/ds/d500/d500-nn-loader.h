@@ -10,7 +10,7 @@
 
 namespace librealsense
 {
-    // Uploads NN model packages over the HW monitor: D585 over USB only
+    // Uploads NN model packages over the HW monitor: D585 and D555 over USB only
     class d500_nn_loader
         : public virtual d500_device
         , public nn_loader_interface
@@ -23,8 +23,9 @@ namespace librealsense
                         rs2_update_progress_callback_sptr callback ) override;
         bool is_upload_supported( std::string & reason ) override;
 
-        // The device refuses a FW update during an install
+        // The device refuses a FW update during an install, and queues calibration writes behind it
         void enter_update_state() const override;
+        void check_flash_write_allowed() const override;
 
     private:
         // Empty if this camera's product, connection and FW support the upload; otherwise why not

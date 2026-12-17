@@ -3,6 +3,7 @@
 
 #include "v4l-uvc-device.h"
 
+#include "v4l-mipi-logic.h"
 #include "v4l-product-ids.h"
 #include <src/platform/hid-data.h>
 #include <src/core/time-service.h>
@@ -359,12 +360,12 @@ namespace librealsense
                             _buf_dispatch.set_md_attributes(0,nullptr);
                         }
 
-                        // Relax the required frame size for compressed formats, i.e. MJPG, Z16H
+                        // Relax the required frame size for compressed formats, i.e. MJPG, H264, Z16H
                         // The D5xx mapping streams need the same relaxation: their descriptor
                         // advertises the occupancy/point-cloud canvas, while the payload on the
                         // wire is a MAP1 frame whose length is the data, not width*height*bpp.
                         // Without this every frame is rejected as incomplete.
-                        bool compressed_format = val_in_range(_profile.format, { 0x4d4a5047U , 0x5a313648U})
+                        bool compressed_format = val_in_range(_profile.format, { 0x4d4a5047U, 0x48323634U, 0x5a313648U })
                                               || is_d5xx_mapping_interface( _info.pid, _info.mi );
 
                         // Compressed and kernel-reported variable-size formats deliver frames shorter than the buffer,
@@ -411,9 +412,10 @@ namespace librealsense
 
                             if (_is_started)
                             {
-                                if(buf.bytesused == 0)
+                                // Error-flagged buffers (e.g. after a capture-channel reset) carry a stale sequence that desyncs video/metadata pairing
+                                if(buf.bytesused == 0 || (buf.flags & V4L2_BUF_FLAG_ERROR))
                                 {
-                                    LOG_DEBUG_V4L("Empty video frame arrived, index " << buf.index);
+                                    LOG_DEBUG("Empty or error-flagged video frame dropped, index " << buf.index << ", seq " << buf.sequence);
                                     return;
                                 }
 
@@ -522,20 +524,39 @@ namespace librealsense
                                                 void* md_start = buf_mgr.metadata_start();
 
                                                 // IMU node (mi=4) delivers data with no metadata node, synthesize the metadata from the payload.
-                                                // Frame size is 64 bytes on D400 but 256 on D500.
-                                                metadata_hid_raw meta_data{};
+                                                // Frame size is 64 bytes on D400 but 256 on D500, which may bundle two reports: each is its own frame.
+                                                auto frame_start = buffer->get_frame_start();
                                                 if (md_size == 0 && _info.mi == 4)
                                                 {
-                                                    populate_imu_data(meta_data, buffer->get_frame_start(), md_size, &md_start);
+                                                    auto const reports = v4l_mipi_logic::get_imu_reports(frame_start, frame_sz);
+                                                    if (reports.empty())
+                                                    {
+                                                        LOG_DEBUG("Malformed IMU buffer of " << frame_sz << " bytes dropped");
+                                                        buf_mgr.request_next_frame();
+                                                    }
+                                                    for (auto report : reports)
+                                                    {
+                                                        metadata_hid_raw meta_data{};
+                                                        populate_imu_data(meta_data, report, md_size, &md_start);
+                                                        frame_object fo{ frame_sz - size_t(report - frame_start), md_size, report, md_start, timestamp };
+
+                                                        //Invoke user callback; enqueue next frame after the last report (motion frames are copied synchronously)
+                                                        bool const is_last = report == reports.back();
+                                                        _callback(_profile, fo, [buf_mgr, is_last]() mutable {
+                                                            if (is_last)
+                                                                buf_mgr.request_next_frame();
+                                                        });
+                                                    }
                                                 }
+                                                else
+                                                {
+                                                    frame_object fo{ frame_sz, md_size, frame_start, md_start, timestamp };
 
-                                                frame_object fo{ frame_sz, md_size,
-                                                            buffer->get_frame_start(), md_start, timestamp };
-
-                                                //Invoke user callback and enqueue next frame
-                                                _callback(_profile, fo, [buf_mgr]() mutable {
-                                                    buf_mgr.request_next_frame();
-                                                });
+                                                    //Invoke user callback and enqueue next frame
+                                                    _callback(_profile, fo, [buf_mgr]() mutable {
+                                                        buf_mgr.request_next_frame();
+                                                    });
+                                                }
                                             }
                                             else
                                             {
@@ -1073,7 +1094,7 @@ namespace librealsense
             {
                 for(size_t i = 0; i < buffers; ++i)
                 {
-                    _buffers.push_back(std::make_shared<buffer>(_fd, _dev.buf_type, _use_memory_map, i));
+                    _buffers.push_back(std::make_shared<buffer>(_fd, _dev.buf_type, _use_memory_map, i, _userptr_dma));
                 }
             }
             else

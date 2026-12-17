@@ -15,6 +15,7 @@
 #include <src/pose.h>
 #include <src/safety-sensor.h>
 #include <src/depth-mapping-sensor.h>
+#include <src/perception-sensor.h>
 
 #include <rsutils/string/from.h>
 
@@ -43,7 +44,7 @@ playback_device::playback_device( std::shared_ptr< const device_info > const & d
     , m_is_paused( false )
     , m_sample_rate( 1 )
     , m_real_time( true )
-    , m_prev_timestamp( 0 )
+    , m_prev_timestamp( device_serializer::nanoseconds( 0 ) )
     , m_last_published_timestamp( 0 )
 {
     if (serializer == nullptr)
@@ -84,7 +85,8 @@ std::map<uint32_t, std::shared_ptr<playback_sensor>> playback_device::create_pla
             {
                 std::lock_guard<std::mutex> locker(_active_sensors_mutex);
                 auto it = m_active_sensors.find(id);
-                if (it == m_active_sensors.end())
+                // The sensor may have been stopped before this ran; activating it then would leave it active for good
+                if (it == m_active_sensors.end() && m_sensors[id]->is_streaming())
                 {
                     m_active_sensors[id] = m_sensors[id];
 
@@ -716,7 +718,7 @@ const std::string& playback_device::get_file_name() const
 
 uint64_t playback_device::get_position() const
 {
-    return m_prev_timestamp.count();
+    return m_prev_timestamp.load().count();
 }
 void playback_device::catch_up()
 {
@@ -799,6 +801,7 @@ bool playback_device::try_extend_snapshot(std::shared_ptr<extension_snapshot>& e
     case RS2_EXTENSION_FISHEYE_SENSOR: return try_extend<fisheye_sensor>(e, ext);
     case RS2_EXTENSION_SAFETY_SENSOR: return try_extend<safety_sensor>(e, ext);
     case RS2_EXTENSION_DEPTH_MAPPING_SENSOR: return try_extend<depth_mapping_sensor>(e, ext);
+    case RS2_EXTENSION_PERCEPTION_SENSOR: return try_extend<perception_sensor>(e, ext);
     case RS2_EXTENSION_UNKNOWN: //[[fallthrough]]
     case RS2_EXTENSION_COUNT:   //[[fallthrough]]
     default:

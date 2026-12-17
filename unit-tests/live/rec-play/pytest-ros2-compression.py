@@ -20,6 +20,7 @@ import pyrealsense2 as rs
 log = logging.getLogger(__name__)
 
 pytestmark = [
+    pytest.mark.extras_type_exclude("GMSL"),   # the USB dual RGB and GMSL dedicated sensor runs cover it
     pytest.mark.device("D400*"),
     pytest.mark.device_each("D500*"),
 ]
@@ -240,6 +241,7 @@ def _record_live_bag(filename, dev):
     depth_sensor.open(depth_profile)
     depth_sensor.start(frame_queue)
 
+    frame_queue.wait_for_frame(5000)  # record only once streaming has started
     time.sleep(LIVE_RECORD_SECONDS)
 
     recorder.pause()
@@ -255,10 +257,10 @@ def test_live_compressed_frames_match_playback(tmp_path, test_device):
     _record_live_bag(bag, dev)
 
     blobs = _read_frame_blobs(bag)
+    assert blobs, "no frames recorded"
     sqlite_pixels = [_deserialize_blob(b) for b in blobs]
     playback_pixels = _playback_frames(bag, rs.stream.depth)
 
-    assert sqlite_pixels, "no frames recorded"
     assert len(sqlite_pixels) == len(playback_pixels), \
         f"frame count mismatch: {len(sqlite_pixels)} blobs vs {len(playback_pixels)} playback frames"
 

@@ -12,6 +12,8 @@
 #include "proc/sequence-id-filter.h"
 #include "ros_writer.h"
 #include "core/pose-frame.h"
+#include <sstream>
+#include <limits>
 #include "core/motion-frame.h"
 #include <src/core/sensor-interface.h>
 #include <src/core/device-interface.h>
@@ -71,10 +73,15 @@ namespace librealsense
             return;
         }
 
-        if (Is<labeled_points>(frame.frame)
-            || (Is<points>(frame.frame) && stream_id.stream_type == RS2_STREAM_POINT_CLOUD))
+        if (Is<labeled_points>(frame.frame))
         {
             write_labeled_points_frame(stream_id, timestamp, std::move(frame));
+            return;
+        }
+
+        if (Is<points>(frame.frame) && stream_id.stream_type == RS2_STREAM_POINT_CLOUD)
+        {
+            write_points_frame(stream_id, timestamp, std::move(frame));
             return;
         }
     }
@@ -324,6 +331,21 @@ namespace librealsense
         mapper_confidence_msg.value = std::to_string(pose->get_mapper_confidence());
         write_message(md_topic, timestamp, mapper_confidence_msg);
 
+        // Write the pose covariance, when the frame carries one (D585)
+        if( pose->has_pose_covariance() )
+        {
+            auto const cov = pose->get_pose_covariance();
+            std::ostringstream ss;
+            ss.precision( std::numeric_limits< float >::max_digits10 );
+            ss << cov.valid;
+            for( float v : cov.pose )
+                ss << ' ' << v;
+            diagnostic_msgs::KeyValue covariance_msg;
+            covariance_msg.key = POSE_COVARIANCE_MD_STR;
+            covariance_msg.value = ss.str();
+            write_message( md_topic, timestamp, covariance_msg );
+        }
+
         //Write frame's timestamp as metadata
         diagnostic_msgs::KeyValue frame_timestamp_msg;
         frame_timestamp_msg.key = FRAME_TIMESTAMP_MD_STR;
@@ -344,13 +366,11 @@ namespace librealsense
     {
         sensor_msgs::Image image;
 
-        // Labeled point cloud and device point cloud: the raw frame buffer, no 2D geometry
-        const bool device_points = stream_id.stream_type == RS2_STREAM_POINT_CLOUD;
-        auto labeled_points_frame = device_points ? frame.frame : dynamic_cast<librealsense::labeled_points*>(frame.frame);
-        if (!labeled_points_frame) 
+        auto labeled_points_frame = dynamic_cast<librealsense::labeled_points*>(frame.frame);
+        if (!labeled_points_frame)
             throw invalid_value_exception("null pointer recieved from dynamic pointer casting.");
 
-        convert(device_points ? frame->get_stream()->get_format() : RS2_FORMAT_Y8, image.encoding);
+        convert(RS2_FORMAT_Y8, image.encoding);
         image.is_bigendian = is_big_endian();
         auto size = frame->get_frame_data_size();
         auto p_data = frame->get_frame_data();
@@ -361,6 +381,18 @@ namespace librealsense
         image.header.version = "1"; // the field is unused and therefore assigned for ROSbag versions control
         auto image_topic = ros_topic::frame_data_topic(stream_id);
         write_message(image_topic, timestamp, image);
+        write_additional_frame_messages(stream_id, timestamp, frame);
+    }
+
+    // Device point cloud: a standard organized PointCloud2 carrying the payload as-is
+    void ros_writer::write_points_frame(const stream_identifier& stream_id, const nanoseconds& timestamp, frame_holder&& frame)
+    {
+        sensor_msgs::PointCloud2 cloud;
+        to_point_cloud2(frame.frame, is_big_endian() != 0, cloud);
+        cloud.header.seq = static_cast<uint32_t>(frame->get_frame_number());
+        std::chrono::duration<double, std::milli> timestamp_ms(frame->get_frame_timestamp());
+        cloud.header.stamp = rs2rosinternal::Time(std::chrono::duration<double>(timestamp_ms).count());
+        write_message(ros_topic::frame_data_topic(stream_id), timestamp, cloud);
         write_additional_frame_messages(stream_id, timestamp, frame);
     }
 

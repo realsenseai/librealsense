@@ -17,6 +17,7 @@
 #include "hpp/rs_eth_config.hpp"
 #include "hpp/rs_nn.hpp"
 #include "hpp/rs_rum.hpp"
+#include "hpp/rs_intent.hpp"
 
 namespace rs2
 {

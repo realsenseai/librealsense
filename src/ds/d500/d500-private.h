@@ -5,6 +5,7 @@
 
 #include "ds/ds-private.h"
 #include <src/core/notification.h>
+#include <src/intent/contract/rs_intent_tlv.h>
 
 namespace librealsense
 {
@@ -43,7 +44,8 @@ namespace librealsense
             OHM_TEMPERATURE       = 0x17,
             COLORED_IR_AE_POLICY  = 0x19,
             EXTERNAL_SYNC_MODE    = 0x1A,
-            PASSIVE_DEPTH         = 0x1B   // Dual RGB Passive Depth Mode
+            PASSIVE_DEPTH         = 0x1B,  // Dual RGB Passive Depth Mode
+            BOOT_PRIORITY         = 0x1F
         };
 
         // Same GUID as safety_xu. FW publishes as either safety or inference, not both.
@@ -63,8 +65,11 @@ namespace librealsense
             PCL_FORMAT                  = 0x04,  // Phase 2: 0 = XYZ, 1 = XYZRGB (SDK-internal)
             OCCUPANCY_GRID_SEGMENTATION = 0x05,  // OccupancyGrid_Segmentation: 0 = off, 1 = on
             LPCL_SEGMENTATION           = 0x06,  // LPCL_Segmentation (Labeled PCL): 0 = off, 1 = on
+            PCL_OCCLUSION_REMOVAL       = 0x07,  // PCL_Occlusion_Removal (XYZRGB): 0 = off, 1 = on
+            GET_PROFILES                = 0x08,  // read-only: the profiles the camera runs
             DEPTH_MAPPING_PARAMS        = 0x0A   // OG/LPCL params as JSON (D5x5 family only)
         };
+        enum d500_mapping_stream_select : uint8_t { MAPPING_STREAM_PCL = 1, MAPPING_STREAM_LPCL = 2, MAPPING_STREAM_OG = 3 };
         const int DEPTH_MAPPING_PARAMS_LEN = 1024;  // fixed control length; caps the JSON
         const uint16_t DEPTH_MAPPING_PARAMS_VERSION = 1;
 
@@ -120,8 +125,10 @@ namespace librealsense
             D585_3C_PROTO_PID
         };
 
-        // The products the FW implements the NN upload for; others sharing the FW (D535 in the same device classes) never report it
+        // The products the FW implements the NN upload for; others sharing the FW (D535 in the same device classes) never report it.
+        // D555 over Ethernet is a DDS device, not one of these, and has no NN upload.
         static const std::set<std::uint16_t> nn_upload_pids = {
+            D555_PID,
             D585_2C_PID,
             D585_3C_PID,
             D585F_PID,
@@ -151,6 +158,14 @@ namespace librealsense
         inline bool is_dual_rgb_pid( uint16_t pid )
         {
             return pid == D535_2C_PID || pid == D585_2C_PID || pid == D585_2C_PROTO_PID;
+        }
+
+        // The devices whose FW can run the pose tracker: the D5x5 with a dedicated color sensor (3C). Dual RGB has no
+        // tracker mode yet, but its FW serves the pose HID collection and accepts the pose report; take dual RGB out of
+        // this check once only a FW that serves the collection where tracker mode works is supported.
+        inline bool is_tracker_pid( uint16_t pid )
+        {
+            return d5x5_family_pids.count( pid ) && ! is_dual_rgb_pid( pid );
         }
 
         static const std::map< std::uint16_t, std::string > rs500_sku_names = {
@@ -185,10 +200,89 @@ namespace librealsense
             GET_HKR_CONFIG_TABLE     = 0xA7, // HKR Get Internal sub calibration table
             CALIBRESTOREEPROM        = 0xA8, // HKR Store EEPROM Calibration
             RGB_TNR                  = 0xAA, // RGB Temporal Noise Reduction
+            TRACKER_OVERLAY          = 0xAB, // Pose tracker features drawn on the color frames; provisional in the FW design
             GET_FW_LOGS              = 0xB4, // Get FW logs extended format
             SET_CALIB_MODE           = 0xB8, // Set Calibration Mode
             GET_CALIB_STATUS         = 0xB9, // Get Calibration Status
+            MUX_CONTROL              = 0xC0, // GMSL MUX: have the camera produce or stop a stream multiplexed on the IR node
         };
+
+        // MUX_CONTROL params { version, action, stream id, enable }, ENABLE_WITH_PROFILE adding the profile as data
+        const uint32_t MUX_CONTROL_VERSION = 1;
+        const uint32_t MUX_OBJECT_DETECTION_STREAM = RS_INTENT_GMSL_MEMBER_OD;  // the ids od_muxed_stream and occupancy_muxed_stream carry
+        const uint32_t MUX_OCCUPANCY_STREAM = RS_INTENT_GMSL_MEMBER_OCCUPANCY;
+        const uint32_t MUX_LPCL_STREAM = RS_INTENT_GMSL_MEMBER_LPCL;
+        const uint32_t MUX_POINT_CLOUD_STREAM = RS_INTENT_GMSL_MEMBER_PCL;  // starts only with its profile; a plain enable picks the camera's default
+        const uint32_t MUX_DEPTH_STREAM = 10;  // Depth and Color run on the camera as dependencies of the streams above
+        const uint32_t MUX_COLOR_STREAM = 11;
+        // One entry per camera stream id: the SDK stream and the native format of each of the camera's format codes
+        // (PCL: XYZ = 0, XYZRGB = 1, the same in the action 6 profile and the Mapping XU; Depth 10 and Color 11 run for the others)
+        const size_t FORMATS_PER_STREAM = 2;
+        struct d500_stream { uint32_t id; rs2_stream stream; rs2_format formats[FORMATS_PER_STREAM]; };
+        const d500_stream STREAMS[]
+            = { { MUX_OBJECT_DETECTION_STREAM, RS2_STREAM_OBJECT_DETECTION },
+                { MUX_OCCUPANCY_STREAM, RS2_STREAM_OCCUPANCY },
+                { MUX_LPCL_STREAM, RS2_STREAM_LABELED_POINT_CLOUD },
+                { MUX_POINT_CLOUD_STREAM, RS2_STREAM_POINT_CLOUD, { RS2_FORMAT_XYZ32F, RS2_FORMAT_XYZRGB32F } },
+                { MUX_DEPTH_STREAM, RS2_STREAM_DEPTH, { RS2_FORMAT_Z16 } },
+                { MUX_COLOR_STREAM, RS2_STREAM_COLOR, { RS2_FORMAT_YUYV, RS2_FORMAT_NV12 } } };
+        // The camera's format code of `format` on stream `id`; throws when the stream has no such format
+        inline uint8_t stream_format_code( uint32_t id, rs2_format format )
+        {
+            for( auto const & s : STREAMS )
+                for( uint8_t code = 0; code < FORMATS_PER_STREAM; ++code )
+                    if( s.id == id && s.formats[code] == format )
+                        return code;
+            throw invalid_value_exception( rsutils::string::from() << "Stream " << id << " has no format " << rs2_format_to_string( format ) );
+        }
+        // How long a camera that is not ready (a Mapping switch draining) is retried
+        const std::chrono::milliseconds MUX_NOT_READY_TIMEOUT{ 1500 };
+        // How long, and how often, a Perception open polls GET_PROFILES until the camera runs the opened streams
+        const std::chrono::milliseconds STREAMS_START_TIMEOUT{ 1500 };
+        const std::chrono::milliseconds STREAMS_START_POLL{ 100 };
+        enum d500_mux_action : uint32_t
+        {
+            MUX_SET_ENABLE = 1,
+            MUX_GET_STATE = 2,
+            MUX_ENABLE_WITH_PROFILE = 6,  // 8-byte profile ( format << 48 ) | ( width << 32 ) | ( height << 16 ) | fps, echoed in the reply
+            MUX_GET_PROFILES = 7,  // stream id or 0 for all; the reply is a u32 count and that many d500_stream_record
+        };
+        struct d500_mux_state
+        {
+            uint32_t requested;
+            uint32_t applied;
+            uint32_t capture_active;
+        };
+
+        enum d500_stream_state : uint32_t { STREAM_INACTIVE = 0, STREAM_REQUESTED = 1, STREAM_APPLIED = 2 };
+        // A GET_PROFILES record; format codes are per stream id
+#pragma pack( push, 1 )
+        struct d500_stream_record
+        {
+            uint32_t stream_id;
+            uint32_t state;
+            uint16_t width;
+            uint16_t height;
+            uint16_t fps;
+            uint16_t format;
+        };
+#pragma pack( pop )
+        const size_t MAX_STREAM_RECORDS = 7;
+        const int GET_PROFILES_XU_LEN = sizeof( uint32_t ) + MAX_STREAM_RECORDS * sizeof( d500_stream_record );  // USB: u32 count, the records, zero padding
+
+        // A GET_PROFILES reply without the opcode echo: u32 count, then the records
+        inline std::vector< d500_stream_record > parse_stream_records( const std::vector< uint8_t > & reply )
+        {
+            if( reply.empty() )  // FW without GET_PROFILES
+                return {};
+            uint32_t count = 0;
+            if( reply.size() >= sizeof( count ) )
+                std::memcpy( &count, reply.data(), sizeof( count ) );
+            if( reply.size() < sizeof( count ) + size_t( count ) * sizeof( d500_stream_record ) )
+                throw invalid_value_exception( "GET_PROFILES reply is malformed" );
+            auto const first = reinterpret_cast< const d500_stream_record * >( reply.data() + sizeof( count ) );
+            return { first, first + count };
+        }
 
         inline std::string d500_fw_cmd2str(const d500_fw_cmd state)
         {
@@ -204,6 +298,7 @@ namespace librealsense
                 ENUM2STR(GET_HKR_CONFIG_TABLE);
                 ENUM2STR(CALIBRESTOREEPROM);
                 ENUM2STR(RGB_TNR);
+                ENUM2STR(TRACKER_OVERLAY);
                 ENUM2STR(GET_FW_LOGS);
                 ENUM2STR(SET_CALIB_MODE);
                 ENUM2STR(GET_CALIB_STATUS);
@@ -521,6 +616,15 @@ namespace librealsense
             EHU_IDX_PIPE_TASK_TIMEOUT_ERR      = 137U,
             EHU_IDX_POT_FAIL                   = 138U,
             EHU_IDX_IPU_SW_FUNCTION_ERR        = 139U,
+            EHU_IDX_APM_COMM_ERR               = 140U,
+            EHU_IDX_THERMAL_OHM_WARNING        = 141U,
+            EHU_IDX_THERMAL_MB_WARNING         = 142U,
+            EHU_IDX_THERMAL_PASSIVE            = 143U,
+            EHU_IDX_THERMAL_OHM_STOP           = 144U,
+            EHU_IDX_THERMAL_MB_STOP            = 145U,
+            EHU_IDX_THERMAL_SENSOR_FAILURE     = 146U,
+            EHU_IDX_THERMAL_ACTUATOR_FAILURE   = 147U,
+            EHU_IDX_CRITICAL_THERMAL_KILL      = 148U,
         };
 
         const std::map< int, std::string > d500_fw_error_report = { // Received from HKR team [RSDEV-643]
@@ -664,6 +768,15 @@ namespace librealsense
             { EHU_IDX_PIPE_TASK_TIMEOUT_ERR, "PIPE TASK TIMEOUT ERROR" },
             { EHU_IDX_POT_FAIL, "POT FAIL" },
             { EHU_IDX_IPU_SW_FUNCTION_ERR, "IPU SW FUNCTION ERROR" },
+            { EHU_IDX_APM_COMM_ERR, "APM COMMUNICATION FAILURE" },
+            { EHU_IDX_THERMAL_OHM_WARNING, "OHM THERMAL WARNING" },
+            { EHU_IDX_THERMAL_MB_WARNING, "MAIN-BOARD THERMAL WARNING" },
+            { EHU_IDX_THERMAL_PASSIVE, "THERMAL LASER OFF; PASSIVE DEPTH" },
+            { EHU_IDX_THERMAL_OHM_STOP, "OHM OVERTEMPERATURE; STREAMS STOPPED" },
+            { EHU_IDX_THERMAL_MB_STOP, "MAIN-BOARD OVERTEMPERATURE; STREAMS STOPPED" },
+            { EHU_IDX_THERMAL_SENSOR_FAILURE, "THERMAL TEMPERATURE SENSOR FAILURE" },
+            { EHU_IDX_THERMAL_ACTUATOR_FAILURE, "THERMAL LASER CONTROL FAILURE" },
+            { EHU_IDX_CRITICAL_THERMAL_KILL, "CRITICAL THERMAL SHUTDOWN" },
         };
 
         class d500_hwmon_response : public hwmon_response_interface

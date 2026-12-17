@@ -1,13 +1,10 @@
 # License: Apache 2.0. See LICENSE file in root directory.
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
-import subprocess
-import logging
 import sys
 import pytest
 from rspy import repo
-
-log = logging.getLogger(__name__)
+from rspy.pytest.tool_runner import run_tool
 
 pytestmark = [pytest.mark.dds]
 
@@ -59,15 +56,7 @@ def test_domain_id_flag():
     server.broadcast( device_info )
     try:
         # --domain-id moves the context to our dummy domain. -s prints a one-line-per-device table including the serial.
-        p = subprocess.run(
-            [rs_enumerate_devices, "-s", "--domain-id", str( DUMMY_DOMAIN )],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            universal_newlines=True,
-            timeout=10,
-            check=False,
-        )
-        log.debug("rs-enumerate-devices --domain-id %s output:\n%s", DUMMY_DOMAIN, p.stdout)
+        p = run_tool( [rs_enumerate_devices, "-s", "--domain-id", str( DUMMY_DOMAIN )], timeout=10 )
         assert p.returncode == 0, f"rs-enumerate-devices failed (rc={p.returncode})"
         assert DUMMY_SERIAL in p.stdout, \
             f"dummy device {DUMMY_SERIAL} not found on domain {DUMMY_DOMAIN}"

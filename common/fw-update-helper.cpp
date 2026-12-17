@@ -36,47 +36,6 @@ namespace rs2
         return rsutils::version( curr ) < rsutils::version( available );
     }
 
-    bool firmware_update_manager::check_for(
-        std::function<bool()> action, std::function<void()> cleanup,
-        std::chrono::system_clock::duration delta)
-    {
-        using namespace std;
-        using namespace std::chrono;
-
-        auto start = system_clock::now();
-        auto now = system_clock::now();
-        do
-        {
-            try
-            {
-
-                if (action()) return true;
-            }
-            catch (const error& e)
-            {
-                fail(error_to_string(e));
-                cleanup();
-                return false;
-            }
-            catch (const std::exception& ex)
-            {
-                fail(ex.what());
-                cleanup();
-                return false;
-            }
-            catch (...)
-            {
-                fail("Unknown error during update.\nPlease reconnect the camera to exit recovery mode");
-                cleanup();
-                return false;
-            }
-
-            now = system_clock::now();
-            this_thread::sleep_for(milliseconds(100));
-        } while (now - start < delta);
-        return false;
-    }
-
     void firmware_update_manager::process_mipi_signed_fw(std::function<void()> cleanup)
     {
         bool is_mipi_recovery = fw_update::is_mipi_recovery_device( _dev );

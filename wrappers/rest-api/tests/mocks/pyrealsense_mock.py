@@ -5,9 +5,9 @@
 Mock implementation of pyrealsense2 for testing purposes.
 This mock implements all the classes and functions used in rs_manager.py.
 """
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 import enum
-import numpy as np
 
 # Enums used in the library
 class stream(enum.Enum):
@@ -50,7 +50,8 @@ class camera_info(enum.Enum):
     usb_type_descriptor = 9
     product_line_usb_type = 10
     recommended_firmware_version = 11
-    count = 12
+    firmware_update_id = 12
+    count = 13
 
 # Define option enums used in the options system
 class option(enum.Enum):
@@ -112,6 +113,7 @@ class device:
         self.sensors = []
         self._info = {
             camera_info.serial_number: serial_number,
+            camera_info.firmware_update_id: serial_number,
             camera_info.name: name,
             camera_info.firmware_version: "1.0.0",
             camera_info.physical_port: "USB1",
@@ -119,25 +121,34 @@ class device:
             camera_info.product_id: "0123"
         }
 
+    def supports(self, info_type):
+        """By str(): "camera_info.serial_number" for this module's keys and pyrealsense2's alike
+        (pyrealsense2's own .name is shadowed by its camera_info.name member)"""
+        return any(str(k) == str(info_type) for k in self._info)
+
     def get_info(self, info_type):
-        if info_type in self._info:
-            return self._info[info_type]
+        for k, v in self._info.items():
+            if str(k) == str(info_type):
+                return v
         raise RuntimeError(f"Info {info_type} not available")
 
     def add_sensor(self, sensor):
         self.sensors.append(sensor)
+
+    def is_metadata_enabled(self):
+        return True
+
+    def is_update_device(self):
+        return False
 
     def is_debug_protocol(self):
         """Return True if this device exposes the RS2_EXTENSION_DEBUG extension."""
         return isinstance(self, debug_protocol)
 
     def as_debug_protocol(self):
-        """Return self when the device supports the debug_protocol extension.
-
-        Mirrors the SDK model where debug_protocol IS-A device — callers must
-        check is_debug_protocol() first.
-        """
-        return self if isinstance(self, debug_protocol) else None
+        """Self when the device supports the debug_protocol extension; otherwise, as the SDK, an empty handle
+        whose calls raise"""
+        return self if isinstance(self, debug_protocol) else _EmptyDebugProtocol()
 
 # Mock for sensor base class
 class sensor:
@@ -173,6 +184,15 @@ class sensor:
 
     def get_supported_options(self):
         return list(self._options.keys())
+
+    def on_options_changed(self, callback):
+        self.options_changed = callback  # a test calls it as the SDK would
+
+    def get_supported_option_values(self):
+        return [SimpleNamespace(id=o, value=v, range=self._option_ranges.get(o)) for o, v in self._options.items()]
+
+    def get_option_value(self, option_type):
+        return SimpleNamespace(id=option_type, value=self._options.get(option_type))
 
     def get_option(self, option_type):
         if option_type in self._options:
@@ -312,6 +332,12 @@ class stream_profile:
     def is_default(self):
         return self._default
 
+    def get_extrinsics_to(self, other):
+        """Calibrated between video streams, as on a D400; not to the motion ones here"""
+        if {stream.accel, stream.gyro} & {self._stream_type, other._stream_type}:
+            raise RuntimeError("no calibration")
+        return type("extrinsics", (), {"rotation": [1, 0, 0, 0, 1, 0, 0, 0, 1], "translation": [0.015, 0, 0]})()
+
     def is_video_stream_profile(self):
         return isinstance(self, video_stream_profile)
 
@@ -354,7 +380,6 @@ class frame:
         self._height = height
         self._timestamp = timestamp
         self._frame_number = frame_number
-        self._data = np.random.randint(0, 255, (height, width, 3), dtype=np.uint8)
 
     def get_width(self):
         return self._width
@@ -367,9 +392,6 @@ class frame:
 
     def get_frame_number(self):
         return self._frame_number
-
-    def get_data(self):
-        return self._data
 
     def is_video_frame(self):
         return True
@@ -400,33 +422,14 @@ class frame:
 
 # Mock for depth frame
 class depth_frame(frame):
-    def __init__(self, width=640, height=480, timestamp=12345, frame_number=1):
-        super().__init__(width, height, timestamp, frame_number)
-        # Generate random depth data (16-bit)
-        self._depth_data = np.random.randint(0, 65535, (height, width), dtype=np.uint16)
+    pass
 
-    def get_distance(self, x, y):
-        return self._depth_data[y, x] / 1000.0  # Convert to meters
-
-# Mock for color frame
 class color_frame(frame):
-    def __init__(self, width=640, height=480, timestamp=12345, frame_number=1):
-        super().__init__(width, height, timestamp, frame_number)
-        # Generate random color data (RGB)
-        self._data = np.random.randint(0, 255, (height, width, 3), dtype=np.uint8)
+    pass
 
-# Mock for motion frame
 class motion_frame(frame):
     def __init__(self, timestamp=12345, frame_number=1):
         super().__init__(0, 0, timestamp, frame_number)
-
-    def get_motion_data(self):
-        class motion_data:
-            def __init__(self):
-                self.x = np.random.random()
-                self.y = np.random.random()
-                self.z = np.random.random()
-        return motion_data()
 
 # Mock for frameset
 class frameset:
@@ -536,7 +539,7 @@ class config:
     def enable_device(self, device_id):
         self.device_id = device_id
 
-    def enable_stream(self, stream_type, width=0, height=0, format=format.any, framerate=0):
+    def enable_stream(self, stream_type, stream_index=-1, width=0, height=0, format=format.any, framerate=0):
         self.streams.append({
             "stream": stream_type,
             "width": width,
@@ -561,49 +564,10 @@ class align:
         # Just return the original frameset, since we're mocking
         return frameset
 
-# Mock for pointcloud
-class pointcloud:
-    def __init__(self):
-        pass
-
-    def calculate(self, depth_frame):
-        # Return a points object
-        return points()
-
-    def map_to(self, frame, mapped_frame):
-        # Return a points object
-        return points()
-
-# Mock for points
-class points:
-    def __init__(self):
-        pass
-
-    def get_vertices(self):
-        # Return random 3D points
-        return np.random.random((100, 3)).astype(np.float32)
-
-    def get_texture_coordinates(self):
-        # Return random texture coordinates
-        return np.random.random((100, 2)).astype(np.float32)
-
 # Mock for colorizer
 class colorizer:
     def __init__(self):
         pass
-
-    def colorize(self, depth_frame):
-        # Return a color frame from a depth frame
-        width = depth_frame.get_width()
-        height = depth_frame.get_height()
-        # Create a colorized version of the depth frame
-        colorized = color_frame(width, height, depth_frame.get_timestamp(), depth_frame.get_frame_number())
-        # Generate a blue-to-red heatmap look
-        colorized._data = np.zeros((height, width, 3), dtype=np.uint8)
-        depth_data = depth_frame._depth_data.astype(float) / 65535.0  # Normalize to 0-1
-        colorized._data[:,:,0] = (1.0 - depth_data) * 255  # Red (far)
-        colorized._data[:,:,2] = depth_data * 255  # Blue (near)
-        return colorized
 
 # Mock for hole_filling_filter
 class hole_filling_filter:
@@ -651,10 +615,18 @@ class disparity_transform:
         return frame
 
 # Mock for debug_protocol (hardware monitor)
+class _EmptyDebugProtocol:
+    """What the SDK's as_debug_protocol() gives for a device without the extension: every call raises"""
+    def build_command(self, *args, **kwargs):
+        raise RuntimeError('null pointer passed for argument "device"')
+
+    send_and_receive_raw_data = build_command
+
+
 class debug_protocol(device):
     """Mock for the pyrealsense2 debug_protocol extension.
 
-    Inherits from device so it can be injected directly into rs_manager.devices
+    Inherits from device so it can be registered as a Camera
     and is_debug_protocol() returns True via isinstance check, mirroring the SDK
     extension model where debug_protocol IS-A device.
 
@@ -664,15 +636,13 @@ class debug_protocol(device):
     send_and_receive_raw_data mirrors the real SDK raw path: on success it echoes
     the sent opcode back in the first 4 bytes of the response (little-endian
     uint32).  Pass fw_error_code to simulate a firmware error (the response opcode
-    will differ from the sent opcode), or short_hwm_response=True to simulate a
-    truncated response.
+    will differ from the sent opcode).
     """
 
     def __init__(self, serial_number="1234", name="Test Device",
-                 fw_error_code=None, short_hwm_response=False):
+                 fw_error_code=None):
         super().__init__(serial_number=serial_number, name=name)
         self._fw_error_code = fw_error_code
-        self._short_response = short_hwm_response
 
     def build_command(self, opcode, param1=0, param2=0, param3=0, param4=0, data=None):
         import struct
@@ -681,8 +651,6 @@ class debug_protocol(device):
 
     def send_and_receive_raw_data(self, input_data):
         import struct
-        if self._short_response:
-            return [0x00]
         if self._fw_error_code is not None:
             return list(struct.pack("<I", self._fw_error_code))
         # Success: echo back the opcode from bytes [0-3] of the command buffer.

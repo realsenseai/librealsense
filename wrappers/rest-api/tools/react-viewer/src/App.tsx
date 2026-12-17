@@ -9,29 +9,20 @@ import { AssistantButton, AssistantPanel } from './components/AiAssistant'
 import { ApiDiagnostics } from './components/ApiDiagnostics'
 import { ServerWarnings } from './components/ServerWarnings'
 import { useAppStore } from './store'
-import { socketService } from './api/socket'
+import { connectEvents } from './api/events'
 import { isDesktopApp } from './api/backend'
 
 function App() {
-  const { viewMode, connection, getActiveDevices } = useAppStore()
+  const { viewMode, connection, getActiveDevices, isAnyDeviceStreaming } = useAppStore()
 
   const activeDevices = getActiveDevices()
   const hasActiveDevices = activeDevices.length > 0
   
-  // Check if any device is loading
-  const isAnyDeviceLoading = activeDevices.some(ds => ds.isLoading)
-  const loadingDeviceName = activeDevices.find(ds => ds.isLoading)?.device.name
+  // Cover the viewer while cameras load, but never over live streams
+  const isAnyDeviceLoading = activeDevices.some(ds => ds.isLoading) && !isAnyDeviceStreaming()
 
   useEffect(() => {
-    // Connect to Socket.IO on mount
-    socketService.connect()
-    
-    // Don't disconnect on cleanup in dev mode (React strict mode double-mounts)
-    // The socket service handles reconnection gracefully
-    return () => {
-      // Only disconnect if we're actually unmounting the app
-      // In development with strict mode, this fires twice
-    }
+    connectEvents() // once: strict mode's second mount finds it open
   }, [])
 
   return (
@@ -42,7 +33,7 @@ function App() {
       {/* Loading Splash Screen */}
       {isDesktopApp && connection === 'starting' && <LoadingSplash message="Connecting to the RealSense backend..." />}
       {isAnyDeviceLoading && (
-        <LoadingSplash message={`Initializing ${loadingDeviceName || 'device'} sensors...`} />
+        <LoadingSplash message="Initializing sensors..." />
       )}
       
       <Header />
@@ -60,8 +51,8 @@ function App() {
         <main className="flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden">
           {hasActiveDevices ? (
             <>
-              {/* Stream/PointCloud View — keep both mounted so WebRTC stays alive
-                  when switching 3D → 2D (otherwise StreamViewer remount renegotiates). */}
+              {/* Stream/PointCloud View — keep both mounted so switching 3D → 2D keeps each
+                  tile's frame socket and IMU history (a StreamViewer remount reopens them). */}
               <div className="flex-1 p-4 min-h-0 overflow-hidden relative">
                 <div className={`absolute inset-4 ${viewMode === '2d' ? '' : 'invisible pointer-events-none'}`}>
                   <StreamViewer />
@@ -80,8 +71,8 @@ function App() {
                   <circle cx="65" cy="40" r="8" fill="currentColor" opacity="0.5"/>
                   <circle cx="50" cy="60" r="6" fill="currentColor" opacity="0.3"/>
                 </svg>
-                <p className="text-xl">No Device Activated</p>
-                <p className="text-sm mt-2">Connect a RealSense device and toggle it on from the sidebar</p>
+                <p className="text-xl">No Device Connected</p>
+                <p className="text-sm mt-2">Connect a RealSense device</p>
               </div>
             </div>
           )}

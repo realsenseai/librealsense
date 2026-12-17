@@ -40,6 +40,10 @@ namespace librealsense
         void set_calibration_config(const std::string& calibration_config_json_str) const override;
         void set_depth_sensor( sensor_base * ds ) { _depth_sensor = ds; }
 
+    protected:
+        // Throws if the device can't take a calibration write to flash now; d500_nn_loader refuses it during an install
+        virtual void check_flash_write_allowed() const {}
+
     private:
         void check_preconditions_and_set_state();
         void get_mode_from_json(const std::string& json);
@@ -61,7 +65,7 @@ namespace librealsense
                                                             std::function< void( const int count ) > progress_func,
                                                             bool wait_for_final_results = true ) const;
         std::vector< uint8_t > get_calibration_results( float * const health = nullptr ) const;
-        rsutils::deferred change_preset();
+        rsutils::deferred change_preset( rs2_rs400_visual_preset visual_preset );
 
         mutable std::vector< uint8_t > _curr_calibration;
         std::shared_ptr<d500_debug_protocol_calibration_engine> _calib_engine;

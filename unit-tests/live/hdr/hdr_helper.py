@@ -90,8 +90,8 @@ def test_json_load(config, test_title):
     check.equal(sensor.get_option(rs.option.hdr_enabled), 1)
 
 
-def perform_manual_hdr_test(hdr_config, test_title, resolution=(640, 480)):
-    log.info(test_title)
+def _run_hdr_batches(hdr_config, resolution, is_auto):
+    """Shared batch-collection loop; returns True once a completed batch had no AE instability."""
     expected_iterations = {}
     for idx, item in enumerate(hdr_config["hdr-preset"]["items"]):
         expected_iterations[idx] = int(item["iterations"])
@@ -111,7 +111,11 @@ def perform_manual_hdr_test(hdr_config, test_title, resolution=(640, 480)):
     batch_frames = 0
     in_batch = False  # batches start on seq_id 0 so a dropped frame can't shift the window
     prev_frame_number = None
-    for i in range(0, batch_size * (batches_needed + max_discarded_batches)):
+    seq_id_0_exp = 0
+    seq_id_0_gain = 0
+    valid_batch = True
+    had_any_valid_batch = False
+    for i in range(0, batch_size * (batches_needed + max_discarded_batches + 2)):  # +2: warm-up batch and first resync to seq_id 0
         if batches_done == batches_needed:
             break
         data = pipe.wait_for_frames()
@@ -136,20 +140,31 @@ def perform_manual_hdr_test(hdr_config, test_title, resolution=(640, 480)):
             in_batch = True
             batch_frames = 0
             seq_id_counts.clear()
+            valid_batch = True
 
         log.debug("Frame %s - Sequence ID: %s, Exposure: %s, Gain: %s", frame_number, seq_id, frame_exposure, frame_gain)
 
-        current_controls = hdr_config["hdr-preset"]["items"][seq_id]["controls"]
-        expected_exposure = int(current_controls["depth-exposure"])
-        expected_gain = int(current_controls["depth-gain"])
-
-        check.equal(frame_exposure, expected_exposure,
-                    f"Exposure - Expected: {expected_exposure}, Actual: {frame_exposure}")
-        check.equal(frame_gain, expected_gain, f"Gain - Expected: {expected_gain}, Actual: {frame_gain}")
-        check.equal(seq_size, len(hdr_config["hdr-preset"]["items"]))
+        if seq_id == 0 and is_auto:
+            seq_id_0_exp = frame_exposure
+            seq_id_0_gain = frame_gain
 
         if not in_batch:
             continue
+
+        controls = hdr_config["hdr-preset"]["items"][seq_id]["controls"]
+        if not (is_auto and seq_id == 0):
+            if is_auto:
+                expected_exposure = seq_id_0_exp + int(controls["depth-ae-exp"])
+                expected_gain = seq_id_0_gain + int(controls["depth-ae-gain"])
+                if expected_exposure < 1:
+                    expected_exposure = 1  # AE didn't stabilize: seq_id_0_exp + delta < 1
+                    valid_batch = False
+            else:
+                expected_exposure, expected_gain = int(controls["depth-exposure"]), int(controls["depth-gain"])
+            check.equal(frame_exposure, expected_exposure,
+                        f"Exposure - Expected: {expected_exposure}, Actual: {frame_exposure}")
+            check.equal(frame_gain, expected_gain, f"Gain - Expected: {expected_gain}, Actual: {frame_gain}")
+            check.equal(seq_size, len(hdr_config["hdr-preset"]["items"]))
 
         seq_id_counts[seq_id] = seq_id_counts.get(seq_id, 0) + 1
         batch_frames += 1
@@ -158,89 +173,14 @@ def perform_manual_hdr_test(hdr_config, test_title, resolution=(640, 480)):
                         f"Sequence ID counts do not match expected: {seq_id_counts} != {expected_iterations}")
             batches_done += 1
             in_batch = False
-
-            log.debug("----")
-
-    pipe.stop()
-    check.equal(batches_done, batches_needed, "Not enough full HDR batches collected (too many frame drops)")
-
-
-def perform_auto_hdr_test(hdr_config, test_title, resolution=(640, 480)):
-    log.info(test_title)
-    seq_id_0_exp = 0
-    seq_id_0_gain = 0
-    # after loading config for Auto mode, we should have AE enabled and be in RS2_DEPTH_AUTO_EXPOSURE_ACCELERATED mode
-    check.equal(sensor.get_option(rs.option.enable_auto_exposure), 1)
-    if sensor.supports(rs.option.auto_exposure_mode):
-        check.equal(sensor.get_option(rs.option.auto_exposure_mode), 1)
-
-    expected_iterations = {}
-    for idx, item in enumerate(hdr_config["hdr-preset"]["items"]):
-        expected_iterations[idx] = int(item["iterations"])
-
-    seq_id_counts = {}
-    cfg = rs.config()
-    # On hubless multi-device rigs (e.g. Jetson with D457 + D436) the context sees every
-    # connected device; without enable_device(sn) the pipeline picks the first match.
-    cfg.enable_device(device.get_info(rs.camera_info.serial_number))
-    cfg.enable_stream(rs.stream.depth, resolution[0], resolution[1], rs.format.z16, 30)
-    pipe.start(cfg)
-    log.debug("Batch size: %s", batch_size)
-    valid_batch = True
-    had_any_valid_batch = False # initially, the AE calculated on seq id 0, can cause expected_exposure < 1, but we expect stabilization
-    i = 0
-    while i < batch_size * 5:
-        data = pipe.wait_for_frames()
-        depth_frame = data.get_depth_frame()
-        frame_number = depth_frame.get_frame_number()
-
-        seq_id = depth_frame.get_frame_metadata(rs.frame_metadata_value.sequence_id)
-        frame_exposure = depth_frame.get_frame_metadata(rs.frame_metadata_value.actual_exposure)
-        frame_gain = depth_frame.get_frame_metadata(rs.frame_metadata_value.gain_level)
-        seq_size = depth_frame.get_frame_metadata(rs.frame_metadata_value.sequence_size)
-
-        if i < batch_size:
-            i += 1
-            continue
-        elif seq_id_0_exp == 0 and seq_id_0_gain == 0 and seq_id != 0:
-            # skip until we see seq_id 0
-            continue
-
-        seq_id_counts[seq_id] = seq_id_counts.get(seq_id, 0) + 1
-        log.debug("Frame %s - Sequence ID: %s, Exposure: %s, Gain: %s", frame_number, seq_id, frame_exposure, frame_gain)
-        if seq_id == 0:
-            seq_id_0_exp = frame_exposure
-            seq_id_0_gain = frame_gain
-            i += 1
-            continue
-
-        current_controls = hdr_config["hdr-preset"]["items"][seq_id]["controls"]
-        expected_exposure = seq_id_0_exp + int(current_controls["depth-ae-exp"])
-        expected_gain = seq_id_0_gain + int(current_controls["depth-ae-gain"])
-
-        if expected_exposure < 1:
-            expected_exposure = 1 # if AE didn't stabilize, we can get exposure values where seq_id_0_exp + delta < 1
-            valid_batch = False
-
-        check.equal(frame_exposure, expected_exposure,
-                    f"Exposure - Expected: {expected_exposure}, Actual: {frame_exposure}")
-        check.equal(frame_gain, expected_gain, f"Gain - Expected: {expected_gain}, Actual: {frame_gain}")
-        check.equal(seq_size, len(hdr_config["hdr-preset"]["items"]))
-
-        if i % batch_size == batch_size - 1:
-            check.equal(seq_id_counts, expected_iterations,
-                        f"Sequence ID counts do not match expected: {seq_id_counts} != {expected_iterations}")
-            seq_id_counts.clear()
             if valid_batch:
                 had_any_valid_batch = True
-            valid_batch = True
 
             log.debug("----")
-        i += 1
 
-    check.is_true(had_any_valid_batch, "No valid batch was captured where all expected exposures were >= 1")
-
+    check.equal(batches_done, batches_needed, "Not enough full HDR batches collected (too many frame drops)")
     pipe.stop()
+    return had_any_valid_batch
 
 
 def load_and_perform_test(hdr_config, test_title, resolution=(640, 480)):
@@ -248,13 +188,16 @@ def load_and_perform_test(hdr_config, test_title, resolution=(640, 480)):
     Load the HDR configuration and perform the HDR test.
     """
     test_json_load(hdr_config, test_title + " - Load JSON")
-    is_auto = False
-    for key in hdr_config["hdr-preset"]["items"][0]["controls"].keys():
-        if key == "depth-ae":
-            is_auto = True
-            break
+    is_auto = "depth-ae" in hdr_config["hdr-preset"]["items"][0]["controls"]
 
-    if not is_auto:
-        perform_manual_hdr_test(hdr_config, test_title, resolution)
-    else:
-        perform_auto_hdr_test(hdr_config, test_title, resolution)
+    log.info(test_title)
+    if is_auto:
+        # after loading config for Auto mode, we should have AE enabled and be in RS2_DEPTH_AUTO_EXPOSURE_ACCELERATED mode
+        check.equal(sensor.get_option(rs.option.enable_auto_exposure), 1)
+        if sensor.supports(rs.option.auto_exposure_mode):
+            check.equal(sensor.get_option(rs.option.auto_exposure_mode), 1)
+
+    had_any_valid_batch = _run_hdr_batches(hdr_config, resolution, is_auto=is_auto)
+
+    if is_auto:
+        check.is_true(had_any_valid_batch, "No valid batch was captured where all expected exposures were >= 1")

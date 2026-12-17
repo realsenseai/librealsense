@@ -54,7 +54,7 @@ namespace rs2
                        << v.reserved[2] << "," << v.reserved[3] << "]" );
         }
 
-        // No enum-valued fields to clamp here (unlike sanitize_hdrd_control() below) - every field
+        // No enum-valued fields to clamp here (unlike sanitize_icr() below) - every field
         // is just range-bounded. Still zeroes the reserved slots - same "MUST be zero on SET" rule.
         void sanitize_temporal_filter_dpp_config( rs2_temporal_filter_dpp_config & v )
         {
@@ -63,38 +63,86 @@ namespace rs2
         }
 
         // Same scheme as print_decimation_filter_dpp_config() above, for
-        // RS2_COMPOSITE_OPTION_HDRD_CONTROL.
-        void print_hdrd_control( const rs2_hdrd_control & v )
+        // RS2_COMPOSITE_OPTION_ICR_CONTROL.
+        void print_icr_control( const rs2_icr_control & v )
         {
             LOG_DEBUG( "[Improved Close Range GET] version=" << (int)v.header.version
                        << " flags=" << (int)v.header.flags
                        << " ctl_id=0x" << std::hex << v.header.ctl_id << std::dec
                        << " param_count=" << (int)v.header.param_count
                        << " param_type=" << (int)v.header.param_type
-                       << " enable=" << v.enable
-                       << " filter_type=" << v.filter_type
+                       << " mode=" << v.mode
                        << " downscale_ratio=" << v.downscale_ratio
-                       << " shift_mode=" << v.shift_mode
-                       << " shift_pixels=" << v.shift_pixels
-                       << " threshold_mode=" << v.threshold_mode
-                       << " threshold_mm=" << v.threshold_mm
-                       << " reserved=[" << v.reserved[0] << "]" );
+                       << " high_res_mode=" << v.high_res_mode
+                       << " high_res_offset=" << v.high_res_offset
+                       << " smoothing_offset_mm=" << v.smoothing_offset_mm
+                       << " completion_offset_mm=" << v.completion_offset_mm
+                       << " baseline_min_depth_mm=" << v.baseline_min_depth_mm
+                       << " improved_min_depth_mm=" << v.improved_min_depth_mm );
         }
 
-        // A real device's firmware may still speak the pre-design-review wire layout, so a field
-        // can land outside its enum's legal range. Called after every raw device read, before any
-        // branching/display code uses it, so the stored value and what's shown stay consistent.
-        void sanitize_hdrd_control( rs2_hdrd_control & v )
+        // Read-modify-write of a composite option, so the other fields go back as last reported. The device may
+        // reject the SET (e.g. while streaming): that is reported through error_message and returns false.
+        template< typename T >
+        bool write_composite( const std::shared_ptr< rs2::embedded_filter > & filter,
+                              composite_control_editor< T > & editor,
+                              rs2_composite_option_id id,
+                              const std::function< void( const T & ) > & print,
+                              const std::function< void( T & ) > & sanitize,
+                              const std::function< void( T & ) > & modify,
+                              std::string * error_message )
         {
-            v.filter_type = std::min( std::max( v.filter_type, 0 ), 1 );
-            v.downscale_ratio = std::min( std::max( v.downscale_ratio, 1 ), 2 );
-            v.shift_mode = std::min( std::max( v.shift_mode, 0 ), 2 );
-            v.threshold_mode = std::min( std::max( v.threshold_mode, 0 ), 2 );
-            // Header doc: "MUST be zero on SET". A real device may hand back a non-zero byte here
-            // on GET (pre-design-review firmware, or simply unused memory) - without this, every
-            // later auto-commit/enable-toggle would echo that non-zero value straight back on SET.
-            v.reserved[0] = 0;
+            try
+            {
+                std::string read_error;
+                if( ! editor.ensure_initialized( filter, id, read_error, print ) )
+                    throw std::runtime_error( read_error );
+                sanitize( editor.value );
+                modify( editor.value );
+                filter->set_composite_option_from( id, editor.value );
+                return true;
+            }
+            catch( const std::exception & e )
+            {
+                if( error_message )
+                    *error_message = e.what();
+                return false;
+            }
         }
+
+    }
+
+    // A device may hand back a value outside its field's legal range (e.g. firmware still speaking another
+    // wire layout). Called after every raw device read, before any branching/display code uses it, so the
+    // stored value and what's shown stay consistent. The bounds are the FW-reported range (fetched once);
+    // baseline/improved min depth are read-only and never edited.
+    void embedded_filter_model::sanitize_icr( rs2_icr_control & v )
+    {
+        if( ! _icr_range_initialized )
+        {
+            try
+            {
+                _icr_range = _embedded_filter->get_composite_option_range_as< rs2_icr_control_range >( RS2_COMPOSITE_OPTION_ICR_CONTROL );
+                _icr_range_initialized = true;
+            }
+            catch( const std::exception & )
+            {
+                // Best-effort - not marked initialized, so a later frame can retry
+            }
+        }
+        if( _icr_range_initialized )
+        {
+            auto clamp = [&]( int32_t & value, int32_t rs2_icr_control::*field )
+            { value = std::min( std::max( value, _icr_range.min.*field ), _icr_range.max.*field ); };
+            clamp( v.mode, &rs2_icr_control::mode );
+            clamp( v.downscale_ratio, &rs2_icr_control::downscale_ratio );
+            clamp( v.high_res_mode, &rs2_icr_control::high_res_mode );
+            clamp( v.high_res_offset, &rs2_icr_control::high_res_offset );
+            clamp( v.smoothing_offset_mm, &rs2_icr_control::smoothing_offset_mm );
+            clamp( v.completion_offset_mm, &rs2_icr_control::completion_offset_mm );
+        }
+        if( v.mode != RS2_ICR_MODE_OFF )
+            _icr_last_active_mode = v.mode;
     }
 
     embedded_filter_model::embedded_filter_model(
@@ -123,6 +171,7 @@ namespace rs2
         try
         {
             _embedded_filter->on_options_changed([](const options_list& list) {});
+            _embedded_filter->on_composite_options_changed([](const composite_options_list&) {});
         }
         catch (...)
         {
@@ -144,7 +193,7 @@ namespace rs2
     void embedded_filter_model::draw_composite_options( std::string & error_message )
     {
         // Composite options have no generic per-field editing UI - Decimation, Temporal Filter DPP
-        // and HDRD each get a hardcoded editor below; everything else shows read-only metadata.
+        // and ICR each get a hardcoded editor below; everything else shows read-only metadata.
         for( auto id : _composite_option_ids )
         {
             try
@@ -159,9 +208,9 @@ namespace rs2
                     draw_temporal_filter_dpp_control_editor( error_message );
                     continue;
                 }
-                if( id == RS2_COMPOSITE_OPTION_HDRD_CONTROL )
+                if( id == RS2_COMPOSITE_OPTION_ICR_CONTROL )
                 {
-                    draw_hdrd_control_editor( error_message );
+                    draw_icr_control_editor( error_message );
                     continue;
                 }
 
@@ -200,6 +249,7 @@ namespace rs2
                                     std::string & error_message,
                                     const std::function< bool() > & draw_fields,
                                     const std::function< void( T & ) > & sanitize,
+                                    const std::function< void( const T & ) > & sync_enabled,
                                     const std::function< void( T & ) > & before_commit )
         {
             editor.extra_width = extra_width;
@@ -218,7 +268,14 @@ namespace rs2
 
             ImVec2 frame_max( frame_min.x + frame_width, ImGui::GetCursorScreenPos().y );
             editor.end_frame_and_maybe_commit( filter, id, error_message, frame_min, frame_max, any_field_active, hold_commit,
-                                               before_commit );
+                                               [&]( T & v )
+                                               {
+                                                   // A reset sends the FW defaults untouched; the toggle just follows them
+                                                   if( editor.commit_is_reset() )
+                                                       sync_enabled( v );
+                                                   else
+                                                       before_commit( v );
+                                               } );
 
             if( ! enabled )
                 ImGui::PopStyleVar();
@@ -272,7 +329,13 @@ namespace rs2
     void embedded_filter_model::draw_decimation_filter_dpp_control_editor( std::string & error_message )
     {
         const auto id = RS2_COMPOSITE_OPTION_DECIMATION_FILTER_DPP;
-        if( ! _decimation_filter_dpp_editor.ensure_initialized( _embedded_filter, id, error_message, print_decimation_filter_dpp_config ) )
+        auto sync_enabled = [this]( const rs2_decimation_filter_dpp_config & v ) { _enabled = v.enabled != 0; };
+        if( ! _decimation_filter_dpp_editor.ensure_initialized( _embedded_filter, id, error_message,
+                [&]( const rs2_decimation_filter_dpp_config & v )
+                {
+                    print_decimation_filter_dpp_config( v );
+                    sync_enabled( v );
+                } ) )
             return;
         sanitize_decimation_filter_dpp_config( _decimation_filter_dpp_editor.value );
 
@@ -282,7 +345,7 @@ namespace rs2
         draw_composite_editor< rs2_decimation_filter_dpp_config, rs2_decimation_filter_dpp_range >(
             _decimation_filter_dpp_editor, _viewer.panel_extra_width(), _embedded_filter, id, _enabled, sensor_stopping(), error_message,
             [&]() { return draw_decimation_filter_dpp_fields( error_message ); },
-            sanitize_decimation_filter_dpp_config,
+            sanitize_decimation_filter_dpp_config, sync_enabled,
             [this]( rs2_decimation_filter_dpp_config & v )
             {
                 v.enabled = 1;
@@ -315,14 +378,20 @@ namespace rs2
     void embedded_filter_model::draw_temporal_filter_dpp_control_editor( std::string & error_message )
     {
         const auto id = RS2_COMPOSITE_OPTION_TEMPORAL_FILTER_DPP;
-        if( ! _temporal_filter_dpp_editor.ensure_initialized( _embedded_filter, id, error_message, print_temporal_filter_dpp_config ) )
+        auto sync_enabled = [this]( const rs2_temporal_filter_dpp_config & v ) { _enabled = v.enabled != 0; };
+        if( ! _temporal_filter_dpp_editor.ensure_initialized( _embedded_filter, id, error_message,
+                [&]( const rs2_temporal_filter_dpp_config & v )
+                {
+                    print_temporal_filter_dpp_config( v );
+                    sync_enabled( v );
+                } ) )
             return;
         sanitize_temporal_filter_dpp_config( _temporal_filter_dpp_editor.value );
 
         draw_composite_editor< rs2_temporal_filter_dpp_config, rs2_temporal_filter_dpp_range >(
             _temporal_filter_dpp_editor, _viewer.panel_extra_width(), _embedded_filter, id, _enabled, sensor_stopping(), error_message,
             [&]() { return draw_temporal_filter_dpp_fields( error_message ); },
-            sanitize_temporal_filter_dpp_config,
+            sanitize_temporal_filter_dpp_config, sync_enabled,
             [this]( rs2_temporal_filter_dpp_config & v )
             {
                 v.enabled = 1;
@@ -330,84 +399,101 @@ namespace rs2
             } );
     }
 
-    // Irrelevant fields stay visible but BeginDisabled()-greyed, not hidden. |= (not ||): each
-    // call draws real widgets and must run every frame.
-    bool embedded_filter_model::draw_hdrd_fields( std::string & error_message )
+    // Unlike the other editors, every ICR field stays enabled whatever the mode (a product decision): a gated-off
+    // field remains in the wire payload and only takes effect once its mode applies. |= (not ||): each call draws
+    // real widgets and must run every frame.
+    bool embedded_filter_model::draw_icr_fields( std::string & error_message )
     {
-        static const char * const filter_type_labels[] = { "Downscale", "Lookup Shift" };
+        static const char * const mode_labels[] = { "Off", "Downscale HDR", "High-Res" };
         static const char * const downscale_ratio_labels[] = { "x2", "x4" };
-        static const char * const shift_mode_labels[] = { "Shift 126px", "Shift 64px", "Manual" };
-        static const char * const threshold_mode_labels[] = { "Zero range", "MinZ (computed)", "Manual" };
+        static const char * const high_res_mode_labels[] = { "Shift 126px", "Shift 64px", "Manual" };
 
-        auto & v = _hdrd_editor.value;
-        bool any_field_active = _hdrd_editor.draw_enum_field( "Filter Type",
-            "Downscale: reduce resolution by a fixed ratio. Lookup Shift: shift the disparity lookup by a pixel count.\n"
+        auto & v = _icr_editor.value;
+        // FW-reported bounds of a scalar field; a degenerate [current,current] slider while the range is unavailable
+        auto bound = [&]( int32_t rs2_icr_control::*field, bool upper )
+        { return _icr_range_initialized ? ( upper ? _icr_range.max.*field : _icr_range.min.*field ) : v.*field; };
+
+        bool any_field_active = _icr_editor.draw_enum_field( "ICR Mode",
+            "Off: Improved Close Range disabled.\n"
+            "Downscale HDR: merge a downscaled near-range pass with the nominal depth.\n"
+            "High-Res: merge a disparity-shifted near-range pass with the nominal depth.\n"
             "Not all Depth resolutions and frame rates are supported.",
-            "hdrd_filter_type", filter_type_labels, v.filter_type );
+            "icr_mode", mode_labels, v.mode );
 
-        const bool downscale_relevant = ( v.filter_type == 0 );
-        if( ! downscale_relevant )
-            ImGui::BeginDisabled();
         // Wire values are 1 (x2) and 2 (x4), not 0-based like the other enum fields - value_offset
         // converts to and from a 0-based index rather than changing the documented wire values.
-        any_field_active |= _hdrd_editor.draw_enum_field( "Downscale Ratio", "Resolution reduction applied by the Downscale filter type.",
-            "hdrd_downscale_ratio", downscale_ratio_labels, v.downscale_ratio, 1 );
-        if( ! downscale_relevant )
-            ImGui::EndDisabled();
+        any_field_active |= _icr_editor.draw_enum_field( "Downscale Ratio", "Resolution reduction applied by Downscale HDR mode.",
+            "icr_downscale_ratio", downscale_ratio_labels, v.downscale_ratio, 1 );
+        any_field_active |= _icr_editor.draw_scalar_field( "Close Range Smoothing (mm)",
+            "Depth range above the min depth where near-range data overrides the nominal depth. 0 disables it.",
+            "icr_smoothing", v.smoothing_offset_mm, bound( &rs2_icr_control::smoothing_offset_mm, false ),
+            bound( &rs2_icr_control::smoothing_offset_mm, true ), 1, 1.f, _icr_smoothing_edit, error_message );
+        any_field_active |= _icr_editor.draw_enum_field( "High-Res Mode", "Fixed shift preset, or Manual to use the High-Res Offset value below.",
+            "icr_high_res_mode", high_res_mode_labels, v.high_res_mode );
+        any_field_active |= _icr_editor.draw_scalar_field( "High-Res Offset", "Disparity shift, in pixels, used when High-Res Mode is Manual.",
+            "icr_high_res_offset", v.high_res_offset, bound( &rs2_icr_control::high_res_offset, false ),
+            bound( &rs2_icr_control::high_res_offset, true ), 1, 1.f, _icr_high_res_offset_edit, error_message );
+        any_field_active |= _icr_editor.draw_scalar_field( "Close Range Completion (mm)",
+            "Depth range above the min depth where holes are filled from the near-range pass. 0 disables it.",
+            "icr_completion", v.completion_offset_mm, bound( &rs2_icr_control::completion_offset_mm, false ),
+            bound( &rs2_icr_control::completion_offset_mm, true ), 1, 1.f, _icr_completion_edit, error_message );
 
-        const bool shift_relevant = ( v.filter_type == 1 );
-        if( ! shift_relevant )
-            ImGui::BeginDisabled();
-        any_field_active |= _hdrd_editor.draw_enum_field( "Shift Mode", "Fixed shift preset, or Manual to use the Shift Pixels value below.",
-            "hdrd_shift_mode", shift_mode_labels, v.shift_mode );
-        if( ! shift_relevant )
-            ImGui::EndDisabled();
-
-        const bool shift_pixels_relevant = shift_relevant && ( v.shift_mode == 2 );
-        if( ! shift_pixels_relevant )
-            ImGui::BeginDisabled();
-        any_field_active |= _hdrd_editor.draw_scalar_field( "Shift Pixels", "Disparity lookup shift, in pixels, used when Shift Mode is Manual.",
-            "hdrd_shift", v.shift_pixels, 0, 256, 1, 1.f, _hdrd_shift_edit, error_message );
-        if( ! shift_pixels_relevant )
-            ImGui::EndDisabled();
-
-        any_field_active |= _hdrd_editor.draw_enum_field( "Threshold Mode",
-            "Zero range: fill only originally-empty depth pixels.\n"
-            "MinZ (computed): firmware picks the threshold for the active resolution.\n"
-            "Manual: use the threshold value below.",
-            "hdrd_threshold_mode", threshold_mode_labels, v.threshold_mode );
-
-        const bool threshold_relevant = ( v.threshold_mode == 2 );
-        if( ! threshold_relevant )
-            ImGui::BeginDisabled();
-        any_field_active |= _hdrd_editor.draw_scalar_field( "Threshold (mm)", "Depth threshold, in mm, used when Threshold Mode is Manual.",
-            "hdrd_threshold", v.threshold_mm, 0, 65535, 1, 1.f, _hdrd_threshold_edit, error_message );
-        if( ! threshold_relevant )
-            ImGui::EndDisabled();
-
+        // Read-only FW telemetry in any mode (Improved min depth equals the baseline while Off). The FW recalculates it when a
+        // stream starts and keeps it after the stream stops, so it is polled at a low rate while streaming, apart
+        // from the editor's own commit path so a refresh never marks an edit as pending, and kept once read
+        if( _owner && _owner->streaming )
+        {
+            auto const now = std::chrono::steady_clock::now();
+            if( now - _icr_telemetry_time > std::chrono::seconds( 1 ) )
+            {
+                _icr_telemetry_time = now;
+                try
+                {
+                    auto const current = _embedded_filter->get_composite_option_as< rs2_icr_control >( RS2_COMPOSITE_OPTION_ICR_CONTROL );
+                    v.baseline_min_depth_mm = current.baseline_min_depth_mm;
+                    v.improved_min_depth_mm = current.improved_min_depth_mm;
+                    _icr_telemetry_valid = true;
+                }
+                catch( const std::exception & )
+                {
+                }
+            }
+        }
+        if( _icr_telemetry_valid )
+        {
+            ImGui::Text( "Baseline min depth: %d mm", v.baseline_min_depth_mm );
+            ImGui::Text( "Improved min depth: %d mm", v.improved_min_depth_mm );
+        }
+        else
+        {
+            ImGui::TextDisabled( "Baseline min depth: available after the first stream" );
+            ImGui::TextDisabled( "Improved min depth: available after the first stream" );
+        }
         return any_field_active;
     }
 
-    void embedded_filter_model::draw_hdrd_control_editor( std::string & error_message )
+    void embedded_filter_model::draw_icr_control_editor( std::string & error_message )
     {
-        const auto id = RS2_COMPOSITE_OPTION_HDRD_CONTROL;
+        const auto id = RS2_COMPOSITE_OPTION_ICR_CONTROL;
         // A rejected enable (e.g. unsupported Depth profile) leads to a re-read here - keep the toggle in sync with it
-        auto on_read = [this]( const rs2_hdrd_control & v )
+        auto sync_enabled = [this]( const rs2_icr_control & v ) { _enabled = v.mode != RS2_ICR_MODE_OFF; };
+        auto on_read = [&]( const rs2_icr_control & v )
         {
-            print_hdrd_control( v );
-            _enabled = v.enable != 0;
+            print_icr_control( v );
+            sync_enabled( v );
         };
-        if( ! _hdrd_editor.ensure_initialized( _embedded_filter, id, error_message, on_read ) )
+        if( ! _icr_editor.ensure_initialized( _embedded_filter, id, error_message, on_read ) )
             return;
-        sanitize_hdrd_control( _hdrd_editor.value );
+        sanitize_icr( _icr_editor.value );
 
-        draw_composite_editor< rs2_hdrd_control, rs2_hdrd_control_range >(
-            _hdrd_editor, _viewer.panel_extra_width(), _embedded_filter, id, _enabled, sensor_stopping(), error_message,
-            [&]() { return draw_hdrd_fields( error_message ); },
-            sanitize_hdrd_control,
-            [this]( rs2_hdrd_control & v )
+        draw_composite_editor< rs2_icr_control, rs2_icr_control_range >(
+            _icr_editor, _viewer.panel_extra_width(), _embedded_filter, id, _enabled, sensor_stopping(), error_message,
+            [&]() { return draw_icr_fields( error_message ); },
+            [this]( rs2_icr_control & v ) { sanitize_icr( v ); }, sync_enabled,
+            [this]( rs2_icr_control & v )
             {
-                v.enable = 1;
+                if( v.mode == RS2_ICR_MODE_OFF )
+                    v.mode = _icr_last_active_mode;
                 _enabled = true;
             } );
     }
@@ -422,85 +508,46 @@ namespace rs2
         // Composite-only embedded filters register no RS2_OPTION_EMBEDDED_FILTER_ENABLED scalar
         // option - route the toggle through the composite option's own `enable` field instead,
         // read-modify-write so the other fields go back as last reported, not zero-initialized.
-        // Only re-read if we don't already have a live-tracked value - once we do, it already
-        // mirrors every write made, so a fresh GET is a needless second XU transaction. The
+        // Only re-read if we don't already have a live-tracked value (or an external change arrived) - once we
+        // do, it already mirrors every write made, so a fresh GET is a needless second XU transaction. The
         // device itself also rejects this SET while Depth/IR is streaming for Decimation - that
-        // rejection surfaces via the caught exception below like any other, no special-casing
-        // needed here.
+        // rejection surfaces through error_message like any other, no special-casing needed here.
+        // Leave _enabled as it was on failure - the toggle stays in its last known-good state rather than claiming
+        // a change the device rejected.
         if( _embedded_filter->supports_composite_option( RS2_COMPOSITE_OPTION_DECIMATION_FILTER_DPP ) )
         {
-            try
-            {
-                if( ! _decimation_filter_dpp_editor.initialized )
-                {
-                    _decimation_filter_dpp_editor.value = _embedded_filter->get_composite_option_as< rs2_decimation_filter_dpp_config >(
-                        RS2_COMPOSITE_OPTION_DECIMATION_FILTER_DPP );
-                    sanitize_decimation_filter_dpp_config( _decimation_filter_dpp_editor.value );
-                    print_decimation_filter_dpp_config( _decimation_filter_dpp_editor.value );
-                    _decimation_filter_dpp_editor.initialized = true;
-                }
-                _decimation_filter_dpp_editor.value.enabled = actual ? 1 : 0;
-                _embedded_filter->set_composite_option_from( RS2_COMPOSITE_OPTION_DECIMATION_FILTER_DPP, _decimation_filter_dpp_editor.value );
+            if( write_composite< rs2_decimation_filter_dpp_config >(
+                    _embedded_filter, _decimation_filter_dpp_editor, RS2_COMPOSITE_OPTION_DECIMATION_FILTER_DPP,
+                    print_decimation_filter_dpp_config, sanitize_decimation_filter_dpp_config,
+                    [actual]( rs2_decimation_filter_dpp_config & v ) { v.enabled = actual ? 1 : 0; }, error_message ) )
                 _enabled = actual;
-            }
-            catch( const std::exception & e )
-            {
-                // Leave _enabled as it was - the toggle stays in its last known-good state
-                // rather than claiming a change happened when the device rejected it - but still
-                // report why, or the toggle just appears to silently do nothing.
-                if( error_message )
-                    *error_message = e.what();
-            }
             return;
         }
 
-        // Same scheme as Decimation above, for RS2_COMPOSITE_OPTION_TEMPORAL_FILTER_DPP.
         if( _embedded_filter->supports_composite_option( RS2_COMPOSITE_OPTION_TEMPORAL_FILTER_DPP ) )
         {
-            try
-            {
-                if( ! _temporal_filter_dpp_editor.initialized )
-                {
-                    _temporal_filter_dpp_editor.value = _embedded_filter->get_composite_option_as< rs2_temporal_filter_dpp_config >(
-                        RS2_COMPOSITE_OPTION_TEMPORAL_FILTER_DPP );
-                    sanitize_temporal_filter_dpp_config( _temporal_filter_dpp_editor.value );
-                    print_temporal_filter_dpp_config( _temporal_filter_dpp_editor.value );
-                    _temporal_filter_dpp_editor.initialized = true;
-                }
-                _temporal_filter_dpp_editor.value.enabled = actual ? 1 : 0;
-                _embedded_filter->set_composite_option_from( RS2_COMPOSITE_OPTION_TEMPORAL_FILTER_DPP, _temporal_filter_dpp_editor.value );
+            if( write_composite< rs2_temporal_filter_dpp_config >(
+                    _embedded_filter, _temporal_filter_dpp_editor, RS2_COMPOSITE_OPTION_TEMPORAL_FILTER_DPP,
+                    print_temporal_filter_dpp_config, sanitize_temporal_filter_dpp_config,
+                    [actual]( rs2_temporal_filter_dpp_config & v ) { v.enabled = actual ? 1 : 0; }, error_message ) )
                 _enabled = actual;
-            }
-            catch( const std::exception & e )
-            {
-                if( error_message )
-                    *error_message = e.what();
-            }
             return;
         }
 
-        // Same scheme as Decimation above, for RS2_COMPOSITE_OPTION_HDRD_CONTROL.
-        if( _embedded_filter->supports_composite_option( RS2_COMPOSITE_OPTION_HDRD_CONTROL ) )
+        if( _embedded_filter->supports_composite_option( RS2_COMPOSITE_OPTION_ICR_CONTROL ) )
         {
-            try
-            {
-                if( ! _hdrd_editor.initialized )
-                {
-                    _hdrd_editor.value = _embedded_filter->get_composite_option_as< rs2_hdrd_control >(
-                        RS2_COMPOSITE_OPTION_HDRD_CONTROL );
-                    sanitize_hdrd_control( _hdrd_editor.value );
-                    print_hdrd_control( _hdrd_editor.value );
-                    _hdrd_editor.initialized = true;
-                }
-                _hdrd_editor.value.enable = actual ? 1 : 0;
-                _embedded_filter->set_composite_option_from( RS2_COMPOSITE_OPTION_HDRD_CONTROL, _hdrd_editor.value );
+            if( write_composite< rs2_icr_control >(
+                    _embedded_filter, _icr_editor, RS2_COMPOSITE_OPTION_ICR_CONTROL, print_icr_control,
+                    [this]( rs2_icr_control & v ) { sanitize_icr( v ); },
+                    [this, actual]( rs2_icr_control & v )
+                    {
+                        if( ! actual )
+                            v.mode = RS2_ICR_MODE_OFF;
+                        else if( v.mode == RS2_ICR_MODE_OFF )
+                            v.mode = _icr_last_active_mode;
+                    },
+                    error_message ) )
                 _enabled = actual;
-            }
-            catch( const std::exception & e )
-            {
-                if( error_message )
-                    *error_message = e.what();
-            }
             return;
         }
 
@@ -573,16 +620,16 @@ namespace rs2
                         _enabled = _temporal_filter_dpp_editor.value.enabled != 0;
                 }
             }
-            else if( id == RS2_COMPOSITE_OPTION_HDRD_CONTROL )
+            else if( id == RS2_COMPOSITE_OPTION_ICR_CONTROL )
             {
-                if( _hdrd_editor.ensure_initialized( _embedded_filter, id, error_message, print_hdrd_control ) )
+                if( _icr_editor.ensure_initialized( _embedded_filter, id, error_message, print_icr_control ) )
                 {
-                    sanitize_hdrd_control( _hdrd_editor.value );
+                    sanitize_icr( _icr_editor.value );
                     // Composite state is the FALLBACK source of _enabled, not an override - a DDS
                     // filter that already set it from the scalar option in populate_scalar_options()
                     // keeps that value.
                     if( ! _embedded_filter->supports( RS2_OPTION_EMBEDDED_FILTER_ENABLED ) )
-                        _enabled = _hdrd_editor.value.enable != 0;
+                        _enabled = _icr_editor.value.mode != RS2_ICR_MODE_OFF;
                 }
             }
         }
@@ -622,6 +669,55 @@ namespace rs2
         }
     }
 
+    void embedded_filter_model::register_composite_options_changed_callback()
+    {
+        try
+        {
+            _embedded_filter->on_composite_options_changed([this](const composite_options_list& list)
+                {
+                    for (size_t i = 0; i < list.size() && !_destructing; ++i)
+                    {
+                        // An option that cannot be read right now has an empty payload, which fails the cast
+                        // and leaves the last known value in place.
+                        try
+                        {
+                            bool enabled;
+                            auto id = list.id(i);
+                            if (id == RS2_COMPOSITE_OPTION_DECIMATION_FILTER_DPP)
+                            {
+                                auto v = list.get_as< rs2_decimation_filter_dpp_config >(i);
+                                _decimation_filter_dpp_editor.push_external(v);
+                                enabled = v.enabled != 0;
+                            }
+                            else if (id == RS2_COMPOSITE_OPTION_TEMPORAL_FILTER_DPP)
+                            {
+                                auto v = list.get_as< rs2_temporal_filter_dpp_config >(i);
+                                _temporal_filter_dpp_editor.push_external(v);
+                                enabled = v.enabled != 0;
+                            }
+                            else if (id == RS2_COMPOSITE_OPTION_ICR_CONTROL)
+                            {
+                                auto v = list.get_as< rs2_icr_control >(i);
+                                _icr_editor.push_external(v);
+                                enabled = v.mode != RS2_ICR_MODE_OFF;
+                            }
+                            else
+                                continue;
+                            // Same rule as the draw path: a filter with the scalar enable option keeps that as the source
+                            if (!_embedded_filter->supports(RS2_OPTION_EMBEDDED_FILTER_ENABLED))
+                                _enabled = enabled;
+                        }
+                        catch (const std::exception&) {}
+                    }
+                });
+        }
+        catch (const std::exception& e)
+        {
+            if (_viewer.not_model)
+                _viewer.not_model->add_log(e.what(), RS2_LOG_SEVERITY_WARN);
+        }
+    }
+
     void embedded_filter_model::populate_options(const std::string& opt_base_label,
         subdevice_model* model,
         bool* options_invalidated,
@@ -630,5 +726,6 @@ namespace rs2
         populate_scalar_options( opt_base_label, model, error_message );
         populate_composite_options( error_message );
         register_options_changed_callback();
+        register_composite_options_changed_callback();
     }
 }

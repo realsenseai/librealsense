@@ -211,7 +211,7 @@ The SDK embeds the following third-party components under `third-party/realsense
 - `ament_index_cpp` — Package resource index for ROS2 plugin discovery
 
 **Serialization:**
-- `fastcdr` (v1.0.25) — CDR serialization of ROS2 message types (fetched from GitHub at build time)
+- `fastcdr` (v2.2.7) — CDR serialization of ROS2 message types (fetched from GitHub at build time, with or without DDS)
 
 **Utilities:**
 - `rcutils`, `rcpputils` — ROS2 core C/C++ utilities

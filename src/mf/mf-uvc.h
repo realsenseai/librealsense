@@ -73,6 +73,7 @@ namespace librealsense
             void start_callbacks() override;
             void stop_callbacks() override;
             void close(stream_profile profile) override;
+            void close_pin( stream_profile profile ) override;
             void set_power_state(power_state state) override;
             power_state get_power_state() const override { return _power_state; }
             std::vector<stream_profile> get_profiles() const override;
@@ -140,9 +141,10 @@ namespace librealsense
 
             auto_reset_event                        _is_flushed;
             manual_reset_event                      _has_started;
+            static constexpr DWORD                  MAX_PINS = 5;
+            DWORD                                   _starting_pin = MAX_PINS;
             HRESULT                                 _readsample_result = S_OK;
 
-            uint16_t                                _streamIndex;
             std::vector<profile_and_callback>       _streams;
             std::mutex                              _streams_mutex;
 
