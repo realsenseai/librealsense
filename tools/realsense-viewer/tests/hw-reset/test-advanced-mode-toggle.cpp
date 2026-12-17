@@ -56,10 +56,9 @@ VIEWER_TEST( "device", "advanced_mode_off" )
     auto & model = *find_by_serial( test, serial );
     test.expand_sensor_panel( model, depth_sub( model ) );
 
-    bool const turned_off = toggle_advanced_mode( test, serial, false );
+    IM_CHECK( toggle_advanced_mode( test, serial, false ) );
     if( initially_on )
         IM_CHECK( toggle_advanced_mode( test, serial, true ) );
-    IM_CHECK( turned_off );
 
     auto & reconnected = *find_by_serial( test, serial );
     test.collapse_sensor_panel( reconnected, depth_sub( reconnected ) );

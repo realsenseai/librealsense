@@ -2941,7 +2941,7 @@ namespace rs2
                     {
                         if( viewer.is_option_skipped( opt ) )
                             continue;
-                        // Turning Advanced Mode off removes options from the sensor
+                        // Reading the stream of an option the sensor no longer has throws, and would close the Viewer
                         auto it = supported_options.find( opt );
                         if( it == supported_options.end() || ! sub->s->supports( opt ) )
                             continue;

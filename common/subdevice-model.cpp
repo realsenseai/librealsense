@@ -289,6 +289,7 @@ namespace rs2
                 try
                 {
                     auto model = create_option_model( option, opt_base_label, this, s, options_invalidated, error_message );
+                    std::lock_guard< std::mutex > lock( _options_mutex );
                     options_metadata[option->id] = std::move( model );
                 }
                 catch( const std::exception & e )
@@ -311,6 +312,7 @@ namespace rs2
 
             s->on_options_changed( [this]( const options_list & list )
             {
+                std::lock_guard< std::mutex > lock( _options_mutex );
                 for( auto changed_option : list )
                 {
                     auto it = options_metadata.find( changed_option->id );
@@ -853,6 +855,12 @@ namespace rs2
 
     void subdevice_model::repopulate_options()
     {
+        {
+            // Drop the options the sensor no longer has, populate_options() only adds and updates
+            std::lock_guard< std::mutex > lock( _options_mutex );
+            for( auto it = options_metadata.begin(); it != options_metadata.end(); )
+                it = s->supports( it->first ) ? std::next( it ) : options_metadata.erase( it );
+        }
         std::string error_message;
         populate_options(_opt_base_label.c_str(), &_options_invalidated, error_message);
     }
