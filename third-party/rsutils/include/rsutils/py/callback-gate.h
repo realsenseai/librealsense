@@ -19,6 +19,7 @@ namespace py {
 // Once Python starts exiting it refuses the GIL to native threads: it ends them (<= 3.13, an abort if any
 // catch( ... ) above swallows the unwind) or leaves them waiting forever (3.14). An atexit hook closes this
 // gate while Python is still alive; callbacks then stop asking for the GIL.
+// pybind11 has no API for this; Python 3.15 adds one (PEP 788, PyThreadState_EnsureFromView) to replace it.
 class callback_gate
 {
     std::mutex _m;
