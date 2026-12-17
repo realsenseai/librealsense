@@ -30,7 +30,7 @@ ERROR_ID_REC_ERROR = 25      # one-time error class: latched once, never re-rais
 NOTIFICATION_TIMEOUT_S = 5   # the handler polls every 1 s
 SETTLE_AFTER_FIRST_S = 3     # an uncleared error would be re-reported on each poll
 
-def get_known_errors_for_firmware(current_fw_version, device_name):
+def get_known_errors(current_fw_version, device_name):
     """Known errors for this device and firmware version"""
     known_errors = []
 
@@ -138,14 +138,13 @@ def test_firmware_error_monitoring(test_device):
 
     log.info("Testing device: %s (S/N: %s, FW: %s)", device_name, device_serial, firmware_version)
 
-    # Get known errors for this firmware version
-    known_errors = get_known_errors_for_firmware(firmware_version, device_name)
+    known_errors = get_known_errors(firmware_version, device_name)
     if known_errors:
-        log.info("Known errors for firmware %s: %s", firmware_version, ', '.join(known_errors))
+        log.info("Known errors for %s FW %s: %s", device_name, firmware_version, ', '.join(known_errors))
     else:
-        log.info("No known errors defined for firmware %s", firmware_version)
+        log.info("No known errors defined for %s FW %s", device_name, firmware_version)
 
-    # Set up error monitor with firmware-specific known errors
+    # Set up error monitor with the known errors for this device and FW
     error_monitor = FirmwareErrorMonitor(known_errors)
 
     # Query all available sensors and register notification callbacks
