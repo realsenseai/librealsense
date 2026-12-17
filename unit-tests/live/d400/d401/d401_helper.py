@@ -1,7 +1,7 @@
 # License: Apache 2.0. See LICENSE file in root directory.
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
-# Shared helpers for the D401 dual-RGB tests, on GMSL and over USB (named D401 or D405). Depth,
+# Shared helpers for the D401 dual-RGB tests, on GMSL and over USB (named D401 or D405, by its GVD HW type). Depth,
 # IR and both color streams live on the depth sensor; Color 1 exists only on FW with the raw path.
 
 import time

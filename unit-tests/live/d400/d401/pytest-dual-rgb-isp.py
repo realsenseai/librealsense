@@ -12,7 +12,6 @@ import d401_helper as helper
 from d401_helper import COLOR0, COLOR1, DEPTH, IR1, IR2
 
 pytestmark = [
-    # Over USB a D401 is named "D401" or "D405" (by its GVD HW type); both get the raw path when the FW advertises it
     pytest.mark.device_each( "D401", "D405" ),
     pytest.mark.context( "nightly" ),
 ]
