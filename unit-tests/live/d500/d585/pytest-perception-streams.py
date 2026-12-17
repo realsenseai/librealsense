@@ -26,8 +26,8 @@ pytestmark = [
     pytest.mark.device_type_exclude( "DDS" ),   # SDK admission rules are USB/GMSL-only
     pytest.mark.device_exclude( "D585S" ),   # the safety SKU has no perception sensor
     pytest.mark.context( "nightly" ),
-    pytest.mark.known_issue( "RSDEV-17551", device="Dual RGB",
-        reason="after Object Detection then XYZRGB 640, XYZRGB 1280 stops after one frame until the camera resets" ),
+    pytest.mark.known_issue( "RSDEV-17887", device="Dual RGB", device_type="GMSL", fw_below="7.63.58822",
+        reason="Occupancy/LPCL with segmentation on is refused while Depth streams" ),
 ]
 
 MIN_FRAMES = { rs.stream.object_detection: 8,   # GMSL runs PD at ~15 fps
