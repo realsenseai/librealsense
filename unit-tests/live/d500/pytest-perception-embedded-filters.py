@@ -133,15 +133,16 @@ def stop_perception(perception_sensor):
     perception_sensor.close()
 
 
-def skip_if_object_detection_blocks_set(dev, filter_type):
-    """The FW rejects a decimation change once the depth pipeline is built. Object detection alone builds it in dual RGB
-    (shared depth + color), but not with the dedicated RGB sensor."""
-    if filter_type == rs.embedded_filter_type.decimation and is_d585_dual_rgb( dev.get_info( rs.camera_info.name ) ):
-        pytest.skip( "Dual RGB does not support changing decimation while object detection is open" )
+def skip_if_open_perception_blocks_set(dev, filter_type):
+    """The D585 FW rejects a decimation change while any perception stream is open. With the dedicated RGB sensor it accepts
+    one during object detection if that was opened with decimation on since the last reset, so a pass depends on test order."""
+    if filter_type == rs.embedded_filter_type.decimation and "D585" in dev.get_info( rs.camera_info.name ):
+        pytest.skip( "D585 does not support changing decimation while perception is open" )
 
 
-# Setting decimation before perception opens is supported, but the FW rejected restoring it right after perception closed
-decimation_restore_rejected = pytest.mark.known_issue( "RSDEV-16969", device="Dual RGB", run=False,
+# Setting decimation before perception opens is supported, but older FW rejected restoring it right after perception closed.
+# Remove once the golden FW is 7.63 or later.
+decimation_restore_rejected = pytest.mark.known_issue( "RSDEV-16969", device="Dual RGB", fw_below="7.63", run=False,
                                                        reason="the FW rejects the decimation DPP SET right after perception closes" )
 
 # Golden FW only: before 7.62 (MS7) the decimation control read right after a camera reset intermittently gets no I2C
@@ -165,7 +166,7 @@ def test_perception_starts_with_filter_enabled(test_device, filter_type, percept
 
 @pytest.mark.parametrize( "filter_type", EMBEDDED_FILTERS, ids=lambda t: t.name )
 def test_filter_toggles_while_perception_streams(test_device, filter_type, perception_sensor, perception_profile, embedded_filter):
-    skip_if_object_detection_blocks_set( test_device[0], filter_type )
+    skip_if_open_perception_blocks_set( test_device[0], filter_type )
     embedded_filter.set( 0.0 )
     start_perception( perception_sensor, perception_profile )
     try:
@@ -180,7 +181,7 @@ def test_filter_toggles_while_perception_streams(test_device, filter_type, perce
 @pytest.mark.parametrize( "filter_type", EMBEDDED_FILTERS, ids=lambda t: t.name )
 def test_filter_enables_while_perception_opened_not_streaming(test_device, filter_type, perception_sensor, perception_profile, embedded_filter):
     # Covers the open()->start() window: the perception sensor is opened but not yet streaming
-    skip_if_object_detection_blocks_set( test_device[0], filter_type )
+    skip_if_open_perception_blocks_set( test_device[0], filter_type )
     embedded_filter.set( 0.0 )
     perception_sensor.open( perception_profile )
     try:
