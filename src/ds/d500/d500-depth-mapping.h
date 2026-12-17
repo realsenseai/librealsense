@@ -19,6 +19,7 @@ namespace librealsense
     extern const std::map< uint32_t, rs2_stream > mapping_fourcc_to_rs2_stream;
 
     std::shared_ptr< stream_profile_interface > find_stream( const stream_profiles & profiles, rs2_stream type );
+    bool is_labeled_point_cloud_transport( const platform::stream_profile & p, bool safety_layout );
     bool is_pcl_transport( const platform::stream_profile & p );
 
     class d500_depth_mapping : public virtual d500_device
@@ -91,7 +92,7 @@ namespace librealsense
     {
     public:
         explicit d500_depth_mapping_sensor(d500_depth_mapping* owner,
-            std::shared_ptr<uvc_sensor> uvc_sensor,
+            std::shared_ptr<raw_sensor_base> uvc_sensor,
             std::map<uint32_t, rs2_format> mapping_fourcc_to_rs2_format,
             std::map<uint32_t, rs2_stream> mapping_fourcc_to_rs2_stream,
             std::string const & name = "Depth Mapping Camera")

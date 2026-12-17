@@ -101,6 +101,17 @@ namespace librealsense
 
     }  // namespace
 
+    // RSUSB reports both Occupancy and Labeled Point Cloud as GREY.
+    // Identify the payload by size and keep the original format for UVC negotiation.
+    bool is_labeled_point_cloud_transport( const platform::stream_profile & p, bool safety_layout )
+    {
+        if( p.format != rs_fourcc( 'G', 'R', 'E', 'Y' ) )
+            return false;
+        if( safety_layout )
+            return p.width == 2880 && ( p.height == 1040 || p.height == 260 || p.height == 32 );
+        return p.width == 640 && p.height == 360;
+    }
+
     // True for a device point-cloud transport profile: GREY carries no point format, so any table resolution matches
     bool is_pcl_transport( const platform::stream_profile & p )
     {
@@ -364,6 +375,13 @@ namespace librealsense
             std::unique_ptr<frame_timestamp_reader>(new global_timestamp_reader(std::move(ds_timestamp_reader_metadata), _tf_keeper, enable_global_time_option)),
             this);
 
+        raw_mapping_ep->set_stream_id_resolver( [](
+            const std::vector< platform::stream_profile > &, const platform::stream_profile & p, rs2_stream & type, std::vector< int > & )
+        {
+            if( is_labeled_point_cloud_transport( p, true ) )
+                type = RS2_STREAM_LABELED_POINT_CLOUD;
+        } );
+
         auto mapping_ep = std::make_shared<d500_depth_mapping_camera>(this,
             raw_mapping_ep,
             mapping_fourcc_to_rs2_format,
@@ -524,39 +542,24 @@ namespace librealsense
         };
         std::string const mapping_open_reason = "Not settable while a Mapping stream (Occupancy Grid, Labeled PCL or Point Cloud) is open";
 
-        // Over MIPI the control is reached through the depth node; over USB it is on the Mapping sensor, and only FW with XYZRGB has it
+        // Mapping XU controls: Depth node over MIPI, Mapping node over USB
         auto const xu_host = _is_mipi_device ? get_raw_depth_sensor() : raw_mapping_sensor;
-        if( ( _is_mipi_device || _xyzrgb_format_control )
-            && is_xu_published( xu_host, ds::mapping_xu, ds::d500_mapping_xu_id::PCL_OCCLUSION_REMOVAL,
-                                sizeof( uint8_t ), RS2_OPTION_POINT_CLOUD_OCCLUSION_REMOVAL ) )
-            occupancy_ep->register_option( RS2_OPTION_POINT_CLOUD_OCCLUSION_REMOVAL,
-                std::make_shared< locked_option >(
-                    std::make_shared< uvc_xu_option< uint8_t > >( xu_host,
-                                                                  ds::mapping_xu,
-                                                                  ds::d500_mapping_xu_id::PCL_OCCLUSION_REMOVAL,
-                                                                  "On = XYZRGB points hidden from the RGB camera get no color" ),
+        auto register_mapping_option = [&]( ds::d500_mapping_xu_id control, rs2_option option, const char * description )
+        {
+            if( is_xu_published( xu_host, ds::mapping_xu, control, sizeof( uint8_t ), option ) )
+                occupancy_ep->register_option( option, std::make_shared< locked_option >(
+                    std::make_shared< uvc_xu_option< uint8_t > >( xu_host, ds::mapping_xu, control, description ),
                     mapping_open, mapping_open_reason ) );
+        };
 
-        // Not every transport exposes these controls (no GMSL driver CIDs yet)
-        if( is_xu_published( raw_mapping_sensor, ds::mapping_xu, ds::d500_mapping_xu_id::OCCUPANCY_GRID_SEGMENTATION,
-                             sizeof( uint8_t ), RS2_OPTION_OCCUPANCY_GRID_SEGMENTATION ) )
-            occupancy_ep->register_option( RS2_OPTION_OCCUPANCY_GRID_SEGMENTATION,
-                std::make_shared< locked_option >(
-                    std::make_shared< uvc_xu_option< uint8_t > >( raw_mapping_sensor,
-                                                                  ds::mapping_xu,
-                                                                  ds::d500_mapping_xu_id::OCCUPANCY_GRID_SEGMENTATION,
-                                                                  "Off = depth-only labeling, On = segmentation labels in the occupancy grid" ),
-                    mapping_open, mapping_open_reason ) );
-
-        if( is_xu_published( raw_mapping_sensor, ds::mapping_xu, ds::d500_mapping_xu_id::LPCL_SEGMENTATION,
-                             sizeof( uint8_t ), RS2_OPTION_LABELED_POINT_CLOUD_SEGMENTATION ) )
-            occupancy_ep->register_option( RS2_OPTION_LABELED_POINT_CLOUD_SEGMENTATION,
-                std::make_shared< locked_option >(
-                    std::make_shared< uvc_xu_option< uint8_t > >( raw_mapping_sensor,
-                                                                  ds::mapping_xu,
-                                                                  ds::d500_mapping_xu_id::LPCL_SEGMENTATION,
-                                                                  "Off = depth-only labeling, On = segmentation labels in the labeled point cloud" ),
-                    mapping_open, mapping_open_reason ) );
+        // Over USB only firmware with XYZRGB exposes occlusion removal.
+        if( _is_mipi_device || _xyzrgb_format_control )
+            register_mapping_option( ds::d500_mapping_xu_id::PCL_OCCLUSION_REMOVAL, RS2_OPTION_POINT_CLOUD_OCCLUSION_REMOVAL,
+                                     "On = XYZRGB points hidden from the RGB camera get no color" );
+        register_mapping_option( ds::d500_mapping_xu_id::OCCUPANCY_GRID_SEGMENTATION, RS2_OPTION_OCCUPANCY_GRID_SEGMENTATION,
+                                 "Off = depth-only labeling, On = segmentation labels in the occupancy grid" );
+        register_mapping_option( ds::d500_mapping_xu_id::LPCL_SEGMENTATION, RS2_OPTION_LABELED_POINT_CLOUD_SEGMENTATION,
+                                 "Off = depth-only labeling, On = segmentation labels in the labeled point cloud" );
     }
 
     void d500_depth_mapping::register_metadata(std::shared_ptr<uvc_sensor> raw_mapping_ep)

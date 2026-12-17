@@ -406,16 +406,6 @@ namespace rs2
         if( sub.perception && fw_update::is_mipi_device( dev )
             && is_stream_active( RS2_STREAM_INFRARED ) )
             return "Stop the Infrared streams before starting perception (they share the GMSL IR channel)";
-        // The camera streams no Perception Point Cloud next to the Stereo Module, whichever starts first
-        for( auto const & other : subdevices )
-        {
-            if( ! other->streaming )
-                continue;
-            if( type == RS2_STREAM_POINT_CLOUD && sub.perception && other->s->is< depth_stereo_sensor >() )
-                return "Stereo Module is streaming";
-            if( sub.s->is< depth_stereo_sensor >() && other->perception && subdevice_has_stream_enabled( *other, RS2_STREAM_POINT_CLOUD ) )
-                return "Point Cloud is streaming";
-        }
         return nullptr;
     }
 

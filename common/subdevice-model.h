@@ -295,7 +295,7 @@ namespace rs2
         rs2_stream stream_type_of(int unique_id) const;   // profile stream type for a unique id (ANY if not found)
         void close_unticked();  // closes the running streams that are no longer ticked
         void draw_module_dot( ImVec2 center ) const;  // a dot at `center` while the camera runs a stream type for this module
-        void update_running();  // reads the sensor's get_camera_active_streams() in the background, once a second for a few seconds after a stream opens or closes
+        void update_running();  // reads the sensor's get_camera_active_streams() in the background, in turns with the other sensors, for 3 s after a stream opens or closes
         // A Perception stream is a section of the device model: its on/off toggle (the click is handled with the other
         // stream selections) and its resolution, format and rate
         void draw_stream_toggle( int uid, std::string const & title, ImVec2 pos, float windows_width, ux_window & window );
@@ -305,9 +305,10 @@ namespace rs2
         stream_profile const * pick_perception_profile( int uid );
         void keep_offered_pair( int uid, bool keep_format );
         std::set< rs2_stream > _running;  // the stream types the last good read found
-        std::future< std::set< rs2_stream > > _running_read;  // off the UI thread: on USB a read powers the Mapping interface up and down
-        rsutils::time::periodic_timer _running_timer{ std::chrono::seconds( 1 ) };
-        size_t _opened = 0;  // streams the Viewer had open at the last update_running()
+        std::vector< stream_profile > _camera_profiles;  // the last good read: a profile not in it is new
+        std::future< std::vector< stream_profile > > _running_read;  // off the UI thread: on USB a read powers the Mapping interface up and down
+        rsutils::time::stopwatch _running_since;  // when this sensor last started a read
+        std::vector< int > _opened;  // the streams the Viewer had open at the last update_running()
         int _body_uid = -1;  // the Perception stream whose section body draws_streams_and_formats is drawing
         std::vector<int> get_common_fps() const;
         bool draw_resolutions(std::string& error_message, std::string& label, std::function<void()> streaming_tooltip, float col0, float col1);
@@ -334,28 +335,26 @@ namespace rs2
         std::pair<int, int> get_max_resolution(rs2_stream stream) const;
         void sort_resolutions(std::vector<std::pair<int, int>>& resolutions) const;
         bool is_ir_calibration_profile() const;
-        // True when this subdevice exposes the dual-RGB configuration (two color streams alongside
-        // the stereo IR streams). On the D401 GMSL the two imagers each stream mono IR (Y8) OR Bayer
-        // color (BA81) - not both - so color and infrared are mutually exclusive on the imager nodes;
-        // depth is a separate node and coexists with either group.
+        // True when this subdevice exposes the D401/D405 raw dual-RGB configuration (raw Color 1 / Color 2
+        // alongside the stereo streams). The two imagers each stream mono IR OR raw Bayer color - not both - so
+        // raw color and infrared are mutually exclusive; depth coexists with either.
         bool is_dual_color_subdevice() const;
-        // The D401 GMSL streams in exactly ONE mode at a time, selected by the color format:
-        //   RAW / dual-RGB : a color stream in RS2_FORMAT_RGB8 (BA81 -> rggb). Both imagers are
-        //                    Bayer, so mono IR is unavailable and the raw-only 2nd color pin (Color 1)
-        //                    is available.
-        //   ISP / stereo   : color in YUYV/BGR8/RGBA8/BGRA8 (FW-processed). Coexists with IR1/IR2;
-        //                    the raw-only Color 1 is unavailable.
+        // D401/D405 dual-RGB streams in exactly ONE mode at a time, selected by the color stream index:
+        //   RAW / dual-RGB : Color 1 (left) and/or Color 2 (right), RGB8 debayered on the host. Both
+        //                    imagers are Bayer, so mono IR and the ISP Color 0 are unavailable.
+        //   ISP / stereo   : Color 0 in any format (FW-processed). Coexists with IR1/IR2; enabling a
+        //                    raw color switches Color 0 and IR off.
         // Depth is a separate node and coexists with either mode.
         int        stream_index_of(int unique_id) const;  // profile stream index for a unique id (0 if not found)
-        bool color_uid_is_raw(int unique_id) const;   // this color uid's selected format is RGB8
-        // Raw dual-RGB mode is active iff the second color stream (Color 1, index >= 1) is enabled. A lone
-        // Color 0 (any format, including RGB8) is ISP color and coexists with infrared.
+        bool is_raw_color(int unique_id) const;      // Color 1 / Color 2: raw dual-RGB only
+        bool needs_isp_mode(int unique_id) const;    // infrared or the ISP Color 0
+        // Raw dual-RGB mode is active iff Color 1 or Color 2 is enabled
         bool dual_rgb_active() const;
-        // Reconcile the single-mode invariant after `changed_unique_id` toggled or changed format:
-        // uncheck streams that can't coexist with it and couple the two color pins to the same format.
+        // Reconcile the single-mode invariant after `changed_unique_id` was enabled: uncheck streams
+        // that can't coexist with it.
         void enforce_dual_color_ir_exclusion(int changed_unique_id);
-        // True when `unique_id`'s checkbox should be greyed out given the current mode (IR while raw
-        // dual-RGB is active; the raw-only Color 1 while IR is active).
+        // True when `unique_id`'s checkbox should be greyed out given the current mode (IR and Color 0
+        // while raw dual-RGB is active; the raw Color 1 / Color 2 while IR is active).
         bool is_stream_mode_locked(int unique_id) const;
         // The device publishes a separate aligned-depth stream (DDS) only while the mode is on, so its
         // checkbox stays disabled until then. False for devices that carry aligned depth on one stream.

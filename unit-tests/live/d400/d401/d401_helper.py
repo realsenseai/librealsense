@@ -1,8 +1,9 @@
 # License: Apache 2.0. See LICENSE file in root directory.
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
-# Shared helpers for the D401 dual-RGB tests, on GMSL and over USB (named D401 or D405, by its GVD HW type). Depth,
-# IR and both color streams live on the depth sensor; Color 1 exists only on FW with the raw path.
+# Shared helpers for the D401 dual-RGB tests, on GMSL and over USB (named D401 or D405, by its GVD HW type).
+# Depth, IR and all color streams live on the depth sensor; the raw Color 1 / Color 2 exist only on FW with
+# the raw (CSI pass-through) path.
 
 import time
 import pytest
@@ -14,8 +15,9 @@ FPS = 30
 DURATION_S = 4
 MIN_RATIO = 0.75   # frames received / frames expected
 
-COLOR0 = (rs.stream.color, 0)
-COLOR1 = (rs.stream.color, 1)
+COLOR0 = (rs.stream.color, 0)   # ISP color
+COLOR1 = (rs.stream.color, 1)   # raw dual-RGB, left imager
+COLOR2 = (rs.stream.color, 2)   # raw dual-RGB, right imager
 DEPTH = (rs.stream.depth, 0)
 IR1 = (rs.stream.infrared, 1)
 IR2 = (rs.stream.infrared, 2)
@@ -46,21 +48,21 @@ def require_profile( sensor, key, fmt, w, h, fps=FPS ):
     return p
 
 
-def has_color1( sensor ):
-    return any( (p.stream_type(), p.stream_index()) == COLOR1 for p in sensor.get_stream_profiles() )
+def has_color2( sensor ):
+    return any( (p.stream_type(), p.stream_index()) == COLOR2 for p in sensor.get_stream_profiles() )
 
 
-def skip_without_color1( dev ):
-    """Skip unless the device publishes Color 1. On GMSL that needs both FW 5.17.4.13+ (the SDK's gate) and a
+def skip_without_color2( dev ):
+    """Skip unless the device publishes Color 2. On GMSL that needs both FW 5.17.4.13+ (the SDK's gate) and a
     MIPI driver exposing the raw format; over USB, FW that advertises the raw pins. Checking the result covers
     all of these, whichever FW/driver version added it. A camera whose FW does not advertise the raw pins skips."""
-    if has_color1( dev.first_depth_sensor() ):
+    if has_color2( dev.first_depth_sensor() ):
         return
     fw = dev.get_info( rs.camera_info.firmware_version ) if dev.supports( rs.camera_info.firmware_version ) else "unknown"
     # Only GMSL devices report a MIPI driver; over USB there is none to mention
     mipi = ( f", MIPI driver {dev.get_info( rs.camera_info.mipi_driver_version )}"
              if dev.supports( rs.camera_info.mipi_driver_version ) else "" )
-    pytest.skip( f"No Color 1 profile on FW {fw}{mipi}: raw dual-RGB needs FW with the raw path "
+    pytest.skip( f"No Color 2 profile on FW {fw}{mipi}: raw dual-RGB needs FW with the raw path "
                  f"(GMSL: 5.17.4.13+ and a MIPI driver with the raw format)" )
 
 

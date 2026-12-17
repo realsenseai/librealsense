@@ -479,9 +479,11 @@ def xfail_fw_starvation(request, device, stream, segmented):
     request.applymarker( pytest.mark.xfail( run=False, reason=reason ) )
 
 
-@pytest.fixture(params=[(stream, segmented) for stream in ('occupancy', 'labeled_point_cloud')
-                       for segmented in (0, 1)],
-                ids=['occupancy-seg-off', 'occupancy-seg-on', 'lpcl-seg-off', 'lpcl-seg-on'])
+MAPPINGS = { 'occupancy-seg-off': ( 'occupancy', 0 ), 'occupancy-seg-on': ( 'occupancy', 1 ),
+             'lpcl-seg-off': ( 'labeled_point_cloud', 0 ), 'lpcl-seg-on': ( 'labeled_point_cloud', 1 ) }
+
+
+@pytest.fixture(params=list( MAPPINGS.values() ), ids=list( MAPPINGS ))
 def mapping(device, request):
     require_min_fw_version( device, rsutils.version("7.61.47181"), "Mapping graph rebuild" )
     stream, segmented = request.param
@@ -503,19 +505,9 @@ def mapping(device, request):
             sensor.set_option( option, original )
 
 
-def depth_refused(stereo, occ, requests, size):
-    """When the camera runs Depth for the Mapping stream `occ` at another size than `size`, checks that opening
-    `requests` is refused, stops `occ` and returns True."""
-    running = next( ( p.as_video_stream_profile() for p in stereo.get_camera_active_streams() if p.stream_type() == rs.stream.depth ), None )
-    if running is None or ( running.width(), running.height() ) == size:
-        return False
-    with pytest.raises( RuntimeError, match="already runs at" ):
-        stereo.open( requests )
-    stop( occ )
-    return True
-
-
 @pytest.mark.parametrize( 'source', DEPTH_SOURCES, ids=[f"{w}x{h}" for w, h, _ in DEPTH_SOURCES] )
+@pytest.mark.parametrize( 'mapping', [pytest.param( p, id=i, marks=pytest.mark.known_issue( "RSDEV-17887", device_type="GMSL",
+    fw_below="7.63.58822", reason="segmented Mapping stays not ready while Depth streams" ) if p[1] else () ) for i, p in MAPPINGS.items()], indirect=True )
 def test_occ_after_depth(device, mapping, source):
     """With Depth running, Occupancy/LPCL starts with any native size at its frame rate."""
     occ, occ_profile = mapping
@@ -532,13 +524,11 @@ def test_occ_after_depth(device, mapping, source):
 
 @pytest.mark.parametrize( 'source', DEPTH_SOURCES, ids=[f"{w}x{h}" for w, h, _ in DEPTH_SOURCES] )
 def test_depth_joins_occ(device, mapping, source):
-    """Native Depth can join either Mapping stream at the profile the camera runs it at, any other one is refused."""
+    """Native Depth can join either Mapping stream at the same rate."""
     occ, occ_profile = mapping
     stream_type = occ_profile.stream_type()
     stereo, frames = device.first_depth_sensor(), Collector()
     frames.wait( stream_type, start( occ, occ_profile, frames ) )
-    if depth_refused( stereo, occ, [depth( device, *source )], source[:2] ):
-        return
     since = start( stereo, [depth( device, *source )], frames )
     frames.wait( rs.stream.depth, since )
     frames.wait( stream_type, since )
@@ -560,8 +550,6 @@ def test_depth_and_ir_join_mapping(device, mapping, source, indices):
         stereo_profile( device, rs.stream.infrared, rs.format.y8, *source, index=i ) for i in indices
     ]
     frames.wait( stream_type, start( occ, occ_profile, frames ) )
-    if depth_refused( stereo, occ, requests, source ):
-        return
     since = start( stereo, requests, frames )
     frames.wait( rs.stream.depth, since )
     frames.wait( stream_type, since )

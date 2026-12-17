@@ -260,6 +260,11 @@ namespace librealsense
         void register_processing_block(const std::vector<processing_block_factory>& pbfs);
 
         std::shared_ptr< raw_sensor_base > const & get_raw_sensor() const { return _raw_sensor; }
+        // The raw profiles that opening this profile alone reads
+        stream_profiles get_source_profiles( std::shared_ptr< stream_profile_interface > const & profile ) const
+        {
+            return _formats_converter.get_opened_source_profiles( profile );
+        }
         rs2_frame_callback_sptr get_frames_callback() const override;
         void set_frames_callback( rs2_frame_callback_sptr callback ) override;
         void register_notifications_callback( rs2_notifications_callback_sptr callback ) override;
@@ -294,6 +299,7 @@ namespace librealsense
 
     private:
         void add_streams( const stream_profiles & requests );
+        void open_raw( const stream_profiles & profiles );
         void update_active_streams( const stream_profiles & streams );
 
         rs2_frame_callback_sptr _post_process_callback;

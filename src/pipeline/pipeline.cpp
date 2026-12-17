@@ -6,6 +6,7 @@
 #include "stream.h"
 #include "media/playback/playback_device.h"
 #include "media/record/record_device.h"
+#include "rum/rum-hooks.h"
 #include <src/proc/syncer-processing-block.h>
 #include <src/core/frame-callback.h>
 
@@ -105,6 +106,7 @@ namespace librealsense
             rs2_frame_callback_sptr callbacks = get_callback(synced_streams_ids);
 
             auto dev = profile->get_device();
+            rum::hooks::on_device( *dev );  // pipeline creates its device directly, bypassing rs2_create_device
             if (auto playback = As<librealsense::playback_device>(dev))
             {
                 _playback_stopped_token = playback->playback_status_changed.subscribe( [this, callbacks](rs2_playback_status status)
@@ -125,13 +127,33 @@ namespace librealsense
                 } );
             }
 
-            _dispatcher.start();
-            if( dev->start_sensors_when_opened() )
-                profile->_multistream.open_and_start( callbacks );
-            else
+            if( conf->get_as_intent() )
             {
-                profile->_multistream.open();
-                profile->_multistream.start( callbacks );
+                auto intent = As< intent_device_interface >( dev.get() );
+                if( ! intent )
+                    throw not_implemented_exception( "Global Intent is not supported by this device" );
+                stream_profiles declared;
+                for( auto & p : profile->_multistream.get_profiles() )
+                    declared.push_back( p.second );
+                intent->set_intent( declared );
+                _intent = intent;
+            }
+
+            _dispatcher.start();
+            try
+            {
+                if( dev->start_sensors_when_opened() )
+                    profile->_multistream.open_and_start( callbacks );
+                else
+                {
+                    profile->_multistream.open();
+                    profile->_multistream.start( callbacks );
+                }
+            }
+            catch( ... )
+            {
+                clear_intent();
+                throw;
             }
             _active_profile = profile;
             _prev_conf = std::make_shared<config>(*conf);
@@ -167,6 +189,7 @@ namespace librealsense
                 catch (...)
                 {
                 } // Stop will throw if device was disconnected. TODO - refactoring anticipated
+                clear_intent();
 
                 // shared pointers initialized when pipeline running with _active_profile
                 // should be reset with _active_profile too
@@ -174,6 +197,21 @@ namespace librealsense
                 _prev_conf.reset();
                 _streams_callback.reset();
             }
+        }
+
+        void pipeline::clear_intent()
+        {
+            if( ! _intent )
+                return;
+            try
+            {
+                _intent->clear_intent();
+            }
+            catch( std::exception const & e )
+            {
+                LOG_WARNING( "Failed to clear the pipeline's Intent: " << e.what() );
+            }
+            _intent = nullptr;
         }
 
         std::shared_ptr<device_interface> pipeline::wait_for_device(const std::chrono::milliseconds& timeout, const std::string& serial)
