@@ -5,82 +5,88 @@
 # the destructor waits for the callback, and the callback waits for the GIL
 
 import os
-import subprocess
 import sys
-import pytest
-from rspy import config_file
+import subprocess
+import time
 import logging
+
+import pytest
+
 log = logging.getLogger(__name__)
 
-pytestmark = [pytest.mark.dds]
+pytestmark = [
+    pytest.mark.dds,
+]
 
 CHILDREN = 5
 RUNS_PER_CHILD = 20   # on the unfixed code ~1 in 20 runs hangs
 CHILD_TIMEOUT = 30    # seconds; a run takes ~0.3 second
 
-WRITER = '''
-import pyrealdds as dds, sys, time
-p = dds.participant()
-p.init( int( sys.argv[1] ), 'reader-dtor-gil-writer' )
-w = dds.topic_writer( dds.message.flexible.create_topic( p, sys.argv[2] ) )
-w.run( dds.topic_writer.qos() )
-while True:
-    dds.message.flexible( '{"n":1}' ).write_to( w )
-    time.sleep( 0.0002 )
-'''
 
-READER = f'''
-import pyrealdds as dds, os, sys, time
-def run():
-    p = dds.participant()
-    p.init( int( sys.argv[1] ), 'reader-dtor-gil-reader' )
-    r = dds.topic_reader( dds.message.flexible.create_topic( p, sys.argv[2] ) )
-    n = []
-    def cb( rd ):
-        while dds.message.flexible.take_next( rd ):
-            n.append( 1 )
-    r.on_data_available( cb )
-    r.run( dds.topic_reader.qos() )
-    while not n:
-        time.sleep( .05 )
-    time.sleep( .1 )
-for i in range( {RUNS_PER_CHILD} ):
-    run()  # the reader is destroyed here, while the writer floods it
-    print( 'run', i, 'done', flush=True )
-# Skip finalization: a callback still in flight may hold the reader and call into a finalizing interpreter
-os._exit( 0 )
-'''
-
-
-def _python( code, domain, topic ):
-    # conftest exports PYTHONPATH so the child finds the built pyrealdds
-    return subprocess.Popen( [sys.executable, '-c', code, str( domain ), topic],
-                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True )
-
-
-@pytest.fixture
-def writer():
-    domain = config_file.get_domain_from_config_file_or_default()
+def test_reader_destroyed_during_callback():
+    # conftest exports PYTHONPATH so the children find the built pyrealdds
     topic = f'rt/reader-dtor-gil-{os.getpid()}'
-    proc = _python( WRITER, domain, topic )
-    yield domain, topic, proc
-    proc.kill()
-    proc.wait()
+    writer = subprocess.Popen( [sys.executable, __file__, '--writer', topic] )
+    try:
+        hangs = 0
+        for i in range( CHILDREN ):
+            try:
+                child = subprocess.run( [sys.executable, __file__, '--reader', topic], timeout=CHILD_TIMEOUT,
+                                        capture_output=True, text=True )
+            except subprocess.TimeoutExpired as e:
+                hangs += 1
+                log.error( f'reader process {i} hung after {( e.stdout or b"" ).count( b"done" )}/{RUNS_PER_CHILD} runs' )
+                continue
+            assert child.returncode == 0, f'reader process {i}: exit code {child.returncode}\n{child.stdout}{child.stderr}'
+            assert writer.poll() is None, 'writer exited'
+        assert hangs == 0, f'{hangs}/{CHILDREN} reader processes hung while destroying the reader'
+    finally:
+        writer.kill()
+        writer.wait()
 
 
-def test_reader_destroyed_during_callback( writer ):
-    domain, topic, writer_proc = writer
-    hangs = 0
-    for i in range( CHILDREN ):
-        proc = _python( READER, domain, topic )
-        try:
-            out, _ = proc.communicate( timeout=CHILD_TIMEOUT )
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            out, _ = proc.communicate()
-            hangs += 1
-            log.error( f'reader process {i} hung after {out.count( " done" )}/{RUNS_PER_CHILD} runs' )
-        else:
-            assert proc.returncode == 0, f'reader process {i} exited with {proc.returncode}:\n{out}'
-        assert writer_proc.poll() is None, f'writer exited:\n{writer_proc.communicate()[0]}'
-    assert hangs == 0, f'{hangs}/{CHILDREN} reader processes hung while destroying the reader'
+def _participant( name ):
+    import pyrealdds as dds
+    from rspy import config_file
+    participant = dds.participant()
+    participant.init( config_file.get_domain_from_config_file_or_default(), name )
+    return participant
+
+
+def _run_writer( topic ):
+    import pyrealdds as dds
+    participant = _participant( 'reader-dtor-gil-writer' )
+    writer = dds.topic_writer( dds.message.flexible.create_topic( participant, topic ) )
+    writer.run( dds.topic_writer.qos() )
+    end = time.time() + 600  # killed by the test well before
+    while time.time() < end:
+        dds.message.flexible( '{"n":1}' ).write_to( writer )
+        time.sleep( 0.0002 )
+
+
+def _run_reader( topic ):
+    import pyrealdds as dds
+    participant = _participant( 'reader-dtor-gil-reader' )
+    reader = dds.topic_reader( dds.message.flexible.create_topic( participant, topic ) )
+    received = []
+    def on_data_available( r ):
+        while dds.message.flexible.take_next( r ):
+            received.append( 1 )
+    reader.on_data_available( on_data_available )
+    reader.run( dds.topic_reader.qos() )
+    while not received:
+        time.sleep( 0.05 )
+    time.sleep( 0.1 )
+    # the reader is destroyed on return, while the writer floods it
+
+
+if __name__ == '__main__':
+    role, topic = sys.argv[1:3]
+    if role == '--writer':
+        _run_writer( topic )
+    elif role == '--reader':
+        for i in range( RUNS_PER_CHILD ):
+            _run_reader( topic )
+            print( 'run', i, 'done', flush=True )
+        # Skip finalization: a callback still in flight may hold the reader and call into a finalizing interpreter
+        os._exit( 0 )
