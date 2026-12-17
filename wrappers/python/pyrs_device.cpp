@@ -256,7 +256,8 @@ void init_device(py::module &m) {
         .def( "set_intent", &rs2::intent_device::set_intent, "Declare the Intent JSON: streams not listed are disabled, "
               "bound controls not listed keep their current values. Only while no stream of the device runs.", "json"_a )
         .def( "validate_intent", &rs2::intent_device::validate_intent,
-              "Check the Intent JSON, device side included, without storing it", "json"_a )
+              "Check the Intent JSON, device side included, without storing it. The error may name the entry as "
+              "\"Intent streams[N]\" or \"Intent controls[N]\", N being its index in the input JSON.", "json"_a )
         .def( "clear_intent", &rs2::intent_device::clear_intent, "Clear the Intent. Only while no stream of the device runs." )
         .def( "is_intent_set", &rs2::intent_device::is_intent_set, "Whether an Intent is set, by any application" )
         .def( "is_streaming", &rs2::intent_device::is_streaming,
