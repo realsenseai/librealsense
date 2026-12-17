@@ -1051,7 +1051,8 @@ namespace librealsense
             }
             std::this_thread::sleep_for( ds::STREAMS_START_POLL );
         }
-        LOG_WARNING( "The camera does not run the opened streams " << ds::STREAMS_START_TIMEOUT.count() << " ms after their open" );
+        if( _profiles_supported )
+            LOG_WARNING( "The camera does not run the opened streams " << ds::STREAMS_START_TIMEOUT.count() << " ms after their open" );
     }
 
     sensor_interface::stream_profiles d500_device::camera_active_streams( const sensor_interface & sensor ) const
