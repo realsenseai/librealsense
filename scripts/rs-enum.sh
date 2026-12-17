@@ -1,6 +1,6 @@
 #!/bin/bash
 # Create symbolic links for video nodes and for metadata nodes - /dev/video-rs-[<sensor>|<sensor>-md]-[camera-index]
-# This script intended for mipi devices on Jetson and IPU6.
+# This script intended for mipi devices on Jetson, IPU6 and Qualcomm CAMSS (RB3 Gen 2).
 # After running this script in enumeration mode, it will create links as follow for example:
 # Example of the output:
 #
@@ -32,6 +32,18 @@
 # ipu6	2	color 	Streaming	/dev/video38	  /dev/video-rs-color-2
 # ipu6	2	color 	Metadata	/dev/video39	  /dev/video-rs-color-md-2
 # i2c 	2	d4xx   	Firmware 	/dev/d4xx-dfu-c	/dev/d4xx-dfu-2
+#
+# Qualcomm RB3 Gen 2 (CAMSS):
+# $ ./rs-enum.sh
+# Bus	Camera	Sensor	Node Type	Video Node	RS Link
+# mipi	0	depth	Streaming	/dev/video0	/dev/video-rs-depth-0
+# mipi	0	color	Streaming	/dev/video1	/dev/video-rs-color-0
+# mipi	0	ir	Streaming	/dev/video2	/dev/video-rs-ir-0
+# mipi	0	imu	Streaming	/dev/video18	/dev/video-rs-imu-0
+# mipi	0	depth	Metadata	/dev/video23	/dev/video-rs-depth-md-0
+# mipi	0	color	Metadata	/dev/video24	/dev/video-rs-color-md-0
+# mipi	0	ir	Metadata	/dev/video25	/dev/video-rs-ir-md-0
+#  i2c 	0	d4xx   	Firmware 	/dev/d4xx-dfu-17-0012	/dev/d4xx-dfu-0
 
 # Dependency: v4l-utils
 v4l2_util=$(which v4l2-ctl)
@@ -438,7 +450,11 @@ if [ -n "${mdev}" ]; then
   # The entity whose enabled link feeds entity $1, pad $2
   camss_src() { echo "${topo}" | awk -F'\t' -v e="$1" -v p="$2" '$1 == "LINK" && $4 == e && $5 == p { print $2; exit }'; }
 
+  # d4xx numbers its image streams in this order, then the embedded data of
+  # every sensor but the IMU
   sensor_names=(depth color ir imu)
+  md_first=${#sensor_names[@]}
+  md_end=$((2 * md_first - 1))
   paths=()
   while IFS=$'\t' read -r line node; do
     [[ -z "${node}" ]] && continue
@@ -457,22 +473,14 @@ if [ -n "${mdev}" ]; then
     for path in "${paths[@]}"; do
       IFS=$'\t' read -r i2c stream vid node <<< "${path}"
       [[ "${i2c}" != "${cams[$cam]}" ]] && continue
-      if [[ ${stream} -lt 4 && "${node}" == *_video* ]]; then
+      if [[ ${stream} -lt ${md_first} && "${node}" == *_video* ]]; then
         create_video_link "${vid}" "/dev/video-rs-${sensor_names[$stream]}-${cam}" "mipi" "${cam}" "${sensor_names[$stream]}" "Streaming"
-      elif [[ ${stream} -ge 4 && ${stream} -lt 7 && "${node}" == *_meta* && ${metadata_enabled} -eq 1 ]]; then
-        name=${sensor_names[$((stream - 4))]}
+      elif [[ ${stream} -ge ${md_first} && ${stream} -lt ${md_end} && "${node}" == *_meta* && ${metadata_enabled} -eq 1 ]]; then
+        name=${sensor_names[$((stream - md_first))]}
         create_video_link "${vid}" "/dev/video-rs-${name}-md-${cam}" "mipi" "${cam}" "${name}" "Metadata"
       fi
     done
-    dev_dfu_name="/dev/d4xx-dfu-${cams[$cam]}"
-    dev_dfu_ln="/dev/d4xx-dfu-${cam}"
-    if [[ -e "${dev_dfu_name}" ]]; then
-      [[ $quiet -eq 0 ]] && printf '%s\t%d\t%s\tFirmware \t%s\t%s\n' " i2c " ${cam} "d4xx   " ${dev_dfu_name} ${dev_dfu_ln}
-      if [[ $info -eq 0 ]]; then
-        [[ -e "${dev_dfu_ln}" ]] && unlink "${dev_dfu_ln}"
-        ln -s "${dev_dfu_name}" "${dev_dfu_ln}"
-      fi
-    fi
+    create_dfu_link "${cam}" "${cams[$cam]}"
   done
   exit 0 # exit for CAMSS
 fi
