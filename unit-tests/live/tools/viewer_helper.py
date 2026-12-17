@@ -17,7 +17,7 @@ _D500_EXTRA = ['restore_factory', 'advanced_write_back', 'set_exposure', 'global
 D500_DEVICE_SKIPPED_TESTS = {
     ('D555', None): ['global_search'],
     ('D585S', None): _D500_EXTRA,
-    ('D585 Prototype', 'USB'): ['hardware_reset'] + _D500_EXTRA,
+    ('D585 Prototype', 'USB'): ['hardware_reset'] + [t for t in _D500_EXTRA if t != 'restore_factory'],
 }
 
 
