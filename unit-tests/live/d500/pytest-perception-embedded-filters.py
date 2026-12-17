@@ -152,11 +152,11 @@ def stop_perception(perception_sensor):
     perception_sensor.close()
 
 
-def skip_if_set_needs_perception_closed(dev, filter_type):
-    """In dual RGB, opening perception builds the shared depth + color pipeline, and by design the FW rejects a decimation
-    change from then on."""
+def skip_if_object_detection_blocks_set(dev, filter_type):
+    """The FW rejects a decimation change once the depth pipeline is built. Object detection alone builds it in dual RGB
+    (shared depth + color), but not with the dedicated RGB sensor."""
     if filter_type == rs.embedded_filter_type.decimation and is_d585_dual_rgb( dev.get_info( rs.camera_info.name ) ):
-        pytest.skip( "Dual RGB does not support changing decimation while perception is open" )
+        pytest.skip( "Dual RGB does not support changing decimation while object detection is open" )
 
 
 # Setting decimation before perception opens is supported, but the FW rejected restoring it right after perception closed
@@ -185,7 +185,7 @@ def test_perception_starts_with_filter_enabled(test_device, filter_type, percept
 @pytest.mark.parametrize( "filter_type", EMBEDDED_FILTERS, ids=lambda t: t.name )
 def test_filter_toggles_while_perception_streams(test_device, filter_type, perception_sensor, perception_profile,
                                                embedded_filter, d555_distance_option):
-    skip_if_set_needs_perception_closed( test_device[0], filter_type )
+    skip_if_object_detection_blocks_set( test_device[0], filter_type )
     embedded_filter.set( 0.0 )
     frames = None
     if d555_distance_option is not None:
@@ -235,7 +235,7 @@ def test_decimation_locked_while_d555_perception_measures_distance(perception_se
 @pytest.mark.parametrize( "filter_type", EMBEDDED_FILTERS, ids=lambda t: t.name )
 def test_filter_enables_while_perception_opened_not_streaming(test_device, filter_type, perception_sensor, perception_profile, embedded_filter):
     # Covers the open()->start() window: the perception sensor is opened but not yet streaming
-    skip_if_set_needs_perception_closed( test_device[0], filter_type )
+    skip_if_object_detection_blocks_set( test_device[0], filter_type )
     embedded_filter.set( 0.0 )
     perception_sensor.open( perception_profile )
     try:
