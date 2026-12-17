@@ -33,6 +33,7 @@ using rs_fourcc = rsutils::type::fourcc;
 
 #include <rsutils/string/from.h>
 #include <rsutils/string/hexdump.h>
+#include <rsutils/time/timer.h>
 #include <rsutils/version.h>
 
 #include <vector>
@@ -1030,7 +1031,8 @@ namespace librealsense
 
     void d500_device::wait_for_streams( const stream_profiles & profiles ) const
     {
-        for( auto const deadline = std::chrono::steady_clock::now() + ds::MUX_NOT_READY_TIMEOUT; _profiles_supported && std::chrono::steady_clock::now() < deadline; std::this_thread::sleep_for( std::chrono::milliseconds( 100 ) ) )
+        rsutils::time::timer const timeout( ds::STREAMS_START_TIMEOUT );
+        while( _profiles_supported && ! timeout.has_expired() )
         {
             try
             {
@@ -1047,8 +1049,9 @@ namespace librealsense
             {
                 LOG_DEBUG( "GET_PROFILES while waiting for the opened streams: " << e.what() );
             }
+            std::this_thread::sleep_for( ds::STREAMS_START_POLL );
         }
-        LOG_WARNING( "The camera does not run the opened streams " << ds::MUX_NOT_READY_TIMEOUT.count() << " ms after their open" );
+        LOG_WARNING( "The camera does not run the opened streams " << ds::STREAMS_START_TIMEOUT.count() << " ms after their open" );
     }
 
     sensor_interface::stream_profiles d500_device::camera_active_streams( const sensor_interface & sensor ) const

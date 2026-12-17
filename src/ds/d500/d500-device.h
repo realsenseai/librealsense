@@ -136,7 +136,7 @@ namespace librealsense
 
         // What the sensor opened, plus its profiles that the camera runs according to GET_PROFILES
         stream_profiles camera_active_streams( const sensor_interface & sensor ) const;
-        // Polls GET_PROFILES every 100 ms, up to MUX_NOT_READY_TIMEOUT, until the camera runs the given streams
+        // Until the camera runs a newly opened stream, it refuses other commits, such as Depth's
         void wait_for_streams( const stream_profiles & profiles ) const;
 
     protected:
