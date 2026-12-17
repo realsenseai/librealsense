@@ -479,9 +479,11 @@ def xfail_fw_starvation(request, device, stream, segmented):
     request.applymarker( pytest.mark.xfail( run=False, reason=reason ) )
 
 
-@pytest.fixture(params=[(stream, segmented) for stream in ('occupancy', 'labeled_point_cloud')
-                       for segmented in (0, 1)],
-                ids=['occupancy-seg-off', 'occupancy-seg-on', 'lpcl-seg-off', 'lpcl-seg-on'])
+MAPPINGS = { 'occupancy-seg-off': ( 'occupancy', 0 ), 'occupancy-seg-on': ( 'occupancy', 1 ),
+             'lpcl-seg-off': ( 'labeled_point_cloud', 0 ), 'lpcl-seg-on': ( 'labeled_point_cloud', 1 ) }
+
+
+@pytest.fixture(params=list( MAPPINGS.values() ), ids=list( MAPPINGS ))
 def mapping(device, request):
     require_min_fw_version( device, rsutils.version("7.61.47181"), "Mapping graph rebuild" )
     stream, segmented = request.param
@@ -504,6 +506,8 @@ def mapping(device, request):
 
 
 @pytest.mark.parametrize( 'source', DEPTH_SOURCES, ids=[f"{w}x{h}" for w, h, _ in DEPTH_SOURCES] )
+@pytest.mark.parametrize( 'mapping', [pytest.param( p, id=i, marks=pytest.mark.known_issue( "RSDEV-17887", device_type="GMSL",
+    fw_below="7.63.58822", reason="segmented Mapping stays not ready while Depth streams" ) if p[1] else () ) for i, p in MAPPINGS.items()], indirect=True )
 def test_occ_after_depth(device, mapping, source):
     """With Depth running, Occupancy/LPCL starts with any native size at its frame rate."""
     occ, occ_profile = mapping
