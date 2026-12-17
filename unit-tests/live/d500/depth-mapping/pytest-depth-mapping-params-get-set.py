@@ -94,13 +94,23 @@ def test_set_out_of_range_is_rejected(depth_mapping_sensor):
     assert_rejected(depth_mapping_sensor, {"occupancy_grid_params": {"grid_cell_size": -1}}, "OUT_OF_RANGE")
 
 
-def test_set_depth_mapping_group(depth_mapping_sensor):
+planefit_fw = rsutils.version("7.62.47636.19103")
+
+
+@pytest.fixture
+def depth_mapping_group_sensor(test_device, depth_mapping_sensor):
+    # FW 7.59.46979 rejects the depth_mapping_params group with UNKNOWN_KEY; the plane-fit FW serves it
+    require_min_fw_version(test_device[0], planefit_fw, "depth_mapping_params group")
+    return depth_mapping_sensor
+
+
+def test_set_depth_mapping_group(depth_mapping_group_sensor):
     sent = {"enable_ray_casting": False, "ray_casting_threshold": 60, "enable_cliffs": True, "cliffs_threshold": 5,
             "cliffs_max_range": 3.0, "cliffs_min_drop": 0.1, "segmentation_merge_height": 0.2,
             "surface_height_slope": 0.05, "surface_height_slope_start": 2.0, "surface_height_max": 0.2}
-    depth_mapping_sensor.set_depth_mapping_params(as_str({"depth_mapping_params": sent}))
+    depth_mapping_group_sensor.set_depth_mapping_params(as_str({"depth_mapping_params": sent}))
     # The whole group is compared, so a key FW leaves out fails too
-    assert check_equal_jsons(json.loads(depth_mapping_sensor.get_depth_mapping_params())["depth_mapping_params"], sent)
+    assert check_equal_jsons(json.loads(depth_mapping_group_sensor.get_depth_mapping_params())["depth_mapping_params"], sent)
 
 
 @pytest.mark.parametrize("params, code", [
@@ -116,8 +126,8 @@ def test_set_depth_mapping_group(depth_mapping_sensor):
     ({"cliffs_threshold": 2.5}, "WRONG_TYPE"),
     ({"no_such_key": 1}, "UNKNOWN_KEY"),
 ])
-def test_set_depth_mapping_group_is_rejected(depth_mapping_sensor, params, code):
-    assert_rejected(depth_mapping_sensor, {"depth_mapping_params": params}, code)
+def test_set_depth_mapping_group_is_rejected(depth_mapping_group_sensor, params, code):
+    assert_rejected(depth_mapping_group_sensor, {"depth_mapping_params": params}, code)
 
 
 planefit_defaults = {"enable": False, "hold_frames": 15, "fit_interval": 1, "search_angle": 60.0, "search_below": 0.4,
@@ -135,7 +145,7 @@ def set_planefit(sensor, planefit):
 @pytest.fixture
 def planefit_sensor(test_device, depth_mapping_sensor):
     """depth_mapping_sensor mounted at 0.3 m, with the plane-fit params at their defaults (every guard within its search)."""
-    require_min_fw_version(test_device[0], rsutils.version("7.62.47636.19103"), "plane-fit params")
+    require_min_fw_version(test_device[0], planefit_fw, "plane-fit params")
     depth_mapping_sensor.set_depth_mapping_params(as_str({"camera_position": depth_mapping_params["camera_position"],
                                                           "planefit_params": planefit_defaults}))
     return depth_mapping_sensor
