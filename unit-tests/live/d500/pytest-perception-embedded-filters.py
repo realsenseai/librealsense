@@ -133,18 +133,24 @@ def stop_perception(perception_sensor):
     perception_sensor.close()
 
 
-# Temporary: remove once the FW accepts the decimation DPP SET with perception open in dual RGB
-decimation_set_rejected = pytest.mark.known_issue( "RSDEV-16969", device="Dual RGB", run=False,
-                                                   reason="the FW rejects the decimation DPP SET while the perception sensor is open" )
-FILTERS_WITH_KNOWN_ISSUES = [pytest.param( t, marks=decimation_set_rejected ) if t == rs.embedded_filter_type.decimation else t
-                             for t in EMBEDDED_FILTERS]
+def skip_if_open_perception_blocks_set(dev, filter_type):
+    """The D585 FW rejects a decimation change while any perception stream is open. With the dedicated RGB sensor it accepts
+    one during object detection if that was opened with decimation on since the last reset, so a pass depends on test order."""
+    if filter_type == rs.embedded_filter_type.decimation and "D585" in dev.get_info( rs.camera_info.name ):
+        pytest.skip( "D585 does not support changing decimation while perception is open" )
+
+
+# Setting decimation before perception opens is supported, but older FW rejected restoring it right after perception closed.
+# Remove once the golden FW is 7.63 or later.
+decimation_restore_rejected = pytest.mark.known_issue( "RSDEV-16969", device="Dual RGB", fw_below="7.63", run=False,
+                                                       reason="the FW rejects the decimation DPP SET right after perception closes" )
 
 # Golden FW only: before 7.62 (MS7) the decimation control read right after a camera reset intermittently gets no I2C
 # answer over GMSL (EREMOTEIO). Remove once the golden FW is 7.62 or later.
 decimation_read_no_i2c_answer = pytest.mark.known_issue( "RSDEV-15757", device="D585", device_type="GMSL", fw_below="7.62",
                                                          reason="no I2C answer to the decimation control read (EREMOTEIO)" )
 FILTERS_WITH_KNOWN_ISSUES_AT_START = [
-    pytest.param( t, marks=[decimation_set_rejected, decimation_read_no_i2c_answer] ) if t == rs.embedded_filter_type.decimation else t
+    pytest.param( t, marks=[decimation_restore_rejected, decimation_read_no_i2c_answer] ) if t == rs.embedded_filter_type.decimation else t
     for t in EMBEDDED_FILTERS]
 
 
@@ -158,8 +164,9 @@ def test_perception_starts_with_filter_enabled(test_device, filter_type, percept
         stop_perception( perception_sensor )
 
 
-@pytest.mark.parametrize( "filter_type", FILTERS_WITH_KNOWN_ISSUES, ids=lambda t: t.name )
+@pytest.mark.parametrize( "filter_type", EMBEDDED_FILTERS, ids=lambda t: t.name )
 def test_filter_toggles_while_perception_streams(test_device, filter_type, perception_sensor, perception_profile, embedded_filter):
+    skip_if_open_perception_blocks_set( test_device[0], filter_type )
     embedded_filter.set( 0.0 )
     start_perception( perception_sensor, perception_profile )
     try:
@@ -171,9 +178,10 @@ def test_filter_toggles_while_perception_streams(test_device, filter_type, perce
         stop_perception( perception_sensor )
 
 
-@pytest.mark.parametrize( "filter_type", FILTERS_WITH_KNOWN_ISSUES, ids=lambda t: t.name )
+@pytest.mark.parametrize( "filter_type", EMBEDDED_FILTERS, ids=lambda t: t.name )
 def test_filter_enables_while_perception_opened_not_streaming(test_device, filter_type, perception_sensor, perception_profile, embedded_filter):
     # Covers the open()->start() window: the perception sensor is opened but not yet streaming
+    skip_if_open_perception_blocks_set( test_device[0], filter_type )
     embedded_filter.set( 0.0 )
     perception_sensor.open( perception_profile )
     try:
