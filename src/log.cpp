@@ -7,6 +7,11 @@
 #ifdef BUILD_EASYLOGGINGPP
 INITIALIZE_EASYLOGGINGPP
 
+// Threads still streaming at process exit log after static destruction: keep the storage alive past it, and flush its
+// files at exit instead of in its destructor
+static auto const elpp_storage_past_exit = new el::base::type::StoragePointer( el::base::elStorage );
+static struct elpp_flush_at_exit { ~elpp_flush_at_exit() { el::Loggers::flushAll(); } } elpp_flush_at_exit;
+
 namespace librealsense
 {
     char log_name[] = LIBREALSENSE_ELPP_ID;
