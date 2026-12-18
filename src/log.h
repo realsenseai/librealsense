@@ -174,6 +174,9 @@ namespace librealsense
                 open_def();
         }
 
+        // The ELPP storage is never destroyed (see log.cpp), so its files are flushed here
+        ~logger_type() { el::Loggers::flushAll(); }
+
         static bool try_get_log_severity(rs2_log_severity& severity)
         {
             static const char* severity_var_name = "LRS_LOG_LEVEL";
