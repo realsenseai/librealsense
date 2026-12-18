@@ -173,7 +173,7 @@ namespace librealsense
 
         // Object Detection and Occupancy are both GREY; Object Detection is the first sub-device's
         raw_od_ep->set_stream_id_resolver( [with_object_detection, pins = od_device.get()](
-            const std::vector< platform::stream_profile > &, const platform::stream_profile & p, rs2_stream & type, std::vector< int > & )
+            const std::vector< platform::stream_profile > &, const platform::stream_profile & p, rs2_stream & type, std::vector< int > &, uint32_t & )
         {
             auto pin = p.pin_index;
             // FW with a custom network also lists its output on this pin as GREY 1024 x H, a width the SDK chose;

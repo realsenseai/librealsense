@@ -44,11 +44,13 @@ public:
     // Lets the owning device override the SDK stream type/index derived for a raw backend profile.
     // Needed when several pins expose identical {w,h,fps,format} and must become distinct SDK streams.
     // The resolver receives the full backend profile list (so it can classify a pin by its companion formats),
-    // the profile being resolved, and the type/indexes to adjust in place. Several indexes make a multiplexed pin.
+    // the profile being resolved, and the logical type/indexes/rate to adjust. Several indexes make a multiplexed pin.
+    // Set a nonzero backend rate to zero to omit a profile whose logical rate cannot be determined.
     using stream_id_resolver = std::function< void( const std::vector< platform::stream_profile > & all_profiles,
                                                      const platform::stream_profile & profile,
                                                      rs2_stream & type,
-                                                     std::vector< int > & indexes ) >;
+                                                     std::vector< int > & indexes,
+                                                     uint32_t & logical_fps ) >;
     void set_stream_id_resolver( stream_id_resolver resolver ) { _stream_id_resolver = std::move( resolver ); }
 
     // A multiplexed pin is enumerated once per stream it carries and opened once for all of them. The resolver
