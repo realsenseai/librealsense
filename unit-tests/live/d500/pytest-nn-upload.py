@@ -17,7 +17,7 @@ log = logging.getLogger(__name__)
 # Each test picks its cameras: device_each markers add up, so a module-level one could not be narrowed per test
 pytestmark = [
     pytest.mark.device_exclude( "D585S" ),       # the safety SKU has no perception sensor
-    pytest.mark.device_type_exclude( "GMSL" ),   # uploads go over the USB HW monitor only
+    pytest.mark.device_type_exclude( "GMSL" ),   # GMSL D585 FW doesn't take NN packages yet
     pytest.mark.device_type_exclude( "DDS" ),
 ]
 nn_upload_cameras = pytest.mark.device_each( "D585" )   # LibCI has no D555 on USB: its D555s run over DDS, excluded above
