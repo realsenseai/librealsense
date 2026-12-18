@@ -331,7 +331,6 @@ namespace rs2
     public:
         typedef std::function<void(std::function<void()> load)> json_loading_func;
 
-        void reset();
         explicit device_model(device& dev, std::string& error_message, viewer_model& viewer, bool new_device_connected = true, bool allow_remove=true);
         ~device_model();
         void start_recording(const std::string& path, std::string& error_message);
