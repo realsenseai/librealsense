@@ -4,7 +4,9 @@
 """
 Test FPS accuracy for single depth and color streams at various frame rates.
 Verify that actual fps is within 10% of requested, with manual exposure (half the frame time)
-on every build and auto exposure added on nightly.
+on every build and auto exposure added on nightly. Nightly also checks color fps with AE priority on in a
+bright scene on RealTek-ISP SKUs; brightness comes from pixels, since actual_exposure metadata may echo the
+host-set exposure rather than AE's choice.
 """
 
 import pytest
@@ -13,7 +15,9 @@ import pyrsutils as rsutils
 import fps_helper
 import platform
 import logging
+import statistics
 import time
+import numpy as np
 from rspy.pytest.device_helpers import require_min_fw_version
 from rspy.snippets import is_d585_dual_rgb
 log = logging.getLogger(__name__)
@@ -27,6 +31,11 @@ pytestmark = [
 TESTED_FPS =          [5,  6,  15, 30, 60, 90]
 TIME_TO_TEST_FPS =    [8,  8,  5,  4,  3,  2]
 FPS_TOLERANCE = 0.10
+
+AE_PRIORITY_SKUS = ("D436", "D455", "D457")   # RealTek ISP color
+AE_PROBE_STEADY, MANUAL_PROBE_STEADY, PROBE_COUNT = 3.0, 1.5, 2.0
+AE_PRIORITY_STEADY, AE_PRIORITY_COUNT = 3.0, 6.0   # AE converges after start; then count fps
+LUMA_SAMPLE_STRIDE = 97       # sample every Nth byte, keeps the frame callback cheap
 
 fps_helper.TIME_FOR_STEADY_STATE = 1.2  # counted from the first frame (fps_helper); time to first frame is the t2ff tests' job
 
@@ -167,3 +176,98 @@ def test_object_detection_fps(test_device):
     delta_Hz = requested_fps * FPS_TOLERANCE
     assert fps >= requested_fps - delta_Hz and fps <= requested_fps + delta_Hz, \
         f"Object Detection {requested_fps}Hz: got {fps:.1f}Hz"
+
+
+def stream_luma(sensor, profile, steady_time, count_time):
+    """Stream the profile and return the median mean-pixel value (0-255) of the frames after steady_time."""
+    state = {'counting': False, 'lumas': []}
+
+    def on_frame(frame):
+        if state['counting']:
+            data = np.asanyarray(frame.get_data()).reshape(-1)
+            state['lumas'].append(float(data[::LUMA_SAMPLE_STRIDE].mean()))
+
+    sensor.open(profile)
+    try:
+        sensor.start(on_frame)
+        try:
+            time.sleep(steady_time)
+            state['counting'] = True
+            time.sleep(count_time)
+            state['counting'] = False
+        finally:
+            sensor.stop()
+    finally:
+        sensor.close()
+    lumas = state['lumas']
+    assert lumas, "Brightness probe received no color frames: the color stream is not delivering"
+    return statistics.median(lumas)
+
+
+def calibrate_scene(sensor, profile, fps):
+    """Return (AE-converged luma with fixed fps, luma at half-period manual exposure and minimum gain)."""
+    sensor.set_option(rs.option.enable_auto_exposure, 1)
+    sensor.set_option(rs.option.auto_exposure_priority, 0)   # fps stays fixed, AE may use up to a full period
+    ae_luma = stream_luma(sensor, profile, AE_PROBE_STEADY, PROBE_COUNT)
+
+    sensor.set_option(rs.option.enable_auto_exposure, 0)
+    exposure_us = set_exposure_half_frame_time(sensor, fps)
+    if sensor.supports(rs.option.gain):
+        sensor.set_option(rs.option.gain, sensor.get_option_range(rs.option.gain).min)
+    half_luma = stream_luma(sensor, profile, MANUAL_PROBE_STEADY, PROBE_COUNT)
+    log.info(f"Brightness calibration: AE mean pixel {ae_luma:.1f}, "
+             f"manual {exposure_us / 1000:.2f} msec mean pixel {half_luma:.1f}")
+    return ae_luma, half_luma
+
+
+@pytest.fixture
+def ae_priority_color_sensor(test_device):
+    """The color sensor of a RealTek-ISP SKU, with AE/exposure/gain restored to their pre-test values on teardown."""
+    dev, _ = test_device
+    product_name = dev.get_info(rs.camera_info.name)
+    if not any(sku in product_name for sku in AE_PRIORITY_SKUS):
+        pytest.skip(f"{product_name} has no RealTek ISP color")
+    cs = dev.first_color_sensor()
+    orig_ae = cs.get_option(rs.option.enable_auto_exposure)
+    orig_priority = cs.get_option(rs.option.auto_exposure_priority)
+    orig_exposure = cs.get_option(rs.option.exposure)
+    orig_gain = cs.get_option(rs.option.gain) if cs.supports(rs.option.gain) else None
+    try:
+        yield cs
+    finally:
+        cs.set_option(rs.option.enable_auto_exposure, 0)
+        cs.set_option(rs.option.exposure, orig_exposure)
+        if orig_gain is not None:
+            cs.set_option(rs.option.gain, orig_gain)
+        cs.set_option(rs.option.auto_exposure_priority, orig_priority)
+        cs.set_option(rs.option.enable_auto_exposure, orig_ae)
+
+
+@pytest.mark.context("nightly")
+@pytest.mark.parametrize("fps", [30, 60])
+def test_color_fps_ae_priority(test_device, ae_priority_color_sensor, fps, monkeypatch):
+    dev, _ = test_device
+    cs = ae_priority_color_sensor
+    product_name = dev.get_info(rs.camera_info.name)
+    log.info(f"Testing color fps {fps} with AE priority on, {product_name}, "
+             f"firmware: {dev.get_info(rs.camera_info.firmware_version)}")
+
+    profile = next((p for p in cs.profiles if p.stream_type() == rs.stream.color and p.fps() == fps
+                    and p.format() == rs.format.rgb8), None)
+    assert profile is not None, f"{product_name} has no rgb8 color profile at {fps} fps"
+
+    ae_luma, half_luma = calibrate_scene(cs, profile, fps)
+    if half_luma < ae_luma:
+        pytest.skip(f"Scene too dark: half-frame-period exposure gives mean pixel {half_luma:.1f}, below the "
+                    f"AE result {ae_luma:.1f}; an AE-priority fps drop at {fps} fps would be legitimate")
+
+    cs.set_option(rs.option.enable_auto_exposure, 1)
+    cs.set_option(rs.option.auto_exposure_priority, 1)
+    monkeypatch.setattr(fps_helper, "TIME_FOR_STEADY_STATE", AE_PRIORITY_STEADY)
+    monkeypatch.setattr(fps_helper, "TIME_TO_COUNT_FRAMES", AE_PRIORITY_COUNT)
+    measured_fps = fps_helper.measure_fps({cs: [profile]}).get(profile.stream_name(), 0)
+
+    log.info(f"Requested {fps} fps, measured {measured_fps:.1f} fps, scene mean pixel {ae_luma:.1f}")
+    delta_Hz = fps * FPS_TOLERANCE
+    assert fps - delta_Hz <= measured_fps <= fps + delta_Hz, (
+        f"Color {fps} fps with AE priority on in a bright scene (mean pixel {ae_luma:.1f}): got {measured_fps:.1f} fps")
