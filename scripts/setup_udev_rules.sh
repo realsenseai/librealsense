@@ -30,6 +30,7 @@ fi
 
 is_tegra=$(${v4l2_util} --list-devices | grep tegra  || true)
 is_ipu6=$(${v4l2_util} --list-devices | grep ipu6  || true)
+is_camss=$(${v4l2_util} --list-devices | grep -i camss || true)
 
 exec 3>&2
 exec 2> /dev/null
@@ -45,14 +46,14 @@ if [ "$install" = true ]; then
     fi
     sudo cp config/99-realsense-libusb.rules /etc/udev/rules.d/
 
-    if [[ -n "${is_ipu6}" ]] || [[ -n "${is_tegra}" ]]; then
+    if [[ -n "${is_ipu6}" ]] || [[ -n "${is_tegra}" ]] || [[ -n "${is_camss}" ]]; then
         sudo cp config/99-realsense-d4xx-mipi-dfu.rules /etc/udev/rules.d/
         sudo cp scripts/rs-enum.sh /usr/local/bin/rs-enum.sh
         sudo cp scripts/rs_ipu6_d457_bind.sh /usr/local/bin/rs_ipu6_d457_bind.sh
     fi
 else
     sudo rm /etc/udev/rules.d/99-realsense-libusb.rules
-    if [[ -n "${is_ipu6}" ]] || [[ -n "${is_tegra}" ]]; then
+    if [[ -n "${is_ipu6}" ]] || [[ -n "${is_tegra}" ]] || [[ -n "${is_camss}" ]]; then
         sudo rm /etc/udev/rules.d/99-realsense-d4xx-mipi-dfu.rules
         sudo rm /usr/local/bin/rs-enum.sh
         sudo rm /usr/local/bin/rs_ipu6_d457_bind.sh
