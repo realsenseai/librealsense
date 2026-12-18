@@ -17,7 +17,7 @@ All Python tests run under pytest. `run-unit-tests.py` is kept only for C++ test
 | File | Purpose |
 |---|---|
 | `unit-tests/conftest.py` | Hooks, fixtures, CLI flags, marker registration, default 200s timeout |
-| `py/rspy/pytest/device_helpers.py` | Device parametrization (`device_each`), `require_min_fw_version` |
+| `py/rspy/pytest/device_helpers.py` | Device parametrization (`device_each`), `require_min_fw_version`, `require_min_driver_version` |
 | `py/rspy/pytest/collection.py` | Collection filtering: context gating, `--live`, priority ordering |
 | `py/rspy/pytest/logging_setup.py` | Per-test log files, terminal summary |
 | `py/rspy/pytest/cli.py` | Legacy CLI flag translation (e.g. `-r` → `-k`) |
@@ -40,7 +40,7 @@ All Python tests run under pytest. `run-unit-tests.py` is kept only for C++ test
 5. **Isolation**: when a test starts several sensors, each `open()`/`start()` goes inside the `try`/fixture and cleanup stops only what started (a single `pipe.start()` may come before the `try`, as in the Minimal example); viewer GUI tests close dialogs on the failure path too; a test that writes device state (calibration, flash) checks before writing and restores once. A test must pass when run alone.
 6. **Exact device scope**: a spec matches every device whose name contains it (`D585` also matches D585S) and `X*` the whole product line; check `by_spec()` in `py/rspy/devices.py` (`d585_config.matches_dual_rgb()` for `Dual RGB`) for what a spec covers. Markers and in-test gates cover exactly the devices the test plan names (`device_exclude`). Prefer selecting by capability (`requires(sensor=...)`, `D400*` plus excludes) over a fixed SKU list. Use a runtime skip only when no marker (`device_exclude`, `requires`) can express the gate; it then names the exact SKUs and raises for anything else.
 7. **Robust assertions**: nothing that depends on scene content or lighting (e.g. MJPEG frame sizes varying), or passes only because it reads before a FW delay.
-8. **FW gating**: gate on the minimum FW with `requires(fw=...)` / `require_min_fw_version`: FW below the minimum skips; FW at or above it that lacks the feature fails.
+8. **FW gating**: gate on the minimum FW with `requires(fw=...)` / `require_min_fw_version` (and on the MIPI driver with `require_min_driver_version`): FW below the minimum skips; FW at or above it that lacks the feature fails.
 9. **Record / playback**: a new stream, format, metadata field or option gets a case in `unit-tests/live/rec-play/` that records it and checks the played-back value.
 10. **Fails on the bug**: a test for a fix must fail on the old code: distinct values so a swap shows, a limit strictly below the bug's symptom, and a check of the feature's effect (the guard raising, the metadata bit), not just frames arriving.
 11. **Timestamps**: `get_timestamp()` in the global time domain can step; assert on frame numbers or `frame_timestamp` metadata. Restore `global_time_enabled` after `stop()`, before `close()`.
@@ -93,7 +93,7 @@ All Python tests run under pytest. `run-unit-tests.py` is kept only for C++ test
    - **Pin every pipeline to the device under test**: `cfg.enable_device(dev.get_info(rs.camera_info.serial_number))` (or `pipe.set_device(dev)`). The fixture context sees every connected camera, and on hubless rigs (GMSL / Jetson, DDS) the other cameras stay visible, so an unpinned pipeline streams the first camera that can serve the config — the test then fails, or passes on the wrong camera. This holds for `rs.pipeline(ctx)` too, and for helpers that build their own pipeline (pass `dev` in).
    - Logging: `import logging; log = logging.getLogger(__name__)`.
    - Hard stop: `assert`. To keep looping and report every failure: `from pytest_check import check` (`check.equal`, `check.is_true`, `check.almost_equal(a, b, abs=tol)`).
-   - Minimum FW for the whole file: `requires(fw=...)` above. For a single test: `require_min_fw_version(dev, rsutils.version(5, 15, 0, 0), "FEATURE")` from `rspy.pytest.device_helpers` — no inline version checks.
+   - Minimum FW for the whole file: `requires(fw=...)` above. For a single test: `require_min_fw_version(dev, rsutils.version(5, 15, 0, 0), "FEATURE")` from `rspy.pytest.device_helpers` — no inline version checks. The MIPI (Jetson GMSL) driver has the same gate: `require_min_driver_version(dev, rsutils.version(1, 0, 8, 19), "FEATURE")`; reuse it instead of writing a driver check.
    - Files written by the test go under the `tmp_path` fixture, never `tempfile.mkdtemp()`.
    - Don't wrap the test in `try/except`; let pytest report the exception. Expected exceptions: `with pytest.raises(...)`. Test-scoped cleanup: a `yield` fixture. If you must catch, keep the original error (`raise` or `pytest.fail(f"...: {e}")`), never `except: pass`.
    - Reuse helpers (`rspy.snippets`, `rspy.pytest.device_helpers`) before writing new ones. Helper module names must be unique across `unit-tests/` (pytest imports all of them in one process).

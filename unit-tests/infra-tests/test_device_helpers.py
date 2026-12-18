@@ -11,13 +11,17 @@ Verifies how device markers resolve to serial numbers:
 - CLI filters: --device and --exclude-device narrow results
 - Union: multiple device_each markers combine their matches
 - Deduplication: overlapping patterns don't produce duplicate serials
+- require_min_driver_version: too-old and unreported drivers are skipped, equal or newer ones pass
 """
 
+import sys
+import types
+import functools
 import pytest
 from unittest.mock import MagicMock
 from rspy.pytest.device_helpers import (
     find_matching_devices, find_matching_devices_multi,
-    resolve_device_each_serials, split_cli_patterns,
+    resolve_device_each_serials, split_cli_patterns, require_min_driver_version,
     _MISSING_SENTINEL_PREFIX, _SKIP_SENTINEL_PREFIX,
 )
 from helpers import fake_by_spec, fake_get, make_device_marker, DEVICE_CONNECTION_TYPES
@@ -377,3 +381,54 @@ class TestResolveDeviceEachSentinels:
         resolve_device_each_serials(metafunc)
 
         assert captured.get('values') == [f"{_SKIP_SENTINEL_PREFIX}D888,D999"]
+
+
+MIPI_DRIVER_VERSION = 'mipi_driver_version'
+
+
+@functools.total_ordering
+class FakeVersion:
+    """The part of pyrsutils.version the helper uses: construction from text, ordering and printing."""
+    def __init__(self, text):
+        self._parts = tuple(int(p) for p in text.split('.'))
+
+    def __eq__(self, other):
+        return self._parts == other._parts
+
+    def __lt__(self, other):
+        return self._parts < other._parts
+
+    def __str__(self):
+        return '.'.join(str(p) for p in self._parts)
+
+
+class TestRequireMinDriverVersion:
+    """No cameras or pyrealsense2 required -- the SDK modules and the device are mocked."""
+
+    MIN_DRIVER = FakeVersion("1.0.8.19")
+
+    @pytest.fixture(autouse=True)
+    def fake_sdk_modules(self, monkeypatch):
+        rs = types.SimpleNamespace(camera_info=types.SimpleNamespace(mipi_driver_version=MIPI_DRIVER_VERSION))
+        monkeypatch.setitem(sys.modules, 'pyrealsense2', rs)
+        monkeypatch.setitem(sys.modules, 'pyrsutils', types.SimpleNamespace(version=FakeVersion))
+
+    @staticmethod
+    def mock_device(driver_version):
+        """A device that reports the given MIPI driver version, or none when driver_version is None."""
+        dev = MagicMock()
+        dev.supports.side_effect = lambda info: info == MIPI_DRIVER_VERSION and driver_version is not None
+        dev.get_info.return_value = driver_version
+        return dev
+
+    def test_driver_too_old_is_skipped(self):
+        with pytest.raises(pytest.skip.Exception, match=r"1\.0\.8\.18 does not meet minimum >= 1\.0\.8\.19 \(a feature\)"):
+            require_min_driver_version(self.mock_device("1.0.8.18"), self.MIN_DRIVER, "a feature")
+
+    @pytest.mark.parametrize("version", ["1.0.8.19", "1.0.9.1"])
+    def test_driver_at_or_above_minimum_passes(self, version):
+        require_min_driver_version(self.mock_device(version), self.MIN_DRIVER, "a feature")
+
+    def test_unknown_driver_version_is_skipped(self):
+        with pytest.raises(pytest.skip.Exception, match="MIPI driver version unknown"):
+            require_min_driver_version(self.mock_device(None), self.MIN_DRIVER, "a feature")

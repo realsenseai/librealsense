@@ -4,17 +4,22 @@
 import pytest
 import json
 import pyrsutils as rsutils
-from rspy.pytest.device_helpers import require_min_fw_version
 from rspy.json_compare import check_equal_jsons
+from rspy.pytest.device_helpers import require_min_fw_version, require_min_driver_version, is_d585_on_gmsl
 import logging
 log = logging.getLogger(__name__)
 
 pytestmark = [
     pytest.mark.device_each("D585"),
     pytest.mark.device_exclude("D585S"),  # D585S does not serve the depth mapping params
-    pytest.mark.device_type_exclude("GMSL"),  # Occupancy is a muxed slot over GMSL, with no controls of its own: the params XU is not reachable yet
     pytest.mark.requires(fw="7.59.46744"),  # first FW that serves the params (with a synchronous set); older FW rejects the control
 ]
+
+
+# First FW that publishes the params as a V4L2 control over GMSL (CID base + 79)
+GMSL_MIN_FW = rsutils.version( "7.62.47850.19439" )
+# First d4xx driver whose control window holds the 1024-byte params (1.0.8.18 was released both before and after the change)
+GMSL_MIN_DRIVER = rsutils.version( "1.0.8.19" )
 
 
 depth_mapping_params = {
@@ -41,6 +46,15 @@ def as_str(params):
 def sent_subset(params, sent):
     # Set is a partial update, so compare only the keys that were sent
     return {section: {key: params[section][key] for key in sent[section]} for section in sent}
+
+
+@pytest.fixture(scope="module", autouse=True)
+def require_gmsl_params_support(test_device):
+    """Over GMSL the params need a FW and a d4xx driver that publish the control; skip the module otherwise."""
+    dev, _ = test_device
+    if is_d585_on_gmsl( dev ):
+        require_min_fw_version( dev, GMSL_MIN_FW, "depth mapping params over GMSL" )
+        require_min_driver_version( dev, GMSL_MIN_DRIVER, "depth mapping params over GMSL" )
 
 
 def params_sensor(dev):

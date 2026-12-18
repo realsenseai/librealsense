@@ -205,7 +205,8 @@ namespace librealsense
             if( xctrl_query.flags & V4L2_CTRL_FLAG_DISABLED )
                 throw not_implemented_exception( rsutils::string::from() << xctrl_query.name << " is disabled by the driver" );
 
-            if ((xctrl_query.elems !=1 ) ||
+            // A scalar control, or a byte-array control of the requested length
+            if ((xctrl_query.elems != 1 && xctrl_query.elems != static_cast<__u32>(len)) ||
                 (xctrl_query.minimum < std::numeric_limits<int32_t>::min()) ||
                 (xctrl_query.maximum > std::numeric_limits<int32_t>::max()))
                 throw linux_backend_exception(rsutils::string::from() << "Mipi Control range for " << xctrl_query.name
