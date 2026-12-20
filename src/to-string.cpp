@@ -450,6 +450,7 @@ const char * get_string( rs2_segmentation_label value )
         CASE( NONE )
         CASE( FLOOR )
         CASE( PERSON )
+        CASE( FORKLIFT )
     default:
         assert( ! is_valid( value ) );
         return UNKNOWN_VALUE;

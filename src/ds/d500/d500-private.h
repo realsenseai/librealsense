@@ -69,8 +69,15 @@ namespace librealsense
             GET_PROFILES                = 0x08,  // read-only: the profiles the camera runs
             DEPTH_MAPPING_PARAMS        = 0x0A   // OG/LPCL params as JSON (D5x5 family only)
         };
-        // The masks' values (4, 5) are in segmentation-mask.h
-        enum d500_mapping_stream_select : uint8_t { MAPPING_STREAM_PCL = 1, MAPPING_STREAM_LPCL = 2, MAPPING_STREAM_OG = 3 };
+        // Several streams share a UVC tuple (GREY 640x360 is LPCL or the RGB mask); this selects one before the commit
+        enum d500_mapping_stream_select : uint8_t
+        {
+            MAPPING_STREAM_PCL = 1,
+            MAPPING_STREAM_LPCL = 2,
+            MAPPING_STREAM_OG = 3,
+            MAPPING_STREAM_RGB_MASK = 4,
+            MAPPING_STREAM_DEPTH_MASK = 5
+        };
         const int DEPTH_MAPPING_PARAMS_LEN = 1024;  // fixed control length; caps the JSON
         const uint16_t DEPTH_MAPPING_PARAMS_VERSION = 1;
 

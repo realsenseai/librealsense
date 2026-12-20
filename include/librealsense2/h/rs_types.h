@@ -302,12 +302,13 @@ typedef enum rs2_segmentation_output
 } rs2_segmentation_output;
 const char* rs2_segmentation_output_to_string(rs2_segmentation_output output);
 
-/** \brief The value of a RS2_STREAM_SEGMENTATION pixel: one class, not a set of flags */
+/** \brief The value of a RS2_STREAM_SEGMENTATION pixel: one class, not a set of flags: n + 1 for the class whose RS2_SEGMENTATION_CLASS_* flag is bit n */
 typedef enum rs2_segmentation_label
 {
     RS2_SEGMENTATION_LABEL_NONE,     /**< No class */
     RS2_SEGMENTATION_LABEL_FLOOR,
     RS2_SEGMENTATION_LABEL_PERSON,
+    RS2_SEGMENTATION_LABEL_FORKLIFT,
     RS2_SEGMENTATION_LABEL_COUNT
 } rs2_segmentation_label;
 const char* rs2_segmentation_label_to_string(rs2_segmentation_label label);

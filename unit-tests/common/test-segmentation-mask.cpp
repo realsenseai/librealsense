@@ -6,6 +6,7 @@
 #include <unit-tests/catch.h>
 
 #include <src/ds/d500/segmentation-mask.h>
+#include <src/ds/d500/mapping-pcl-check.h>
 #include <librealsense2/h/rs_sensor.h>
 #include <rsutils/number/crc32.h>
 
@@ -21,12 +22,14 @@ constexpr uint32_t W = 8;
 constexpr uint32_t H = 4;
 constexpr uint16_t RGB_MASK_30 = 0x0301;
 
-segmentation_expected expected_mask()
+pcl_expected expected_mask()
 {
-    segmentation_expected e;
+    pcl_expected e;
     e.width = W;
     e.height = H;
     e.profile_id = RGB_MASK_30;
+    e.point_stride = 1;
+    e.points = false;
     return e;
 }
 
@@ -68,8 +71,8 @@ md_point_cloud make_md( std::vector< uint8_t > const & payload, uint16_t generat
 
 pcl_frame_check check( std::vector< uint8_t > const & payload, md_point_cloud const * m, pcl_session & session )
 {
-    return check_segmentation_frame( payload.data(), payload.size(), reinterpret_cast< const uint8_t * >( m ),
-                                     m ? sizeof( *m ) : 0, expected_mask(), session );
+    return check_pcl_frame( payload.data(), payload.size(), reinterpret_cast< const uint8_t * >( m ),
+                            m ? sizeof( *m ) : 0, expected_mask(), session );
 }
 
 }  // namespace
@@ -126,8 +129,8 @@ TEST_CASE( "segmentation mask: drops", "[segmentation]" )
     SECTION( "metadata too short" )
     {
         auto m = make_md( payload );
-        CHECK( check_segmentation_frame( payload.data(), payload.size(), reinterpret_cast< const uint8_t * >( &m ),
-                                         sizeof( m ) - 1, expected_mask(), session )
+        CHECK( check_pcl_frame( payload.data(), payload.size(), reinterpret_cast< const uint8_t * >( &m ),
+                                sizeof( m ) - 1, expected_mask(), session )
                == pcl_frame_check::abi_mismatch );
     }
 }
@@ -137,8 +140,10 @@ TEST_CASE( "segmentation mask: point fields are not checked", "[segmentation]" )
     auto payload = make_mask();
     auto m = make_md( payload );
     m.flags |= bit( md_point_cloud_attributes::point_stride_attribute )
-             | bit( md_point_cloud_attributes::number_of_3d_vertices_attribute );
+             | bit( md_point_cloud_attributes::number_of_3d_vertices_attribute )
+             | bit( md_point_cloud_attributes::point_format_attribute );
     m.point_stride = 12;
+    m.point_format = 1;
     m.number_of_3d_vertices = 1;
     pcl_session session;
     CHECK( check( payload, &m, session ) == pcl_frame_check::ok );
@@ -180,36 +185,6 @@ TEST_CASE( "segmentation profiles: table", "[segmentation]" )
     CHECK_FALSE( find_segmentation_profile( RS2_SEGMENTATION_OUTPUT_DEPTH_MASK, 640, 360, 30 ) );
 }
 
-TEST_CASE( "segmentation profiles: shown only when FW can select them", "[segmentation]" )
-{
-    CHECK( segmentation_stream_select( RS2_SEGMENTATION_OUTPUT_RGB_MASK ) == 4 );
-    CHECK( segmentation_stream_select( RS2_SEGMENTATION_OUTPUT_DEPTH_MASK ) == 5 );
-
-    // FW without the mask (OG is the newest stream), the default build (no selector 4) and FW without the control
-    CHECK_FALSE( is_segmentation_output_supported( RS2_SEGMENTATION_OUTPUT_RGB_MASK, 3, 1 ) );
-    CHECK_FALSE( is_segmentation_output_supported( RS2_SEGMENTATION_OUTPUT_RGB_MASK, 0, 0 ) );
-    CHECK( is_segmentation_output_supported( RS2_SEGMENTATION_OUTPUT_RGB_MASK, 4, 1 ) );
-
-    // The depth mask also needs Mode 2
-    CHECK_FALSE( is_segmentation_output_supported( RS2_SEGMENTATION_OUTPUT_DEPTH_MASK, 4, 2 ) );
-    CHECK_FALSE( is_segmentation_output_supported( RS2_SEGMENTATION_OUTPUT_DEPTH_MASK, 5, 1 ) );
-    CHECK( is_segmentation_output_supported( RS2_SEGMENTATION_OUTPUT_DEPTH_MASK, 5, 2 ) );
-}
-
-TEST_CASE( "segmentation class values", "[segmentation]" )
-{
-    uint8_t const floor_only = RS2_SEGMENTATION_CLASS_FLOOR;
-    uint8_t const floor_person = RS2_SEGMENTATION_CLASS_FLOOR | RS2_SEGMENTATION_CLASS_PERSON;
-
-    CHECK( is_valid_segmentation_class( RS2_SEGMENTATION_CLASS_FLOOR, floor_only ) );
-    CHECK_FALSE( is_valid_segmentation_class( RS2_SEGMENTATION_CLASS_PERSON, floor_only ) );
-    CHECK_FALSE( is_valid_segmentation_class( 0, floor_only ) );  // FW rejects no class
-    CHECK( is_valid_segmentation_class( RS2_SEGMENTATION_CLASS_FLOOR | RS2_SEGMENTATION_CLASS_PERSON, floor_person ) );
-    CHECK_FALSE( is_valid_segmentation_class( RS2_SEGMENTATION_CLASS_FORKLIFT, floor_person ) );
-    CHECK_FALSE( is_valid_segmentation_class( 1.5f, floor_person ) );
-    CHECK_FALSE( is_valid_segmentation_class( 256.f, 0xFF ) );
-}
-
 TEST_CASE( "segmentation enums: names", "[segmentation]" )
 {
     CHECK( std::string( rs2_stream_to_string( RS2_STREAM_SEGMENTATION ) ) == "Segmentation" );
@@ -220,6 +195,8 @@ TEST_CASE( "segmentation enums: names", "[segmentation]" )
     CHECK( std::string( rs2_segmentation_label_to_string( RS2_SEGMENTATION_LABEL_NONE ) ) == "None" );
     CHECK( std::string( rs2_segmentation_label_to_string( RS2_SEGMENTATION_LABEL_FLOOR ) ) == "Floor" );
     CHECK( std::string( rs2_segmentation_label_to_string( RS2_SEGMENTATION_LABEL_PERSON ) ) == "Person" );
+    CHECK( std::string( rs2_segmentation_label_to_string( RS2_SEGMENTATION_LABEL_FORKLIFT ) ) == "Forklift" );
+    CHECK( RS2_SEGMENTATION_LABEL_FORKLIFT == 3 );  // n + 1 for the class at flag bit n (FORKLIFT = 4)
     CHECK( std::string( rs2_option_to_string( RS2_OPTION_SEGMENTATION_MODE ) ) == "Segmentation Mode" );
     CHECK( std::string( rs2_option_to_string( RS2_OPTION_SEGMENTATION_CLASS ) ) == "Segmentation Class" );
 }

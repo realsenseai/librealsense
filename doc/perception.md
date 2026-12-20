@@ -47,7 +47,7 @@ Over USB and GMSL, `open()` on the Perception sensor while it is open or streami
 
 ### Streams
 
-The camera builds the depth mapping streams from its depth. One depth mapping stream runs at a time; object detection can run beside it.
+The camera builds the depth mapping streams from its depth, and the RGB segmentation mask from color. One depth mapping stream, or one mask, runs at a time; object detection can run beside it.
 
 | Stream | `rs2_stream` | Description |
 | --- | --- | --- |
@@ -58,7 +58,7 @@ The camera builds the depth mapping streams from its depth. One depth mapping st
 
 #### Segmentation mask
 
-The stream index is an `rs2_segmentation_output`. `RS2_SEGMENTATION_OUTPUT_RGB_MASK` lines up pixel for pixel with the color image of the RGB camera the mask is built from, at 640x360@30 or 640x360@15, over USB. Each pixel holds one class, not a set of flags: `RS2_SEGMENTATION_LABEL_NONE` (0), `RS2_SEGMENTATION_LABEL_FLOOR` (1) or `RS2_SEGMENTATION_LABEL_PERSON` (2). The model and classes come from `RS2_OPTION_SEGMENTATION_MODE` and `RS2_OPTION_SEGMENTATION_CLASS`, and each frame reports them in `RS2_FRAME_METADATA_SEGMENTATION_MODE` and `RS2_FRAME_METADATA_SEGMENTATION_CLASSES`; `RS2_FRAME_METADATA_COLOR_FRAME_COUNTER` is the color frame it was built from.
+The stream index is an `rs2_segmentation_output`. `RS2_SEGMENTATION_OUTPUT_RGB_MASK` lines up pixel for pixel with the color image of the RGB camera the mask is built from, at 640x360@30 or 640x360@15, over USB. Each pixel holds one class, not a set of flags: `RS2_SEGMENTATION_LABEL_NONE` (0), `RS2_SEGMENTATION_LABEL_FLOOR` (1), `RS2_SEGMENTATION_LABEL_PERSON` (2) or `RS2_SEGMENTATION_LABEL_FORKLIFT` (3). The model and classes come from `RS2_OPTION_SEGMENTATION_MODE` and `RS2_OPTION_SEGMENTATION_CLASS`, and each frame reports them in `RS2_FRAME_METADATA_SEGMENTATION_MODE` and `RS2_FRAME_METADATA_SEGMENTATION_CLASSES`; `RS2_FRAME_METADATA_COLOR_FRAME_COUNTER` is the color frame it was built from.
 
 The mask profiles are offered only on FW that can select the mask; frames whose size, profile or CRC don't match the opened profile are dropped.
 

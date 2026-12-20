@@ -704,39 +704,36 @@ bool option_model::draw_checkbox( notifications_model & model,
     return checkbox_was_clicked;
 }
 
-// One checkbox per class the range maximum holds; the last checked class can't be cleared, as FW rejects no class
+// One checkbox per flag in the range maximum, named by its value description
 bool option_model::draw_class_checkboxes( notifications_model & model,
                                           std::string & error_message,
                                           const char * description )
 {
-    static const std::pair< int, const char * > classes[] = { { RS2_SEGMENTATION_CLASS_FLOOR, "Floor" },
-                                                              { RS2_SEGMENTATION_CLASS_PERSON, "Person" },
-                                                              { RS2_SEGMENTATION_CLASS_FORKLIFT, "Forklift" } };
     int const supported = int( range.max );
     int const current = int( value_as_float() );
     bool clicked = false;
     ImGui::Text( "%s", shown_name.c_str() );
     if( description && ImGui::IsItemHovered() )
         RsImGui::CustomTooltip( "%s", description );
-    for( auto const & c : classes )
+    if( read_only )
+        ImGui::BeginDisabled();
+    for( int flag = 1; flag <= supported; flag <<= 1 )
     {
-        if( ! ( supported & c.first ) )
+        auto const name = endpoint->get_option_value_description( opt, float( flag ) );
+        if( ! ( supported & flag ) || ! name )
             continue;
-        bool checked = ( current & c.first ) != 0;
-        bool const locked = read_only || current == c.first;
+        bool checked = ( current & flag ) != 0;
         ImGui::SameLine();
-        if( locked )
-            ImGui::BeginDisabled();
-        if( ImGui::Checkbox( ( std::string( c.second ) + "##" + id ).c_str(), &checked ) )
+        if( ImGui::Checkbox( ( std::string( name ) + "##" + id ).c_str(), &checked ) )
         {
             clicked = true;
-            int const classes_value = checked ? ( current | c.first ) : ( current & ~c.first );
-            model.add_log( rsutils::string::from() << "Setting " << opt << " to " << classes_value );
-            write_value( float( classes_value ), error_message );
+            int const classes = checked ? ( current | flag ) : ( current & ~flag );
+            model.add_log( rsutils::string::from() << "Setting " << opt << " to " << classes );
+            write_value( float( classes ), error_message );
         }
-        if( locked )
-            ImGui::EndDisabled();
     }
+    if( read_only )
+        ImGui::EndDisabled();
     return clicked;
 }
 

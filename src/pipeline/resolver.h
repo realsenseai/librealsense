@@ -276,9 +276,9 @@ namespace librealsense
                     return indices;
                 }
 
-                // Streams the device computes from another stream it produces: object detection
-                // runs on color; the D5xx mapping streams (occupancy, labeled point cloud) are built
-                // from depth. When the producer is requested too, it must be streaming first.
+                // Streams the device computes from another stream it produces: object detection and the
+                // RGB segmentation mask run on color; the other D5xx mapping streams (occupancy, labeled and
+                // device point cloud) are built from depth. When the producer is requested too, it must be streaming first.
                 static bool has_derived_stream( stream_profiles const & profiles )
                 {
                     for( auto const & profile : profiles )
