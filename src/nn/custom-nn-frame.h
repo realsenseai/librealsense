@@ -36,12 +36,9 @@ private:
     struct parsed
     {
         nn::custom_nn_frame_layout layout;
-        std::vector< std::vector< int > > shapes;
-        std::vector< const nn::output_description * > outputs;  // null for a tensor exposed raw
-        bool description_mismatch = false;
+        nn::tensor_descriptions tensors;
     };
     parsed const * layout() const;
-    void describe( parsed & p ) const;
 
     mutable std::mutex _parse_mutex;
     mutable bool _parse_done = false;

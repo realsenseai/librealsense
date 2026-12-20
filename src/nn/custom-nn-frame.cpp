@@ -29,31 +29,7 @@ void custom_nn_frame::set_description( std::shared_ptr< const nn::model_descript
     std::lock_guard< std::mutex > lock( _parse_mutex );
     _description = std::move( description );
     if( _parsed )
-        describe( *_parsed );
-}
-
-void custom_nn_frame::describe( parsed & p ) const
-{
-    p.outputs.clear();
-    p.shapes.clear();
-    p.description_mismatch = false;
-    // Generation 0 is a frame with no model loaded, as after an install before the reset
-    bool const same_model = _description && p.layout.header.generation && _description->generation == p.layout.header.generation;
-    for( auto const & t : p.layout.tensors )
-    {
-        const nn::output_description * out = same_model && t.output_index < _description->outputs.size()
-                                               ? &_description->outputs[t.output_index] : nullptr;
-        size_t elements = t.size / nn::dtype_size( t.dtype );
-        size_t described = 1;
-        if( out )
-            for( int d : out->sizes )
-                described *= size_t( d );
-        if( out && ( ! out->dense || out->dtype != t.dtype || described != elements ) )
-            out = nullptr;
-        p.description_mismatch |= ! out;
-        p.outputs.push_back( out );
-        p.shapes.push_back( out ? out->sizes : std::vector< int >{ int( elements ) } );
-    }
+        _parsed->tensors = nn::describe_tensors( _parsed->layout, _description.get() );
 }
 
 custom_nn_frame::parsed const * custom_nn_frame::layout() const
@@ -66,7 +42,7 @@ custom_nn_frame::parsed const * custom_nn_frame::layout() const
         {
             // Not `data`: it is empty when the bytes live in an external (zero-copy) buffer
             auto p = std::unique_ptr< parsed >( new parsed{ nn::parse_custom_nn_frame( get_frame_data(), get_frame_data_size() ) } );
-            describe( *p );
+            p->tensors = nn::describe_tensors( p->layout, _description.get() );
             _parsed = std::move( p );
         }
         catch( std::exception const & e )
@@ -91,8 +67,8 @@ rs2_nn_tensor custom_nn_frame::get_tensor( size_t index ) const
                                        << "Tensor index " << index << " is out of range (count=" << count << ")" );
     auto p = layout();
     auto const & t = p->layout.tensors[index];
-    auto const & shape = p->shapes[index];
-    auto const out = p->outputs[index];
+    auto const & shape = p->tensors.shapes[index];
+    auto const out = p->tensors.outputs[index];
     return { out ? out->name.c_str() : "", t.dtype, t.output_index, int( shape.size() ), shape.data(),
              out ? out->format.c_str() : "", get_frame_data() + t.offset, t.size, out ? out->dequant_scale : 0.f };
 }
@@ -100,7 +76,7 @@ rs2_nn_tensor custom_nn_frame::get_tensor( size_t index ) const
 bool custom_nn_frame::get_description_mismatch() const
 {
     auto p = layout();
-    return p && p->description_mismatch;
+    return p && p->tensors.mismatch;
 }
 
 uint8_t custom_nn_frame::get_status() const

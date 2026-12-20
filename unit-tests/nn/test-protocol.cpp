@@ -369,7 +369,7 @@ TEST_CASE( "model description" )
     CHECK_FALSE( nn::parse_model_description( with( "\"strides\": [80, 80, 1]", "\"strides\": [80, 1]" ), 0 )->outputs[0].dense );
     CHECK( nn::parse_model_description( with( ", \"strides\": [80, 80, 1]", "" ), 0 )->outputs[0].dense );
 
-    // No output index, as in older packages (c6): the outputs are in listed order
+    // No output index, as in older packages: the outputs are in listed order
     auto no_index = YOLO_METADATA;
     std::string const index_key = "\"index\": 0, ";
     for( auto pos = no_index.find( "\"index\"", no_index.find( "outputs" ) ); pos != std::string::npos;
@@ -394,11 +394,64 @@ TEST_CASE( "model description" )
 }
 
 
+TEST_CASE( "tensor descriptions" )
+{
+    auto const desc = nn::parse_model_description( YOLO_METADATA, 7 );
+    // Tensors in DSP order: boxes (index 1, 1701 x 1 x 4 s16), then scores (index 0, 1701 x 1 x 80 s16)
+    auto frame = [&]( uint32_t generation, std::vector< nn::custom_nn_tensor > tensors )
+    {
+        nn::custom_nn_frame_layout f = {};
+        f.header.generation = generation;
+        f.tensors = std::move( tensors );
+        return f;
+    };
+    nn::custom_nn_tensor const boxes = { 1, RS2_NN_DTYPE_S16, 64, 1701 * 4 * 2 };
+    nn::custom_nn_tensor const scores = { 0, RS2_NN_DTYPE_S16, 13632, 1701 * 80 * 2 };
+
+    auto d = nn::describe_tensors( frame( 7, { boxes, scores } ), desc.get() );
+    CHECK_FALSE( d.mismatch );
+    REQUIRE( d.outputs.size() == 2 );
+    CHECK( d.outputs[0] == &desc->outputs[1] );
+    CHECK( d.outputs[1] == &desc->outputs[0] );
+    CHECK( d.shapes[0] == std::vector< int >{ 1701, 1, 4 } );
+    CHECK( d.shapes[1] == std::vector< int >{ 1701, 1, 80 } );
+
+    // Raw, with a flat shape: another model, no model loaded (generation 0), or no description
+    auto all_raw = [&]( nn::tensor_descriptions const & r )
+    {
+        return r.mismatch && r.outputs == std::vector< const nn::output_description * >{ nullptr, nullptr }
+            && r.shapes == std::vector< std::vector< int > >{ { 1701 * 4 }, { 1701 * 80 } };
+    };
+    CHECK( all_raw( nn::describe_tensors( frame( 8, { boxes, scores } ), desc.get() ) ) );
+    CHECK( all_raw( nn::describe_tensors( frame( 0, { boxes, scores } ), desc.get() ) ) );
+    CHECK( all_raw( nn::describe_tensors( frame( 7, { boxes, scores } ), nullptr ) ) );
+
+    // Only the tensor that doesn't match its output is raw: dtype, element count, index out of range
+    auto first_raw = [&]( nn::custom_nn_tensor t, const nn::model_description * md )
+    {
+        auto r = nn::describe_tensors( frame( 7, { t, scores } ), md );
+        return r.mismatch && ! r.outputs[0] && r.outputs[1] == &md->outputs[0];
+    };
+    CHECK( first_raw( { 1, RS2_NN_DTYPE_U16, 64, 1701 * 4 * 2 }, desc.get() ) );
+    CHECK( first_raw( { 1, RS2_NN_DTYPE_S16, 64, 1701 * 4 * 2 - 2 }, desc.get() ) );
+    CHECK( first_raw( { 5, RS2_NN_DTYPE_S16, 64, 1701 * 4 * 2 }, desc.get() ) );
+
+    // An output whose strides leave gaps can't be shaped
+    auto md = YOLO_METADATA;
+    std::string const dense = "\"strides\": [4, 4, 1]";
+    md.replace( md.find( dense ), dense.size(), "\"strides\": [8, 8, 1]" );
+    auto const padded = nn::parse_model_description( md, 7 );
+    REQUIRE_FALSE( padded->outputs[1].dense );
+    CHECK( first_raw( boxes, padded.get() ) );
+}
+
+
 TEST_CASE( "model info json" )
 {
     auto j = rsutils::json::parse( nn::to_json( nn::parse_info( make_info( YOLO_METADATA ) ) ) );
     CHECK( j["present"] == true );
     CHECK( j["frame_height"] == 283 );
+    CHECK_FALSE( j.contains( "model_state" ) );  // its values aren't defined yet
     CHECK( j["metadata"]["outputs"].size() == 2 );
     CHECK( j["model_id"] == 0 );
     auto md = YOLO_METADATA;

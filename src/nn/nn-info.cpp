@@ -4,9 +4,11 @@
 #include "nn-info.h"
 
 #include <src/librealsense-exception.h>
+#include <src/core/enum-helpers.h>
 
 #include <rsutils/json.h>
 #include <rsutils/string/from.h>
+#include <rsutils/string/nocase.h>
 
 #include <cmath>
 
@@ -16,9 +18,8 @@ namespace nn {
 
 static rs2_nn_dtype parse_dtype( const std::string & dtype )
 {
-    static const char * names[] = { "s16", "u16", "s8", "u8", "f32" };
     for( int i = 0; i < RS2_NN_DTYPE_COUNT; ++i )
-        if( dtype == names[i] )
+        if( rsutils::string::nocase_equal( dtype, get_string( rs2_nn_dtype( i ) ) ) )
             return rs2_nn_dtype( i );
     throw invalid_value_exception( "unknown Custom NN output dtype '" + dtype + "'" );
 }
@@ -71,7 +72,7 @@ std::shared_ptr< const model_description > parse_model_description( const std::s
         for( size_t n = 0; n < outputs.size(); ++n )
         {
             auto const & o = outputs[n];
-            size_t const index = o.value( "index", n );  // older packages (c6) list the outputs in order, with no index
+            size_t const index = o.value( "index", n );  // older packages list the outputs in order, with no index
             if( index >= outputs.size() || seen[index] )
                 throw invalid_value_exception( rsutils::string::from() << "output index " << index );
             seen[index] = true;
@@ -94,11 +95,33 @@ std::shared_ptr< const model_description > parse_model_description( const std::s
 }
 
 
+tensor_descriptions describe_tensors( const custom_nn_frame_layout & frame, const model_description * description )
+{
+    tensor_descriptions d;
+    // Generation 0 is a frame with no model loaded, as after an install before the reset
+    bool const same_model = description && frame.header.generation && description->generation == frame.header.generation;
+    for( auto const & t : frame.tensors )
+    {
+        auto out = same_model && t.output_index < description->outputs.size() ? &description->outputs[t.output_index] : nullptr;
+        size_t const elements = t.size / dtype_size( t.dtype );
+        size_t described = 1;
+        if( out )
+            for( int size : out->sizes )
+                described *= size_t( size );
+        if( out && ( ! out->dense || out->dtype != t.dtype || described != elements ) )
+            out = nullptr;
+        d.mismatch |= ! out;
+        d.outputs.push_back( out );
+        d.shapes.push_back( out ? out->sizes : std::vector< int >{ int( elements ) } );
+    }
+    return d;
+}
+
+
 std::string to_json( const stored_model & stored )
 {
     auto const & b = stored.block;
     rsutils::json j = { { "present", b.present != 0 },
-                        { "model_state", b.model_state },
                         { "generation", b.generation },
                         { "frame_size", b.frame_size },
                         { "frame_height", b.frame_height } };

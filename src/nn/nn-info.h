@@ -33,10 +33,22 @@ struct model_description
     std::vector< output_description > outputs;  // by the index the frame's tensors carry
 };
 
+// How a frame's tensors are exposed: the output each one is, or null for one exposed raw (flat shape, no name or scale)
+struct tensor_descriptions
+{
+    std::vector< const output_description * > outputs;  // point into the description
+    std::vector< std::vector< int > > shapes;
+    bool mismatch = false;  // a tensor is exposed raw
+};
+
+// A tensor is exposed raw when the description (may be null) is another model's or the frame has none loaded
+// (generation 0), or its output isn't dense or differs in dtype or element count
+tensor_descriptions describe_tensors( const custom_nn_frame_layout & frame, const model_description * description );
+
 // Throws invalid_value_exception when the metadata isn't custom_nn_v1 or is malformed
 std::shared_ptr< const model_description > parse_model_description( const std::string & metadata, uint32_t generation );
 
-// NN_INFO as JSON: present, model_state, generation, frame_size, frame_height, and the metadata when present
+// NN_INFO as JSON: present, generation, frame_size, frame_height, and the metadata when present
 std::string to_json( const stored_model & stored );
 
 }  // namespace nn
