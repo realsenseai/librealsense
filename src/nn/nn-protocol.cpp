@@ -28,6 +28,13 @@ std::vector< uint8_t > build_table( uint16_t table_id, const uint8_t * file, siz
 
 
 // The table's payload size, after checking its header and CRC; at least min_size
+size_t table_size( const std::vector< uint8_t > & first_chunk )
+{
+    return first_chunk.size() < TABLE_HEADER_SIZE
+             ? 0 : TABLE_HEADER_SIZE + reinterpret_cast< const table_header * >( first_chunk.data() )->get_table_size();
+}
+
+
 static uint32_t check_table( const std::vector< uint8_t > & reply, uint16_t table_id, size_t min_size, const char * what )
 {
     if( reply.size() < TABLE_HEADER_SIZE + min_size )

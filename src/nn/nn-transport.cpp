@@ -4,7 +4,6 @@
 #include "nn-transport.h"
 
 #include <src/librealsense-exception.h>
-#include <src/ds/d500/d500-types/common.h>
 
 #include <rsutils/string/from.h>
 
@@ -60,9 +59,9 @@ nn::stored_model nn_transport::read_info( int slot )
     // The first chunk's header gives the table size, which says how many chunks follow
     std::vector< uint8_t > table;
     int32_t err = read_chunk( nn::INFO_TABLE_ID, nn::STATUS_REGION, uint32_t( slot ), 0, table );
-    if( ! err && table.size() >= sizeof( table_header ) )
+    if( ! err )
     {
-        size_t const total = sizeof( table_header ) + reinterpret_cast< const table_header * >( table.data() )->get_table_size();
+        size_t const total = nn::table_size( table );
         size_t const n_chunks = nn::chunk_count( total );
         for( size_t i = 1; ! err && table.size() < total && i < n_chunks; ++i )
             err = read_chunk( nn::INFO_TABLE_ID, nn::STATUS_REGION, uint32_t( slot ), nn::chunk_param( n_chunks, i ), table );

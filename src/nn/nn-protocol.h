@@ -126,6 +126,9 @@ inline uint32_t chunk_param( size_t n_chunks, size_t i ) { return static_cast< u
 // Slot 2 has its own wording for -5, -10 and -15
 std::string error_message( int32_t code, int slot );
 
+// A table's size with its header, from the header that starts its first chunk; 0 when the chunk is shorter than a header
+size_t table_size( const std::vector< uint8_t > & first_chunk );
+
 // Throws the library exception matching a device error code. FW without slot 2 refuses a slot-2 upload with -1.
 // model_unchanged: the device refused before writing flash, so the stored model is kept.
 [[noreturn]] void throw_error( int32_t code, int slot, bool model_unchanged );
