@@ -630,11 +630,23 @@ void log_callback_end( uint32_t fps,
     {
         if( get_format_conversion() == format_conversion::raw )
             throw wrong_api_call_sequence_exception( "'raw' format-conversion is not meant for streaming" );
+        formats_converter::source_formats sources;
         if( auto intent = As< intent_device_interface >( &get_device() ) )
-            intent->intent_allows_or_throw( requests );
+            sources = intent->intent_allows_or_throw( requests );
 
         std::lock_guard< std::recursive_mutex > lock( _synthetic_configure_lock );
-        auto const sources = _requested_wire_formats;
+        // A wire format requested through open_with_wire_formats() must be the one an Intent declares, if any
+        for( auto & requested : _requested_wire_formats )
+        {
+            auto declared = sources.find( requested.first );
+            if( declared != sources.end() && declared->second != requested.second )
+                throw invalid_value_exception( rsutils::string::from()
+                                               << rs2_stream_to_string( requested.first.stream )
+                                               << ( requested.first.index ? " " + std::to_string( requested.first.index ) : "" ) << " "
+                                               << rs2_format_to_string( requested.first.format ) << " is declared in the Intent from "
+                                               << rs2_format_to_string( declared->second ) << ", not from " << rs2_format_to_string( requested.second ) );
+            sources[requested.first] = requested.second;
+        }
         if( is_opened() && _raw_sensor->supports_incremental_streams() )
             return add_streams( requests, sources );
 

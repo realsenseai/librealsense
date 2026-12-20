@@ -6,6 +6,7 @@
 #include "d500-device.h"
 #include <src/core/intent-device-interface.h>
 
+#include <rsutils/json-fwd.h>
 #include <mutex>
 
 namespace librealsense
@@ -32,9 +33,9 @@ namespace librealsense
         bool is_intent_set() override;
         bool is_streaming() override;
         std::string get_intent() override;
-        void set_intent( const stream_profiles & profiles ) override;
+        void set_intent( const stream_profiles & profiles, const std::vector< rs2_format > & wire_formats ) override;
 
-        void intent_allows_or_throw( const stream_profiles & requests ) override;
+        std::unordered_map< stream_profile, rs2_format > intent_allows_or_throw( const stream_profiles & requests ) override;
         void throw_if_start_refused() override;
 
     private:
@@ -51,6 +52,8 @@ namespace librealsense
         void declare( const intent::declaration & decl, uint8_t op );
         void declare_json( const std::string & json, uint8_t op );
         intent::declaration parse_declaration( const std::string & json );
+        void parse_controls( intent::declaration & decl, sensor_interface & sensor, const rsutils::json & j,
+                             const std::string & sensor_path );
         sensor_interface * control_sensor( uint8_t sensor_id );
         bool current_state( const intent::bound_control & control, uint8_t & state );
 

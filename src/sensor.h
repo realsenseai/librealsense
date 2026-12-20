@@ -267,6 +267,11 @@ namespace librealsense
         {
             return _formats_converter.get_opened_source_profiles( profile );
         }
+        // Every raw profile this profile can be converted from
+        stream_profiles get_source_candidates( std::shared_ptr< stream_profile_interface > const & profile ) const
+        {
+            return _formats_converter.get_source_profiles_from_target( profile );
+        }
         rs2_frame_callback_sptr get_frames_callback() const override;
         void set_frames_callback( rs2_frame_callback_sptr callback ) override;
         void register_notifications_callback( rs2_notifications_callback_sptr callback ) override;
