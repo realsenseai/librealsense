@@ -182,6 +182,7 @@ namespace librealsense
                 break;
             case ds::D585_LEGACY_PID:
             case ds::D535_2C_PID:
+            case ds::D535_2C_PASSIVE_PID:
             case ds::D585_2C_PID:
             case ds::D585_2C_PROTO_PID:
             case ds::D535_3C_PID:
