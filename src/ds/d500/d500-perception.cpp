@@ -152,7 +152,7 @@ namespace librealsense
         if( auto const & pose = get_pose_sensor() )
             raw_ep = std::make_shared< uvc_and_pose_sensor >( raw_od_ep, pose, this );
         auto od_ep = std::make_shared< d500_perception_sensor >( this, raw_ep, _object_detection_stream, _pose_stream,
-                                                                 _custom_nn_stream );
+                                                                 _custom_nn_stream, _custom_nn_description );
 
         if( ! xu_host )
             xu_host = raw_od_ep;
@@ -221,10 +221,11 @@ namespace librealsense
                                                     std::shared_ptr< raw_sensor_base > raw_sensor,
                                                     std::shared_ptr< stream_interface > object_detection_stream,
                                                     std::shared_ptr< stream_interface > pose_stream,
-                                                    std::shared_ptr< stream_interface > custom_nn_stream )
+                                                    std::shared_ptr< stream_interface > custom_nn_stream,
+                                                    std::shared_ptr< custom_nn_description > custom_nn_description )
         : d500_depth_mapping_sensor( owner, raw_sensor, mapping_fourcc_to_rs2_format, mapping_fourcc_to_rs2_stream,
                                      perception_sensor::SENSOR_NAME )
-        , _custom_nn_description( owner->_custom_nn_description )
+        , _custom_nn_description( custom_nn_description )
         , _object_detection_stream( object_detection_stream )
         , _pose_stream( pose_stream )
         , _custom_nn_stream( custom_nn_stream )

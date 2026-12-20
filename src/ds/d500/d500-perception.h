@@ -27,8 +27,6 @@ namespace librealsense
                                                                             std::shared_ptr< uvc_sensor > xu_host );
 
     private:
-        friend class d500_perception_sensor;
-
         std::shared_ptr< platform::uvc_device > find_od_device( std::shared_ptr< const d500_info > const &, std::string & port );
 
     protected:
@@ -45,7 +43,8 @@ namespace librealsense
         explicit d500_perception_sensor( d500_perception * owner, std::shared_ptr< raw_sensor_base > raw_sensor,
                                          std::shared_ptr< stream_interface > object_detection_stream,
                                          std::shared_ptr< stream_interface > pose_stream,
-                                         std::shared_ptr< stream_interface > custom_nn_stream );
+                                         std::shared_ptr< stream_interface > custom_nn_stream,
+                                         std::shared_ptr< custom_nn_description > custom_nn_description );
 
         stream_profiles init_stream_profiles() override;
         void open( const stream_profiles & requests ) override;
