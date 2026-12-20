@@ -1,7 +1,7 @@
 # License: Apache 2.0. See LICENSE file in root directory.
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
-# D401 GMSL ISP color next to the raw dual-RGB feature: Color 0 RGB8 must stay on the ISP path, and
+# D401 (GMSL or USB) ISP color next to the raw dual-RGB feature: Color 0 RGB8 must stay on the ISP path, and
 # the default configuration must not pull in the raw Color 1 / Color 2. Kept apart from the raw-mode tests: switching
 # raw <-> ISP needs a hardware reset, which the test infra does only between files. Nightly, like the raw
 # tests: the regressions these guard need the raw path, which only the nightly FW/driver has.
@@ -12,8 +12,7 @@ import d401_helper as helper
 from d401_helper import COLOR0, COLOR1, COLOR2, DEPTH, IR1, IR2
 
 pytestmark = [
-    pytest.mark.device_each( "D401" ),
-    pytest.mark.device_type( "GMSL" ),
+    pytest.mark.device_each( "D401", "D405" ),
     pytest.mark.context( "nightly" ),
 ]
 
