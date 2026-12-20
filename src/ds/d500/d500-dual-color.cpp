@@ -151,11 +151,12 @@ namespace librealsense
 
         // Depth/IR and color run off the same imagers, so together they cap at 45 FPS - the enumerated
         // 60 and 90 FPS profiles stream only when each runs without the other. Full Passive Depth lifts
-        // the cap to 60 FPS.
+        // the cap to 60 FPS, as does having no projector at all.
         bool const with_depth_or_ir = stream_requested( requests, RS2_STREAM_DEPTH )
                                    || stream_requested( requests, RS2_STREAM_INFRARED );
-        bool const full_passive = _passive_depth_mode && _passive_depth_mode->is_full_passive();
-        uint32_t const max_combined_fps = full_passive ? 60 : 45;
+        bool const laser_off = ( _device_capabilities & ds::ds_caps::CAP_ACTIVE_PROJECTOR ) != ds::ds_caps::CAP_ACTIVE_PROJECTOR
+                            || ( _passive_depth_mode && _passive_depth_mode->is_full_passive() );
+        uint32_t const max_combined_fps = laser_off ? 60 : 45;
 
         stream_profile_interface * first = nullptr;
         for( auto & p : requests )
