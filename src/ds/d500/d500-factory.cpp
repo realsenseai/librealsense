@@ -478,8 +478,8 @@ namespace librealsense
                     dynamic_cast< d500_depth_sensor & >( depth_sensor ), _is_mipi_device ) );
             }
 
-            // Improved Close Range Control composite option - older FW cannot serve its 8-parameter layout
-            if( d500_device::_fw_version >= firmware_version( "7.62.0.0" ) )
+            // Improved Close Range Control composite option
+            if( d500_device::_fw_version >= icr_filter_feature::MIN_FW )
             {
                 register_feature( std::make_shared< icr_filter_feature >(
                     *this, dynamic_cast< d500_depth_sensor & >( depth_sensor ), _is_mipi_device ) );

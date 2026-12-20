@@ -717,12 +717,10 @@ namespace librealsense
         depth_sensor.register_metadata(RS2_FRAME_METADATA_FRAME_LED_POWER, make_attribute_parser(&md_depth_control::ledPower, md_depth_control_attributes::led_power_attribute, md_prop_offset));
 
         // Post-processing filters applied bitmask - only where the DPP composite-option filters
-        // themselves are registered, and gated behind the highest FW version any of the three
-        // filters that can set a bit here requires (make_always_enabled_param_parser has no
-        // flags-bit check, so an older FW without this field would otherwise report it as
-        // supported and hand back garbage bytes). On D555, Decimation/Temporal register at
-        // 7.58.39807.10573 and ICR at 7.62.0.0 (see d500-factory.cpp's rs555_device), so this PID
-        // currently needs no special case.
+        // themselves are registered, and from the FW the DPP filters were first gated on
+        // (make_always_enabled_param_parser has no flags-bit check, so an older FW without this
+        // field would otherwise report it as supported and hand back garbage bytes). ICR registers
+        // later, from icr_filter_feature::MIN_FW.
         bool registers_dpp_filters = d5x5_family_pids.count( _pid )
             || _pid == ds::D585_LEGACY_PID
             || ( _pid == ds::D555_PID && ! _is_mipi_device );
@@ -1106,8 +1104,7 @@ namespace librealsense
         auto & depth_sensor = dynamic_cast< d500_depth_sensor & >( get_depth_sensor() );
         register_feature( std::make_shared< decimation_filter_feature >( depth_sensor, _is_mipi_device ) );
         register_feature( std::make_shared< temporal_filter_feature >( depth_sensor, _is_mipi_device ) );
-        // Older FW cannot serve the 8-parameter ICR control and a failed read disturbs the next HW commands
-        if( _fw_version >= firmware_version( "7.62.0.0" ) )
+        if( _fw_version >= icr_filter_feature::MIN_FW )
             register_feature( std::make_shared< icr_filter_feature >( *this, depth_sensor, _is_mipi_device ) );
     }
 

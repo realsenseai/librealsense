@@ -207,6 +207,7 @@ private:
 
 
 /* static */ const feature_id icr_filter_feature::ID = "Improved Close Range filter feature";
+/* static */ const firmware_version icr_filter_feature::MIN_FW( "7.62.0.0" );
 
 icr_filter_feature::icr_filter_feature( d500_device & owner, d500_depth_sensor & depth_sensor, bool is_mipi )
     : icr_filter_feature( owner,
