@@ -9,6 +9,9 @@ INITIALIZE_EASYLOGGINGPP
 
 namespace librealsense
 {
+    // Threads still streaming at process exit log after static destruction: keep the storage alive past it (never
+    // freed; external linkage so leak checkers see it as reachable). The logger flushes its files at exit instead.
+    el::base::type::StoragePointer * elpp_storage_past_exit = new el::base::type::StoragePointer( el::base::elStorage );
     char log_name[] = LIBREALSENSE_ELPP_ID;
     static logger_type<log_name> logger;
 }

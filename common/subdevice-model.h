@@ -134,6 +134,7 @@ namespace rs2
         int clicked_stream = -1;  // the unique id of the Perception stream whose section toggle was clicked
 
         void update_ui(std::vector<stream_profile> profiles_vec);
+        void refresh_multiple_resolutions_state();
         void get_sorted_profiles(std::vector<stream_profile>& profiles);
 
         template<typename T, typename V>
@@ -199,9 +200,7 @@ namespace rs2
         std::map<int, bool> prev_stream_enabled;
         std::map<int, std::string> stream_display_names;
         bool perception = s->is< perception_sensor >();
-        bool incremental_streams = perception && ! dev.is< playback >()
-            && ! ( dev.supports( RS2_CAMERA_INFO_CONNECTION_TYPE )
-                   && dev.get_info( RS2_CAMERA_INFO_CONNECTION_TYPE ) == std::string( "DDS" ) );
+        bool incremental_streams = perception && ! dev.is< playback >();
         std::set< rs2_stream > exclusive_streams = perception
             ? std::set< rs2_stream >{ RS2_STREAM_OCCUPANCY, RS2_STREAM_LABELED_POINT_CLOUD, RS2_STREAM_POINT_CLOUD }
             : std::set< rs2_stream >{};
@@ -327,7 +326,6 @@ namespace rs2
         // In the split resolution UI: whether the profile has the resolution selected for its stream
         bool is_selected_resolution( const video_stream_profile & profile ) const;
         bool is_decimation_enabled() const;
-        void refresh_multiple_resolutions_state();
         void apply_decimation_resolution_defaults();
         bool decimation_restricts_stream(rs2_stream stream) const;
         int get_res_id_in_resolutions_array(const std::vector<const char*>& res_chars, const std::pair<int, int>& res) const;
@@ -370,6 +368,8 @@ namespace rs2
         const float SHORT_RANGE_MAX_DISTANCE = 4.0f;  // 4 meters
         rs2_extrinsics _extrinsics_from_depth;
         std::atomic_bool _destructing;
+        // Guards options_metadata between the UI thread, the only one adding and erasing, and the options-changed callback
+        std::mutex _options_mutex;
         std::mutex _stop_mutex;
         std::future<void> _stop_future;
 

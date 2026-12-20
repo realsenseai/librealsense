@@ -61,7 +61,7 @@ void init_sensor(py::module &m) {
              "whose open() also adds streams to an open or streaming sensor.", "profiles"_a,
              py::call_guard<py::gil_scoped_release>())
         .def("start", [](const rs2::sensor& self, std::function<void(rs2::frame)> callback) {
-            self.start(std::move(callback));
+            self.start(rsutils::py::gated(std::move(callback)));
         }, "Start passing frames into user provided callback.", "callback"_a,py::call_guard< py::gil_scoped_release >())
         .def("start", [](const rs2::sensor& self, rs2::syncer& syncer) {
             self.start(syncer);
