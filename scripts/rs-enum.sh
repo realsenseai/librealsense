@@ -461,8 +461,13 @@ if [ -n "${mdev}" ]; then
     rdi=${line##*_rdi}
     csid=$(camss_src "${line}" 0)
     [[ "${csid}" =~ ^msm_csid[0-9]+$ ]] || continue
-    sensor=$(camss_src "$(camss_src "${csid}" 0)" 0)
-    i2c=$(echo "${sensor}" | grep -oE '[0-9]+-[0-9a-fA-F]{4}$')
+    # The CSID names the sensor it serves (two may share its CSIPHY); an older
+    # driver without that control has one sensor, the CSIPHY's
+    i2c=$(${v4l2_util} -d "$(camss_node "${csid}")" -C sensor 2>/dev/null | grep -oE '[0-9]+-[0-9a-fA-F]{4}')
+    if [[ -z "${i2c}" ]]; then
+      sensor=$(camss_src "$(camss_src "${csid}" 0)" 0)
+      i2c=$(echo "${sensor}" | grep -oE '[0-9]+-[0-9a-fA-F]{4}$')
+    fi
     stream=$(${v4l2_util} -d "$(camss_node "${csid}")" -C "rdi${rdi}_stream" 2>/dev/null | awk '{ print $2 }')
     [[ -z "${i2c}" || -z "${stream}" ]] && continue
     paths+=("${i2c}"$'\t'"${stream}"$'\t'"$(camss_node "${node}")"$'\t'"${node}")
