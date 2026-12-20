@@ -31,7 +31,8 @@ extern "C" {
 void rs2_set_intent( const rs2_device * device, const char * json, rs2_error ** error );
 
 /**
-* Run every check of rs2_set_intent, device side included, without storing the Intent
+* Run every check of rs2_set_intent, device side included, without storing the Intent. The error of either call may
+* name the declared entry at fault as "Intent streams[N]" or "Intent controls[N]", N being its index in the input json.
 * \param[in] device  RealSense device extendable to RS2_EXTENSION_INTENT_DEVICE
 * \param[in] json    Intent, as in rs2_set_intent
 * \param[out] error  If non-null, receives any error that occurs during this call, otherwise, errors are ignored
