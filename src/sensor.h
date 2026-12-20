@@ -246,6 +246,8 @@ namespace librealsense
         stream_profiles const & get_raw_stream_profiles() const override { return _raw_sensor->get_raw_stream_profiles(); }
 
         void open(const stream_profiles& requests) override;
+        std::vector< rs2_format > get_wire_formats( const stream_profile_interface & profile ) const override;
+        void open_with_wire_formats( const stream_profiles & requests, const std::vector< rs2_format > & wire_formats ) override;
         void close() override;
         void close_streams( const stream_profiles & profiles ) override;
         void start( rs2_frame_callback_sptr callback ) override;
@@ -298,13 +300,14 @@ namespace librealsense
         std::recursive_mutex _synthetic_configure_lock;  // recursive: close_streams() stops and closes under it
 
     private:
-        void add_streams( const stream_profiles & requests );
+        void add_streams( const stream_profiles & requests, const formats_converter::source_formats & sources );
         void open_raw( const stream_profiles & profiles );
         void update_active_streams( const stream_profiles & streams );
 
         rs2_frame_callback_sptr _post_process_callback;
         std::shared_ptr<raw_sensor_base> _raw_sensor;
         formats_converter _formats_converter;
+        formats_converter::source_formats _requested_wire_formats;  // set only while open_with_wire_formats() runs its open()
 
         synthetic_options_watcher _options_watcher;
     };

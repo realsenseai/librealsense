@@ -6,6 +6,7 @@
 
 #include <src/ds/ds-timestamp.h>
 #include "proc/color-formats-converter.h"
+#include "proc/h264-decoder.h"
 #include "d500-options.h"
 #include "d500-color.h"
 #include "d500-info.h"
@@ -212,6 +213,13 @@ namespace librealsense
             processing_block_factory::create_id_pbf( RS2_FORMAT_RAW16, RS2_STREAM_COLOR ) );
         color_ep.register_processing_block( processing_block_factory::create_id_pbf( RS2_FORMAT_MJPEG, RS2_STREAM_COLOR ) );
         color_ep.register_processing_block( processing_block_factory::create_id_pbf( RS2_FORMAT_H264, RS2_STREAM_COLOR ) );
+        // Decoded too, for an application that names them as the wire format; registered last, so they are the default
+        // only for a mode the camera sends compressed only
+        if( h264_decoder::is_supported() )
+            color_ep.register_processing_block( processing_block_factory::create_pbf_vector< h264_decoder >(
+                RS2_FORMAT_H264, { RS2_FORMAT_RGB8, RS2_FORMAT_RGBA8, RS2_FORMAT_BGR8, RS2_FORMAT_BGRA8 }, RS2_STREAM_COLOR ) );
+        color_ep.register_processing_block(
+            processing_block_factory::create_pbf_vector< mjpeg_converter >( RS2_FORMAT_MJPEG, { RS2_FORMAT_RGB8 }, RS2_STREAM_COLOR ) );
     }
 
     void d500_color::register_options()

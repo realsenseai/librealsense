@@ -32,6 +32,7 @@
 #include <src/proc/rotation-filter.h>
 
 #include <rsutils/string/nocase.h>
+#include <rsutils/deferred.h>
 #include <rsutils/json.h>
 
 #include <dds/rs-dds-device-proxy.h>
@@ -369,13 +370,33 @@ realdds::dds_stream_profiles dds_sensor_proxy::find_dds_profiles( const libreals
     return realdds_profiles;
 }
 
+std::vector< rs2_format > dds_sensor_proxy::get_wire_formats( const stream_profile_interface & profile ) const
+{
+    if( get_format_conversion() == format_conversion::raw )
+        return super::get_wire_formats( profile );
+    auto const p = to_profile( &profile );
+    for( auto & sp : get_stream_profiles() )
+        if( to_profile( sp.get() ) == p )
+            return _formats_converter.get_source_formats( sp );
+    throw invalid_value_exception( "Not a stream profile of " + get_name() );
+}
+
+
+void dds_sensor_proxy::open_with_wire_formats( const stream_profiles & requests, const std::vector< rs2_format > & wire_formats )
+{
+    _requested_wire_formats = requested_wire_formats( requests, wire_formats );
+    rsutils::deferred clear( [this] { _requested_wire_formats.clear(); } );
+    open( requests );
+}
+
+
 void dds_sensor_proxy::open( const stream_profiles & profiles )
 {
     _active_converted_profiles = profiles;
     auto source_profiles = profiles; // Start with user requested profiles
     if( get_format_conversion() != format_conversion::raw )
     {
-        _formats_converter.prepare_to_convert( profiles );
+        _formats_converter.prepare_to_convert( profiles, _requested_wire_formats );
         source_profiles = _formats_converter.get_active_source_profiles(); // Override with profiles that should be opened on the device
     }
     // TODO - register processing block options?

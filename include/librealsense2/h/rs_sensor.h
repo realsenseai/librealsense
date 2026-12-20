@@ -249,6 +249,30 @@ void rs2_open(rs2_sensor* device, const rs2_stream_profile* profile, rs2_error**
 void rs2_open_multiple(rs2_sensor* device, const rs2_stream_profile** profiles, int count, rs2_error** error);
 
 /**
+* Get the wire formats of a stream profile: the formats the device can send it in, each of which the SDK converts into
+* the profile's format. The first is the default, used unless the application chooses another; most profiles have one.
+* \param[in] sensor   RealSense sensor
+* \param[in] profile  A stream profile of the sensor
+* \param[out] formats Receives the formats, up to size of them
+* \param[in] size     Number of formats the array takes
+* \param[out] error   If non-null, receives any error that occurs during this call, otherwise, errors are ignored
+* \return             The number of formats, which can be more than size
+*/
+int rs2_get_wire_formats( const rs2_sensor * sensor, const rs2_stream_profile * profile, rs2_format * formats, int size, rs2_error ** error );
+
+/**
+* As rs2_open_multiple, converting each profile from the wire format given for it: one of rs2_get_wire_formats, or
+* RS2_FORMAT_ANY for the default. While a Global Intent is set, a wire format given must be the one the Intent declares.
+* \param[in] sensor        RealSense sensor
+* \param[in] profiles      Stream profiles of the sensor
+* \param[in] wire_formats  The wire format for each profile
+* \param[in] count         Number of profiles and of wire formats
+* \param[out] error        If non-null, receives any error that occurs during this call, otherwise, errors are ignored
+*/
+void rs2_open_multiple_with_wire_formats( rs2_sensor * sensor, const rs2_stream_profile ** profiles, const rs2_format * wire_formats,
+                                          int count, rs2_error ** error );
+
+/**
 * stop any streaming from specified subdevice
 * \param[in] sensor     RealSense device
 * \param[out] error  if non-null, receives any error that occurs during this call, otherwise, errors are ignored
