@@ -17,6 +17,7 @@
 #include "platform/uvc-option.h"
 #include "core/depth-frame.h"
 #include "core/stream-profile-interface.h"
+#include "core/intent-device-interface.h"
 #include "core/frame-callback.h"
 #include "core/notification.h"
 #include <src/metadata-parser.h>
@@ -575,6 +576,8 @@ void log_callback_end( uint32_t fps,
     {
         if( get_format_conversion() == format_conversion::raw )
             throw wrong_api_call_sequence_exception( "'raw' format-conversion is not meant for streaming" );
+        if( auto intent = As< intent_device_interface >( &get_device() ) )
+            intent->intent_allows_or_throw( requests );
 
         std::lock_guard< std::recursive_mutex > lock( _synthetic_configure_lock );
         if( is_opened() && _raw_sensor->supports_incremental_streams() )
@@ -587,7 +590,7 @@ void log_callback_end( uint32_t fps,
         _raw_sensor->set_source_owner(this);
         try
         {
-            _raw_sensor->open( resolved_req );
+            open_raw( resolved_req );
         }
         catch (const std::runtime_error& e)
         {
@@ -605,6 +608,21 @@ void log_callback_end( uint32_t fps,
         set_active_streams(requests);
 
         rum::hooks::on_open( get_device(), requests );
+    }
+
+    // Opening starts the raw streams; a device that admits them under an Intent says why it refused
+    void synthetic_sensor::open_raw( const stream_profiles & profiles )
+    {
+        try
+        {
+            _raw_sensor->open( profiles );
+        }
+        catch( const backend_exception & )
+        {
+            if( auto intent = As< intent_device_interface >( &get_device() ) )
+                intent->throw_if_start_refused();
+            throw;
+        }
     }
 
     void synthetic_sensor::close()
@@ -638,7 +656,7 @@ void log_callback_end( uint32_t fps,
         try
         {
             if( ! sources.empty() )
-                _raw_sensor->open( sources );
+                open_raw( sources );
         }
         catch( ... )
         {

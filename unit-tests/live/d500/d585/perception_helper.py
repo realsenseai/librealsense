@@ -29,7 +29,7 @@ def close_sensors(dev):
 
 
 def wait_until(check, timeout=3):
-    """Polls `check` every 100 ms for up to `timeout` s: open() and close() return before the camera starts or stops the streams."""
+    """Polls `check` every 100 ms for up to `timeout` s: close() returns before the camera stops the streams."""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         try:

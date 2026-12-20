@@ -5,6 +5,7 @@
 
 #include "ds/ds-private.h"
 #include "d500-info.h"
+#include "d500-private.h"
 #include "ds/ds-timestamp.h"
 #include <src/global_timestamp_reader.h>
 #include <src/backend.h>
@@ -29,7 +30,7 @@ namespace librealsense
     // block of 83+ bytes) and the ODET blob padded to 2347 bytes; 3 KB, so reserved on every capture
     const platform::muxed_stream od_muxed_stream
         = { "Object Detection",
-            6,
+            ds::MUX_OBJECT_DETECTION_STREAM,
             { uint32_t( md_type::META_DATA_INTEL_OBJECT_DETECTION_ID ), uint32_t( md_type::META_DATA_INTEL_OBJECT_DETECTION_ID ), 83, false },
             { 2347, 1, rs_fourcc( 'G', 'R', 'E', 'Y' ), 2347, true } };
 
@@ -194,6 +195,8 @@ namespace librealsense
             auto pin = p.pin_index;
             if( with_object_detection && pins->decode_pin( pin ) == 0 )
                 type = p.width == CUSTOM_NN_WIDTH ? custom_nn : RS2_STREAM_OBJECT_DETECTION;
+            else if( is_labeled_point_cloud_transport( p, false ) )
+                type = RS2_STREAM_LABELED_POINT_CLOUD;
             else if( is_pcl_transport( p ) )
                 type = RS2_STREAM_POINT_CLOUD;
         } );
@@ -249,6 +252,7 @@ namespace librealsense
         if( mapping != requests.end() )
             _owner->select_mapping_stream( { *mapping } );
         synthetic_sensor::open( requests );
+        _owner->wait_for_streams( requests );  // until the camera runs them, it refuses other commits, such as Depth's
     }
 
     stream_profiles d500_perception_sensor::get_camera_active_streams() const

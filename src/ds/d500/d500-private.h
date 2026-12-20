@@ -5,6 +5,7 @@
 
 #include "ds/ds-private.h"
 #include <src/core/notification.h>
+#include <src/intent/contract/rs_intent_tlv.h>
 
 namespace librealsense
 {
@@ -217,10 +218,10 @@ namespace librealsense
 
         // MUX_CONTROL params { version, action, stream id, enable }, ENABLE_WITH_PROFILE adding the profile as data
         const uint32_t MUX_CONTROL_VERSION = 1;
-        const uint32_t MUX_OBJECT_DETECTION_STREAM = 6;  // the ids od_muxed_stream and occupancy_muxed_stream carry
-        const uint32_t MUX_OCCUPANCY_STREAM = 7;
-        const uint32_t MUX_LPCL_STREAM = 8;
-        const uint32_t MUX_POINT_CLOUD_STREAM = 9;  // starts only with its profile; a plain enable picks the camera's default
+        const uint32_t MUX_OBJECT_DETECTION_STREAM = RS_INTENT_GMSL_MEMBER_OD;  // the ids od_muxed_stream and occupancy_muxed_stream carry
+        const uint32_t MUX_OCCUPANCY_STREAM = RS_INTENT_GMSL_MEMBER_OCCUPANCY;
+        const uint32_t MUX_LPCL_STREAM = RS_INTENT_GMSL_MEMBER_LPCL;
+        const uint32_t MUX_POINT_CLOUD_STREAM = RS_INTENT_GMSL_MEMBER_PCL;  // starts only with its profile; a plain enable picks the camera's default
         const uint32_t MUX_DEPTH_STREAM = 10;  // Depth and Color run on the camera as dependencies of the streams above
         const uint32_t MUX_COLOR_STREAM = 11;
         // One entry per camera stream id: the SDK stream and the native format of each of the camera's format codes
@@ -245,6 +246,9 @@ namespace librealsense
         }
         // How long a camera that is not ready (a Mapping switch draining) is retried
         const std::chrono::milliseconds MUX_NOT_READY_TIMEOUT{ 1500 };
+        // How long, and how often, a Perception open polls GET_PROFILES until the camera runs the opened streams
+        const std::chrono::milliseconds STREAMS_START_TIMEOUT{ 1500 };
+        const std::chrono::milliseconds STREAMS_START_POLL{ 100 };
         enum d500_mux_action : uint32_t
         {
             MUX_SET_ENABLE = 1,

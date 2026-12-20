@@ -14,6 +14,7 @@
 #include <src/ds/ds-options.h>
 #include <src/ds/ds-timestamp.h>
 #include <src/ds/ds-thermal-monitor.h>
+#include <src/core/intent-device-interface.h>
 #include "stream.h"
 #include "environment.h"
 
@@ -33,6 +34,7 @@ using rs_fourcc = rsutils::type::fourcc;
 
 #include <rsutils/string/from.h>
 #include <rsutils/string/hexdump.h>
+#include <rsutils/time/timer.h>
 #include <rsutils/version.h>
 
 #include <vector>
@@ -99,7 +101,7 @@ namespace librealsense
 
     void d500_device::hardware_reset()
     {
-        _ds_device_common->hardware_reset( std::chrono::seconds( 5 ) );
+        _ds_device_common->hardware_reset();
     }
 
     void d500_device::enter_update_state() const
@@ -170,15 +172,25 @@ namespace librealsense
             throw std::runtime_error( "d500_depth_sensor has no owner device" );
         _owner->stream_combination_allowed_or_throw( requests );
 
-        group_multiple_fw_calls(*this, [&]() {
-            _depth_units = get_option(RS2_OPTION_DEPTH_UNITS).query();
-            set_frame_metadata_modifier([&](frame_additional_data& data) {data.depth_units = _depth_units.load(); });
+        try
+        {
+            group_multiple_fw_calls(*this, [&]() {
+                _depth_units = get_option(RS2_OPTION_DEPTH_UNITS).query();
+                set_frame_metadata_modifier([&](frame_additional_data& data) {data.depth_units = _depth_units.load(); });
 
-            synthetic_sensor::open(requests);
+                synthetic_sensor::open(requests);
 
-            if( _owner && _owner->_thermal_monitor )
-                _owner->_thermal_monitor->update( true );
-        }); //group_multiple_fw_calls
+                if( _owner && _owner->_thermal_monitor )
+                    _owner->_thermal_monitor->update( true );
+            }); //group_multiple_fw_calls
+        }
+        catch( const backend_exception & )
+        {
+            // On Windows the depth XU answers again only once the group stops powering the failed stream
+            if( auto intent = As< intent_device_interface >( _owner ) )
+                intent->throw_if_start_refused();
+            throw;
+        }
     }
 
     void d500_depth_sensor::close()
@@ -1026,6 +1038,32 @@ namespace librealsense
             return false;
         profile = { known->formats[r.format], known->stream, 0, r.width, r.height, r.fps };
         return true;
+    }
+
+    void d500_device::wait_for_streams( const stream_profiles & profiles ) const
+    {
+        rsutils::time::timer const timeout( ds::STREAMS_START_TIMEOUT );
+        while( _profiles_supported && ! timeout.has_expired() )
+        {
+            try
+            {
+                auto const records = read_running_profiles();
+                auto const runs = [&]( const std::shared_ptr< stream_profile_interface > & p ) {
+                    stream_profile running;
+                    return p->get_stream_type() == RS2_STREAM_POSE  // the camera reports no Pose record
+                        || std::any_of( records.begin(), records.end(), [&]( const ds::d500_stream_record & r ) { return record_profile( r, running ) && running.stream == p->get_stream_type(); } );
+                };
+                if( std::all_of( profiles.begin(), profiles.end(), runs ) )
+                    return;
+            }
+            catch( const std::exception & e )
+            {
+                LOG_DEBUG( "GET_PROFILES while waiting for the opened streams: " << e.what() );
+            }
+            std::this_thread::sleep_for( ds::STREAMS_START_POLL );
+        }
+        if( _profiles_supported )
+            LOG_WARNING( "The camera does not run the opened streams " << ds::STREAMS_START_TIMEOUT.count() << " ms after their open" );
     }
 
     sensor_interface::stream_profiles d500_device::camera_active_streams( const sensor_interface & sensor ) const

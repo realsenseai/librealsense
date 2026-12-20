@@ -345,7 +345,15 @@ void software_sensor::on_video_frame( rs2_software_video_frame const & software_
     else
         data.depth_units = 0.f;
 
-    auto frame = allocate_new_video_frame( vid_profile, software_frame.stride, software_frame.bpp, std::move( data ) );
+    int stride = software_frame.stride;
+    if( ! stride )
+    {
+        rs2_format const format = vid_profile->get_format();
+        if( format != RS2_FORMAT_MJPEG && format != RS2_FORMAT_H264 && format != RS2_FORMAT_Z16H )
+            stride = vid_profile->get_width() * software_frame.bpp;
+    }
+
+    auto frame = allocate_new_video_frame( vid_profile, stride, software_frame.bpp, std::move( data ) );
     if( frame )
         invoke_new_frame( frame, software_frame.pixels, on_release.detach() );
 }

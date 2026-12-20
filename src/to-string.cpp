@@ -540,6 +540,7 @@ const char * get_string( rs2_extension value )
     CASE( GPU_FRAME )
     CASE( NN_LOADER )
     CASE( COLORED_POINTS )
+    CASE( INTENT_DEVICE )
     CASE( CUSTOM_NN_FRAME )
     default:
         assert( ! is_valid( value ) );
