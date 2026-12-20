@@ -19,8 +19,6 @@ struct output_description
     rs2_nn_dtype dtype;
     std::vector< int > sizes;  // after a leading N, in the order `format` gives
     std::string format;        // e.g. NHWC
-    std::vector< int > strides;  // in elements
-    uint32_t buffer_size;
     float dequant_scale;  // the raw value divided by it gives the real value
     bool dense;  // strides lay the sizes out with no gaps; otherwise the SDK can't shape the tensor
 };
@@ -28,8 +26,6 @@ struct output_description
 struct model_description
 {
     uint32_t generation;  // CRC-32 of the metadata, as in each frame the model makes
-    std::string model;
-    uint32_t model_id;  // as in each frame: 0 when the metadata has none or it isn't a whole number in range
     std::vector< output_description > outputs;  // by the index the frame's tensors carry
 };
 

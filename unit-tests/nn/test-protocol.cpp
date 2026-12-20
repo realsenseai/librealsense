@@ -336,7 +336,6 @@ TEST_CASE( "model description" )
 {
     auto desc = nn::parse_model_description( YOLO_METADATA, 0x2472D988 );
     CHECK( desc->generation == 0x2472D988 );
-    CHECK( desc->model == "CustomNN" );
     REQUIRE( desc->outputs.size() == 2 );
     // Placed by index, as the frame's tensors carry it
     auto const & scores = desc->outputs[0];
@@ -344,8 +343,6 @@ TEST_CASE( "model description" )
     CHECK( scores.dtype == RS2_NN_DTYPE_S16 );
     CHECK( scores.sizes == std::vector< int >{ 1701, 1, 80 } );
     CHECK( scores.format == "NHWC" );
-    CHECK( scores.strides == std::vector< int >{ 80, 80, 1 } );
-    CHECK( scores.buffer_size == 272192 );
     CHECK( scores.dequant_scale == 32767.f );
     CHECK( desc->outputs[1].name == "boxes" );
 
@@ -378,19 +375,6 @@ TEST_CASE( "model description" )
     auto const listed = nn::parse_model_description( no_index, 0 );
     CHECK( listed->outputs[0].name == "boxes" );
     CHECK( listed->outputs[1].name == "scores" );
-
-    // Model id: 0 unless a whole number that fits 32 bits
-    auto model_id = [&]( const std::string & value )
-    { return nn::parse_model_description( with( "\"model_id\": null", "\"model_id\": " + value ), 0 )->model_id; };
-    CHECK( desc->model_id == 0 );
-    CHECK( model_id( "305441741" ) == 0x1234ABCD );
-    CHECK( model_id( "4294967295" ) == 0xFFFFFFFF );
-    CHECK( model_id( "42.0" ) == 42 );
-    CHECK( model_id( "42.5" ) == 0 );
-    CHECK( model_id( "4294967296" ) == 0 );
-    CHECK( model_id( "-1" ) == 0 );
-    CHECK( model_id( "\"7\"" ) == 0 );
-    CHECK( nn::parse_model_description( with( "\"model_id\": null,", "" ), 0 )->model_id == 0 );
 }
 
 
@@ -453,10 +437,6 @@ TEST_CASE( "model info json" )
     CHECK( j["frame_height"] == 283 );
     CHECK_FALSE( j.contains( "model_state" ) );  // its values aren't defined yet
     CHECK( j["metadata"]["outputs"].size() == 2 );
-    CHECK( j["model_id"] == 0 );
-    auto md = YOLO_METADATA;
-    md.replace( md.find( "null" ), 4, "42" );
-    CHECK( rsutils::json::parse( nn::to_json( nn::parse_info( make_info( md ) ) ) )["model_id"] == 42 );
 
     auto none = rsutils::json::parse( nn::to_json( nn::parse_info( make_info( "", false, 0, 0 ) ) ) );
     CHECK( none["present"] == false );
