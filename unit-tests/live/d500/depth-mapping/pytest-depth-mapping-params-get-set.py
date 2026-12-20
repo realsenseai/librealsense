@@ -17,9 +17,9 @@ pytestmark = [
 
 
 # First FW that publishes the params as a V4L2 control over GMSL (CID base + 79)
-GMSL_MIN_FW = rsutils.version( "7.62.47850.19439" )
+GMSL_MIN_FW = rsutils.version("7.62.47850.19439")
 # First d4xx driver whose control window holds the 1024-byte params (1.0.8.18 was released both before and after the change)
-GMSL_MIN_DRIVER = rsutils.version( "1.0.8.19" )
+GMSL_MIN_DRIVER = rsutils.version("1.0.8.19")
 
 
 depth_mapping_params = {
@@ -52,9 +52,9 @@ def sent_subset(params, sent):
 def require_gmsl_params_support(test_device):
     """Over GMSL the params need a FW and a d4xx driver that publish the control; skip the module otherwise."""
     dev, _ = test_device
-    if is_d585_on_gmsl( dev ):
-        require_min_fw_version( dev, GMSL_MIN_FW, "depth mapping params over GMSL" )
-        require_min_driver_version( dev, GMSL_MIN_DRIVER, "depth mapping params over GMSL" )
+    if is_d585_on_gmsl(dev):
+        require_min_fw_version(dev, GMSL_MIN_FW, "depth mapping params over GMSL")
+        require_min_driver_version(dev, GMSL_MIN_DRIVER, "depth mapping params over GMSL")
 
 
 def params_sensor(dev):
