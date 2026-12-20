@@ -51,6 +51,8 @@ namespace librealsense
         void convert_frame( frame_holder & f );
 
         stream_profiles const & get_source_profiles_from_target( std::shared_ptr< stream_profile_interface > const & target_profile ) const;
+        // The raw profiles that opening this profile alone reads
+        stream_profiles get_opened_source_profiles( std::shared_ptr< stream_profile_interface > const & target_profile ) const;
 
     protected:
         void clear_active_cache();
@@ -62,7 +64,10 @@ namespace librealsense
         bool is_profile_in_list( const std::shared_ptr< stream_profile_interface > & profile, const stream_profiles & profiles ) const;
 
         std::pair< std::shared_ptr< processing_block_factory >, stream_profiles >
-            find_pbf_matching_most_profiles( const stream_profiles & profiles );
+            find_pbf_matching_most_profiles( const stream_profiles & profiles ) const;
+        // The converters opening these profiles uses, each with the profiles it outputs
+        std::vector< std::pair< std::shared_ptr< processing_block_factory >, stream_profiles > >
+            select_converters( stream_profiles profiles ) const;
 
         std::shared_ptr< stream_profile_interface > find_cached_profile_for_frame( rs2_format format, rs2_stream stream, int index );
 

@@ -27,11 +27,30 @@
 
 // and enable a bridge to/from rsutils::json
 #include "json.h"
+#include "callback-gate.h"
 
 
 namespace py = pybind11;
 using namespace pybind11::literals;
 
+
+// GIL-releasing deleter for pybind11 holders.
+// Python drops the last reference with the GIL held; a C++ destructor that waits for a callback thread blocked on
+// gil_scoped_acquire (FN_FWD_CALL) would then deadlock, so release the GIL around the delete.
+template < typename T >
+struct gil_releasing_deleter
+{
+    void operator()( T * p ) const noexcept
+    {
+        if( ! PyGILState_Check() )  // e.g. the last ref was held by another object deleted without the GIL
+        {
+            delete p;
+            return;
+        }
+        py::gil_scoped_release release;
+        delete p;
+    }
+};
 
 // "When calling a C++ function from Python, the GIL is always held"
 // -- since we're not being called from Python but instead are calling it,
@@ -39,8 +58,16 @@ using namespace pybind11::literals;
 #define FN_FWD_CALL( CLS, FN_NAME, CODE )                                                                              \
     try                                                                                                                \
     {                                                                                                                  \
-        py::gil_scoped_acquire gil;                                                                                    \
-        CODE                                                                                                           \
+        rsutils::py::gil_in_gate gil;                                                                                  \
+        if( gil )                                                                                                      \
+            try                                                                                                        \
+            {                                                                                                          \
+                CODE                                                                                                   \
+            }                                                                                                          \
+            catch( py::error_already_set const & e )                                                                   \
+            {                                                                                                          \
+                throw std::runtime_error( e.what() ); /* freeing a Python error needs the GIL */                       \
+            }                                                                                                          \
     }                                                                                                                  \
     catch( std::exception const & e )                                                                                  \
     {                                                                                                                  \

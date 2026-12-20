@@ -308,7 +308,7 @@ dds_device_proxy::dds_device_proxy( std::shared_ptr< const device_info > const &
                         auto perception_profile = std::static_pointer_cast< realdds::dds_perception_stream_profile >( profile );
                         auto raw_stream_profile = sensor.add_perception_stream(
                             to_rs2_perception_stream( stream_type, sidx, perception_profile ),
-                            profile == default_profile, stream->name() );
+                            profile == default_profile, rs2_stream_to_string( stream_type ) );
                         _stream_name_to_profiles[stream->name()].push_back( raw_stream_profile );
                     }
                 }
