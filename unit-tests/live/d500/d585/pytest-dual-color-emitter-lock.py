@@ -12,6 +12,7 @@ from profiles_helper import profile
 
 pytestmark = [
     pytest.mark.device_each( "Dual RGB" ),
+    pytest.mark.device_exclude( "D535 Passive" ),   # no laser, so no emitter control to lock
     pytest.mark.context( "nightly" ),
 ]
 
