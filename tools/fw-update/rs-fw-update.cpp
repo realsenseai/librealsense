@@ -38,12 +38,14 @@ std::string selected_serial_number;
 // file scope so the devices it holds - and with them the context and its device-watcher thread - are
 // released before static destruction; as globals they outlived the logger, and a udev event for the
 // freshly updated camera arriving at that moment crashed the tool on exit.
+// The callbacks read only from here: a callback can still run after the function that set it returns.
 struct device_discovery
 {
     std::condition_variable cv;
     std::mutex mutex;
     rs2::device new_device;
     rs2::update_device new_fw_update_device;
+    std::string update_serial_number;
     bool done = false;
 };
 
@@ -218,20 +220,19 @@ int update_recovery_device(rs2::context& ctx, rs2::cli::value<std::string>& file
     }
     try
     {
-        std::string update_serial_number = recovery_device.get_info(RS2_CAMERA_INFO_FIRMWARE_UPDATE_ID);
+        dd.update_serial_number = recovery_device.get_info(RS2_CAMERA_INFO_FIRMWARE_UPDATE_ID);
         bool d457_recovery_device = rs2::fw_update::is_mipi_recovery_device(recovery_device);
-        volatile bool recovery_device_found = false;
-        ctx.set_devices_changed_callback([&](rs2::event_information& info) {
+        ctx.set_devices_changed_callback([&dd](rs2::event_information& info) {
             for (auto&& d : info.get_new_devices())
             {
                 if (d.is_in_recovery_mode())
                     continue;
                 auto recovery_sn = d.get_info(RS2_CAMERA_INFO_FIRMWARE_UPDATE_ID);
-                if (recovery_sn == update_serial_number)
+                if (recovery_sn == dd.update_serial_number)
                 {
                     {
                         std::lock_guard< std::mutex > lk(dd.mutex);
-                        recovery_device_found = true;
+                        dd.new_device = d;
                     }
                     dd.cv.notify_one();
                     break;
@@ -252,10 +253,7 @@ int update_recovery_device(rs2::context& ctx, rs2::cli::value<std::string>& file
         if (!d457_recovery_device)
         {
             std::unique_lock< std::mutex > lk(dd.mutex);
-            if (!recovery_device_found
-                && !dd.cv.wait_for(lk, std::chrono::seconds(WAIT_FOR_DEVICE_TIMEOUT), [&]() {
-                    return recovery_device_found;
-                    }))
+            if (!dd.cv.wait_for(lk, std::chrono::seconds(WAIT_FOR_DEVICE_TIMEOUT), [&]() { return bool(dd.new_device); }))
             {
                 std::cout << "... timed out!" << std::endl;
                 return EXIT_FAILURE;
@@ -419,15 +417,12 @@ try
         std::cout << std::endl << "Search for device with serial number: " << selected_serial_number << std::endl;
     }
 
-
-    std::string update_serial_number;
-
     // Recovery
     if (recover_arg.isSet())
         return update_recovery_device(ctx, file_arg, dd);
 
     // Update device
-    ctx.set_devices_changed_callback([&](rs2::event_information& info)
+    ctx.set_devices_changed_callback([&dd](rs2::event_information& info)
         {
             if (info.get_new_devices().size() == 0)
             {
@@ -437,7 +432,7 @@ try
             for (auto&& d : info.get_new_devices())
             {
                 std::lock_guard<std::mutex> lk(dd.mutex);
-                if (d.is_in_recovery_mode() && (d.get_info(RS2_CAMERA_INFO_FIRMWARE_UPDATE_ID) == update_serial_number))
+                if (d.is_in_recovery_mode() && (d.get_info(RS2_CAMERA_INFO_FIRMWARE_UPDATE_ID) == dd.update_serial_number))
                     dd.new_fw_update_device = d;
                 else
                     dd.new_device = d;
@@ -494,7 +489,7 @@ try
         }
 
         device_found = true;
-        update_serial_number = d.get_info(RS2_CAMERA_INFO_FIRMWARE_UPDATE_ID);
+        dd.update_serial_number = d.get_info(RS2_CAMERA_INFO_FIRMWARE_UPDATE_ID);
 
         if (backup_arg.isSet())
         {
