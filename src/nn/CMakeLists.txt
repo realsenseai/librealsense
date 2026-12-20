@@ -17,4 +17,6 @@ target_sources(${LRS_TARGET}
         "${CMAKE_CURRENT_LIST_DIR}/custom-nn-validator.cpp"
         "${CMAKE_CURRENT_LIST_DIR}/nn-info.h"
         "${CMAKE_CURRENT_LIST_DIR}/nn-info.cpp"
+        "${CMAKE_CURRENT_LIST_DIR}/custom-nn-description.h"
+        "${CMAKE_CURRENT_LIST_DIR}/custom-nn-description.cpp"
 )

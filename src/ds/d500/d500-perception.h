@@ -7,12 +7,11 @@
 #include "d500-pose.h"
 #include <src/perception-sensor.h>
 #include "core/video.h"
-#include <src/nn/nn-info.h>
-
-#include <mutex>
 
 namespace librealsense
 {
+    class custom_nn_description;
+
     // Object Detection, the Mapping streams and the pose on one sensor; a stream the device lacks is left out
     // (D585 legacy: OD only)
     class d500_perception : public d500_depth_mapping, public d500_pose
@@ -27,24 +26,15 @@ namespace librealsense
                                                                             bool with_object_detection,
                                                                             std::shared_ptr< uvc_sensor > xu_host );
 
-        // The stored Custom NN model's description, read when the stream opens; null when not available. A frame
-        // generation it doesn't describe has it read again in the background.
-        std::shared_ptr< const nn::model_description > get_custom_nn_description( uint32_t frame_generation );
-
     private:
         friend class d500_perception_sensor;
-
-        // frame_generation: the model of the frame that asked for the read, 0 when the stream opens
-        void read_custom_nn_description( uint32_t frame_generation = 0 );
 
         std::shared_ptr< platform::uvc_device > find_od_device( std::shared_ptr< const d500_info > const &, std::string & port );
 
     protected:
         std::shared_ptr< stream_interface > _object_detection_stream;
         std::shared_ptr< stream_interface > _custom_nn_stream;
-        mutable std::mutex _custom_nn_mutex;
-        std::shared_ptr< const nn::model_description > _custom_nn_description;
-        uint32_t _custom_nn_reread_generation = 0;
+        std::shared_ptr< custom_nn_description > _custom_nn_description;  // read when Custom NN opens
         uint8_t _object_detection_device_idx = 0;
     };
 
@@ -65,7 +55,7 @@ namespace librealsense
         void set_depth_mapping_params( const std::string & params_json_str ) const override;
 
     protected:
-        d500_perception * _perception;
+        std::shared_ptr< custom_nn_description > _custom_nn_description;
         std::shared_ptr< stream_interface > _object_detection_stream;
         std::shared_ptr< stream_interface > _pose_stream;
         std::shared_ptr< stream_interface > _custom_nn_stream;
