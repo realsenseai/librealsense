@@ -37,6 +37,11 @@ EMBEDDED_FILTERS = [
     rs.embedded_filter_type.improved_close_range_depth,
 ]
 
+
+def with_decimation_marks(marks):
+    """EMBEDDED_FILTERS, with the given marks on the decimation param only"""
+    return [pytest.param( t, marks=marks ) if t == rs.embedded_filter_type.decimation else t for t in EMBEDDED_FILTERS]
+
 ENABLED = rs.option.embedded_filter_enabled
 DPP_MIN_FW = rsutils.version( "7.59.46680" )  # first FW that runs DPP on the CPU by default
 DUAL_RGB_GMSL_DPP_MIN_FW = rsutils.version( "7.62.0.0" )  # older FW cannot read the DPP filters in dual RGB over GMSL
@@ -163,9 +168,7 @@ def skip_if_open_perception_blocks_set(dev, filter_type):
 # once object detection was opened with decimation on, so a pass depends on test order.
 decimation_set_rejected_while_perception_open = pytest.mark.known_issue(
     "RSDEV-17984", device="D585", reason="the FW rejects the decimation DPP SET while object detection is open" )
-FILTERS_WITH_KNOWN_ISSUES_WHILE_OPEN = [
-    pytest.param( t, marks=decimation_set_rejected_while_perception_open ) if t == rs.embedded_filter_type.decimation else t
-    for t in EMBEDDED_FILTERS]
+FILTERS_WITH_KNOWN_ISSUES_WHILE_OPEN = with_decimation_marks( decimation_set_rejected_while_perception_open )
 
 
 # Setting decimation before perception opens is supported, but older FW rejected restoring it right after perception closed.
@@ -177,9 +180,7 @@ decimation_restore_rejected = pytest.mark.known_issue( "RSDEV-16969", device="Du
 # answer over GMSL (EREMOTEIO). Remove once the golden FW is 7.62 or later.
 decimation_read_no_i2c_answer = pytest.mark.known_issue( "RSDEV-15757", device="D585", device_type="GMSL", fw_below="7.62",
                                                          reason="no I2C answer to the decimation control read (EREMOTEIO)" )
-FILTERS_WITH_KNOWN_ISSUES_AT_START = [
-    pytest.param( t, marks=[decimation_restore_rejected, decimation_read_no_i2c_answer] ) if t == rs.embedded_filter_type.decimation else t
-    for t in EMBEDDED_FILTERS]
+FILTERS_WITH_KNOWN_ISSUES_AT_START = with_decimation_marks( [decimation_restore_rejected, decimation_read_no_i2c_answer] )
 
 
 @pytest.mark.parametrize( "filter_type", FILTERS_WITH_KNOWN_ISSUES_AT_START, ids=lambda t: t.name )
