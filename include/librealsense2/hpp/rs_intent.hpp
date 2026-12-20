@@ -46,7 +46,8 @@ namespace rs2
             error::handle( e );
         }
 
-        // Check the Intent JSON, device side included, without storing it
+        // Check the Intent JSON, device side included, without storing it. The error, as in set_intent(), may name the
+        // declared entry at fault as "Intent streams[N]" or "Intent controls[N]", N being its index in the input JSON
         void validate_intent( const std::string & json ) const
         {
             rs2_error * e = nullptr;

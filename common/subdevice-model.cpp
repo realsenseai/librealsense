@@ -952,7 +952,7 @@ namespace rs2
             label = rsutils::string::from() << "##" << dev.get_info(RS2_CAMERA_INFO_NAME)
                 << s->get_info(RS2_CAMERA_INFO_NAME) << " resolution";
 
-            if (!allow_change_resolution_while_streaming && streaming)
+            if ((!allow_change_resolution_while_streaming && streaming) || dev_model->intent_set())
             {
                 ImGui::Text("%s", res_chars[ui.selected_res_id]);
                 streaming_tooltip();
@@ -993,7 +993,7 @@ namespace rs2
             label = rsutils::string::from()
                 << "##" << dev.get_info(RS2_CAMERA_INFO_NAME) << s->get_info(RS2_CAMERA_INFO_NAME) << " fps";
 
-            if (!allow_change_fps_while_streaming && streaming)
+            if ((!allow_change_fps_while_streaming && streaming) || dev_model->intent_set())
             {
                 ImGui::Text("%s", fps_chars[ui.selected_shared_fps_id]);
                 streaming_tooltip();
@@ -1055,8 +1055,10 @@ namespace rs2
                         stream_enabled[f.first] = false;
                         res = true;
                     }
-                    // Grey out streams invalid in the current D401/D405 dual-RGB mode (see is_stream_mode_locked).
-                    const bool mode_locked = is_stream_mode_locked(f.first) || aligned_off;
+                    const char * const blocker = stream_enabled[f.first] ? nullptr : dev_model->intent_blocker( f.first );
+                    // Grey out streams invalid in the current D401/D405 dual-RGB mode (see is_stream_mode_locked), and
+                    // streams that the Global Intent does not declare.
+                    const bool mode_locked = is_stream_mode_locked(f.first) || aligned_off || blocker;
                     if (mode_locked) ImGui::BeginDisabled();
                     bool toggled;
                     if (perception)  // the stream's own section draws the toggle
@@ -1069,7 +1071,11 @@ namespace rs2
                         }
                     }
                     else
+                    {
                         toggled = ImGui::Checkbox(label.c_str(), &stream_enabled[f.first]);
+                        if (blocker && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                            RsImGui::CustomTooltip("%s", blocker);
+                    }
                     // Exclusive streams run one at a time: ticking one unticks the others, like radio buttons
                     if (toggled && stream_enabled[f.first] && exclusive_streams.count(stream_type_of(f.first)))
                         for (auto& kv : stream_enabled)
@@ -1175,7 +1181,7 @@ namespace rs2
                     ImGui::SameLine(); ImGui::SetCursorPosX(col1);
                 }
 
-                if (streaming)
+                if (streaming || dev_model->intent_set())
                 {
                     ImGui::Text("%s", formats_chars[ui.selected_format_id[f.first]]);
                     streaming_tooltip();
@@ -1202,7 +1208,7 @@ namespace rs2
                     label = rsutils::string::from() << "##" << s->get_info(RS2_CAMERA_INFO_NAME)
                         << s->get_info(RS2_CAMERA_INFO_NAME) << f.first << " fps";
 
-                    if (streaming)
+                    if (streaming || dev_model->intent_set())
                     {
                         ImGui::Text("%s", fps_chars[ui.selected_fps_id[f.first]]);
                         streaming_tooltip();
@@ -1227,7 +1233,7 @@ namespace rs2
     void subdevice_model::draw_stream_toggle( int uid, std::string const & title, ImVec2 pos, float windows_width, ux_window & window )
     {
         bool const enabled = stream_enabled[uid];
-        char const * const blocker = streaming && ! enabled ? dev_model->stream_blocker( *this, uid ) : nullptr;
+        char const * const blocker = enabled ? nullptr : streaming ? dev_model->stream_blocker( *this, uid ) : dev_model->intent_blocker( uid );
         bool const locked = ( streaming && ! incremental_streams ) || blocker;  // no stream can join a running sensor
         RsImGui_ScopePushFont( window.get_font() );
         if( is_beta_stream( stream_type_of( uid ) ) )
@@ -1287,6 +1293,8 @@ namespace rs2
         {
             if( ! allow_change_resolution_while_streaming && streaming && ImGui::IsItemHovered() )
                 RsImGui::CustomTooltip( "Can't modify while streaming" );
+            else if( dev_model->intent_set() && ImGui::IsItemHovered() )
+                RsImGui::CustomTooltip( "Set by the Global Intent: change it in More > Global Intent" );
         };
         auto const type = stream_type_of( uid );
         auto const & stream_res = resolutions_per_stream[type];
@@ -1304,7 +1312,7 @@ namespace rs2
             streaming_tooltip();
             ImGui::SameLine();
             ImGui::SetCursorPosX( col1 );
-            if( ! allow_change_resolution_while_streaming && streaming )
+            if( ( ! allow_change_resolution_while_streaming && streaming ) || dev_model->intent_set() )
                 ImGui::Text( "%s", names[res_id].c_str() );
             else
             {
@@ -1453,7 +1461,7 @@ namespace rs2
                     << s->get_info(RS2_CAMERA_INFO_NAME) << " resolution for " << rs2_stream_to_string(stream_type);
 
                 int id_in_res_chars = get_res_id_in_resolutions_array(res_chars, ui.selected_stream_to_res[stream_type]);
-                if (!allow_change_resolution_while_streaming && streaming)
+                if ((!allow_change_resolution_while_streaming && streaming) || dev_model->intent_set())
                 {
                     ImGui::Text("%s", res_chars[id_in_res_chars]);
                     streaming_tooltip();
@@ -1524,8 +1532,10 @@ namespace rs2
                         stream_enabled[f.first] = false;
                         res = true;
                     }
-                    // Grey out streams invalid in the current D401/D405 dual-RGB mode (see is_stream_mode_locked).
-                    const bool mode_locked = is_stream_mode_locked(f.first) || aligned_off;
+                    const char * const blocker = stream_enabled[f.first] ? nullptr : dev_model->intent_blocker( f.first );
+                    // Grey out streams invalid in the current D401/D405 dual-RGB mode (see is_stream_mode_locked), and
+                    // streams that the Global Intent does not declare.
+                    const bool mode_locked = is_stream_mode_locked(f.first) || aligned_off || blocker;
                     if (mode_locked) ImGui::BeginDisabled();
                     if (ImGui::Checkbox(label.c_str(), &stream_enabled[f.first]))
                     {
@@ -1533,6 +1543,8 @@ namespace rs2
                         if (is_dual_color_subdevice() && stream_enabled.count(f.first) && stream_enabled.at(f.first))
                             enforce_dual_color_ir_exclusion(f.first);
                     }
+                    if (blocker && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                        RsImGui::CustomTooltip("%s", blocker);
                     if (mode_locked) ImGui::EndDisabled();
                 }
                 if (beta)
@@ -1560,7 +1572,7 @@ namespace rs2
                     ImGui::SameLine(); ImGui::SetCursorPosX(col1);
                 }
 
-                if (streaming)
+                if (streaming || dev_model->intent_set())
                 {
                     ImGui::Text("%s", formats_chars[ui.selected_format_id[f.first]]);
                     streaming_tooltip();
@@ -1626,6 +1638,8 @@ namespace rs2
             if ((!allow_change_resolution_while_streaming && streaming)
                 && ImGui::IsItemHovered())
                 RsImGui::CustomTooltip("Can't modify while streaming");
+            else if (dev_model->intent_set() && ImGui::IsItemHovered())
+                RsImGui::CustomTooltip("Set by the Global Intent: change it in More > Global Intent");
         };
 
         auto col0 = ImGui::GetCursorPosX();
@@ -1699,7 +1713,7 @@ namespace rs2
             }
 
             // update resolution
-            if (!ui.is_multiple_resolutions)
+            if (!ui.is_multiple_resolutions && !perception)  // each Perception stream has its own
             {
                 for (int i = 0; i < res_values.size(); i++)
                 {
@@ -1734,6 +1748,10 @@ namespace rs2
                     break;
                 }
             }
+            auto const & stream_fps = fps_values_per_stream[p.unique_id()];
+            auto const fps_it = std::find( stream_fps.begin(), stream_fps.end(), p.fps() );
+            if( fps_it != stream_fps.end() )
+                ui.selected_fps_id[p.unique_id()] = int( fps_it - stream_fps.begin() );
         }
         store_ui_selection(); // prev_stream_enabled differs from stream_enabled only after user changes
     }
@@ -2209,8 +2227,14 @@ namespace rs2
             return true;
 
         // Dual-color carries color on this sensor, at a resolution of its own. Other D500 split only
-        // when the user-toggleable decimation is enabled.
-        return has_color_streams() || is_decimation_enabled();
+        // when the user-toggleable decimation is enabled, or when the Intent set declares different resolutions.
+        if( has_color_streams() || ! dev_model->intent_set() )
+            return has_color_streams() || is_decimation_enabled();
+        std::set< std::pair< int, int > > sizes;
+        for( auto & p : dev_model->declared_profiles( *this ) )
+            if( auto v = p.as< video_stream_profile >() )
+                sizes.insert( { v.width(), v.height() } );
+        return sizes.size() > 1;
     }
 
     bool subdevice_model::is_d585s() const
@@ -2226,8 +2250,8 @@ namespace rs2
 
     bool subdevice_model::ir_shares_depth_resolution() const
     {
-        // Without decimation, dual-color IR delivers no frames at any resolution but depth's
-        return has_color_streams() && ! is_decimation_enabled();
+        // Without decimation, dual-color IR delivers no frames at any resolution but depth's. An Intent declares its own
+        return has_color_streams() && ! is_decimation_enabled() && ! dev_model->intent_set();
     }
 
     bool subdevice_model::is_selected_resolution( const video_stream_profile & profile ) const
@@ -2657,7 +2681,8 @@ namespace rs2
     void subdevice_model::play(const std::vector<stream_profile>& profiles, viewer_model& viewer, std::shared_ptr<rs2::asynchronous_syncer> syncer)
     {
         wait_for_stop();
-        avoid_streaming_on_embedded_filters_not_matching_configuration();
+        if( ! dev_model->intent_set() )  // the camera checked the declared profiles with the Decimation state
+            avoid_streaming_on_embedded_filters_not_matching_configuration();
         set_extrinsics_from_depth_if_needed();
 
         std::stringstream ss;
