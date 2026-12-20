@@ -218,13 +218,18 @@ namespace librealsense
         }
     }
 
+    void ros2_writer::flush()
+    {
+        write_pending( 0 );
+    }
+
     ros2_writer::~ros2_writer()
     {
         while( ! _pending.empty() )
         {
             try
             {
-                write_pending( 0 );
+                flush();
             }
             catch( const std::exception & e )
             {

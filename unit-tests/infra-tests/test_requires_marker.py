@@ -11,13 +11,13 @@ import sys
 import types
 import pytest
 from rspy import devices
-from rspy.pytest.device_helpers import parse_fw_version, require_min_fw_version, unmet_requirement, known_issue_xfail
+from rspy.pytest.device_helpers import parse_fw_version, unmet_requirement, known_issue_xfail
 from rspy.pytest.collection import assert_requires_markers_valid, assert_known_issue_markers_valid
 
 
 @pytest.fixture(autouse=True)
 def fake_pyrealsense2(monkeypatch):
-    rs = types.SimpleNamespace(camera_info=types.SimpleNamespace(firmware_version='fw', name='name', serial_number='sn'))
+    rs = types.SimpleNamespace(camera_info=types.SimpleNamespace(firmware_version='fw', name='name'))
     monkeypatch.setitem(sys.modules, 'pyrealsense2', rs)
 
 
@@ -83,16 +83,6 @@ class TestParseFwVersion:
     def test_malformed(self, text):
         with pytest.raises(ValueError):
             parse_fw_version(text)
-
-
-def test_min_build_ignores_patch_and_respects_inclusive_boundary(monkeypatch):
-    monkeypatch.setattr('rspy.pytest.device_helpers._fw_version_cache', {})
-    with pytest.raises(pytest.skip.Exception, match="build >= 19660"):
-        require_min_fw_version(FakeHandle("7.63.58809.19650", {}), 19660, build_only=True)
-    dev = FakeHandle("7.62.8715.19660", {})
-    require_min_fw_version(dev, 19660, build_only=True)
-    with pytest.raises(pytest.skip.Exception, match="build > 19660"):
-        require_min_fw_version(dev, 19660, inclusive=False, build_only=True)
 
 
 class TestUnmetRequirement:

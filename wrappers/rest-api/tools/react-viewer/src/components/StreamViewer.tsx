@@ -10,6 +10,7 @@ import { streamKey, type DeviceState, type StreamConfig, type SupportedStreamPro
 
 import IMUOrientation from './IMUOrientation'
 import IMUChart from './IMUChart'
+import { bestColumns } from '../utils/streamLayout'
 
 // A stream with its device context
 interface DeviceStream {
@@ -49,8 +50,19 @@ ds.streamConfigs.filter(c => c.enable).forEach(config => {
 
   const activeDeviceCount = Object.keys(deviceStates).length
 
+  // Columns as the legacy viewer picks them: the most picture for this area's shape
+  const areaRef = useRef<HTMLDivElement>(null)
+  const [area, setArea] = useState({ width: 0, height: 0 })
+  useEffect(() => {
+    const observer = new ResizeObserver(([e]) => setArea({ width: e.contentRect.width, height: e.contentRect.height }))
+    observer.observe(areaRef.current!)
+    return () => observer.disconnect()
+  }, [])
+  const aspects = activeStreams.map((s) => (s.profile.width && s.profile.height ? s.profile.width / s.profile.height : 4 / 3))
+  const cols = bestColumns(aspects, area.width, area.height)
+
   return (
-    <div className="h-full">
+    <div ref={areaRef} className="h-full">
       {activeStreams.length === 0 ? (
         <div className="h-full flex items-center justify-center text-rs-dim">
           <div className="text-center">
@@ -74,10 +86,7 @@ ds.streamConfigs.filter(c => c.enable).forEach(config => {
       ) : (
         <div
           className="h-full grid gap-2"
-          style={{
-            gridTemplateColumns: `repeat(${Math.min(activeStreams.length, 2)}, 1fr)`,
-            gridTemplateRows: `repeat(${Math.ceil(activeStreams.length / 2)}, 1fr)`,
-          }}
+          style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gridAutoRows: 'minmax(0, 1fr)' }}
         >
           {activeStreams.map((stream) => {
             const isMotionStream = ['gyro', 'accel'].includes(stream.config.stream_type.toLowerCase())

@@ -21,6 +21,7 @@ PYBIND11_MODULE(NAME, m) {
     )pbdoc";
     m.attr("__version__") = RS2_API_VERSION_STR;
     m.attr("__full_version__") = RS2_API_FULL_VERSION_STR;
+    rsutils::py::callback_gate::close_at_exit();
 
     init_c_files(m);
     init_types(m);
@@ -52,7 +53,8 @@ PYBIND11_MODULE(NAME, m) {
         .def(BIND_DOWNCAST(device, device_calibration))
         .def(BIND_DOWNCAST(device, calibration_change_device))
         .def(BIND_DOWNCAST(device, firmware_logger))
-        .def(BIND_DOWNCAST(device, nn_loader));
+        .def(BIND_DOWNCAST(device, nn_loader))
+        .def(BIND_DOWNCAST(device, intent_device));
     
     /** rs_export.hpp **/
     py::class_<rs2::save_to_ply, rs2::filter>(m, "save_to_ply")

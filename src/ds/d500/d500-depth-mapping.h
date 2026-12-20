@@ -19,6 +19,7 @@ namespace librealsense
     extern const std::map< uint32_t, rs2_stream > mapping_fourcc_to_rs2_stream;
 
     std::shared_ptr< stream_profile_interface > find_stream( const stream_profiles & profiles, rs2_stream type );
+    bool is_labeled_point_cloud_transport( const platform::stream_profile & p, bool safety_layout );
     bool is_pcl_transport( const platform::stream_profile & p );
 
     class d500_depth_mapping : public virtual d500_device
@@ -54,8 +55,6 @@ namespace librealsense
         
         void register_occupancy_metadata(std::shared_ptr<uvc_sensor> raw_mapping_ep);
         void register_point_cloud_metadata(std::shared_ptr<uvc_sensor> raw_mapping_ep);
-
-        bool has_active_usb_perception() const override;
 
         // Selects mapping stream e.g. PCL XYZ vs XYZRGB; FW reads selection at the UVC commit that follows
         void select_mapping_stream( const stream_profiles & requests ) const;

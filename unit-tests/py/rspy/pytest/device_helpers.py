@@ -361,13 +361,13 @@ def is_jetson_platform():
         return False
 
 
-_fw_version_cache: dict = {}  # Only successful checks are cached.
+_fw_version_cache: dict = {}  # (serial, str(min_version), inclusive) -> True (set only on pass)
 
 
-def require_min_fw_version(dev, min_version, feature_name="", inclusive=True, *, build_only=False):
+def require_min_fw_version(dev, min_version, feature_name="", inclusive=True):
     """Skip the test if the device FW does not meet the minimum version requirement.
 
-    Caches the result per device, minimum and comparison mode so the check
+    Caches the result per (device serial, min_version, inclusive) so the check
     runs at most once per module per device — subsequent calls for the same key
     are no-ops when the check already passed.  If the FW is too old, pytest.skip()
     is called (raising Skipped), so the cache entry is never written and every
@@ -375,8 +375,7 @@ def require_min_fw_version(dev, min_version, feature_name="", inclusive=True, *,
 
     Args:
         dev: RealSense device (rs.device).
-        min_version: Minimum rsutils.version, or an integer build number with build_only=True.
-        build_only: Compare the fourth field alone for builds shared across firmware branches.
+        min_version: rsutils.version — the minimum acceptable FW version.
         feature_name: Optional name of the feature requiring this FW, included in
                       the skip message for clarity.
         inclusive: True (default) → require fw >= min_version (skip if fw < min).
@@ -384,25 +383,20 @@ def require_min_fw_version(dev, min_version, feature_name="", inclusive=True, *,
     """
     import pytest
     import pyrealsense2 as rs
+    import pyrsutils as rsutils
 
     serial = dev.get_info(rs.camera_info.serial_number)
-    key = (serial, str(min_version), inclusive, build_only)
+    key = (serial, str(min_version), inclusive)
     if key in _fw_version_cache:
         return
     if not dev.supports(rs.camera_info.firmware_version):
         pytest.skip("Device does not support firmware version info")
-    fw_version = dev.get_info(rs.camera_info.firmware_version)
-    if build_only:
-        current = parse_fw_version(fw_version)[3]
-    else:
-        import pyrsutils as rsutils
-        current = rsutils.version(fw_version)
-    should_skip = (current < min_version) if inclusive else (current <= min_version)
+    fw_version = rsutils.version(dev.get_info(rs.camera_info.firmware_version))
+    should_skip = (fw_version < min_version) if inclusive else (fw_version <= min_version)
     if should_skip:
         op = ">=" if inclusive else ">"
         feature_str = f" ({feature_name})" if feature_name else ""
-        minimum = f"build {op} {min_version}" if build_only else f"{op} {min_version}"
-        pytest.skip(f"FW version {fw_version} does not meet minimum {minimum}{feature_str}, skipping test...")
+        pytest.skip(f"FW version {fw_version} does not meet minimum {op} {min_version}{feature_str}, skipping test...")
     _fw_version_cache[key] = True
 
 

@@ -13,14 +13,13 @@ import { connectEvents } from './api/events'
 import { isDesktopApp } from './api/backend'
 
 function App() {
-  const { viewMode, connection, getActiveDevices } = useAppStore()
+  const { viewMode, connection, getActiveDevices, isAnyDeviceStreaming } = useAppStore()
 
   const activeDevices = getActiveDevices()
   const hasActiveDevices = activeDevices.length > 0
   
-  // Check if any device is loading
-  const isAnyDeviceLoading = activeDevices.some(ds => ds.isLoading)
-  const loadingDeviceName = activeDevices.find(ds => ds.isLoading)?.device.info.name
+  // Cover the viewer while cameras load, but never over live streams
+  const isAnyDeviceLoading = activeDevices.some(ds => ds.isLoading) && !isAnyDeviceStreaming()
 
   useEffect(() => {
     connectEvents() // once: strict mode's second mount finds it open
@@ -34,7 +33,7 @@ function App() {
       {/* Loading Splash Screen */}
       {isDesktopApp && connection === 'starting' && <LoadingSplash message="Connecting to the RealSense backend..." />}
       {isAnyDeviceLoading && (
-        <LoadingSplash message={`Initializing ${loadingDeviceName || 'device'} sensors...`} />
+        <LoadingSplash message="Initializing sensors..." />
       )}
       
       <Header />
@@ -72,8 +71,8 @@ function App() {
                   <circle cx="65" cy="40" r="8" fill="currentColor" opacity="0.5"/>
                   <circle cx="50" cy="60" r="6" fill="currentColor" opacity="0.3"/>
                 </svg>
-                <p className="text-xl">No Device Activated</p>
-                <p className="text-sm mt-2">Connect a RealSense device and toggle it on from the sidebar</p>
+                <p className="text-xl">No Device Connected</p>
+                <p className="text-sm mt-2">Connect a RealSense device</p>
               </div>
             </div>
           )}

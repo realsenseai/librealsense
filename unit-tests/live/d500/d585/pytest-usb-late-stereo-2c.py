@@ -3,7 +3,6 @@
 
 import pytest
 import pyrealsense2 as rs
-from rspy.pytest.device_helpers import require_min_fw_version
 from perception_helper import device, perception, stereo_profile, depth, start, stop, wait_for, first_frames
 
 
@@ -27,8 +26,6 @@ def start_stereo(stereo, pins):
 ] )
 def test_usb_late_stereo_2c(device, member, fmt, depth_fps):
     """A local Perception owner can switch its private input without losing the output."""
-    require_min_fw_version( device, 19660, "late 2C USB Color and Depth", build_only=True )
-
     if member == PD:
         sensor, profile = perception( device, member, fmt, fps=30 )
         pins = [stereo_profile( device, rs.stream.color, rs.format.nv12, 640, 360, index=i ) for i in ( 1, 2 )]

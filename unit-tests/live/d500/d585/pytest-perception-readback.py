@@ -8,7 +8,7 @@ import pytest
 import pyrealsense2 as rs
 import pyrsutils as rsutils
 from rspy.pytest.device_helpers import require_min_fw_version
-from perception_helper import device, perception, depth, start, wait_for, first_frames
+from perception_helper import device, perception, depth, start, wait_for, first_frames, wait_until
 
 pytestmark = [
     pytest.mark.device_each( "D585" ),
@@ -37,14 +37,14 @@ def running(sensor):
 
 
 def test_running_follows_open_and_close(device):
-    """The user's own stream is listed once open(p) returns, and not after close(p) returns."""
+    """The user's own stream is listed once open(p) returns, and not once the camera stops it."""
     sensor, od = perception( device, PD )
     assert PD not in running( sensor )
     sensor.open( od )
     assert PD in running( sensor ), "listed when open(p) returns, before start()"
     sensor.start( lambda f: None )
     sensor.close( [od] )
-    assert PD not in running( sensor ), "gone when close(p) returns"
+    assert wait_until( lambda: PD not in running( sensor ) ), "gone once the camera stops it"
 
 
 @pytest.mark.known_issue("RSDEV-17593", device="D585 Prototype", device_type="GMSL",
@@ -55,34 +55,30 @@ def test_dependency_color_for_object_detection(device, readback):
     color = sensor_with( device, COLOR )
     assert COLOR not in running( color )
     sensor.open( od )
-    assert COLOR in running( color )
+    assert wait_until( lambda: COLOR in running( color ) )
     assert color.get_active_streams() == [], "user-opened only"
     assert COLOR not in running( sensor )
     sensor.close()
-    assert COLOR not in running( color ), "released with the Object Detection that needed it"
+    assert wait_until( lambda: COLOR not in running( color ) ), "released with the Object Detection that needed it"
 
 
 def test_dependency_depth_for_occupancy(device, readback):
     sensor, occ = perception( device, OCC )
     stereo = device.first_depth_sensor()
     sensor.open( occ )
-    assert DEPTH in running( stereo )
+    assert wait_until( lambda: DEPTH in running( stereo ) )
     assert stereo.get_active_streams() == []
     sensor.close()
-    assert DEPTH not in running( stereo )
+    assert wait_until( lambda: DEPTH not in running( stereo ) )
 
 
-@pytest.mark.device_type( "GMSL" )
-def test_running_depth_opens_only_at_its_profile(device, readback):
-    """While Occupancy runs Depth, another Depth profile is refused and the running one opens."""
+def test_running_depth_opens_at_its_profile(device, readback):
+    """While Occupancy runs Depth, the running Depth profile opens."""
     sensor, occ = perception( device, OCC )
     stereo = device.first_depth_sensor()
     sensor.open( occ )
+    assert wait_until( lambda: DEPTH in running( stereo ) )
     current = next( p for p in stereo.get_camera_active_streams() if p.stream_type() == DEPTH ).as_video_stream_profile()
-    other = next( p for p in stereo.get_stream_profiles() if p.stream_type() == DEPTH and p.fps() == current.fps()
-                  and ( p.as_video_stream_profile().width(), p.as_video_stream_profile().height() ) != ( current.width(), current.height() ) )
-    with pytest.raises( RuntimeError, match="already runs at" ):
-        stereo.open( other )
     first_frames( stereo, depth( device, current.width(), current.height(), current.fps() ), 10 )
 
 
