@@ -377,12 +377,12 @@ void init_frame(py::module &m) {
         .def("get_detection", &rs2::object_detection_frame::get_detection, "index"_a, "Get a specific detection by index");
 
     py::class_<rs2::nn_tensor> nn_tensor(m, "nn_tensor", "One output tensor of a Custom NN frame.");
-    nn_tensor.def_property_readonly("name", &rs2::nn_tensor::name, "Output name from the model description; empty when not available")
+    nn_tensor.def_property_readonly("name", &rs2::nn_tensor::name, "Output name from the model description; empty when the tensor is exposed raw (see custom_nn_frame.description_mismatch)")
         .def_property_readonly("dtype", &rs2::nn_tensor::dtype, "Element type")
         .def_property_readonly("output_index", &rs2::nn_tensor::output_index, "Index of the output in the model description")
-        .def_property_readonly("shape", &rs2::nn_tensor::shape, "Dimensions; the element count when the description is not available")
-        .def_property_readonly("layout", &rs2::nn_tensor::layout, "Order of the dimensions after a leading N, e.g. NHWC; empty when not available")
-        .def_property_readonly("dequant_scale", &rs2::nn_tensor::dequant_scale, "The raw value divided by it gives the real value; 0 when not available")
+        .def_property_readonly("shape", &rs2::nn_tensor::shape, "Dimensions; just the element count when the tensor is exposed raw")
+        .def_property_readonly("layout", &rs2::nn_tensor::layout, "Order of the dimensions after a leading N, e.g. NHWC; empty when the tensor is exposed raw")
+        .def_property_readonly("dequant_scale", &rs2::nn_tensor::dequant_scale, "The raw value divided by it gives the real value; 0 when the tensor is exposed raw")
         .def_property_readonly("size", &rs2::nn_tensor::size, "Size of the data in bytes")
         .def_property_readonly("data", [](const rs2::nn_tensor& self) {
             static const char* formats[] = { "h", "H", "b", "B", "f" };
@@ -396,7 +396,7 @@ void init_frame(py::module &m) {
             py::array_t<float> result(shape);
             std::copy(values.begin(), values.end(), result.mutable_data());
             return result;
-        }, "The values as a float NumPy array shaped by shape: each raw value divided by dequant_scale (by 1 when not available)")
+        }, "The values as a float NumPy array shaped by shape: each raw value divided by dequant_scale (by 1 when the tensor is exposed raw)")
         .def("__repr__", [](const rs2::nn_tensor& self) {
             std::ostringstream oss;
             oss << "<pyrealsense2.nn_tensor " << self.output_index() << " '" << self.name() << "' " << rs2_nn_dtype_to_string(self.dtype()) << " [";
