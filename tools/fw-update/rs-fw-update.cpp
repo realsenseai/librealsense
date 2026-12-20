@@ -38,14 +38,14 @@ std::string selected_serial_number;
 // file scope so the devices it holds - and with them the context and its device-watcher thread - are
 // released before static destruction; as globals they outlived the logger, and a udev event for the
 // freshly updated camera arriving at that moment crashed the tool on exit.
-// The callbacks read only from here: a callback can still run after the function that set it returns.
+// The callbacks touch only state held here; one can still run after the function that set it returns.
 struct device_discovery
 {
     std::condition_variable cv;
     std::mutex mutex;
+    std::string update_serial_number;
     rs2::device new_device;
     rs2::update_device new_fw_update_device;
-    std::string update_serial_number;
     bool done = false;
 };
 
