@@ -59,7 +59,7 @@ namespace librealsense
 
         enum d500_mapping_xu_id : uint8_t
         {
-            STREAM_SELECT               = 0x01,  // Phase 2: 0 auto, 1 PCL, 2 LPCL, 3 OG, 4 Segmentation (SDK-internal)
+            STREAM_SELECT               = 0x01,  // Phase 2: 0 auto, 1 PCL, 2 LPCL, 3 OG, 4 RGB mask, 5 depth mask (SDK-internal)
             SEGMENTATION_MODE           = 0x02,  // 1 = high speed (RGB), 2 = high accuracy (RGBD)
             SEGMENTATION_CLASS          = 0x03,  // bitmask of segmentation classes
             PCL_FORMAT                  = 0x04,  // Phase 2: 0 = XYZ, 1 = XYZRGB (SDK-internal)
@@ -69,6 +69,7 @@ namespace librealsense
             GET_PROFILES                = 0x08,  // read-only: the profiles the camera runs
             DEPTH_MAPPING_PARAMS        = 0x0A   // OG/LPCL params as JSON (D5x5 family only)
         };
+        // The masks' values (4, 5) are in segmentation-mask.h
         enum d500_mapping_stream_select : uint8_t { MAPPING_STREAM_PCL = 1, MAPPING_STREAM_LPCL = 2, MAPPING_STREAM_OG = 3 };
         const int DEPTH_MAPPING_PARAMS_LEN = 1024;  // fixed control length; caps the JSON
         const uint16_t DEPTH_MAPPING_PARAMS_VERSION = 1;
@@ -625,6 +626,9 @@ namespace librealsense
             EHU_IDX_THERMAL_SENSOR_FAILURE     = 146U,
             EHU_IDX_THERMAL_ACTUATOR_FAILURE   = 147U,
             EHU_IDX_CRITICAL_THERMAL_KILL      = 148U,
+            EHU_IDX_SEGMENTATION_ACTIVATION    = 149U,
+            EHU_IDX_SEGMENTATION_INFERENCE     = 150U,
+            EHU_IDX_SEGMENTATION_MASK_TIMEOUT  = 151U,
         };
 
         const std::map< int, std::string > d500_fw_error_report = { // Received from HKR team [RSDEV-643]
@@ -777,6 +781,9 @@ namespace librealsense
             { EHU_IDX_THERMAL_SENSOR_FAILURE, "THERMAL TEMPERATURE SENSOR FAILURE" },
             { EHU_IDX_THERMAL_ACTUATOR_FAILURE, "THERMAL LASER CONTROL FAILURE" },
             { EHU_IDX_CRITICAL_THERMAL_KILL, "CRITICAL THERMAL SHUTDOWN" },
+            { EHU_IDX_SEGMENTATION_ACTIVATION, "SEGMENTATION ACTIVATION FAILURE" },
+            { EHU_IDX_SEGMENTATION_INFERENCE, "SEGMENTATION INFERENCE FAILURE" },
+            { EHU_IDX_SEGMENTATION_MASK_TIMEOUT, "SEGMENTATION MASK TIMEOUT" },
         };
 
         class d500_hwmon_response : public hwmon_response_interface

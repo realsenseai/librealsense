@@ -2,6 +2,7 @@
 // Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
 #include "d500-perception.h"
+#include <iterator>
 
 #include "ds/ds-private.h"
 #include "d500-info.h"
@@ -222,13 +223,17 @@ namespace librealsense
         auto const is_mapping = []( const std::shared_ptr< stream_profile_interface > & p ) { return p->get_stream_type() != RS2_STREAM_OBJECT_DETECTION && p->get_stream_type() != RS2_STREAM_POSE; };
         auto const active = get_active_streams();
         if( std::count_if( requests.begin(), requests.end(), is_mapping ) + std::count_if( active.begin(), active.end(), is_mapping ) > 1 )
-            throw invalid_value_exception( "The Perception sensor streams one of Point Cloud, Labeled Point Cloud, or Occupancy at a time" );
+            throw invalid_value_exception( "The Perception sensor streams one of Point Cloud, Labeled Point Cloud, Occupancy, or Segmentation at a time" );
         _owner->colors_with_mapping_or_throw( depth_sensor.get_active_streams(), requests );
         auto const mapping = std::find_if( requests.begin(), requests.end(), is_mapping );
         if( mapping != requests.end() )
             _owner->select_mapping_stream( { *mapping } );
         synthetic_sensor::open( requests );
-        _owner->wait_for_streams( requests );  // until the camera runs them, it refuses other commits, such as Depth's
+        // Until the camera runs them, it refuses other commits, such as Depth's. A mask has no GET_PROFILES record
+        stream_profiles reported;
+        std::copy_if( requests.begin(), requests.end(), std::back_inserter( reported ),
+                      []( const std::shared_ptr< stream_profile_interface > & p ) { return p->get_stream_type() != RS2_STREAM_SEGMENTATION; } );
+        _owner->wait_for_streams( reported );
     }
 
     stream_profiles d500_perception_sensor::get_camera_active_streams() const

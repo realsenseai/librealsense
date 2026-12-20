@@ -91,7 +91,11 @@ bool option_model::draw( std::string & error_message,
         if( ! new_line )
             ImGui::SameLine();
 
-        if( is_enum() )
+        if( opt == RS2_OPTION_SEGMENTATION_CLASS )
+        {
+            res = draw_class_checkboxes( model, error_message, desc );
+        }
+        else if( is_enum() )
         {
             res = draw_combobox( model, error_message, desc, new_line );
         }
@@ -698,6 +702,42 @@ bool option_model::draw_checkbox( notifications_model & model,
         RsImGui::CustomTooltip( "%s", description );
     }
     return checkbox_was_clicked;
+}
+
+// One checkbox per class the range maximum holds; the last checked class can't be cleared, as FW rejects no class
+bool option_model::draw_class_checkboxes( notifications_model & model,
+                                          std::string & error_message,
+                                          const char * description )
+{
+    static const std::pair< int, const char * > classes[] = { { RS2_SEGMENTATION_CLASS_FLOOR, "Floor" },
+                                                              { RS2_SEGMENTATION_CLASS_PERSON, "Person" },
+                                                              { RS2_SEGMENTATION_CLASS_FORKLIFT, "Forklift" } };
+    int const supported = int( range.max );
+    int const current = int( value_as_float() );
+    bool clicked = false;
+    ImGui::Text( "%s", shown_name.c_str() );
+    if( description && ImGui::IsItemHovered() )
+        RsImGui::CustomTooltip( "%s", description );
+    for( auto const & c : classes )
+    {
+        if( ! ( supported & c.first ) )
+            continue;
+        bool checked = ( current & c.first ) != 0;
+        bool const locked = read_only || current == c.first;
+        ImGui::SameLine();
+        if( locked )
+            ImGui::BeginDisabled();
+        if( ImGui::Checkbox( ( std::string( c.second ) + "##" + id ).c_str(), &checked ) )
+        {
+            clicked = true;
+            int const classes_value = checked ? ( current | c.first ) : ( current & ~c.first );
+            model.add_log( rsutils::string::from() << "Setting " << opt << " to " << classes_value );
+            write_value( float( classes_value ), error_message );
+        }
+        if( locked )
+            ImGui::EndDisabled();
+    }
+    return clicked;
 }
 
 bool option_model::slider_selected( rs2_option opt,
