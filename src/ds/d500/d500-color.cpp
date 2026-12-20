@@ -316,16 +316,9 @@ namespace librealsense
             auto const running = perception ? perception->running_perception_stream() : RS2_STREAM_ANY;
             if( running == RS2_STREAM_ANY )
                 throw;
-            std::string profiles;
-            for( auto const & p : requests )
-                if( auto vp = std::dynamic_pointer_cast< video_stream_profile_interface >( p ) )
-                    profiles += rsutils::string::from() << ( profiles.empty() ? "" : ", " ) << vp->get_width() << "x"
-                                                        << vp->get_height() << " " << get_string( vp->get_format() )
-                                                        << " @ " << vp->get_framerate();
             throw wrong_api_call_sequence_exception( rsutils::string::from()
-                << "The camera can't add Color " << profiles << " to the running " << get_string( running )
-                << " stream. Use 1280x720 @ 30 fps (not MJPEG), or start Color before " << get_string( running )
-                << " (" << e.what() << ")" );
+                << "The camera can't add " << requests << " to the running " << get_string( running )
+                << " stream; start Color before " << get_string( running ) << " (" << e.what() << ")" );
         }
     }
 
