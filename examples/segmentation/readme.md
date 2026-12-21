@@ -1,0 +1,36 @@
+# rs-segmentation Sample
+
+## Overview
+
+This sample streams color and the RGB segmentation mask of a D585, and draws the labels of the mask over the color image.
+Each mask pixel holds one `rs2_segmentation_label`: floor is green, person red and forklift blue; pixels without a label show the plain color image.
+
+## Requirements
+
+- A D585 over USB (the mask is not offered over GMSL yet).
+- FW that offers the mask (`RS2_STREAM_SEGMENTATION` profiles): 7.63.59102.19930 or later.
+- The camera segments only the classes its FW supports; FW 7.63.59102.19930 segments the floor only.
+
+## Expected Output
+
+A window shows the color stream with the segmented labels blended on top of it.
+
+## Code Overview
+
+The mask is a stream of the Perception sensor. Its stream index is an `rs2_segmentation_output`: `RS2_SEGMENTATION_OUTPUT_RGB_MASK` lines up with the color image of the RGB camera, at 640x360 Y8. The camera runs it next to color at 640x360 only:
+```cpp
+cfg.enable_stream( RS2_STREAM_COLOR, 640, 360, RS2_FORMAT_RGB8, 30 );
+cfg.enable_stream( RS2_STREAM_SEGMENTATION, RS2_SEGMENTATION_OUTPUT_RGB_MASK, 640, 360, RS2_FORMAT_Y8, 30 );
+```
+
+`RS2_OPTION_SEGMENTATION_MODE` and `RS2_OPTION_SEGMENTATION_CLASS` cannot change while the mask streams, so they are set before `pipe.start()`.
+The class option takes `RS2_SEGMENTATION_CLASS_*` flags combined with `|`; its range maximum holds every class the camera supports:
+```cpp
+sensor.set_option( RS2_OPTION_SEGMENTATION_MODE, RS2_SEGMENTATION_MODE_HIGH_SPEED );
+sensor.set_option( RS2_OPTION_SEGMENTATION_CLASS, sensor.get_option_range( RS2_OPTION_SEGMENTATION_CLASS ).max );
+```
+
+Each label gets an RGBA color (transparent for `RS2_SEGMENTATION_LABEL_NONE`), and the colored mask is drawn on the rectangle of the color image.
+The mask is scaled to the window with nearest neighbor (`GL_NEAREST`), which never blends two labels into one pixel.
+
+See [Perception](../../doc/perception.md#segmentation-mask) for the mask and its metadata.
