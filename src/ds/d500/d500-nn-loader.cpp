@@ -53,22 +53,6 @@ namespace librealsense
         return reason;
     }
 
-    // The lock state is read fresh, as it can change while the device is connected
-    bool d500_nn_loader::is_locked_now() const
-    {
-        std::vector< uint8_t > gvd( HW_MONITOR_BUFFER_SIZE );
-        _hw_monitor->get_gvd( gvd.size(), gvd.data(), ds::fw_cmd::GVD );
-        return gvd[ds::d500_gvd_offsets::is_camera_locked_offset] != 0;
-    }
-
-    std::string d500_nn_loader::locked_reason() const
-    {
-        return rsutils::string::from()
-            << nn::error_message( ds::d500_hwmon_response::UNAUTHORIZED_USER_ACTION, nn::DETECTION_SLOT ) << ". ("
-            << get_info( RS2_CAMERA_INFO_NAME ) << ", S/N " << get_info( RS2_CAMERA_INFO_SERIAL_NUMBER ) << ", FW "
-            << _fw_version << ")";
-    }
-
     void d500_nn_loader::nn_upload( const uint8_t * file, size_t size, rs2_nn_target target, int slot, bool activate,
                                     rs2_update_progress_callback_sptr callback )
     {
@@ -86,8 +70,6 @@ namespace librealsense
                                                              << "NN upload: stop the "
                                                              << rs2_stream_to_string( profile->get_stream_type() )
                                                              << " stream before uploading" );
-        if( is_locked_now() )
-            throw not_implemented_exception( locked_reason() );
 
         {
             auto power = get_raw_depth_sensor()->bulk_operation();
@@ -146,9 +128,7 @@ namespace librealsense
         try
         {
             nn::status status;
-            if( is_locked_now() )
-                reason = locked_reason();
-            else if( auto const err = nn_transport_hwm( _hw_monitor ).read_status( status ) )
+            if( auto const err = nn_transport_hwm( _hw_monitor ).read_status( status ) )
                 reason = is_unsupported_firmware( err ) ? firmware_reason()
                                                         : nn::error_message( err, nn::DETECTION_SLOT );
         }

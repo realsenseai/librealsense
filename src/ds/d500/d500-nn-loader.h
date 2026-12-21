@@ -31,8 +31,6 @@ namespace librealsense
         // Empty if this camera's product, connection and FW support the upload; otherwise why not
         std::string unsupported_reason() const;
         std::string firmware_reason() const;
-        bool is_locked_now() const;
-        std::string locked_reason() const;
 
         std::mutex _nn_upload_mutex;
     };
