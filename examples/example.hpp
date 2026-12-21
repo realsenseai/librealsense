@@ -453,12 +453,17 @@ public:
             throw std::runtime_error("The requested format is not supported by this demo!");
         }
 
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP);
-        glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
-        glBindTexture(GL_TEXTURE_2D, 0);
+        set_params(GL_LINEAR);
+    }
+
+    // Uploads an RGBA image that is not a frame; GL_NEAREST keeps its pixel values unblended when scaled
+    void upload(const uint8_t* rgba, int width, int height, GLint filter)
+    {
+        if (!_gl_handle)
+            glGenTextures(1, &_gl_handle);
+        glBindTexture(GL_TEXTURE_2D, _gl_handle);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+        set_params(filter);
     }
 
     void show(const rect& r, float alpha = 1.f) const
@@ -479,7 +484,8 @@ public:
         glEnd();
         glDisable(GL_TEXTURE_2D);
         glBindTexture(GL_TEXTURE_2D, 0);
-        draw_text(int(0.05f * r.w), int(0.05f * r.h), rs2_stream_to_string(_stream_type));
+        if (_stream_type != RS2_STREAM_ANY)
+            draw_text(int(0.05f * r.w), int(0.05f * r.h), rs2_stream_to_string(_stream_type));
     }
 
     GLuint get_gl_handle() { return _gl_handle; }
@@ -504,6 +510,16 @@ public:
     }
 
 private:
+    void set_params(GLint filter)
+    {
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP);
+        glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+        glBindTexture(GL_TEXTURE_2D, 0);
+    }
+
     GLuint          _gl_handle = 0;
     rs2_stream      _stream_type = RS2_STREAM_ANY;
     int             _stream_index{};
