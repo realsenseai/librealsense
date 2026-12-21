@@ -21,6 +21,8 @@ def start_stereo(stereo, pins):
     return images.values()
 
 
+@pytest.mark.known_issue( "RSDEV-17549", fw_below="7.63.58822",
+    reason="FW may fail to start Stereo or deliver frames when Perception is already streaming" )
 @pytest.mark.parametrize( "member,fmt,depth_fps", [
     (PD, rs.format.y8, 30), (PCL, rs.format.xyz32f, 60), (PCL, rs.format.xyzrgb32f, 30)
 ] )
