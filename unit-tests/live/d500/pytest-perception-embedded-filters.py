@@ -4,8 +4,8 @@
 # The perception stream and the embedded filters can run at the same time.
 #
 # The decimation and temporal embedded filters (DPP) run on the camera CPU, so they no longer
-# compete with object detection for the DSP. The SDK must not reject either order: enabling a
-# filter and then starting perception, or toggling a filter while perception is opened or streaming.
+# compete with object detection for the DSP. Decimation still cannot change while Depth is running,
+# including when D555 DDS perception starts its own Depth stream for distance measurements.
 #
 # The test adapts to the device at runtime: it skips when the perception stream or a
 # given embedded filter is not present. Older FW runs DPP on the DSP, so DPP filters need DPP_MIN_FW.
@@ -15,7 +15,7 @@ import pytest
 import pyrealsense2 as rs
 import pyrsutils as rsutils
 from rspy.pytest.device_helpers import is_d585_on_gmsl, require_min_fw_version
-from rspy.snippets import is_d585_dual_rgb
+from rspy.snippets import is_d585_dual_rgb, is_dds_dev
 import logging
 log = logging.getLogger(__name__)
 
@@ -119,10 +119,24 @@ def embedded_filter(test_device, depth_sensor, filter_type):
         toggle.set( initial )
 
 
-def start_perception(perception_sensor, perception_profile):
+@pytest.fixture
+def d555_distance_option(test_device, perception_sensor, filter_type):
+    dev, _ = test_device
+    if ( filter_type != rs.embedded_filter_type.decimation or not is_dds_dev( dev )
+         or "D555" not in dev.get_info( rs.camera_info.name ) ):
+        yield None
+        return
+    distance = rs.option.object_detection_distance
+    assert perception_sensor.supports( distance )
+    initial = perception_sensor.get_option( distance )
+    yield distance
+    perception_sensor.set_option( distance, initial )
+
+
+def start_perception(perception_sensor, perception_profile, frames=None):
     perception_sensor.open( perception_profile )
     try:
-        perception_sensor.start( lambda f: None )
+        perception_sensor.start( frames.enqueue if frames is not None else lambda f: None )
     except Exception:
         perception_sensor.close()  # start never took effect; undo the open before propagating
         raise
@@ -159,16 +173,46 @@ def test_perception_starts_with_filter_enabled(test_device, filter_type, percept
 
 
 @pytest.mark.parametrize( "filter_type", FILTERS_WITH_KNOWN_ISSUES, ids=lambda t: t.name )
-def test_filter_toggles_while_perception_streams(test_device, filter_type, perception_sensor, perception_profile, embedded_filter):
+def test_filter_toggles_while_perception_streams(test_device, filter_type, perception_sensor, perception_profile,
+                                               embedded_filter, d555_distance_option):
     embedded_filter.set( 0.0 )
-    start_perception( perception_sensor, perception_profile )
+    frames = None
+    if d555_distance_option is not None:
+        perception_sensor.set_option( d555_distance_option, 0.0 )
+        frames = rs.frame_queue( 1 )
+    start_perception( perception_sensor, perception_profile, frames )
     try:
+        if frames is not None:
+            frames.wait_for_frame( 5000 )
         embedded_filter.set( 1.0 )
         assert embedded_filter.get() == 1.0
         embedded_filter.set( 0.0 )
         assert embedded_filter.get() == 0.0
     finally:
         stop_perception( perception_sensor )
+
+
+@pytest.mark.parametrize( "filter_type", [rs.embedded_filter_type.decimation], ids=lambda t: t.name )
+def test_decimation_locked_while_d555_perception_measures_distance(perception_sensor, perception_profile,
+                                                                  d555_distance_option, request):
+    if d555_distance_option is None:
+        pytest.skip( "D555 DDS only" )
+    embedded_filter = request.getfixturevalue( "embedded_filter" )
+    embedded_filter.set( 0.0 )
+    perception_sensor.set_option( d555_distance_option, 0.0 )
+    perception_sensor.set_option( d555_distance_option, 1.0 )
+    frames = rs.frame_queue( 1 )
+    start_perception( perception_sensor, perception_profile, frames )
+    try:
+        frames.wait_for_frame( 5000 )
+        with pytest.raises( RuntimeError, match="set-filter.*Option value error" ):
+            embedded_filter.set( 1.0 )
+        assert embedded_filter.get() == 0.0
+    finally:
+        stop_perception( perception_sensor )
+    time.sleep( 2 )
+    embedded_filter.set( 1.0 )
+    assert embedded_filter.get() == 1.0
 
 
 @pytest.mark.parametrize( "filter_type", FILTERS_WITH_KNOWN_ISSUES, ids=lambda t: t.name )
