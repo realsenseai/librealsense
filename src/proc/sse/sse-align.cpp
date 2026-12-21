@@ -335,14 +335,13 @@ inline void image_transform::align_other_to_depth_sse(const uint16_t * z_pixels,
     get_texture_map_sse<dist>(z_pixels, depth_scale, _depth.height*_depth.width, _pre_compute_map_x_top_left.data(),
         _pre_compute_map_y_top_left.data(), (uint8_t *)_pixel_top_left_int.data(), to, from_to_other);
 
-    std::vector<int2>& bottom_right = _pixel_top_left_int;
-    if (to.height < _depth.height && to.width < _depth.width)
-    {
+    // The bottom-right corners are mapped only when the other image is smaller than depth; otherwise the top-left
+    // corners stand in for them. Pick the vector by reference: assigning to a reference would copy it.
+    const bool map_bottom_right = to.height < _depth.height && to.width < _depth.width;
+    if (map_bottom_right)
         get_texture_map_sse<dist>(z_pixels, depth_scale, _depth.height*_depth.width, _pre_compute_map_x_bottom_right.data(),
             _pre_compute_map_y_bottom_right.data(), (uint8_t *)_pixel_bottom_right_int.data(), to, from_to_other);
-
-        bottom_right = _pixel_bottom_right_int;
-    }
+    const std::vector<int2>& bottom_right = map_bottom_right ? _pixel_bottom_right_int : _pixel_top_left_int;
 
     switch (bpp)
     {
@@ -381,20 +380,17 @@ void image_transform::move_other_to_depth(const uint16_t* z_pixels,
         {
             auto depth_pixel_index = y * _depth.width + x;
             // Skip over depth pixels with the value of zero, we have no depth data so we will not write anything into our aligned images
-            if (z_pixels[depth_pixel_index])
-            {
-                for (int other_y = pixel_top_left_int[depth_pixel_index].y; other_y <= pixel_bottom_right_int[depth_pixel_index].y; ++other_y)
-                {
-                    for (int other_x = pixel_top_left_int[depth_pixel_index].x; other_x <= pixel_bottom_right_int[depth_pixel_index].x; ++other_x)
-                    {
-                        if (other_x < 0 || other_y < 0 || other_x >= to.width || other_y >= to.height)
-                            continue;
-                        auto other_ind = other_y * to.width + other_x;
-
-                        dest[depth_pixel_index] = source[other_ind];
-                    }
-                }
-            }
+            if (!z_pixels[depth_pixel_index])
+                continue;
+            // Skip a pixel whose rectangle on the other image is not fully inside it, else take the rectangle's
+            // bottom-right pixel, as the generic and CUDA paths do. When only the top-left corners were mapped, the
+            // rectangle is that one pixel.
+            const auto & top_left = pixel_top_left_int[depth_pixel_index];
+            const auto & bottom_right = pixel_bottom_right_int[depth_pixel_index];
+            if (top_left.x < 0 || top_left.y < 0 || bottom_right.x >= to.width || bottom_right.y >= to.height
+                || bottom_right.x < top_left.x || bottom_right.y < top_left.y)
+                continue;
+            dest[depth_pixel_index] = source[bottom_right.y * to.width + bottom_right.x];
         }
     }
 }
