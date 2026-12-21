@@ -288,13 +288,11 @@ void init_internal(py::module &m) {
              "option"_a, "range"_a, "is_writable"_a=true)
         .def("on_notification",
              []( rs2::software_sensor & self, py_software_notification const & notif ) {
-                 rs2_software_notification sdk_notif{};
-                 sdk_notif.category = notif.category;
-                 sdk_notif.type = notif.type;
-                 sdk_notif.severity = notif.severity;
-                 sdk_notif.description = notif.description.c_str();
-                 sdk_notif.serialized_data = notif.serialized_data.c_str();
-                 self.on_notification( sdk_notif );
+                 self.on_notification( { notif.category,
+                                         notif.type,
+                                         notif.severity,
+                                         notif.description.c_str(),
+                                         notif.serialized_data.c_str() } );
              },
              "Inject notification into the sensor", "notif"_a );
 
