@@ -318,6 +318,11 @@ namespace librealsense
     };
 
 
+    // Maps each request to the wire format the application asked for (requests given RS2_FORMAT_ANY are left out);
+    // throws if a format is not one of the sensor's get_wire_formats() for its request
+    formats_converter::source_formats requested_wire_formats( const sensor_interface & sensor, const stream_profiles & requests,
+                                                              const std::vector< rs2_format > & wire_formats );
+
     processing_blocks get_color_recommended_proccesing_blocks();
     processing_blocks get_depth_recommended_proccesing_blocks();
 }

@@ -35,7 +35,7 @@ namespace librealsense
         std::string get_intent() override;
         void set_intent( const stream_profiles & profiles, const std::vector< rs2_format > & wire_formats ) override;
 
-        std::unordered_map< stream_profile, rs2_format > intent_allows_or_throw( const stream_profiles & requests ) override;
+        std::unordered_map< stream_profile, rs2_format > declared_wire_formats_or_throw( const stream_profiles & requests ) override;
         void throw_if_start_refused() override;
 
     private:

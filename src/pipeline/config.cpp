@@ -113,6 +113,7 @@ namespace librealsense
         util::config config::filter_stream_requests(const stream_profiles& profiles) const
         {
             util::config config;
+            config.set_wire_formats( _wire_formats );
             if (!_streams_to_disable.empty())
             {
                 for (auto prof : profiles)
@@ -163,7 +164,6 @@ namespace librealsense
                     profiles.insert(profiles.end(), p.begin(), p.end());
                 }
                 filtered_config = filter_stream_requests(profiles);
-                filtered_config.set_wire_formats( _wire_formats );
                 return std::make_shared<profile>(dev, filtered_config, _device_request.record_output);
             }
 
@@ -172,7 +172,6 @@ namespace librealsense
             {
                 auto default_profiles = get_default_configuration(dev);
                 filtered_config = filter_stream_requests(default_profiles);
-                filtered_config.set_wire_formats( _wire_formats );
                 return std::make_shared<profile>(dev, filtered_config, _device_request.record_output);
             }
 

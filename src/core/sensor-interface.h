@@ -9,13 +9,11 @@
 #include "supported-embedded-filters-interface.h"
 
 #include "tagged-profile.h"
-#include "stream-profile.h"
 #include <src/librealsense-exception.h>
 #include <librealsense2/hpp/rs_types.hpp>
 
 #include <vector>
 #include <memory>
-#include <unordered_map>
 
 
 namespace librealsense {
@@ -50,11 +48,6 @@ public:
 
     // Opens these profiles, each converted from the wire format given for it (RS2_FORMAT_ANY: as open() would)
     virtual void open_with_wire_formats( const stream_profiles & requests, const std::vector< rs2_format > & wire_formats );
-
-    // Maps each request to the wire format the application asked for (requests given RS2_FORMAT_ANY are left out);
-    // throws if a format is not one of get_wire_formats() for its request
-    std::unordered_map< stream_profile, rs2_format > requested_wire_formats( const stream_profiles & requests,
-                                                                             const std::vector< rs2_format > & wire_formats ) const;
 
     virtual void start( rs2_frame_callback_sptr callback ) = 0;
     virtual void stop() = 0;

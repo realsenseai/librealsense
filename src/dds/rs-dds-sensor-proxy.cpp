@@ -384,7 +384,7 @@ std::vector< rs2_format > dds_sensor_proxy::get_wire_formats( const stream_profi
 
 void dds_sensor_proxy::open_with_wire_formats( const stream_profiles & requests, const std::vector< rs2_format > & wire_formats )
 {
-    _requested_wire_formats = requested_wire_formats( requests, wire_formats );
+    _requested_wire_formats = requested_wire_formats( *this, requests, wire_formats );
     rsutils::deferred clear( [this] { _requested_wire_formats.clear(); } );
     open( requests );
 }

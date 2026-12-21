@@ -914,6 +914,7 @@ void rs2_open_multiple_with_wire_formats( rs2_sensor * sensor, const rs2_stream_
     std::vector< std::shared_ptr< stream_profile_interface > > request;
     for( int i = 0; i < count; ++i )
     {
+        VALIDATE_NOT_NULL( profiles[i] );
         VALIDATE_ENUM( wire_formats[i] );
         request.push_back( std::dynamic_pointer_cast< stream_profile_interface >( profiles[i]->profile->shared_from_this() ) );
     }

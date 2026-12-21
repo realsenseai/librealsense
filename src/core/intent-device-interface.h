@@ -32,7 +32,7 @@ public:
 
     // Throws if the Intent set on the device does not allow opening these profiles; else the declared wire format of
     // each request the Intent declares
-    virtual std::unordered_map< stream_profile, rs2_format > intent_allows_or_throw( const stream_profiles & requests ) = 0;
+    virtual std::unordered_map< stream_profile, rs2_format > declared_wire_formats_or_throw( const stream_profiles & requests ) = 0;
 
     // After a stream failed to start: throws the device's reason if it refused the start under the Intent
     virtual void throw_if_start_refused() = 0;

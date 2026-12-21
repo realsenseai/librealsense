@@ -449,7 +449,7 @@ namespace intent
     }
 
     // The sensor's wire formats of an SDK profile; none if the Intent cannot declare it
-    static std::vector< rs2_format > wire_formats( synthetic_sensor & sensor, const std::shared_ptr< stream_profile_interface > & sp )
+    static std::vector< rs2_format > declarable_wire_formats( synthetic_sensor & sensor, const std::shared_ptr< stream_profile_interface > & sp )
     {
         return native_of( sensor, sp ).branch_id ? sensor.get_wire_formats( *sp ) : std::vector< rs2_format >();
     }
@@ -483,7 +483,7 @@ namespace intent
         for( auto const output : { n.output, RS2_FORMAT_ANY } )
             for( auto & sp : sensor->get_stream_profiles() )
                 if( ( output == RS2_FORMAT_ANY || sp->get_format() == output ) && of_branch( sp ) )
-                    for( auto wire : wire_formats( *sensor, sp ) )
+                    for( auto wire : declarable_wire_formats( *sensor, sp ) )
                     {
                         auto const served = native_of( *sensor, sp, wire );
                         if( served == n )
@@ -841,7 +841,7 @@ namespace intent
                 wire = enum_field( s, "wire_format", path, RS2_FORMAT_COUNT, &rs2_format_to_string );
                 try
                 {
-                    sensor.requested_wire_formats( { sp }, { wire } );
+                    requested_wire_formats( sensor, { sp }, { wire } );
                 }
                 catch( std::exception const & e )
                 {
@@ -1046,7 +1046,7 @@ namespace intent
 
     // The device sees one stream for Infrared 1 and 2, so only the SDK can refuse an undeclared eye; and a request with
     // several wire formats must read the declared one. Also tells this application another one replaced its Intent.
-    std::unordered_map< stream_profile, rs2_format > d500_intent_device::intent_allows_or_throw( const stream_profiles & requests )
+    std::unordered_map< stream_profile, rs2_format > d500_intent_device::declared_wire_formats_or_throw( const stream_profiles & requests )
     {
         std::lock_guard< std::mutex > lock( _intent_mutex );
         std::unordered_map< stream_profile, rs2_format > sources;
@@ -1063,7 +1063,7 @@ namespace intent
             request q;
             q.sp = find_sdk_profile( *this, to_profile( r.get() ), q.sensor );
             if( q.sp )
-                q.wires = wire_formats( *q.sensor, q.sp );
+                q.wires = declarable_wire_formats( *q.sensor, q.sp );
             check |= r->get_stream_type() == RS2_STREAM_INFRARED || q.wires.size() > 1;
             resolved.push_back( q );
         }

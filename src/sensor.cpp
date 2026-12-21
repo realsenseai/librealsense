@@ -577,17 +577,17 @@ void log_callback_end( uint32_t fps,
         return { profile.get_format() };
     }
 
-    std::unordered_map< stream_profile, rs2_format >
-    sensor_interface::requested_wire_formats( const stream_profiles & requests, const std::vector< rs2_format > & wire_formats ) const
+    formats_converter::source_formats requested_wire_formats( const sensor_interface & sensor, const stream_profiles & requests,
+                                                              const std::vector< rs2_format > & wire_formats )
     {
         if( wire_formats.size() != requests.size() )
             throw invalid_value_exception( "Expected a wire format for each stream profile" );
-        std::unordered_map< stream_profile, rs2_format > requested;
+        formats_converter::source_formats requested;
         for( size_t i = 0; i < requests.size(); ++i )
         {
             if( wire_formats[i] == RS2_FORMAT_ANY )
                 continue;
-            auto const wires = get_wire_formats( *requests[i] );
+            auto const wires = sensor.get_wire_formats( *requests[i] );
             if( std::find( wires.begin(), wires.end(), wire_formats[i] ) == wires.end() )
             {
                 std::string names;
@@ -603,7 +603,7 @@ void log_callback_end( uint32_t fps,
 
     void sensor_interface::open_with_wire_formats( const stream_profiles & requests, const std::vector< rs2_format > & wire_formats )
     {
-        requested_wire_formats( requests, wire_formats );
+        requested_wire_formats( *this, requests, wire_formats );
         open( requests );
     }
 
@@ -621,7 +621,7 @@ void log_callback_end( uint32_t fps,
     void synthetic_sensor::open_with_wire_formats( const stream_profiles & requests, const std::vector< rs2_format > & wire_formats )
     {
         std::lock_guard< std::recursive_mutex > lock( _synthetic_configure_lock );
-        _requested_wire_formats = requested_wire_formats( requests, wire_formats );
+        _requested_wire_formats = requested_wire_formats( *this, requests, wire_formats );
         rsutils::deferred clear( [this] { _requested_wire_formats.clear(); } );
         open( requests );  // virtual: a device's sensor may add to it
     }
@@ -632,7 +632,7 @@ void log_callback_end( uint32_t fps,
             throw wrong_api_call_sequence_exception( "'raw' format-conversion is not meant for streaming" );
         formats_converter::source_formats sources;
         if( auto intent = As< intent_device_interface >( &get_device() ) )
-            sources = intent->intent_allows_or_throw( requests );
+            sources = intent->declared_wire_formats_or_throw( requests );
 
         std::lock_guard< std::recursive_mutex > lock( _synthetic_configure_lock );
         // A wire format requested through open_with_wire_formats() must be the one an Intent declares, if any
