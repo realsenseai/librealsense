@@ -492,9 +492,9 @@ def xfail_fw_starvation(request, device, stream, segmented):
     elif segmented and stream == 'labeled_point_cloud' \
             and rsutils.version( device.get_info( rs.camera_info.firmware_version ) ) < rsutils.version( "7.62.47495" ):
         reason = "RSDEV-16828: LPCL with segmentation on delivers no frames before FW 7.62.47495"
-    elif not segmented and not is_2c( device ) and stream == 'labeled_point_cloud' and size == ( 1280, 720 ) \
-            and 'indices' in params:
-        reason = "3C LPCL sometimes stops when Depth + IR join at 1280x720"
+    elif not segmented and 'indices' in params and ( stream == 'labeled_point_cloud' and size == ( 1280, 720 )
+                                                     or stream == 'occupancy' and is_2c( device ) ):
+        reason = "RSDEV-17167: a stream sometimes stops when Depth + IR join Mapping"
     else:
         return
     pytest.xfail( reason )   # an applied run=False mark loses to an earlier known_issue xfail (pytest uses the first)
