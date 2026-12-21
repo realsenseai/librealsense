@@ -38,7 +38,7 @@ The class option takes `RS2_SEGMENTATION_CLASS_*` flags combined with `|`; its r
 sensor.set_option( RS2_OPTION_SEGMENTATION_MODE, RS2_SEGMENTATION_MODE_HIGH_SPEED );
 int const supported = int( sensor.get_option_range( RS2_OPTION_SEGMENTATION_CLASS ).max );
 if( classes & ~supported )
-    throw std::runtime_error( "The camera does not segment every requested class; supported class flags: " + std::to_string( supported ) );
+    throw std::runtime_error( "This camera segments: " + class_names( supported ) + ". Not supported: " + class_names( classes & ~supported ) );
 sensor.set_option( RS2_OPTION_SEGMENTATION_CLASS, float( classes ) );  // e.g. RS2_SEGMENTATION_CLASS_FLOOR | RS2_SEGMENTATION_CLASS_PERSON
 ```
 
