@@ -518,6 +518,7 @@ namespace librealsense
         {
             streams.push_back( _occupancy_stream );
             streams.push_back( _point_cloud_stream );
+            streams.push_back( _segmentation_stream );
             if( ! _is_safety_layout )
                 streams.push_back( _pcl_stream );
         }
