@@ -30,8 +30,8 @@ std::string class_names( int flags )
     return names;
 }
 
-// Colors the labels and uploads them to an OpenGL texture
-void upload_mask( GLuint texture, const rs2::video_frame & mask, std::vector< uint8_t > & rgba )
+// Colors the labels and uploads them to a texture
+void upload_mask( texture & image, const rs2::video_frame & mask, std::vector< uint8_t > & rgba )
 {
     auto labels = static_cast< const uint8_t * >( mask.get_data() );
     size_t const count = mask.get_width() * mask.get_height();
@@ -41,33 +41,8 @@ void upload_mask( GLuint texture, const rs2::video_frame & mask, std::vector< ui
         auto const & color = LABEL_COLORS[labels[i] < LABEL_COLORS.size() ? labels[i] : 0];
         std::copy( color.begin(), color.end(), &rgba[i * 4] );
     }
-    glBindTexture( GL_TEXTURE_2D, texture );
-    glTexImage2D( GL_TEXTURE_2D, 0, GL_RGBA, mask.get_width(), mask.get_height(), 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data() );
     // Scale the mask to the window with nearest neighbor, so no label is blended into another
-    glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST );
-    glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST );
-    glBindTexture( GL_TEXTURE_2D, 0 );
-}
-
-// Draws a texture over the whole of r, at the given opacity
-void draw_texture( GLuint texture, const rect & r, float alpha )
-{
-    set_viewport( r );
-    glEnable( GL_BLEND );
-    glBlendFunc( GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA );
-    glBindTexture( GL_TEXTURE_2D, texture );
-    glColor4f( 1.f, 1.f, 1.f, alpha );
-    glEnable( GL_TEXTURE_2D );
-    glBegin( GL_QUADS );
-    glTexCoord2f( 0, 0 ); glVertex2f( 0, 0 );
-    glTexCoord2f( 0, 1 ); glVertex2f( 0, r.h );
-    glTexCoord2f( 1, 1 ); glVertex2f( r.w, r.h );
-    glTexCoord2f( 1, 0 ); glVertex2f( r.w, 0 );
-    glEnd();
-    glDisable( GL_TEXTURE_2D );
-    glBindTexture( GL_TEXTURE_2D, 0 );
-    glColor4f( 1.f, 1.f, 1.f, 1.f );
-    glDisable( GL_BLEND );
+    image.upload( rgba.data(), mask.get_width(), mask.get_height(), GL_NEAREST );
 }
 
 int main( int argc, char * argv[] ) try
@@ -107,33 +82,30 @@ int main( int argc, char * argv[] ) try
     pipe.start( cfg );
 
     window app( 1280, 720, "RealSense Segmentation Example" );
-    texture color_image;
-    GLuint mask_texture = 0;
-    glGenTextures( 1, &mask_texture );
+    texture color_image, mask_image;
     std::vector< uint8_t > rgba;
 
     // Color and the mask come from different sensors and do not always arrive in the same frameset: keep the last of each
-    rs2::video_frame color( rs2::frame{} ), mask( rs2::frame{} );
+    rs2::video_frame color( rs2::frame{} );
     while( app )
     {
         rs2::frameset frames = pipe.wait_for_frames();
         if( auto f = frames.get_color_frame() )
             color = f;
-        if( auto f = frames.first_or_default( RS2_STREAM_SEGMENTATION ) )
-        {
-            mask = f;
-            upload_mask( mask_texture, mask, rgba );
-        }
+        if( auto mask = frames.first_or_default( RS2_STREAM_SEGMENTATION ) )
+            upload_mask( mask_image, mask, rgba );
         if( ! color )
             continue;
 
         // The RGB mask covers the whole color image: draw it on the same rectangle
         rect r = rect{ 0, 0, app.width(), app.height() }.adjust_ratio( { float( color.get_width() ), float( color.get_height() ) } );
         color_image.render( color, r );
-        if( mask )
-            draw_texture( mask_texture, r, ALPHA );
+        glEnable( GL_BLEND );
+        glBlendFunc( GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA );
+        mask_image.show( r, ALPHA );  // draws nothing until the first mask
+        glColor4f( 1.f, 1.f, 1.f, 1.f );
+        glDisable( GL_BLEND );
     }
-    glDeleteTextures( 1, &mask_texture );
     return EXIT_SUCCESS;
 }
 catch( const rs2::error & e )
