@@ -3,6 +3,7 @@
 
 #include <librealsense2/rs.hpp> // Include RealSense Cross Platform API
 #include "example.hpp"          // Include short list of convenience functions for rendering
+#include <common/cli.h>
 
 #include <array>
 
@@ -59,11 +60,17 @@ void draw_texture( GLuint texture, const rect & r, float alpha )
     glDisable( GL_BLEND );
 }
 
-int main( int, char *[] ) try
+int main( int argc, char * argv[] ) try
 {
     rs2::rum::set_app_name( "rs-segmentation" );
+    rs2::cli::flag floor_arg( "floor", "Segment the floor (the default when no class is given)" );
+    rs2::cli::flag person_arg( "person", "Segment people" );
+    auto settings = rs2::cli( "rs-segmentation example" ).arg( floor_arg ).arg( person_arg ).process( argc, argv );
+    int classes = ( floor_arg.getValue() ? RS2_SEGMENTATION_CLASS_FLOOR : 0 ) | ( person_arg.getValue() ? RS2_SEGMENTATION_CLASS_PERSON : 0 );
+    if( ! classes )
+        classes = RS2_SEGMENTATION_CLASS_FLOOR;
 
-    rs2::context ctx;
+    rs2::context ctx( settings.dump() );
     std::string serial;
     if( ! device_with_streams( ctx, { RS2_STREAM_COLOR, RS2_STREAM_SEGMENTATION }, serial ) )
         return EXIT_SUCCESS;
@@ -82,7 +89,10 @@ int main( int, char *[] ) try
             continue;
         sensor.set_option( RS2_OPTION_SEGMENTATION_MODE, RS2_SEGMENTATION_MODE_HIGH_SPEED );
         // The range maximum holds every class the camera supports
-        sensor.set_option( RS2_OPTION_SEGMENTATION_CLASS, sensor.get_option_range( RS2_OPTION_SEGMENTATION_CLASS ).max );
+        int const supported = int( sensor.get_option_range( RS2_OPTION_SEGMENTATION_CLASS ).max );
+        if( classes & ~supported )
+            throw std::runtime_error( "The camera does not segment every requested class; supported class flags: " + std::to_string( supported ) );
+        sensor.set_option( RS2_OPTION_SEGMENTATION_CLASS, float( classes ) );
     }
     pipe.start( cfg );
 
