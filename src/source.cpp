@@ -234,6 +234,7 @@ namespace librealsense
         case RS2_STREAM_CONFIDENCE:
         case RS2_STREAM_SAFETY:
         case RS2_STREAM_OCCUPANCY:
+        case RS2_STREAM_SEGMENTATION:
             return RS2_EXTENSION_VIDEO_FRAME;
 
         default:
