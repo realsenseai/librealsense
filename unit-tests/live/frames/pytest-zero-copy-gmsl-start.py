@@ -22,7 +22,7 @@ pytestmark = [
     pytest.mark.device_exclude( "Dual RGB" ),   # the dedicated sensor run covers the D585 capture path
     pytest.mark.skipif( platform.machine() != "aarch64", reason="zero-copy needs CUDA, built on Jetson only" ),
     pytest.mark.context( "nightly" ),           # writes a file as large as RAM
-    pytest.mark.timeout( 900 ),
+    pytest.mark.timeout( 450 ),                 # ~3x the 154 s measured on the LibCI JP6 bench (D585 GMSL)
 ]
 
 STARTS = 20              # before the fix 24-66% of starts failed (4 GB Orin Nano, D585): 20 catch it >99% of the time
