@@ -8,6 +8,15 @@ Copyright(c) 2017 RealSense, Inc. All Rights Reserved. */
 
 namespace {
 
+struct py_software_notification
+{
+    rs2_notification_category category{};
+    int type{};
+    rs2_log_severity severity{};
+    std::string description;
+    std::string serialized_data;
+};
+
 // The SDK takes ownership of the frame data in on_*_frame; drop the Python-side
 // owner first so reusing the frame cannot free the buffer a second time.
 template< typename Frame, typename Call >
@@ -210,14 +219,14 @@ void init_internal(py::module &m) {
         .def_property("profile", [](const rs2_software_pose_frame& self) { return rs2::stream_profile(self.profile).as<rs2::pose_stream_profile>(); },
                       [](rs2_software_pose_frame& self, rs2::pose_stream_profile profile) { self.profile = profile.get(); });
 
-    py::class_<rs2_software_notification> software_notification(m, "software_notification", "All the parameters "
+    py::class_<py_software_notification> software_notification(m, "software_notification", "All the parameters "
                                                                 "required to define a sensor notification.");
     software_notification.def(py::init<>())
-        .def_readwrite("category", &rs2_software_notification::category)
-        .def_readwrite("type", &rs2_software_notification::type)
-        .def_readwrite("severity", &rs2_software_notification::severity)
-        .def_readwrite("description", &rs2_software_notification::description)
-        .def_readwrite("serialized_data", &rs2_software_notification::serialized_data);
+        .def_readwrite("category", &py_software_notification::category)
+        .def_readwrite("type", &py_software_notification::type)
+        .def_readwrite("severity", &py_software_notification::severity)
+        .def_readwrite("description", &py_software_notification::description)
+        .def_readwrite("serialized_data", &py_software_notification::serialized_data);
     /** end rs_internal.h **/
     
     /** rs_internal.hpp **/
@@ -277,7 +286,17 @@ void init_internal(py::module &m) {
              "read-only option", "option"_a, "val"_a)
         .def("add_option", &rs2::software_sensor::add_option, "Register option that will be supported by the sensor",
              "option"_a, "range"_a, "is_writable"_a=true)
-        .def("on_notification", &rs2::software_sensor::on_notification, "notif"_a);
+        .def("on_notification",
+             []( rs2::software_sensor & self, py_software_notification const & notif ) {
+                 rs2_software_notification sdk_notif{};
+                 sdk_notif.category = notif.category;
+                 sdk_notif.type = notif.type;
+                 sdk_notif.severity = notif.severity;
+                 sdk_notif.description = notif.description.c_str();
+                 sdk_notif.serialized_data = notif.serialized_data.c_str();
+                 self.on_notification( sdk_notif );
+             },
+             "Inject notification into the sensor", "notif"_a );
 
     // rs2::software_device
     py::class_<rs2::software_device, rs2::device, py_holder<rs2::software_device>> software_device(m, "software_device");
