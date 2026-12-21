@@ -211,6 +211,7 @@ namespace librealsense
 
                 auto info = disparity_info::update_info_from_frame(f);
                 _d2d_convert_factor = info.d2d_convert_factor;
+                _d2d_units = _depth_units;
 
                 perform_gl_action([&]()
                 {
@@ -218,6 +219,12 @@ namespace librealsense
                 }, [this] {
                     _enabled = false;
                 });
+            }
+            else if (_depth_units != _d2d_units)
+            {
+                // Depth units can change while streaming, without a new profile; the factor depends on them
+                _d2d_convert_factor = disparity_info::update_info_from_frame(f).d2d_convert_factor;
+                _d2d_units = _depth_units;
             }
 
             rs2::frame res = f;
