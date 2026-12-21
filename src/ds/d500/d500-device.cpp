@@ -299,8 +299,7 @@ namespace librealsense
 
     void d500_depth_sensor::set_depth_scale( float val )
     {
-        _depth_units = val;
-        set_frame_metadata_modifier([&](frame_additional_data& data) {data.depth_units = _depth_units.load(); });
+        _depth_units = val;  // open() installed the modifier that reads it; re-setting it would race the frame thread
     }
 
     float d500_depth_sensor::get_stereo_baseline_mm() const
