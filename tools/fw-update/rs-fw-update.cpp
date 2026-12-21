@@ -35,11 +35,9 @@ using rsutils::json;
 
 std::string selected_serial_number;
 
-// Device discovery state shared with the devices-changed callbacks. It lives in main() rather than at
-// file scope so the devices it holds - and with them the context and its device-watcher thread - are
-// released before static destruction; as globals they outlived the logger, and a udev event for the
-// freshly updated camera arriving at that moment crashed the tool on exit.
-// The callbacks co-own it through a shared_ptr: one may still be running after main() returns.
+// Device discovery state shared with the devices-changed callbacks, which co-own it through a shared_ptr
+// so a callback still running when main() returns never touches freed memory. It is not a global: as
+// globals, the devices it holds outlived the logger and crashed the tool on exit.
 struct device_discovery
 {
     std::condition_variable cv;
@@ -391,7 +389,7 @@ try
     cmd.add(backup_arg);
 
     auto settings = cmd.process(argc, argv);
-    auto dd_ptr = std::make_shared<device_discovery>();  // declared before ctx so it is destroyed after it
+    auto dd_ptr = std::make_shared<device_discovery>();
     auto& dd = *dd_ptr;
     rs2::context ctx(settings.dump());
 
