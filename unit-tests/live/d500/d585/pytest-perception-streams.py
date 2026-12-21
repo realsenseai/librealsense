@@ -4,8 +4,6 @@
 # Perception streams on D555/D585, over USB and GMSL, in 2C and 3C.
 # Object Detection (PD), Occupancy, LPCL and Point Cloud run without host Depth or Color capture.
 # With graph-rebuild firmware, Occupancy/LPCL can share any native Depth size at the Mapping frame rate.
-# Over USB the SDK refuses 2C colors next to Occupancy/LPCL: once stopped, such colors can stay dead until a hardware reset.
-# The camera decides every other combination.
 
 import itertools
 import pytest
@@ -53,8 +51,8 @@ def is_2c(dev):
     return not any( s.get_info( rs.camera_info.name ) == 'RGB Camera' for s in dev.query_sensors() )
 
 
-def colors(dev):
-    return [stereo_profile( dev, rs.stream.color, rs.format.nv12, 640, 360, index=i ) for i in ( 1, 2 )]
+def colors(dev, fps):
+    return [stereo_profile( dev, rs.stream.color, rs.format.nv12, 640, 360, fps, index=i ) for i in ( 1, 2 )]
 
 
 class Collector:
@@ -103,6 +101,16 @@ class Collector:
         return frames
 
 
+def check_depth_reference(dev, frames, *, public):
+    if rsutils.version( dev.get_info( rs.camera_info.firmware_version ) ) < rsutils.version( "7.63.58837" ):
+        return  # Earlier firmware could expose an internal request ID.
+    if public:
+        # A skipped source frame can still lack a reference.
+        assert any( i['depth'] is not None for i in frames ), "no Mapping frame references public Depth"
+    else:
+        assert all( i['depth'] is None for i in frames ), "private Depth must not have a public frame reference"
+
+
 def check_content(dev, profile, frames):
     if profile.stream_type() == rs.stream.object_detection:
         # USB sends the exact result length, GMSL pads it to the profile size; the header declares the valid part
@@ -123,7 +131,7 @@ def check_content(dev, profile, frames):
             assert all( i['color_delta'] is not None for i in frames if i['colored'] ), "a colored cloud has its Color capture delta"
     else:
         assert all( i['grid'] == ( vp.height(), vp.width() ) for i in frames ), "grids need their occupancy metadata"
-    assert all( i['depth'] is not None for i in frames ), "frames need the depth frame counter"
+    check_depth_reference( dev, frames, public=False )
     if is_gmsl( dev ):   # over USB the FW reports counter 0 on every grid until its fix lands
         assert all( i['counter'] is not None for i in frames )
         assert all( b['counter'] > a['counter'] for a, b in zip( frames, frames[1:] ) )
@@ -517,6 +525,7 @@ def test_occ_after_depth(device, mapping, source):
     since = start( occ, occ_profile, frames )
     frames.wait( stream_type, since )
     frames.wait( rs.stream.depth, since )
+    check_depth_reference( device, frames.of( stream_type, since ), public=True )
     stop( occ )
     frames.wait( rs.stream.depth, time.monotonic(), MIN_FRAMES[rs.stream.depth] // 2 )   # Depth unaffected
     stop( stereo )
@@ -532,6 +541,7 @@ def test_depth_joins_occ(device, mapping, source):
     since = start( stereo, [depth( device, *source )], frames )
     frames.wait( rs.stream.depth, since )
     frames.wait( stream_type, since )
+    check_depth_reference( device, frames.of( stream_type, since ), public=True )
     stop( stereo )   # Mapping keeps its own Depth source
     frames.wait( stream_type, time.monotonic() )
     stop( occ )
@@ -561,39 +571,71 @@ def test_depth_and_ir_join_mapping(device, mapping, source, indices):
 
 
 def test_colors_and_occ_2c(device, mapping):
-    """2C colors, with or without Depth, join Mapping over GMSL; over USB the SDK refuses them."""
+    """Join Mapping twice. Both colors must recover and Mapping must survive each close."""
     if not is_2c( device ):
         pytest.skip( "3C colors stream from their own sensor" )
     occ, occ_profile = mapping
     stream_type = occ_profile.stream_type()
     stereo, frames = device.first_depth_sensor(), Collector()
+    fps = occ_profile.fps()
+    rgb = colors( device, fps )
     frames.wait( stream_type, start( occ, occ_profile, frames ) )
-    for requests in ( colors( device ), [depth( device, 640, 360 )] + colors( device ) ):
-        if not is_gmsl( device ):
-            assert rejected( stereo, requests, frames, match="cannot stream together over USB" )
-            continue
+    for requests in ( rgb, [depth( device, 640, 360, fps )] + rgb ):
         since = start( stereo, requests, frames )
-        frames.wait( rs.stream.color, since )
+        for profile in requests:
+            frames.wait( profile.stream_type(), since, index=profile.stream_index() )
         frames.wait( stream_type, since )
         stop( stereo )
+        frames.wait( stream_type, time.monotonic() )
     stop( occ )
 
 
 def test_depth_and_colors_then_occ_2c(device, mapping):
-    """Over GMSL Mapping joins Depth and colors; over USB preserve the SDK refusal for the shared sensor."""
+    """Check both color pins while Mapping runs, after it closes and after reopening Stereo."""
     if not is_2c( device ):
         pytest.skip( "3C colors stream from their own sensor" )
     occ, occ_profile = mapping
     stereo, frames = device.first_depth_sensor(), Collector()
-    frames.wait( rs.stream.color, start( stereo, [depth( device, 640, 360 )] + colors( device ), frames ) )
-    if not is_gmsl( device ):
-        assert rejected( occ, occ_profile, frames, match="cannot stream together over USB" )
-    else:
-        since = start( occ, occ_profile, frames )
-        for stream_type in ( occ_profile.stream_type(), rs.stream.depth, rs.stream.color ):
-            frames.wait( stream_type, since )
-        stop( occ )
+    fps = occ_profile.fps()
+    rgb = colors( device, fps )
+
+    def wait_colors(since):
+        for i in ( 1, 2 ):
+            frames.wait( rs.stream.color, since, index=i )
+
+    wait_colors( start( stereo, [depth( device, 640, 360, fps )] + rgb, frames ) )
+    since = start( occ, occ_profile, frames )
+    frames.wait( occ_profile.stream_type(), since )
+    frames.wait( rs.stream.depth, since )
+    wait_colors( since )
+    stop( occ )
+    wait_colors( time.monotonic() )
     stop( stereo )
+    wait_colors( start( stereo, rgb, frames ) )
+    stop( stereo )
+
+
+@pytest.mark.device_type_exclude( "GMSL" )
+def test_left_mjpeg_with_mapping_2c(device, mapping):
+    """Exercise rapid stop and reopen as the camera rebuilds its left Color producer."""
+    if not is_2c( device ):
+        pytest.skip( "3C colors stream from their own sensor" )
+    _, profile = mapping
+    occ, member = perception( device, profile.stream_type(), fps=30 )
+    stereo = device.first_depth_sensor()
+    left = stereo_profile( device, rs.stream.color, rs.format.mjpeg, 640, 360, index=1 )
+    for mapping_first in ( False, True ):
+        first, second = ( stereo, left ), ( occ, member )
+        if mapping_first:
+            first, second = second, first
+        frames = Collector()
+        frames.wait( first[1].stream_type(), start( first[0], first[1], frames ) )
+        since = start( second[0], second[1], frames )
+        frames.wait( rs.stream.color, since, index=1 )
+        frames.wait( member.stream_type(), since )
+        stop( second[0] )
+        frames.wait( first[1].stream_type(), time.monotonic() )
+        stop( first[0] )
 
 
 def test_od_refused_with_rectification(device):

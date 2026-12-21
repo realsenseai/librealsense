@@ -84,7 +84,6 @@ The other values of `rs2_point_cloud_label` are not used by D5x5 cameras.
 
 #### Stream rules
 
-* Over USB on dual-RGB (2C) cameras, color cannot stream together with the occupancy grid or the labeled point cloud.
 * Object detection cannot start while dual RGB rectification is on.
 * Over GMSL, infrared and the perception streams cannot stream together.
 * While the camera runs Depth or Color for a Perception stream, that stream opens only at the profile the camera runs (see Active streams).

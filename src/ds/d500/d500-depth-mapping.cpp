@@ -377,8 +377,6 @@ namespace librealsense
             _depth_mapping_idx = add_sensor(mapping_ep);
             _depth_mapping_active = true;
         }
-        add_stream_combination_validator( [this]( const stream_profiles & requests )
-            { colors_with_mapping_or_throw( requests, get_sensor( _depth_mapping_idx ).get_active_streams() ); } );
     }
 
     std::shared_ptr< stream_profile_interface > find_stream( const stream_profiles & profiles, rs2_stream type )
@@ -386,20 +384,6 @@ namespace librealsense
         auto it = std::find_if( profiles.begin(), profiles.end(),
                                 [type]( const std::shared_ptr< stream_profile_interface > & p ) { return p && p->get_stream_type() == type; } );
         return it == profiles.end() ? nullptr : *it;
-    }
-
-    void d500_depth_mapping::colors_with_mapping_or_throw( const stream_profiles & depth_streams,
-                                                           const stream_profiles & mapping_streams ) const
-    {
-        // Over USB, 2C colors that streamed with Occupancy/LPCL can deliver no frames after they stop, until a hardware reset
-        if( _is_safety_layout || _is_mipi_device || ! find_stream( depth_streams, RS2_STREAM_COLOR ) )
-            return;
-        auto mapping = find_stream( mapping_streams, RS2_STREAM_OCCUPANCY );
-        if( ! mapping )
-            mapping = find_stream( mapping_streams, RS2_STREAM_LABELED_POINT_CLOUD );
-        if( mapping )
-            throw wrong_api_call_sequence_exception( rsutils::string::from()
-                << "Color and " << rs2_stream_to_string( mapping->get_stream_type() ) << " cannot stream together over USB" );
     }
 
     std::shared_ptr<synthetic_sensor> d500_depth_mapping::create_depth_mapping_device(std::shared_ptr<context> ctx,
@@ -1150,7 +1134,6 @@ void d500_depth_mapping::register_processing_blocks( std::shared_ptr< d500_depth
                 << "The Depth Mapping Camera streams one of Point Cloud, Labeled Point Cloud, Occupancy, or Segmentation at a time; "
                 << requests.size() << " profiles were requested");
 
-        _owner->colors_with_mapping_or_throw( _owner->get_depth_sensor().get_active_streams(), requests );
         // The selection and the commit inside open() are one transaction; an open sensor reports its own error
         std::lock_guard< std::recursive_mutex > lock( _synthetic_configure_lock );
         if( ! is_opened() )
