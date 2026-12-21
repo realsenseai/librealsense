@@ -10,6 +10,8 @@ import pyrealsense2 as rs
 WIDTH, HEIGHT = 640, 480
 COLOR_WIDTH, COLOR_HEIGHT = 320, 240
 SHIFT_PX = 20
+SMALL_COLOR_SHIFT_PX = -3   # moves the footprint of depth column 0 one pixel left of the half-size color image
+DEPTH_UNITS = 0.001
 
 
 def make_intrinsics(width, height):
@@ -146,19 +148,19 @@ def reference_color_to_depth(depth, units, color, shift_px):
 # Color at half the depth resolution, shifted so that the footprint of depth column 0 starts one pixel left of the color
 # image: the generic and CUDA paths leave that column empty. The SSE and NEON paths lost the top-left corners when
 # the color is smaller than depth, and so filled it in.
-@pytest.mark.parametrize("send_frames", [(COLOR_WIDTH, COLOR_HEIGHT, -3)], indirect=True)
+@pytest.mark.parametrize("send_frames", [(COLOR_WIDTH, COLOR_HEIGHT, SMALL_COLOR_SHIFT_PX)], indirect=True)
 def test_align_smaller_color_to_depth(send_frames):
     depth = np.full((HEIGHT, WIDTH), 1000, dtype=np.uint16)
     cy, cx = np.mgrid[0:COLOR_HEIGHT, 0:COLOR_WIDTH]
     color = np.dstack((cx % 256, cy, cx // 256 + 1)).astype(np.uint8)  # every pixel unique and non-zero
+    expected = reference_color_to_depth(depth, DEPTH_UNITS, color, SMALL_COLOR_SHIFT_PX)
+    assert not expected[:, 0].any(), "the test setup must leave depth column 0 outside the color image"
     to_depth = rs.align(rs.stream.depth)
     for index in range(1, 4):
-        frames = send_frames(depth, color, index)
+        frames = send_frames(depth, color, index, DEPTH_UNITS)
         if index == 1 and frames.size() != 2:
             continue
         assert frames.size() == 2
         aligned = np.asanyarray(to_depth.process(frames).get_color_frame().get_data())
-        expected = reference_color_to_depth(depth, 0.001, color, -3)
-        assert not expected[:, 0].any(), "the test setup must leave depth column 0 outside the color image"
         bad = np.argwhere((aligned != expected).any(axis=2))
         assert not len(bad), f"{len(bad)} pixels differ from the generic align, first (y, x): {bad[:5].tolist()}"

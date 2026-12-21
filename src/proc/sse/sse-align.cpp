@@ -336,7 +336,7 @@ inline void image_transform::align_other_to_depth_sse(const uint16_t * z_pixels,
         _pre_compute_map_y_top_left.data(), (uint8_t *)_pixel_top_left_int.data(), to, from_to_other);
 
     // The bottom-right corners are mapped only when the other image is smaller than depth; otherwise the top-left
-    // corners stand in for them. Pick the vector by reference: assigning to a reference would copy it.
+    // corners stand in for them.
     const bool map_bottom_right = to.height < _depth.height && to.width < _depth.width;
     if (map_bottom_right)
         get_texture_map_sse<dist>(z_pixels, depth_scale, _depth.height*_depth.width, _pre_compute_map_x_bottom_right.data(),
@@ -382,15 +382,10 @@ void image_transform::move_other_to_depth(const uint16_t* z_pixels,
             // Skip over depth pixels with the value of zero, we have no depth data so we will not write anything into our aligned images
             if (!z_pixels[depth_pixel_index])
                 continue;
-            // Skip a pixel whose rectangle on the other image is not fully inside it, else take the rectangle's
-            // bottom-right pixel, as the generic and CUDA paths do. When only the top-left corners were mapped, the
-            // rectangle is that one pixel.
-            const auto & top_left = pixel_top_left_int[depth_pixel_index];
-            const auto & bottom_right = pixel_bottom_right_int[depth_pixel_index];
-            if (top_left.x < 0 || top_left.y < 0 || bottom_right.x >= to.width || bottom_right.y >= to.height
-                || bottom_right.x < top_left.x || bottom_right.y < top_left.y)
-                continue;
-            dest[depth_pixel_index] = source[bottom_right.y * to.width + bottom_right.x];
+            const int other_index = other_pixel_index( pixel_top_left_int[depth_pixel_index],
+                                                       pixel_bottom_right_int[depth_pixel_index], to.width, to.height );
+            if( other_index >= 0 )
+                dest[depth_pixel_index] = source[other_index];
         }
     }
 }
