@@ -2,8 +2,9 @@
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
 # D585 segmentation over USB: the Mode and Class options, and the RGB mask stream (RS2_STREAM_SEGMENTATION,
-# index RGB_MASK). The mask profiles show only on FW whose STREAM_SELECT reaches 4; no released FW does yet, so
-# the stream tests skip without them. The mask content depends on the scene: only its values are checked.
+# index RGB_MASK). The mask profiles show only on FW whose STREAM_SELECT reaches 4: the USB mask test build
+# 7.63.59102.19930 does, default FW builds don't yet, so the stream tests skip on those. The mask content depends
+# on the scene: only its values are checked.
 
 import pytest
 import time
