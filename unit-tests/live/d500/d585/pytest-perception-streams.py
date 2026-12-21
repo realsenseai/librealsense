@@ -461,7 +461,7 @@ DEPTH_SOURCES = [( 640, 360, 30 ), ( 1280, 720, 30 ), ( 848, 480, 30 ),
 
 
 def xfail_fw_starvation(request, device, stream, segmented):
-    """Known FW starvation over USB: not run (xfail NOTRUN), as a starved session can leave the camera stuck for later tests."""
+    """Known FW starvation over USB: xfail before the test runs, as a starved session can leave the camera stuck for later tests."""
     params = request.node.callspec.params
     size = tuple( params.get( 'source', ( 640, 360 ) )[:2] )
     if is_gmsl( device ):
@@ -476,7 +476,7 @@ def xfail_fw_starvation(request, device, stream, segmented):
         reason = "3C LPCL sometimes stops when Depth + IR join at 1280x720"
     else:
         return
-    request.applymarker( pytest.mark.xfail( run=False, reason=reason ) )
+    pytest.xfail( reason )   # an applied run=False mark loses to an earlier known_issue xfail (pytest uses the first)
 
 
 MAPPINGS = { 'occupancy-seg-off': ( 'occupancy', 0 ), 'occupancy-seg-on': ( 'occupancy', 1 ),
