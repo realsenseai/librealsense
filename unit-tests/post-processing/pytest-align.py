@@ -121,11 +121,14 @@ def test_align_uses_current_depth_units(send_frames):
         assert np.asanyarray(aligned_color.get_data())[y, x, 0] == 255
 
 
-def reference_color_to_depth(depth, units, color, shift_px):
+def reference_color_to_depth(frames, units, shift_px):
     """The generic (non-SIMD) color-to-depth align, for the pinhole intrinsics and x-only extrinsics used here.
     Each depth pixel takes the bottom-right pixel of its footprint on the color image, and is left empty when that
     footprint is not fully inside the color image."""
-    depth_intr, color_intr = make_intrinsics(WIDTH, HEIGHT), make_intrinsics(*color.shape[1::-1])
+    depth_frame, color_frame = frames.get_depth_frame(), frames.get_color_frame()
+    depth, color = np.asanyarray(depth_frame.get_data()), np.asanyarray(color_frame.get_data())
+    depth_intr = depth_frame.profile.as_video_stream_profile().intrinsics
+    color_intr = color_frame.profile.as_video_stream_profile().intrinsics
     ys, xs = np.mgrid[0:HEIGHT, 0:WIDTH].astype(np.float64)
     z = depth * units
 
@@ -153,14 +156,16 @@ def test_align_smaller_color_to_depth(send_frames):
     depth = np.full((HEIGHT, WIDTH), 1000, dtype=np.uint16)
     cy, cx = np.mgrid[0:COLOR_HEIGHT, 0:COLOR_WIDTH]
     color = np.dstack((cx % 256, cy, cx // 256 + 1)).astype(np.uint8)  # every pixel unique and non-zero
-    expected = reference_color_to_depth(depth, DEPTH_UNITS, color, SMALL_COLOR_SHIFT_PX)
-    assert not expected[:, 0].any(), "the test setup must leave depth column 0 outside the color image"
     to_depth = rs.align(rs.stream.depth)
+    expected = None
     for index in range(1, 4):
         frames = send_frames(depth, color, index, DEPTH_UNITS)
         if index == 1 and frames.size() != 2:
             continue
         assert frames.size() == 2
+        if expected is None:
+            expected = reference_color_to_depth(frames, DEPTH_UNITS, SMALL_COLOR_SHIFT_PX)
+            assert not expected[:, 0].any(), "the test setup must leave depth column 0 outside the color image"
         aligned = np.asanyarray(to_depth.process(frames).get_color_frame().get_data())
         bad = np.argwhere((aligned != expected).any(axis=2))
         assert not len(bad), f"{len(bad)} pixels differ from the generic align, first (y, x): {bad[:5].tolist()}"
