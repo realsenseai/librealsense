@@ -160,6 +160,7 @@ namespace rs2
         bool show_metadata = false;
         bool show_safety_zones_2d = true;
         bool show_distance_grid_2d = true;
+        bool overlay_on_color = true;  // segmentation mask drawn over its color stream
         int distance_grid_cell_size_cm = 5;
 
         bool show_crosshair     = false;

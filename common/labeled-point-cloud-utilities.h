@@ -12,6 +12,8 @@ namespace rs2
     {
     public:
         static std::map<rs2_point_cloud_label, float3> get_label_to_color3f();
+        // Segmentation mask colors, indexed by rs2_segmentation_label; NONE is black
+        static float3 get_segmentation_label_color3f(uint8_t label);
 
         // FW LPCL output (D500OgLpclAlgo.cpp): invalid points are written as 404.0F on every axis
         static constexpr float invalid_value = 404.f;

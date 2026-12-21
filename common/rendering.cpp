@@ -210,6 +210,32 @@ namespace rs2
         glPixelStorei(GL_UNPACK_ALIGNMENT, unpackAlignment);
     }
 
+    void texture_buffer::upload_segmentation_mask( const video_frame & mask )
+    {
+        static const auto lut = []()
+        {
+            std::array< std::array< uint8_t, 4 >, 256 > res;
+            for( int i = 0; i < 256; ++i )
+            {
+                auto c = labeled_point_cloud_utilities::get_segmentation_label_color3f( uint8_t( i ) );
+                res[i] = { uint8_t( c.x * 255.f + .5f ), uint8_t( c.y * 255.f + .5f ), uint8_t( c.z * 255.f + .5f ),
+                           uint8_t( i == RS2_SEGMENTATION_LABEL_NONE ? 0 : 255 ) };
+            }
+            return res;
+        }();
+
+        const int w = mask.get_width(), h = mask.get_height(), stride = mask.get_stride_in_bytes();
+        auto labels = static_cast< const uint8_t * >( mask.get_data() );
+        std::vector< uint8_t > rgba( size_t( w ) * h * 4 );
+        for( int y = 0; y < h; ++y )
+            for( int x = 0; x < w; ++x )
+                std::memcpy( &rgba[( size_t( y ) * w + x ) * 4], lut[labels[y * stride + x]].data(), 4 );
+
+        glTexImage2D( GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data() );
+        glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST );
+        glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST );
+    }
+
     void texture_buffer::upload_label_colors( const labeled_points & lpc )
     {
         static const auto lut = []()
