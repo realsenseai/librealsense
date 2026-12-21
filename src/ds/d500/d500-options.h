@@ -265,21 +265,21 @@ namespace librealsense
         std::weak_ptr< uvc_sensor > _raw_ep;
     };
 
-    // Auto-exposure policy of a dual-RGB depth sensor; Hybrid is refused in Full Passive Depth, as the design requires
-    // and the firmware does not enforce yet.
+    // Auto-exposure policy of a dual-RGB depth sensor; Hybrid is refused while the laser is off (Full Passive Depth or no
+    // projector), as the design requires and the firmware does not enforce yet.
     class colored_ir_ae_policy_option : public uvc_xu_option< uint8_t >
     {
     public:
         colored_ir_ae_policy_option( const std::weak_ptr< uvc_sensor > & raw_ep,
                                      const std::map< float, std::string > & description_per_value,
-                                     const std::weak_ptr< passive_depth_mode_option > & passive_depth_mode );
+                                     std::function< bool() > laser_off );
 
         void set( float value ) override;
         option_range get_range() const override;
         bool is_read_only() const override;
 
     private:
-        std::weak_ptr< passive_depth_mode_option > _passive_depth_mode;
+        std::function< bool() > _laser_off;
     };
 
     class power_line_freq_option : public uvc_pu_option

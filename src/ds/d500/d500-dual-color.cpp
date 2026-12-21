@@ -154,9 +154,7 @@ namespace librealsense
         // the cap to 60 FPS, as does having no projector at all.
         bool const with_depth_or_ir = stream_requested( requests, RS2_STREAM_DEPTH )
                                    || stream_requested( requests, RS2_STREAM_INFRARED );
-        bool const laser_off = ( _device_capabilities & ds::ds_caps::CAP_ACTIVE_PROJECTOR ) != ds::ds_caps::CAP_ACTIVE_PROJECTOR
-                            || ( _passive_depth_mode && _passive_depth_mode->is_full_passive() );
-        uint32_t const max_combined_fps = laser_off ? 60 : 45;
+        uint32_t const max_combined_fps = laser_off() ? 60 : 45;
 
         stream_profile_interface * first = nullptr;
         for( auto & p : requests )
@@ -214,7 +212,7 @@ namespace librealsense
                                                            { static_cast< float >( RS2_COLORED_IR_AUTO_EXPOSURE_HYBRID ), "Hybrid" } };
         auto ae_policy = std::make_shared< colored_ir_ae_policy_option >( get_raw_depth_sensor(),
                                                                           options_map,
-                                                                          _passive_depth_mode );
+                                                                          [this] { return laser_off(); } );
         get_depth_sensor().register_option( RS2_OPTION_DEPTH_AUTO_EXPOSURE_MODE, ae_policy );
 
         if( _passive_depth_mode )

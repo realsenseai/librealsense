@@ -26,7 +26,7 @@ namespace librealsense
     {
         using namespace ds;
 
-        if( ( _device_capabilities & ds_caps::CAP_ACTIVE_PROJECTOR ) != ds_caps::CAP_ACTIVE_PROJECTOR )
+        if( ! has_projector() )
             return;  // no projector (e.g. D535 Passive): no laser or emitter controls
 
         _ds_active_common = std::make_shared<ds_active_common>(get_raw_depth_sensor(), get_depth_sensor(), this,

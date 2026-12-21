@@ -682,13 +682,13 @@ namespace librealsense
 
     void ds_advanced_mode_base::set_laser_power( const laser_power_control & val )
     {
-        if( val.was_set )
+        if( val.was_set && supports_option( _depth_sensor, RS2_OPTION_LASER_POWER ) )
             _depth_sensor->get_option( RS2_OPTION_LASER_POWER ).set( val.laser_power );
     }
 
     void ds_advanced_mode_base::set_laser_state( const laser_state_control & val )
     {
-        if( val.was_set )
+        if( val.was_set && supports_option( _depth_sensor, RS2_OPTION_EMITTER_ENABLED ) )
             _depth_sensor->get_option( RS2_OPTION_EMITTER_ENABLED ).set( (float)val.laser_state );
     }
 
