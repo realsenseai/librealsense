@@ -2710,7 +2710,12 @@ namespace rs2
                 float top = stream_rect.y + 50;
                 if (streams[stream].show_stream_details)
                     top = streams[stream].curr_info_rect.y + streams[stream].curr_info_rect.h + 10;
-                draw_label_legend(stream_rect.x + stream_rect.w - 10, top, true, false, stream_mv.profile.stream_type());
+                // The mask legend lists only the classes its Class option enables
+                int classes = -1;
+                auto cls = stream_mv.dev->options_metadata.find( RS2_OPTION_SEGMENTATION_CLASS );
+                if( cls != stream_mv.dev->options_metadata.end() )
+                    classes = int( cls->second.value_as_float() );
+                draw_label_legend(stream_rect.x + stream_rect.w - 10, top, true, false, stream_mv.profile.stream_type(), classes);
             }
         }
 
@@ -4975,7 +4980,7 @@ namespace rs2
         glLineWidth(1.0f);
     }
 
-    void viewer_model::draw_label_legend(float x, float y, bool right, bool bottom, rs2_stream stream)
+    void viewer_model::draw_label_legend(float x, float y, bool right, bool bottom, rs2_stream stream, int classes)
     {
         typedef std::vector< std::pair< std::string, float3 > > legend;
         static const legend lpcl_entries = []()
@@ -4994,7 +4999,13 @@ namespace rs2
                                   labeled_point_cloud_utilities::get_segmentation_label_color3f( uint8_t( l ) ) );
             return res;
         }();
-        auto const & entries = stream == RS2_STREAM_SEGMENTATION ? mask_entries : lpcl_entries;
+        legend enabled;
+        for( size_t i = 0; i < mask_entries.size(); ++i )  // label i + 1 is class flag bit i
+            if( classes & ( 1 << i ) )
+                enabled.push_back( mask_entries[i] );
+        auto const & entries = stream == RS2_STREAM_SEGMENTATION ? enabled : lpcl_entries;
+        if( entries.empty() )
+            return;
 
         const float font = ImGui::GetFontSize();
         const float pad = 6.f, swatch = font * 0.8f, gap = 6.f, line = font + 3.f;
