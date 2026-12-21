@@ -103,6 +103,16 @@ class Collector:
         return frames
 
 
+def check_depth_reference(dev, frames, *, public):
+    if rsutils.version( dev.get_info( rs.camera_info.firmware_version ) ) < rsutils.version( "7.63.58837" ):
+        return  # Earlier firmware could expose an internal request ID.
+    if public:
+        # A skipped source frame can still lack a reference.
+        assert any( i['depth'] is not None for i in frames ), "no Mapping frame references public Depth"
+    else:
+        assert all( i['depth'] is None for i in frames ), "private Depth must not have a public frame reference"
+
+
 def check_content(dev, profile, frames):
     if profile.stream_type() == rs.stream.object_detection:
         # USB sends the exact result length, GMSL pads it to the profile size; the header declares the valid part
@@ -123,7 +133,7 @@ def check_content(dev, profile, frames):
             assert all( i['color_delta'] is not None for i in frames if i['colored'] ), "a colored cloud has its Color capture delta"
     else:
         assert all( i['grid'] == ( vp.height(), vp.width() ) for i in frames ), "grids need their occupancy metadata"
-    assert all( i['depth'] is not None for i in frames ), "frames need the depth frame counter"
+    check_depth_reference( dev, frames, public=False )
     if is_gmsl( dev ):   # over USB the FW reports counter 0 on every grid until its fix lands
         assert all( i['counter'] is not None for i in frames )
         assert all( b['counter'] > a['counter'] for a, b in zip( frames, frames[1:] ) )
@@ -517,6 +527,7 @@ def test_occ_after_depth(device, mapping, source):
     since = start( occ, occ_profile, frames )
     frames.wait( stream_type, since )
     frames.wait( rs.stream.depth, since )
+    check_depth_reference( device, frames.of( stream_type, since ), public=True )
     stop( occ )
     frames.wait( rs.stream.depth, time.monotonic(), MIN_FRAMES[rs.stream.depth] // 2 )   # Depth unaffected
     stop( stereo )
@@ -532,6 +543,7 @@ def test_depth_joins_occ(device, mapping, source):
     since = start( stereo, [depth( device, *source )], frames )
     frames.wait( rs.stream.depth, since )
     frames.wait( stream_type, since )
+    check_depth_reference( device, frames.of( stream_type, since ), public=True )
     stop( stereo )   # Mapping keeps its own Depth source
     frames.wait( stream_type, time.monotonic() )
     stop( occ )
