@@ -9,7 +9,6 @@
 
 import os
 import platform
-import subprocess
 import tempfile
 import pytest
 import pyrealsense2 as rs
@@ -18,16 +17,15 @@ log = logging.getLogger(__name__)
 
 
 pytestmark = [
-    pytest.mark.device_each( "D400*", "D500*" ),
+    pytest.mark.device_each( "D585" ),          # one camera is enough: the fixture writes a RAM-sized file per camera
     pytest.mark.device_type( "GMSL" ),          # USB and DDS don't capture into USERPTR buffers
     pytest.mark.device_exclude( "Dual RGB" ),   # the dedicated sensor run covers the D585 capture path
     pytest.mark.skipif( platform.machine() != "aarch64", reason="zero-copy needs CUDA, built on Jetson only" ),
-    pytest.mark.skipif( not hasattr( rs.frame, 'get_gpu_data_or_upload' ), reason="pyrealsense2 built without the GPU API" ),
     pytest.mark.context( "nightly" ),           # writes a file as large as RAM
     pytest.mark.timeout( 900 ),
 ]
 
-STARTS = 50              # before the fix, 12-33 of 50 starts failed on a 4 GB Orin Nano with a D585
+STARTS = 20              # before the fix 24-66% of starts failed (4 GB Orin Nano, D585): 20 catch it >99% of the time
 FPS = 30
 FREE_RAM_LEFT = 0.05     # fill page cache until this fraction of RAM is free
 MB = 1 << 20
@@ -37,6 +35,19 @@ GB = 1 << 30
 def meminfo():
     with open( '/proc/meminfo' ) as f:
         return { line.split( ':' )[0]: int( line.split()[1] ) * 1024 for line in f if line.rstrip().endswith( 'kB' ) }
+
+
+def fs_type(path):
+    """The type of the filesystem that holds path, from the longest matching mount point."""
+    path = os.path.realpath( path )
+    best, fs = '', ''
+    with open( '/proc/self/mounts' ) as f:
+        for line in f:
+            mount_point, mount_fs = line.split()[1:3]
+            mount_point = mount_point.replace( '\\040', ' ' )
+            if ( path == mount_point or path.startswith( mount_point.rstrip( '/' ) + '/' ) ) and len( mount_point ) >= len( best ):
+                best, fs = mount_point, mount_fs
+    return fs
 
 
 def largest(dev, stream, fmt):
@@ -66,8 +77,7 @@ def full_page_cache(tmp_path):
     mem = meminfo()
     if not mem.get( 'CmaTotal' ):
         pytest.skip( "the kernel has no CMA" )
-    fs_type = subprocess.check_output( ['stat', '-f', '-c', '%T', str( tmp_path )], text=True ).strip()
-    if fs_type in ( 'tmpfs', 'ramfs' ):
+    if fs_type( tmp_path ) in ( 'tmpfs', 'ramfs' ):
         pytest.skip( f"{tmp_path} is in RAM, not on disk" )
     st = os.statvfs( tmp_path )
     if st.f_bavail * st.f_frsize < mem['MemTotal'] + 2 * GB:
