@@ -172,9 +172,8 @@ namespace librealsense
         }
     }
 
-    align_neon_helper::align_neon_helper(const rs2_intrinsics &from, float depth_scale)
+    align_neon_helper::align_neon_helper(const rs2_intrinsics &from)
         : _depth(from),
-          _depth_scale(depth_scale),
           _pixel_top_left_int(from.width * from.height),
           _pixel_bottom_right_int(from.width * from.height)
     {
@@ -219,16 +218,16 @@ namespace librealsense
     }
 
     void align_neon_helper::align_depth_to_other(
-        const uint16_t *z_pixels, uint16_t *dest, int bpp, const rs2_intrinsics &depth,
+        const uint16_t *z_pixels, float depth_scale, uint16_t *dest, int bpp, const rs2_intrinsics &depth,
         const rs2_intrinsics &to, const rs2_extrinsics &from_to_other)
     {
         switch (to.model)
         {
         case RS2_DISTORTION_MODIFIED_BROWN_CONRADY:
-            align_depth_to_other_neon<RS2_DISTORTION_MODIFIED_BROWN_CONRADY>(z_pixels, dest, depth, to, from_to_other);
+            align_depth_to_other_neon<RS2_DISTORTION_MODIFIED_BROWN_CONRADY>(z_pixels, depth_scale, dest, depth, to, from_to_other);
             break;
         default:
-            align_depth_to_other_neon(z_pixels, dest, depth, to, from_to_other);
+            align_depth_to_other_neon(z_pixels, depth_scale, dest, depth, to, from_to_other);
             break;
         }
     }
@@ -267,29 +266,29 @@ namespace librealsense
     }
 
     void align_neon_helper::align_other_to_depth(
-        const uint16_t *z_pixels, const uint8_t *source, uint8_t *dest,
+        const uint16_t *z_pixels, float depth_scale, const uint8_t *source, uint8_t *dest,
         int bpp, const rs2_intrinsics &to, const rs2_extrinsics &from_to_other)
     {
         switch (to.model)
         {
         case RS2_DISTORTION_MODIFIED_BROWN_CONRADY:
         case RS2_DISTORTION_INVERSE_BROWN_CONRADY:
-            align_other_to_depth_neon<RS2_DISTORTION_MODIFIED_BROWN_CONRADY>(z_pixels, source, dest, bpp, to, from_to_other);
+            align_other_to_depth_neon<RS2_DISTORTION_MODIFIED_BROWN_CONRADY>(z_pixels, depth_scale, source, dest, bpp, to, from_to_other);
             break;
         default:
-            align_other_to_depth_neon(z_pixels, source, dest, bpp, to, from_to_other);
+            align_other_to_depth_neon(z_pixels, depth_scale, source, dest, bpp, to, from_to_other);
             break;
         }
     }
 
     template <rs2_distortion dist>
     inline void align_neon_helper::align_depth_to_other_neon(
-        const uint16_t *z_pixels, uint16_t *dest, const rs2_intrinsics &depth,
+        const uint16_t *z_pixels, float depth_scale, uint16_t *dest, const rs2_intrinsics &depth,
         const rs2_intrinsics &to, const rs2_extrinsics &from_to_other)
     {
         // Map the top-left corner of the depth pixel onto the other image
         get_texture_map_neon<dist>(
-            z_pixels, _depth_scale, _depth.height * _depth.width,
+            z_pixels, depth_scale, _depth.height * _depth.width,
             _pre_compute_map_x_top_left.data(), _pre_compute_map_y_top_left.data(),
             (uint8_t *)_pixel_top_left_int.data(), to, from_to_other);
 
@@ -304,7 +303,7 @@ namespace librealsense
         {
             // Map the bottom-right corner of the depth pixel onto the other image
             get_texture_map_neon<dist>(
-                z_pixels, _depth_scale, _depth.height * _depth.width,
+                z_pixels, depth_scale, _depth.height * _depth.width,
                 _pre_compute_map_x_bottom_right.data(), _pre_compute_map_y_bottom_right.data(),
                 (uint8_t *)_pixel_bottom_right_int.data(), to, from_to_other);
 
@@ -318,12 +317,12 @@ namespace librealsense
 
     template <rs2_distortion dist>
     inline void align_neon_helper::align_other_to_depth_neon(
-        const uint16_t *z_pixels, const uint8_t *source, uint8_t *dest,
+        const uint16_t *z_pixels, float depth_scale, const uint8_t *source, uint8_t *dest,
         int bpp, const rs2_intrinsics &to, const rs2_extrinsics &from_to_other)
     {
         // Map the top-left corner of the depth pixel onto the other image
         get_texture_map_neon<dist>(
-            z_pixels, _depth_scale, _depth.height * _depth.width,
+            z_pixels, depth_scale, _depth.height * _depth.width,
             _pre_compute_map_x_top_left.data(), _pre_compute_map_y_top_left.data(),
             (uint8_t *)_pixel_top_left_int.data(), to, from_to_other);
 
@@ -332,7 +331,7 @@ namespace librealsense
         {
             // Map the bottom-right corner of the depth pixel onto the other image
             get_texture_map_neon<dist>(
-                z_pixels, _depth_scale, _depth.height * _depth.width,
+                z_pixels, depth_scale, _depth.height * _depth.width,
                 _pre_compute_map_x_bottom_right.data(), _pre_compute_map_y_bottom_right.data(),
                 (uint8_t *)_pixel_bottom_right_int.data(), to, from_to_other);
 
@@ -429,11 +428,11 @@ namespace librealsense
 
         if (_neon_helper == nullptr)
         {
-            _neon_helper = std::make_shared<align_neon_helper>(z_intrin, z_scale);
+            _neon_helper = std::make_shared<align_neon_helper>(z_intrin);
             _neon_helper->pre_compute_x_y_map_corners();
         }
         _neon_helper->align_depth_to_other(
-            z_pixels, reinterpret_cast<uint16_t *>(aligned_data), 2,
+            z_pixels, z_scale, reinterpret_cast<uint16_t *>(aligned_data), 2,
             z_intrin, other_intrin, z_to_other);
     }
 
@@ -457,12 +456,12 @@ namespace librealsense
 
         if (_neon_helper == nullptr)
         {
-            _neon_helper = std::make_shared<align_neon_helper>(z_intrin, z_scale);
+            _neon_helper = std::make_shared<align_neon_helper>(z_intrin);
             _neon_helper->pre_compute_x_y_map_corners();
         }
 
         _neon_helper->align_other_to_depth(
-            z_pixels, other_pixels, aligned_data, other.get_bytes_per_pixel(),
+            z_pixels, z_scale, other_pixels, aligned_data, other.get_bytes_per_pixel(),
             other_intrin, z_to_other);
     }
 } // namespace librealsense

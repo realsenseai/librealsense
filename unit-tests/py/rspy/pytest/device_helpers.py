@@ -400,6 +400,26 @@ def require_min_fw_version(dev, min_version, feature_name="", inclusive=True):
     _fw_version_cache[key] = True
 
 
+def require_min_driver_version(dev, min_version, feature_name=""):
+    """Skip the test if the MIPI driver (Jetson GMSL) is older than min_version, or its version is unknown.
+
+    Args:
+        dev: RealSense device (rs.device).
+        min_version: rsutils.version — the minimum acceptable driver version.
+        feature_name: Optional name of the feature requiring this driver, included in the skip message.
+    """
+    import pytest
+    import pyrealsense2 as rs
+    import pyrsutils as rsutils
+
+    if not dev.supports(rs.camera_info.mipi_driver_version):
+        pytest.skip("MIPI driver version unknown")
+    driver = rsutils.version(dev.get_info(rs.camera_info.mipi_driver_version))
+    if driver < min_version:
+        feature_str = f" ({feature_name})" if feature_name else ""
+        pytest.skip(f"MIPI driver {driver} does not meet minimum >= {min_version}{feature_str}, skipping test...")
+
+
 def is_d585_on_gmsl(dev):
     """True when the device is a D585 connected over GMSL"""
     import pyrealsense2 as rs

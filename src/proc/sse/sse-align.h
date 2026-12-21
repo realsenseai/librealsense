@@ -12,16 +12,15 @@ namespace librealsense
     {
     public:
 
-        image_transform(const rs2_intrinsics& from,
-            float depth_scale);
+        explicit image_transform(const rs2_intrinsics& from);
 
-        inline void align_depth_to_other(const uint16_t* z_pixels,
+        inline void align_depth_to_other(const uint16_t* z_pixels, float depth_scale,
             uint16_t* dest, int bpp,
             const rs2_intrinsics& depth,
             const rs2_intrinsics& to,
             const rs2_extrinsics& from_to_other);
 
-        inline void align_other_to_depth(const uint16_t* z_pixels,
+        inline void align_other_to_depth(const uint16_t* z_pixels, float depth_scale,
             const uint8_t * source,
             uint8_t* dest, int bpp, const rs2_intrinsics& to,
             const rs2_extrinsics& from_to_other);
@@ -31,7 +30,6 @@ namespace librealsense
     private:
 
         const rs2_intrinsics _depth;
-        float _depth_scale;
 
         std::vector<float> _pre_compute_map_x_top_left;
         std::vector<float> _pre_compute_map_y_top_left;
@@ -46,13 +44,13 @@ namespace librealsense
             float offset = 0);
 
         template<rs2_distortion dist = RS2_DISTORTION_NONE>
-        inline void align_depth_to_other_sse(const uint16_t* z_pixels,
+        inline void align_depth_to_other_sse(const uint16_t* z_pixels, float depth_scale,
             uint16_t* dest, const rs2_intrinsics& depth,
             const rs2_intrinsics& to,
             const rs2_extrinsics& from_to_other);
 
         template<rs2_distortion dist = RS2_DISTORTION_NONE>
-        inline void align_other_to_depth_sse(const uint16_t* z_pixels,
+        inline void align_other_to_depth_sse(const uint16_t* z_pixels, float depth_scale,
             const uint8_t * source,
             uint8_t* dest, int bpp, const rs2_intrinsics& to,
             const rs2_extrinsics& from_to_other);
