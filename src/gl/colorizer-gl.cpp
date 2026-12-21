@@ -199,7 +199,14 @@ namespace librealsense
         {
             if(f.as<rs2::depth_frame>())
                 _depth_units = ((depth_frame*)f.get())->get_units();
-            if (f.get_profile().get() != _source_stream_profile.get())
+            const bool new_profile = f.get_profile().get() != _source_stream_profile.get();
+            if (new_profile || _depth_units != _d2d_units)
+            {
+                // The factor depends on the depth units, which can change while streaming without a new profile
+                _d2d_convert_factor = disparity_info::update_info_from_frame(f).d2d_convert_factor;
+                _d2d_units = _depth_units;
+            }
+            if (new_profile)
             {
                 _source_stream_profile = f.get_profile();
                 _target_stream_profile = _source_stream_profile.clone(
@@ -209,22 +216,12 @@ namespace librealsense
                 auto vp = _source_stream_profile.as<rs2::video_stream_profile>();
                 _width = vp.width(); _height = vp.height();
 
-                auto info = disparity_info::update_info_from_frame(f);
-                _d2d_convert_factor = info.d2d_convert_factor;
-                _d2d_units = _depth_units;
-
                 perform_gl_action([&]()
                 {
                     _fbo = std::make_shared<fbo>(_width, _height);
                 }, [this] {
                     _enabled = false;
                 });
-            }
-            else if (_depth_units != _d2d_units)
-            {
-                // Depth units can change while streaming, without a new profile; the factor depends on them
-                _d2d_convert_factor = disparity_info::update_info_from_frame(f).d2d_convert_factor;
-                _d2d_units = _depth_units;
             }
 
             rs2::frame res = f;

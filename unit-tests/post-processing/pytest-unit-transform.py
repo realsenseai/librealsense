@@ -4,6 +4,8 @@
 import pyrealsense2 as rs
 import numpy as np
 
+import sw_depth_color as sw
+
 ################################################################################################
 def test_unit_transform():
     W = 640
@@ -75,3 +77,27 @@ def test_unit_transform():
 
         expected_units_frame = (origin_frame * depth_unit).astype(np.float32)
         assert np.array_equal(ut_frame, expected_units_frame)
+
+
+################################################################################################
+# Depth units are per-frame data and can change while streaming: the transform must use each frame's units
+def test_unit_transform_follows_frame_units():
+    W, H = 640, 480
+    sd = rs.software_device()
+    sensor = sd.add_sensor("Depth")
+    sensor.add_read_only_option(rs.option.depth_units, 0.001)  # differs from every frame's units
+    profile = sw.add_stream(sensor, rs.stream.depth, 0, rs.format.z16, 2, W, H)
+    queue = rs.frame_queue(10, True)
+    pixels = (np.arange(W * H) % 4096).astype(np.uint16).reshape(H, W)
+    ut = rs.units_transform()
+    sensor.open(profile)
+    sensor.start(queue)
+    try:
+        # Powers of two, so that the expected meters are exact
+        for index, units in enumerate((2.0 ** -10, 2.0 ** -11, 2.0 ** -10), 1):
+            sensor.on_video_frame(sw.make_frame(profile, pixels, 2, W, index, units))
+            meters = np.asanyarray(ut.process(queue.wait_for_frame(5000)).get_data()).view(np.float32)
+            assert np.array_equal(meters, pixels * np.float32(units)), f"frame {index} in units {units}"
+    finally:
+        sensor.stop()
+        sensor.close()
