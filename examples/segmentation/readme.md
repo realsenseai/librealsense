@@ -11,6 +11,15 @@ Each mask pixel holds one `rs2_segmentation_label`: floor is green, person red a
 - FW that offers the mask (`RS2_STREAM_SEGMENTATION` profiles): 7.63.59102.19930 or later.
 - The camera segments only the classes its FW supports; FW 7.63.59102.19930 segments the floor only.
 
+## Usage
+
+Choose the classes to segment on the command line; with neither flag, the floor is segmented:
+```
+rs-segmentation                     # floor only
+rs-segmentation --person            # people only
+rs-segmentation --floor --person    # floor and people
+```
+
 ## Expected Output
 
 A window shows the color stream with the segmented labels blended on top of it.
@@ -24,10 +33,13 @@ cfg.enable_stream( RS2_STREAM_SEGMENTATION, RS2_SEGMENTATION_OUTPUT_RGB_MASK, 64
 ```
 
 `RS2_OPTION_SEGMENTATION_MODE` and `RS2_OPTION_SEGMENTATION_CLASS` cannot change while the mask streams, so they are set before `pipe.start()`.
-The class option takes `RS2_SEGMENTATION_CLASS_*` flags combined with `|`; its range maximum holds every class the camera supports:
+The class option takes `RS2_SEGMENTATION_CLASS_*` flags combined with `|`; its range maximum holds every class the camera supports, so the example stops with a message when a requested class is not among them:
 ```cpp
 sensor.set_option( RS2_OPTION_SEGMENTATION_MODE, RS2_SEGMENTATION_MODE_HIGH_SPEED );
-sensor.set_option( RS2_OPTION_SEGMENTATION_CLASS, sensor.get_option_range( RS2_OPTION_SEGMENTATION_CLASS ).max );
+int const supported = int( sensor.get_option_range( RS2_OPTION_SEGMENTATION_CLASS ).max );
+if( classes & ~supported )
+    throw std::runtime_error( "The camera does not segment every requested class; supported class flags: " + std::to_string( supported ) );
+sensor.set_option( RS2_OPTION_SEGMENTATION_CLASS, float( classes ) );  // e.g. RS2_SEGMENTATION_CLASS_FLOOR | RS2_SEGMENTATION_CLASS_PERSON
 ```
 
 Each label gets an RGBA color (transparent for `RS2_SEGMENTATION_LABEL_NONE`), and the colored mask is drawn on the rectangle of the color image.
