@@ -20,6 +20,16 @@ static const std::array< std::array< uint8_t, 4 >, RS2_SEGMENTATION_LABEL_COUNT 
     { 0, 0, 255, 255 },    // FORKLIFT
 } };
 
+// Names the classes of RS2_SEGMENTATION_CLASS_* flags: flag bit n is label n + 1
+std::string class_names( int flags )
+{
+    std::string names;
+    for( int label = RS2_SEGMENTATION_LABEL_FLOOR; label < RS2_SEGMENTATION_LABEL_COUNT; ++label )
+        if( flags & ( 1 << ( label - 1 ) ) )
+            names += std::string( names.empty() ? "" : ", " ) + rs2_segmentation_label_to_string( rs2_segmentation_label( label ) );
+    return names;
+}
+
 // Colors the labels and uploads them to an OpenGL texture
 void upload_mask( GLuint texture, const rs2::video_frame & mask, std::vector< uint8_t > & rgba )
 {
@@ -91,7 +101,7 @@ int main( int argc, char * argv[] ) try
         // The range maximum holds every class the camera supports
         int const supported = int( sensor.get_option_range( RS2_OPTION_SEGMENTATION_CLASS ).max );
         if( classes & ~supported )
-            throw std::runtime_error( "The camera does not segment every requested class; supported class flags: " + std::to_string( supported ) );
+            throw std::runtime_error( "This camera segments: " + class_names( supported ) + ". Not supported: " + class_names( classes & ~supported ) );
         sensor.set_option( RS2_OPTION_SEGMENTATION_CLASS, float( classes ) );
     }
     pipe.start( cfg );
