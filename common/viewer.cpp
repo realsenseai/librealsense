@@ -2416,14 +2416,15 @@ namespace rs2
                 stream_mv.show_frame(stream_rect, active_mouse, error_message);
             }
 
-            // The RGB mask lines up with the color stream object detection runs on: blend it over that tile
-            if (stream_mv.profile.stream_type() == RS2_STREAM_COLOR && stream_mv.dev
-                && stream_mv.profile.stream_index() == od_color_stream_index(stream_mv.dev->dev_model))
+            // The color stream object detection runs on: its boxes, and the RGB mask that lines up with it, go over it
+            bool const od_color_tile = stream_mv.profile.stream_type() == RS2_STREAM_COLOR && stream_mv.dev
+                && stream_mv.profile.stream_index() == od_color_stream_index(stream_mv.dev->dev_model);
+            if (od_color_tile)
                 for (auto&& s : streams)
                     if (s.second.profile.stream_type() == RS2_STREAM_SEGMENTATION && s.second.overlay_on_color
                         && s.second.dev && s.second.dev->streaming && s.second.dev->dev_model == stream_mv.dev->dev_model
                         && s.second.texture->get_last_frame())
-                        s.second.texture->show_over(stream_rect, 0.5f, stream_mv._normalized_zoom);
+                        s.second.texture->show_over(stream_rect, stream_model::overlay_alpha, stream_mv._normalized_zoom);
 
             auto p = stream_mv.dev->dev.as<playback>();
             float posX = stream_rect.x + 9;
@@ -2546,9 +2547,8 @@ namespace rs2
                 }
             }
 
-            // Detection overlays only make sense on the color stream object detection runs on; bbox coords are in that stream's frame space.
-            if( stream_mv.profile.stream_type() == RS2_STREAM_COLOR && stream_mv.dev
-                && stream_mv.profile.stream_index() == od_color_stream_index( stream_mv.dev->dev_model ) )
+            // bbox coords are in that stream's frame space
+            if( od_color_tile )
             {
                 static std::vector< std::pair< ImColor, bool > > colors =
                 {
@@ -2715,7 +2715,8 @@ namespace rs2
                 auto cls = stream_mv.dev->options_metadata.find( RS2_OPTION_SEGMENTATION_CLASS );
                 if( cls != stream_mv.dev->options_metadata.end() )
                     classes = int( cls->second.value_as_float() );
-                draw_label_legend(stream_rect.x + stream_rect.w - 10, top, true, false, stream_mv.profile.stream_type(), classes);
+                draw_label_legend(stream_rect.x + stream_rect.w - 10, top, true, false,
+                                  stream_mv.profile.stream_type() == RS2_STREAM_SEGMENTATION ? mask_legend( classes ) : lpcl_legend());
             }
         }
 
@@ -3109,7 +3110,7 @@ namespace rs2
             if (_lpcl_tex_uid < 0)  // drawn in label colors; viewer_rect is in framebuffer pixels, the legend in window pixels
             {
                 const float sx = float(win.width()) / win.framebuf_width(), sy = float(win.height()) / win.framebuf_height();
-                draw_label_legend((viewer_rect.x + 10) * sx, (viewer_rect.y + viewer_rect.h - 10) * sy, false, true);
+                draw_label_legend((viewer_rect.x + 10) * sx, (viewer_rect.y + viewer_rect.h - 10) * sy, false, true, lpcl_legend());
             }
         }
 
@@ -4980,30 +4981,31 @@ namespace rs2
         glLineWidth(1.0f);
     }
 
-    void viewer_model::draw_label_legend(float x, float y, bool right, bool bottom, rs2_stream stream, int classes)
+    viewer_model::label_legend const & viewer_model::lpcl_legend()
     {
-        typedef std::vector< std::pair< std::string, float3 > > legend;
-        static const legend lpcl_entries = []()
+        static const label_legend entries = []()
         {
             auto colors = labeled_point_cloud_utilities::get_label_to_color3f();
-            return legend{ { "Ground", colors[RS2_POINT_CLOUD_LABEL_GROUND] },
-                           { "Obstacle", colors[RS2_POINT_CLOUD_LABEL_OBSTACLE] },
-                           { "Overhead", colors[RS2_POINT_CLOUD_LABEL_OVERHEAD] },
-                           { "Unknown / invalid", colors[RS2_POINT_CLOUD_LABEL_UNKNOWN] } };
+            return label_legend{ { "Ground", colors[RS2_POINT_CLOUD_LABEL_GROUND] },
+                                 { "Obstacle", colors[RS2_POINT_CLOUD_LABEL_OBSTACLE] },
+                                 { "Overhead", colors[RS2_POINT_CLOUD_LABEL_OVERHEAD] },
+                                 { "Unknown / invalid", colors[RS2_POINT_CLOUD_LABEL_UNKNOWN] } };
         }();
-        static const legend mask_entries = []()
-        {
-            legend res;
-            for( int l = RS2_SEGMENTATION_LABEL_FLOOR; l < RS2_SEGMENTATION_LABEL_COUNT; ++l )
+        return entries;
+    }
+
+    viewer_model::label_legend viewer_model::mask_legend( int classes )
+    {
+        label_legend res;
+        for( int l = RS2_SEGMENTATION_LABEL_FLOOR; l < RS2_SEGMENTATION_LABEL_COUNT; ++l )
+            if( classes & ( 1 << ( l - 1 ) ) )  // label n + 1 is class flag bit n
                 res.emplace_back( rs2_segmentation_label_to_string( rs2_segmentation_label( l ) ),
                                   labeled_point_cloud_utilities::get_segmentation_label_color3f( uint8_t( l ) ) );
-            return res;
-        }();
-        legend enabled;
-        for( size_t i = 0; i < mask_entries.size(); ++i )  // label i + 1 is class flag bit i
-            if( classes & ( 1 << i ) )
-                enabled.push_back( mask_entries[i] );
-        auto const & entries = stream == RS2_STREAM_SEGMENTATION ? enabled : lpcl_entries;
+        return res;
+    }
+
+    void viewer_model::draw_label_legend(float x, float y, bool right, bool bottom, label_legend const & entries)
+    {
         if( entries.empty() )
             return;
 
