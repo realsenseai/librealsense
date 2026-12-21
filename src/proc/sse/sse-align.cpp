@@ -335,8 +335,6 @@ inline void image_transform::align_other_to_depth_sse(const uint16_t * z_pixels,
     get_texture_map_sse<dist>(z_pixels, depth_scale, _depth.height*_depth.width, _pre_compute_map_x_top_left.data(),
         _pre_compute_map_y_top_left.data(), (uint8_t *)_pixel_top_left_int.data(), to, from_to_other);
 
-    // The bottom-right corners are mapped only when the other image is smaller than depth; otherwise the top-left
-    // corners stand in for them.
     const bool map_bottom_right = to.height < _depth.height && to.width < _depth.width;
     if (map_bottom_right)
         get_texture_map_sse<dist>(z_pixels, depth_scale, _depth.height*_depth.width, _pre_compute_map_x_bottom_right.data(),

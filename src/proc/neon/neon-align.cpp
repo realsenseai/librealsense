@@ -326,8 +326,6 @@ namespace librealsense
             _pre_compute_map_x_top_left.data(), _pre_compute_map_y_top_left.data(),
             (uint8_t *)_pixel_top_left_int.data(), to, from_to_other);
 
-        // The bottom-right corners are mapped only when the other image is smaller than depth; otherwise the top-left
-        // corners stand in for them.
         const bool map_bottom_right = to.height < _depth.height && to.width < _depth.width;
         if (map_bottom_right)
         {
