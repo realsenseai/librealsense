@@ -43,4 +43,14 @@ namespace rs2
 
         return label_to_color3f;
     }
+
+    float3 labeled_point_cloud_utilities::get_segmentation_label_color3f(uint8_t label)
+    {
+        static const float3 colors[RS2_SEGMENTATION_LABEL_COUNT] = {
+            { 0.f, 0.f, 0.f },     // NONE
+            { 0.f, 0.8f, 0.2f },   // FLOOR
+            { 1.f, 0.2f, 0.2f },   // PERSON
+            { 1.f, 0.75f, 0.f } }; // FORKLIFT
+        return label < RS2_SEGMENTATION_LABEL_COUNT ? colors[label] : float3{ 1.f, 1.f, 1.f };
+    }
 } // rs2 namespace

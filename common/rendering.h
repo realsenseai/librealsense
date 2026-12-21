@@ -545,6 +545,10 @@ namespace rs2
             {
                 upload_occupancy_frame(frame, data);
             }
+            else if (image && data && frame.get_profile().stream_type() == RS2_STREAM_SEGMENTATION)
+            {
+                upload_segmentation_mask(image);
+            }
             else
             {
                 switch (format)
@@ -800,6 +804,8 @@ namespace rs2
         }
 
         void upload_occupancy_frame(const rs2::frame &frame, const void *data);
+        // Segmentation mask: each label in its color, NONE transparent so the mask can be drawn over color
+        void upload_segmentation_mask(const video_frame& mask);
         // Labeled point cloud tile: each point drawn in its label color, as in the 3D view
         void upload_label_colors(const labeled_points& lpc);
 
@@ -1151,6 +1157,21 @@ namespace rs2
             glDisable(GL_TEXTURE_2D);
             glBindTexture(GL_TEXTURE_2D, 0);
 
+            glDisable(GL_BLEND);
+        }
+
+        // Blends the texture over what is drawn, by its own alpha times alpha
+        void show_over(const rect& r, float alpha, const rect& normalized_zoom) const
+        {
+            glEnable(GL_BLEND);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            glColor4f(1.f, 1.f, 1.f, alpha);
+            glBindTexture(GL_TEXTURE_2D, get_gl_handle());
+            glEnable(GL_TEXTURE_2D);
+            draw_texture(normalized_zoom, r);
+            glDisable(GL_TEXTURE_2D);
+            glBindTexture(GL_TEXTURE_2D, 0);
+            glColor4f(1.f, 1.f, 1.f, 1.f);
             glDisable(GL_BLEND);
         }
 

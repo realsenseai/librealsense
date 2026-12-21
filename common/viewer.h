@@ -332,7 +332,7 @@ namespace rs2
         void init_labeled_points_uid();
         void draw_3d_labeled_points(const rect& viewer_rect, rs2::labeled_points labeled_points);
         // Label color legend of the labeled point cloud; (x, y) is the corner given by right / bottom
-        static void draw_label_legend(float x, float y, bool right, bool bottom);
+        static void draw_label_legend(float x, float y, bool right, bool bottom, rs2_stream stream = RS2_STREAM_LABELED_POINT_CLOUD);
         // HKR clouds (device point cloud, labeled point cloud) are drawn by the host point-cloud renderer:
         // converted to host-style points (vertices + texture coordinates) over a color texture.
         rs2::points make_host_points(rs2::frame source);
