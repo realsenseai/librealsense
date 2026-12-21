@@ -6,22 +6,19 @@ import logging
 import pytest
 import pyrealsense2 as rs
 from rspy import repo
-from rspy.pytest.device_helpers import parse_fw_version
 
 log = logging.getLogger(__name__)
 
 # Fail on D500; to be restored once fixed
 D500_SKIPPED_TESTS = ['select_resolution_and_stream', 'stream_all_sensors',
                       'stream_each_sensor_individually', 'mem_leak_depth_start_stop']
-_D500_EXTRA = ['restore_factory', 'advanced_write_back', 'set_exposure', 'global_search', 'post_processing_value_persists']
+_D500_EXTRA = ['advanced_write_back', 'set_exposure', 'global_search', 'post_processing_value_persists']
 # Per device: (name, connection type or None for any) -> more tests to skip
 D500_DEVICE_SKIPPED_TESTS = {
     ('D555', None): ['global_search'],
-    ('D585S', None): _D500_EXTRA,
+    ('D585S', None): ['restore_factory'] + _D500_EXTRA,
     ('D585 Prototype', 'USB'): ['hardware_reset'] + _D500_EXTRA,
 }
-# Older D585 FW makes the viewer pop up an ICR schema error that blocks the restore-factory test (see #16064)
-D585_RESTORE_FACTORY_MIN_FW = '7.62'
 
 
 def viewer_marks( *device_specs ):
@@ -49,10 +46,6 @@ def test_realsense_viewer( module_device_setup, test_device, request ):
         for ( n, c ), tests in D500_DEVICE_SKIPPED_TESTS.items():
             if n in name and c in ( None, conn ):
                 skipped += tests
-        if 'D585' in name and 'D585S' not in name:
-            fw = dev.get_info( rs.camera_info.firmware_version )
-            if parse_fw_version( fw ) < parse_fw_version( D585_RESTORE_FACTORY_MIN_FW ):
-                skipped.append( 'restore_factory' )
     # '^x$' matches a test category (or name) exactly; '-' excludes a test
     run_viewer_tests( ','.join( [f'^{category}$'] + ['-' + t for t in skipped] ) )
 

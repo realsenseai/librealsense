@@ -290,7 +290,8 @@ namespace rs2
         _allow_remove(remove),
         _dds_model(dev),
         _nn_upload_model(dev),
-        _hdr_model(dev)
+        _hdr_model(dev),
+        _intent(dev)
     {
         auto name = get_device_name(dev);
         id = rsutils::string::from() << name.first << ", " << name.second;
@@ -397,8 +398,33 @@ namespace rs2
         return false;
     }
 
+    const char * device_model::intent_blocker( int unique_id ) const
+    {
+        return _intent.is_set() && ! _intent.declares( unique_id ) ? "Not declared in the Global Intent" : nullptr;
+    }
+
+    void device_model::follow_intent()
+    {
+        if( ! _intent.is_set() )
+            return;
+        for( auto & sub : subdevices )
+        {
+            if( sub->streaming )
+                continue;
+            sub->refresh_multiple_resolutions_state();
+            auto const profiles = _intent.declared_profiles( *sub );
+            if( profiles.empty() )
+                for( auto & kv : sub->stream_enabled )
+                    kv.second = false;
+            else
+                sub->update_ui( profiles );
+        }
+    }
+
     const char * device_model::stream_blocker( const subdevice_model & sub, int unique_id ) const
     {
+        if( auto blocker = intent_blocker( unique_id ) )
+            return blocker;
         auto const type = sub.stream_type_of( unique_id );
         if( type == RS2_STREAM_OBJECT_DETECTION && ! is_stream_active( RS2_STREAM_COLOR ) )
             return "Object detection needs a Color stream running; detections are drawn on it";
@@ -453,7 +479,7 @@ namespace rs2
                 std::vector<rs2::stream_profile> profiles;
                 try
                 {
-                    profiles = sub->get_selected_profiles();
+                    profiles = _intent.is_set() ? _intent.declared_profiles( *sub, true ) : sub->get_selected_profiles();
                 }
                 catch (...)
                 {
@@ -1389,6 +1415,14 @@ namespace rs2
                     }
                 }
 
+                if( _intent.supported() )
+                {
+                    if( ImGui::Selectable( "Global Intent" ) )
+                        _intent.open_window();
+                    if( ImGui::IsItemHovered() )
+                        RsImGui::CustomTooltip( "%s", "Declare the streams and control values the camera will run with" );
+                }
+
                 // Dual-RGB (2C) / Dedicated-RGB (3C) toggle for D5x5 SKUs whose FW exposes
                 // depth_xu 0x12 (DUAL_RGB_MODE). Backed by RS2_OPTION_SENSORS_CONFIG_MODE on
                 // the depth sensor; the option's set() writes the XU and triggers
@@ -1561,6 +1595,18 @@ namespace rs2
         if( _dds_model.supports_DDS() )
         {
             _dds_model.render_dds_config_window( window, error_message );
+        }
+
+        if( _intent.draw_window( window, *this, error_message ) )  // Apply & Start
+        {
+            try
+            {
+                play_defaults( viewer );
+            }
+            catch( const std::exception & e )
+            {
+                error_message = e.what();
+            }
         }
 
 
@@ -2367,6 +2413,7 @@ namespace rs2
         ////////////////////////////////////////
         const bool is_playback_device = dev.is<playback>();
         bool is_ip_device = dev.supports(RS2_CAMERA_INFO_IP_ADDRESS);
+        _intent.update( *this, viewer );
         auto header_h = panel_height;
         if (is_playback_device || is_ip_device) header_h += 15;
 
@@ -2543,6 +2590,26 @@ namespace rs2
             ImGui::SetCursorPos(device_panel_pos);
             const float device_panel_height = draw_device_panel(panel_width, window, error_message, viewer);
             ImGui::SetCursorPos({ device_panel_pos.x, device_panel_pos.y + device_panel_height });
+
+            if( _intent.supported() )
+            {
+                bool const set = _intent.is_set();
+                char const * const text = set ? "Intent: set" : "Intent: not set";
+                pos = ImGui::GetCursorPos();
+                ImGui::SetCursorPos( { pos.x + 14, pos.y + 8 } );
+                auto const size = ImGui::CalcTextSize( text );
+                auto const at = ImGui::GetCursorScreenPos();
+                ImGui::GetWindowDrawList()->AddRectFilled( { at.x - 8, at.y - 2 }, { at.x + size.x + 8, at.y + size.y + 2 },
+                                                           ImColor( set ? light_blue : header_color ), size.y );
+                ImGui::PushStyleColor( ImGuiCol_Text, set ? black : light_grey );
+                ImGui::Text( "%s", text );
+                ImGui::PopStyleColor();
+                if( ImGui::IsItemClicked() )
+                    _intent.open_window();
+                if( ImGui::IsItemHovered() )
+                    RsImGui::CustomTooltip( "%s", "Whether a Global Intent is set on the camera, by any application. Click to open the Global Intent window" );
+                ImGui::SetCursorPos( { pos.x, pos.y + size.y + 12 } );
+            }
         }
 
         ////////////////////////////////////////
@@ -2655,14 +2722,15 @@ namespace rs2
                         RsImGui_ScopePushStyleColor(ImGuiCol_Text, redish);
                         RsImGui_ScopePushStyleColor(ImGuiCol_TextSelectedBg, redish + 0.1f);
 
-                        std::vector<stream_profile> profiles;
-                        auto is_comb_supported = sub->is_selected_combination_supported();
+                        // The panel shares the FPS, and may share the resolution, between the streams: an Intent doesn't have to
+                        std::vector<stream_profile> profiles = _intent.declared_profiles( *sub, true );
+                        auto is_comb_supported = ! profiles.empty() || sub->is_selected_combination_supported();
                         bool can_stream = false;
                         if (is_comb_supported)
                             can_stream = true;
                         else
                         {
-                            if( ! sub->perception )  // a Perception selection is never rewritten for the user
+                            if( ! sub->perception && ! _intent.is_set() )  // a Perception or an Intent selection is never rewritten for the user
                                 profiles = sub->get_supported_profiles();
                             if (!profiles.empty())
                                 can_stream = true;
@@ -2931,8 +2999,9 @@ namespace rs2
                     {
                         if( viewer.is_option_skipped( opt ) )
                             continue;
+                        // Reading the stream of an option the sensor no longer has throws, and would close the Viewer
                         auto it = supported_options.find( opt );
-                        if( it == supported_options.end() )
+                        if( it == supported_options.end() || ! sub->s->supports( opt ) )
                             continue;
                         if (std::find(drawing_order.begin(), drawing_order.end(), opt) == drawing_order.end())
                         {

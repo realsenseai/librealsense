@@ -19,6 +19,7 @@ namespace librealsense
     extern const std::map< uint32_t, rs2_stream > mapping_fourcc_to_rs2_stream;
 
     std::shared_ptr< stream_profile_interface > find_stream( const stream_profiles & profiles, rs2_stream type );
+    bool is_labeled_point_cloud_transport( const platform::stream_profile & p, bool safety_layout );
     bool is_pcl_transport( const platform::stream_profile & p );
 
     class d500_depth_mapping : public virtual d500_device
@@ -73,6 +74,9 @@ namespace librealsense
         std::shared_ptr<stream_interface> _point_cloud_stream;
         std::shared_ptr<stream_interface> _pcl_stream;  // device point cloud (RS2_STREAM_POINT_CLOUD)
         std::shared_ptr<uvc_sensor> _raw_depth_mapping_ep;
+        // Serves the depth mapping params (see xu_host in register_options); null when FW or driver does not publish them over GMSL
+        std::shared_ptr<uvc_sensor> _params_xu_host;
+        uvc_sensor & params_xu_host() const;  // throws not_implemented when the params are not published
         bool _depth_mapping_active = false;
         // True for D585S (mapping on MI 13, 2880-wide payloads), false for every other
         // D5xx (mapping on MI 11, OCCG 320x256 and LPCL 640x360).

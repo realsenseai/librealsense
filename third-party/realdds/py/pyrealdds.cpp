@@ -65,6 +65,14 @@ using rsutils::json;
 
 namespace {
 
+// py::init factory for objects whose destructor waits for a callback thread that may be blocked on the GIL
+template< class T, class... Args >
+std::shared_ptr< T > make_gil_releasing( Args... args )
+{
+    return std::shared_ptr< T >( new T( args... ), gil_releasing_deleter< T >() );
+}
+
+
 py::list get_vector3( geometry_msgs::msg::Vector3 const & v )
 {
     py::list obj( 3 );
@@ -147,6 +155,7 @@ PYBIND11_MODULE(NAME, m) {
         RealSense DDS Server Python Bindings
     )pbdoc";
     m.attr( "__version__" ) = "0.1";  // RS2_API_VERSION_STR;
+    rsutils::py::callback_gate::close_at_exit();
 
     // Configure the same logger as librealsense, and default to only errors by default...
     rsutils::configure_elpp_logger();
@@ -296,7 +305,7 @@ PYBIND11_MODULE(NAME, m) {
                 std::shared_ptr< dds_participant >  // handled with a shared_ptr
                 >
         participant( m, "participant" );
-    participant.def( py::init<>() )
+    participant.def( py::init( &make_gil_releasing< dds_participant > ) )
         .def( "init",
               []( dds_participant & self, json const & local_settings, realdds::dds_domain_id domain_id )
                     {
@@ -472,7 +481,7 @@ PYBIND11_MODULE(NAME, m) {
 
     using realdds::dds_topic_reader;
     py::class_< dds_topic_reader, std::shared_ptr< dds_topic_reader > >( m, "topic_reader" )
-        .def( py::init< std::shared_ptr< dds_topic > const & >() )
+        .def( py::init( &make_gil_releasing< dds_topic_reader, std::shared_ptr< dds_topic > const & > ) )
         .def( FN_FWD( dds_topic_reader, on_data_available, (dds_topic_reader *), (), callback( self ); ) )
         .def( FN_FWD( dds_topic_reader,
                       on_subscription_matched,
@@ -516,7 +525,7 @@ PYBIND11_MODULE(NAME, m) {
 
     using realdds::dds_topic_writer;
     py::class_< dds_topic_writer, std::shared_ptr< dds_topic_writer > >( m, "topic_writer" )
-        .def( py::init< std::shared_ptr< dds_topic > const & >() )
+        .def( py::init( &make_gil_releasing< dds_topic_writer, std::shared_ptr< dds_topic > const & > ) )
         .def( "guid", &dds_topic_writer::guid )
         .def( FN_FWD( dds_topic_writer,
                       on_publication_matched,
@@ -1164,7 +1173,8 @@ PYBIND11_MODULE(NAME, m) {
 
     using realdds::dds_device_server;
     py::class_< dds_device_server, std::shared_ptr< dds_device_server > >( m, "device_server" )
-        .def( py::init< std::shared_ptr< dds_participant > const&, std::string const& >() )
+        .def( py::init( &make_gil_releasing< dds_device_server,
+                                             std::shared_ptr< dds_participant > const &, std::string const & > ) )
         .def( "init", &dds_device_server::init, py::call_guard< py::gil_scoped_release >() )
         .def( "guid", &dds_device_server::guid )
         .def( "streams",
@@ -1224,19 +1234,19 @@ PYBIND11_MODULE(NAME, m) {
 
     using realdds::dds_depth_stream;
     py::class_< dds_depth_stream, std::shared_ptr< dds_depth_stream > >( m, "depth_stream", video_stream_client_base )
-        .def( py::init< std::string const &, std::string const & >(), "stream_name"_a, "sensor_name"_a );
+        .def( py::init( &make_gil_releasing< dds_depth_stream, std::string const &, std::string const & > ), "stream_name"_a, "sensor_name"_a );
 
     using realdds::dds_ir_stream;
     py::class_< dds_ir_stream, std::shared_ptr< dds_ir_stream > >( m, "ir_stream", video_stream_client_base )
-        .def( py::init< std::string const &, std::string const & >(), "stream_name"_a, "sensor_name"_a );
+        .def( py::init( &make_gil_releasing< dds_ir_stream, std::string const &, std::string const & > ), "stream_name"_a, "sensor_name"_a );
 
     using realdds::dds_color_stream;
     py::class_< dds_color_stream, std::shared_ptr< dds_color_stream > >( m, "color_stream", video_stream_client_base )
-        .def( py::init< std::string const &, std::string const & >(), "stream_name"_a, "sensor_name"_a );
+        .def( py::init( &make_gil_releasing< dds_color_stream, std::string const &, std::string const & > ), "stream_name"_a, "sensor_name"_a );
 
     using realdds::dds_confidence_stream;
     py::class_< dds_confidence_stream, std::shared_ptr< dds_confidence_stream > >( m, "confidence_stream", video_stream_client_base )
-        .def( py::init< std::string const &, std::string const & >(), "stream_name"_a, "sensor_name"_a );
+        .def( py::init( &make_gil_releasing< dds_confidence_stream, std::string const &, std::string const & > ), "stream_name"_a, "sensor_name"_a );
 
     using realdds::dds_motion_stream;
     py::class_< dds_motion_stream, std::shared_ptr< dds_motion_stream > >
@@ -1263,7 +1273,7 @@ PYBIND11_MODULE(NAME, m) {
     using realdds::dds_object_detection_stream;
     py::class_< dds_object_detection_stream, std::shared_ptr< dds_object_detection_stream > >(
         m, "object_detection_stream", perception_stream_client_base )
-        .def( py::init< std::string const &, std::string const & >(), "stream_name"_a, "sensor_name"_a );
+        .def( py::init( &make_gil_releasing< dds_object_detection_stream, std::string const &, std::string const & > ), "stream_name"_a, "sensor_name"_a );
 
 
     using subscription = rsutils::subscription;
@@ -1288,7 +1298,8 @@ PYBIND11_MODULE(NAME, m) {
     py::class_< dds_device,
         std::shared_ptr< dds_device >  // handled with a shared_ptr
     >( m, "device" )
-        .def( py::init< std::shared_ptr< dds_participant > const &, device_info const & >() )
+        .def( py::init( &make_gil_releasing< dds_device,
+                                             std::shared_ptr< dds_participant > const &, device_info const & > ) )
         .def( "device_info", &dds_device::device_info )
         .def( "participant", &dds_device::participant )
         .def( "server_guid", &dds_device::server_guid )
@@ -1312,21 +1323,21 @@ PYBIND11_MODULE(NAME, m) {
               []( dds_device & self, std::function< void( dds_device &, py::object && ) > callback )
               {
                   return std::make_shared< subscription >( self.on_metadata_available(
-                      [&self, callback]( std::shared_ptr< const json > const & pj )
+                      [&self, callback = rsutils::py::gated( std::move( callback ) )]( std::shared_ptr< const json > const & pj )
                       { FN_FWD_CALL( dds_device, "on_metadata_available", callback( self, json_to_py( *pj ) ); ) } ) );
               } )
         .def( "on_device_log",
               []( dds_device & self, std::function< void( dds_device &, dds_nsec, char, std::string const &, py::object && ) > callback )
               {
                   return std::make_shared< subscription >( self.on_device_log(
-                      [&self, callback]( dds_nsec timestamp, char type, std::string const & text, json const & data )
+                      [&self, callback = rsutils::py::gated( std::move( callback ) )]( dds_nsec timestamp, char type, std::string const & text, json const & data )
                       { FN_FWD_CALL( dds_device, "on_device_log", callback( self, timestamp, type, text, json_to_py( data ) ); ) } ) );
               } )
         .def( "on_notification",
               []( dds_device & self, std::function< void( dds_device &, std::string const &, py::object && ) > callback )
               {
                   return std::make_shared< subscription >( self.on_notification(
-                      [&self, callback]( std::string const & id, json const & data )
+                      [&self, callback = rsutils::py::gated( std::move( callback ) )]( std::string const & id, json const & data )
                       { FN_FWD_CALL( dds_device, "on_notification", callback( self, id, json_to_py( data ) ); ) } ) );
               } )
         .def( "n_streams", &dds_device::number_of_streams )
@@ -1370,8 +1381,8 @@ PYBIND11_MODULE(NAME, m) {
         } );
 
     using realdds::dds_device_watcher;
-    py::class_< dds_device_watcher >( m, "device_watcher" )
-        .def( py::init< std::shared_ptr< dds_participant > const & >() )
+    py::class_< dds_device_watcher, std::shared_ptr< dds_device_watcher > >( m, "device_watcher" )
+        .def( py::init( &make_gil_releasing< dds_device_watcher, std::shared_ptr< dds_participant > const & > ) )
         .def( "start", &dds_device_watcher::start, py::call_guard< py::gil_scoped_release >() )
         .def( "stop", &dds_device_watcher::stop, py::call_guard< py::gil_scoped_release >() )
         .def( "is_stopped", &dds_device_watcher::is_stopped )

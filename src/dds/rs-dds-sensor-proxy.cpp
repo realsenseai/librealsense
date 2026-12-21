@@ -922,7 +922,7 @@ std::string const & current_option_name( std::string const & device_name )
 {
     static std::map< std::string, std::string > const renamed = {
         { "Align Depth", "Enable Aligned Depth" },
-        { "Detection Distance", "ObjectDetection_Distance" },
+        { "Object Distance", "ObjectDetection_Distance" },
     };
 
     auto it = renamed.find( device_name );
@@ -944,7 +944,7 @@ std::string sdk_option_name( realdds::dds_option const & option, rs2_stream & ow
         if( name.compare( 0, prefix.size(), prefix ) == 0 )
         {
             owner = to_rs2_stream_type( stream->type_string() );
-            return stream->name() + ' ' + name.substr( prefix.size() );
+            return std::string( rs2_stream_to_string( owner ) ) + ' ' + name.substr( prefix.size() );
         }
     }
     return name;

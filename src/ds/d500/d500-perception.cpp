@@ -180,6 +180,8 @@ namespace librealsense
             // leave it untyped so it isn't offered as Object Detection
             if( with_object_detection && pins->decode_pin( pin ) == 0 )
                 type = p.width == 1024 ? RS2_STREAM_ANY : RS2_STREAM_OBJECT_DETECTION;
+            else if( is_labeled_point_cloud_transport( p, false ) )
+                type = RS2_STREAM_LABELED_POINT_CLOUD;
             else if( is_pcl_transport( p ) )
                 type = RS2_STREAM_POINT_CLOUD;
         } );
@@ -226,6 +228,7 @@ namespace librealsense
         if( mapping != requests.end() )
             _owner->select_mapping_stream( { *mapping } );
         synthetic_sensor::open( requests );
+        _owner->wait_for_streams( requests );  // until the camera runs them, it refuses other commits, such as Depth's
     }
 
     stream_profiles d500_perception_sensor::get_camera_active_streams() const
