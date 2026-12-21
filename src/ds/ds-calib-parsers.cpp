@@ -175,11 +175,9 @@ namespace librealsense
             _def_extr = { { 1, 0, 0, 0, 1, 0, 0, 0, 1 },{ -0.0374f, 0.00719f, 0.0223f } };
             _imu_2_depth_rot = { { -1,0,0 },{ 0,1,0 },{ 0,0,-1 } };
         }
-        else if( _pid == ds::D585_LEGACY_PID || _pid == ds::D585S_PID
-              || _pid == ds::D585_2C_PID || _pid == ds::D585_3C_PID || _pid == ds::D585F_PID
-              || _pid == ds::D585_2C_PROTO_PID || _pid == ds::D585_3C_PROTO_PID || _pid == ds::D535_2C_PASSIVE_PID )
+        else if( _pid == ds::D585_LEGACY_PID || _pid == ds::D585S_PID || ds::d5x5_family_pids.count( _pid ) )
         {
-            // D585/D585S/D535 Passive - Bosch BMI085/BMI088
+            // D585/D585S and the D5x5 family (D535/D585 variants) - Bosch BMI085/BMI088
             _def_extr = { { 1, 0, 0, 0, 1, 0, 0, 0, 1 },{ -0.0195f, 0.0f, 0.0135f } };
             _imu_2_depth_rot = { { -1,0,0 },{ 0,-1,0 },{ 0,0,1 } };
         }
