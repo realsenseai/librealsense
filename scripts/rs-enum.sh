@@ -461,14 +461,15 @@ if [ -n "${mdev}" ]; then
     rdi=${line##*_rdi}
     csid=$(camss_src "${line}" 0)
     [[ "${csid}" =~ ^msm_csid[0-9]+$ ]] || continue
+    csid_node=$(camss_node "${csid}")
     # The CSID names the sensor it serves (two may share its CSIPHY); an older
     # driver without that control has one sensor, the CSIPHY's
-    i2c=$(${v4l2_util} -d "$(camss_node "${csid}")" -C sensor 2>/dev/null | grep -oE '[0-9]+-[0-9a-fA-F]{4}')
+    i2c=$(${v4l2_util} -d "${csid_node}" -C sensor 2>/dev/null | grep -oE '[0-9]+-[0-9a-fA-F]{4}')
     if [[ -z "${i2c}" ]]; then
       sensor=$(camss_src "$(camss_src "${csid}" 0)" 0)
       i2c=$(echo "${sensor}" | grep -oE '[0-9]+-[0-9a-fA-F]{4}$')
     fi
-    stream=$(${v4l2_util} -d "$(camss_node "${csid}")" -C "rdi${rdi}_stream" 2>/dev/null | awk '{ print $2 }')
+    stream=$(${v4l2_util} -d "${csid_node}" -C "rdi${rdi}_stream" 2>/dev/null | awk '{ print $2 }')
     [[ -z "${i2c}" || -z "${stream}" ]] && continue
     paths+=("${i2c}"$'\t'"${stream}"$'\t'"$(camss_node "${node}")"$'\t'"${node}")
   done <<< "$(echo "${topo}" | awk -F'\t' '$1 == "LINK" && $4 ~ /^msm_vfe[0-9]+_(video|meta)[0-9]+$/ { print $2 "\t" $4 }')"
