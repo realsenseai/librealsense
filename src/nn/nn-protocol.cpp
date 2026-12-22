@@ -85,8 +85,7 @@ std::string error_message( int32_t code, int slot )
     case -3: return "a model in the device file system overrides the flash slot; remove it before uploading";
     case -4:
     case -34:
-        return "NN model upload is not available on this camera because it is locked. In this release, models can only be "
-               "uploaded to unlocked cameras";
+        return "the camera is locked and refuses this upload";
     case -5:
         return "the model file is not valid for this camera. Check that it was converted for this camera's firmware "
                "version";
@@ -105,6 +104,8 @@ std::string error_message( int32_t code, int slot )
         return "the camera is busy: stop Object Detection and Custom NN streaming and wait for any firmware update or "
                "other upload to finish, then try again";
     case -65: return "this model package is not signed. Custom NN packages must be signed by RealSense";
+    case -66: return "the model package's signature does not verify";
+    case -67: return "the model package is signed with a key this camera does not hold";
     default: return rsutils::string::from() << "device error " << code;
     }
 }
