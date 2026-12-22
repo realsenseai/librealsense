@@ -384,7 +384,18 @@ if [[ ( ${k_maj_min} -ge 500 ) && ( $debug_uvc -eq 1 ) ]]; then
 	try_module_insert videobuf2-common ~/$LINUX_BRANCH-videobuf2-common.ko /lib/modules/`uname -r`/kernel/drivers/media/common/videobuf2/videobuf2-common.ko
 fi
 try_module_insert uvcvideo            ~/$LINUX_BRANCH-uvcvideo.ko            /lib/modules/`uname -r`/kernel/drivers/media/usb/uvc/uvcvideo.ko
-[ $apply_hub_patch -eq 0 ] || try_module_insert hid_sensor_hub ~/$LINUX_BRANCH-hid-sensor-hub.ko /lib/modules/`uname -r`/kernel/drivers/hid/hid-sensor-hub.ko
+if [ $apply_hub_patch -eq 1 ]; then
+	# The sensor modules using the hub also use each other: unload the outermost ones first
+	function unload_holders {
+		local holder
+		for holder in $(ls /sys/module/$1/holders 2>/dev/null); do
+			unload_holders $holder
+			[ ! -d /sys/module/$holder ] || try_unload_module $holder
+		done
+	}
+	unload_holders hid_sensor_hub
+	try_module_insert hid_sensor_hub ~/$LINUX_BRANCH-hid-sensor-hub.ko /lib/modules/`uname -r`/kernel/drivers/hid/hid-sensor-hub.ko
+fi
 if [ $skip_hid_patch -eq 0 ]; then
 	try_module_insert hid_sensor_accel_3d ~/$LINUX_BRANCH-hid-sensor-accel-3d.ko /lib/modules/`uname -r`/kernel/drivers/iio/accel/hid-sensor-accel-3d.ko
 	try_module_insert hid_sensor_gyro_3d  ~/$LINUX_BRANCH-hid-sensor-gyro-3d.ko  /lib/modules/`uname -r`/kernel/drivers/iio/gyro/hid-sensor-gyro-3d.ko
