@@ -265,5 +265,6 @@ def test_downscale_x4_with_decimation_stream_smoke(filters):
             if frame.supports_frame_metadata(rs.frame_metadata_value.embedded_filters):  # DDS can miss a frame's metadata
                 metadata.append(frame.get_frame_metadata(rs.frame_metadata_value.embedded_filters))
         assert all(b > a for a, b in zip(frame_numbers, frame_numbers[1:])), f"frame numbers not increasing: {frame_numbers}"
-        assert metadata, "no frame carried the embedded_filters metadata"
+        log.info(f"{len(metadata)} of 30 frames carried the embedded_filters metadata")
+        assert len(metadata) >= 25, f"only {len(metadata)} of 30 frames carried the embedded_filters metadata"
         assert all(m & ICR_APPLIED_BIT for m in metadata), f"ICR not applied: {[f'{m:#x}' for m in metadata]}"
