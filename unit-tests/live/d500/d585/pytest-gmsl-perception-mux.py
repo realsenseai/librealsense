@@ -4,7 +4,7 @@
 # GMSL Perception MUX: Object Detection (PD), Occupancy (OCC) and the Labeled Point Cloud (LPCL) time-share the GMSL
 # IR channel and are told apart by their metadata. They are streams of the one Perception sensor, each added with
 # open(p) and removed with close([p]); the camera starts the shared capture with the first and stops it with the last.
-# PD runs with OCC only: the camera refuses PD with LPCL.
+# PD runs with OCC or an unsegmented LPCL: the camera refuses PD with a segmented LPCL.
 # This file covers what is specific to the MUX; the stream lifecycles and the Occupancy input rules on every
 # transport are in pytest-perception-streams.py.
 
@@ -197,11 +197,21 @@ def test_lpcl_refused_on_a_smaller_capture(device):
     stop( [pd] )
 
 
-def test_pd_refused_with_lpcl(device):
-    """PD + LPCL is not a supported MUX combination: the camera refuses PD joining a running LPCL, which keeps streaming.
+def test_pd_refused_with_lpcl(device, request):
+    """The camera refuses PD joining a running segmented LPCL, which keeps streaming.
     PD started first is refused before the camera (test_lpcl_refused_on_a_smaller_capture)."""
     require_min_fw_version( device, rsutils.version( "7.62.0.0" ), "PD + LPCL refusal" )   # older FW lets PD join
     mapping, frames = perception( device ), Collector()
+    segmentation = mapping.get_option( rs.option.labeled_point_cloud_segmentation )
+    mapping.set_option( rs.option.labeled_point_cloud_segmentation, 1 )   # FW 7.63 lets PD join an unsegmented LPCL
+    def restore():   # writable only with no Mapping stream open, also after a failure
+        for close in ( mapping.stop, mapping.close ):
+            try:
+                close()
+            except RuntimeError:
+                pass
+        mapping.set_option( rs.option.labeled_point_cloud_segmentation, segmentation )
+    request.addfinalizer( restore )
     mapping.open( lpcl_profile( device ) )
     mapping.start( frames )
     frames.wait( rs.stream.labeled_point_cloud, time.monotonic(), MIN_LPCL_FRAMES )
