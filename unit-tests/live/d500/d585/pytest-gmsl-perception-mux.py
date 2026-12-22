@@ -34,16 +34,31 @@ PD_ID, OCC_ID, LPCL_ID = 6, 7, 8      # stream ids of the camera's MUX control (
 MUX_CONTROL, MUX_SET_ENABLE, MUX_GET_STATE = 0xC0, 1, 2
 
 
-@pytest.fixture
-def device(test_device):
-    dev, _ = test_device
-    yield dev
+def close_sensors(dev):
     for s in dev.query_sensors():        # never hand the next test an open sensor
         for close in ( s.stop, s.close ):
             try:
                 close()
             except RuntimeError:
                 pass                     # not started/open, the normal path
+
+
+@pytest.fixture
+def device(test_device):
+    dev, _ = test_device
+    yield dev
+    close_sensors( dev )
+
+
+@pytest.fixture
+def segmented_lpcl(device):
+    """LPCL segmentation on, restored once no Mapping stream is open (only then is it writable)."""
+    mapping = perception( device )
+    original = mapping.get_option( rs.option.labeled_point_cloud_segmentation )
+    mapping.set_option( rs.option.labeled_point_cloud_segmentation, 1 )   # FW 7.63 lets PD join an unsegmented LPCL
+    yield
+    close_sensors( device )
+    mapping.set_option( rs.option.labeled_point_cloud_segmentation, original )
 
 
 def sensor(dev, name):
@@ -197,21 +212,11 @@ def test_lpcl_refused_on_a_smaller_capture(device):
     stop( [pd] )
 
 
-def test_pd_refused_with_lpcl(device, request):
+def test_pd_refused_with_lpcl(device, segmented_lpcl):
     """The camera refuses PD joining a running segmented LPCL, which keeps streaming.
     PD started first is refused before the camera (test_lpcl_refused_on_a_smaller_capture)."""
     require_min_fw_version( device, rsutils.version( "7.62.0.0" ), "PD + LPCL refusal" )   # older FW lets PD join
     mapping, frames = perception( device ), Collector()
-    segmentation = mapping.get_option( rs.option.labeled_point_cloud_segmentation )
-    mapping.set_option( rs.option.labeled_point_cloud_segmentation, 1 )   # FW 7.63 lets PD join an unsegmented LPCL
-    def restore():   # writable only with no Mapping stream open, also after a failure
-        for close in ( mapping.stop, mapping.close ):
-            try:
-                close()
-            except RuntimeError:
-                pass
-        mapping.set_option( rs.option.labeled_point_cloud_segmentation, segmentation )
-    request.addfinalizer( restore )
     mapping.open( lpcl_profile( device ) )
     mapping.start( frames )
     frames.wait( rs.stream.labeled_point_cloud, time.monotonic(), MIN_LPCL_FRAMES )
