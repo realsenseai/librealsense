@@ -31,7 +31,7 @@ int32_t nn_transport_hwm::send_chunk( uint16_t table_id, uint32_t param1, uint32
 int32_t nn_transport_hwm::read_status( nn::status & status )
 {
     std::vector< uint8_t > reply;
-    if( auto err = read_chunk( nn::STATUS_TABLE_ID, nn::STATUS_REGION, 0, 0, reply ) )
+    if( auto err = read_chunk( nn::STATUS_TABLE_ID, nn::RAM_REGION, 0, 0, reply ) )
         return err;
     status = nn::parse_status( reply );
     return 0;
