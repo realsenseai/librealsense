@@ -190,7 +190,7 @@ bool is_fw_compatible(const rs2::device& dev, const std::vector< uint8_t >& fw_i
     return true;
 }
 
-int update_recovery_device(rs2::context& ctx, rs2::cli::value<std::string>& file_arg, std::shared_ptr<device_discovery> dd_ptr)
+int update_recovery_device(rs2::context& ctx, rs2::cli::value<std::string>& file_arg, const std::shared_ptr<device_discovery>& dd_ptr)
 {
     auto& dd = *dd_ptr;
     std::vector<uint8_t> fw_image = read_firmware_data(file_arg.isSet(), file_arg.getValue());
