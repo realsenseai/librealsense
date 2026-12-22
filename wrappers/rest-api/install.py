@@ -4,8 +4,8 @@
 """
 Install rest-api Python dependencies.
 
-Installs pyrealsense2 from PyPI only if it is not already importable - this
-avoids clobbering a locally-built or apt-installed pyrealsense2. Then runs the
+Installs pyrealsense2 from PyPI, or upgrades one pip installed: an old SDK misreads
+newer cameras. A locally-built one, unknown to pip, is left alone. Then runs the
 regular pip install of requirements.txt.
 
 Usage:
@@ -14,17 +14,19 @@ Usage:
 
 import subprocess
 import sys
+from importlib.metadata import distributions
+from importlib.util import find_spec
 from pathlib import Path
 
 
 def main() -> int:
     here = Path(__file__).resolve().parent
-    try:
-        import pyrealsense2  # noqa: F401
-        print("pyrealsense2 already available - skipping PyPI install")
-    except ImportError:
-        print("pyrealsense2 not found - installing from PyPI")
-        subprocess.check_call([sys.executable, "-m", "pip", "install", "pyrealsense2"])
+    # Not imported to check: Windows can't replace a loaded module
+    if find_spec("pyrealsense2") and not any(distributions(name="pyrealsense2")):
+        print("pyrealsense2 is not from pip - leaving it as is")
+    else:
+        print("Installing the latest pyrealsense2 from PyPI")
+        subprocess.check_call([sys.executable, "-m", "pip", "install", "--upgrade", "pyrealsense2"])
 
     print("Installing rest-api requirements")
     subprocess.check_call([sys.executable, "-m", "pip", "install", "-r", str(here / "requirements.txt")])

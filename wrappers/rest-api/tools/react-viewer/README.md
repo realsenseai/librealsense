@@ -26,13 +26,13 @@ by a long-running server. The install steps below assume you start from the repo
 
 ```bash
 cd wrappers/rest-api
-python3 install.py    # one-time: installs requirements (and pyrealsense2 if missing)
+python3 install.py    # one-time: installs requirements and the latest pyrealsense2
 python3 main.py       # long-running: serves the API on http://localhost:8000
 ```
 
-`install.py` installs the packages from `requirements.txt` and, if `pyrealsense2` is
-not already importable, also pulls it from PyPI (skipped if you already have it
-installed locally — built from source, apt, or pip).
+`install.py` installs the packages from `requirements.txt` and the latest `pyrealsense2`
+from PyPI, upgrading an older one that pip installed (skipped if you have one pip doesn't
+know, e.g. built from source).
 
 ### Terminal 2 — Frontend (React viewer)
 

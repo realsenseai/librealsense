@@ -87,10 +87,9 @@ Requires Python 3.10+ (tested through 3.14).
    python3 install.py
    ```
 
-   This installs the packages listed in `requirements.txt` and, if `pyrealsense2`
-   is not already importable, also pulls it from PyPI. If you already have
-   `pyrealsense2` installed (locally built, system package, or any pip install),
-   the script leaves it untouched.
+   This installs the packages listed in `requirements.txt` and the latest
+   `pyrealsense2` from PyPI, upgrading an older one that pip installed. A
+   `pyrealsense2` that pip doesn't know (e.g. locally built) is left untouched.
 
 3. **Run API server:**
 
