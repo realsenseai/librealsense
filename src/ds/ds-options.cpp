@@ -34,12 +34,13 @@ namespace librealsense
         }
     }
 
-    const char * get_accel_sensitivity_value_description( float value )
+    const char * get_accel_sensitivity_value_description( float value, bool is_bmi_088 )
     {
-        static constexpr const char * descriptions[] = { "+/-3g", "+/-6g", "+/-12g", "+/-24g" };
+        static constexpr const char * bmi_088_descriptions[] = { "+/-3g", "+/-6g", "+/-12g", "+/-24g" };
+        static constexpr const char * bmi_055_085_descriptions[] = { "+/-2g", "+/-4g", "+/-8g", "+/-16g" };
         if( value < 0.f || value >= RS2_ACCEL_SENSITIVITY_COUNT || value != static_cast< int >( value ) )
             throw invalid_value_exception( "Invalid accel sensitivity value" );
-        return descriptions[static_cast< int >( value )];
+        return ( is_bmi_088 ? bmi_088_descriptions : bmi_055_085_descriptions )[static_cast< int >( value )];
     }
 
     double gyro_sensitivity_to_scale( float value )

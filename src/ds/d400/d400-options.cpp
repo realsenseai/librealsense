@@ -489,5 +489,53 @@ namespace librealsense
         return false;
     }
 
+    // The default is only reported, never written: FW holds its own value
+    d400_accel_sensitivity_option::d400_accel_sensitivity_option( std::shared_ptr< hw_monitor > hwm,
+                                                                  const std::weak_ptr< hid_sensor > & sensor,
+                                                                  bool is_bmi_088 )
+        : option_base( { 0.f, RS2_ACCEL_SENSITIVITY_COUNT - 1.f, 1.f, 1.f } )
+        , _hwm( hwm )
+        , _sensor( sensor )
+        , _is_bmi_088( is_bmi_088 )
+    {
+    }
 
+    void d400_accel_sensitivity_option::set( float value )
+    {
+        auto sensor = _sensor.lock();
+        if( ! sensor )
+            throw invalid_value_exception( "Hid sensor is not alive for setting" );
+        if( ! is_valid( value ) )
+            throw invalid_value_exception( "set(accel_sensitivity) failed! Invalid accel sensitivity request " + std::to_string( value ) );
+        if( sensor->is_opened() )
+            throw wrong_api_call_sequence_exception( "setting this option while the sensor is open is not allowed!" );
+
+        _hwm->send( command( ds::ACCEL_SENSITIVITY, SET_ACCEL_SENSITIVITY, static_cast< uint32_t >( value ) ) );
+        _record_action( *this );
+    }
+
+    float d400_accel_sensitivity_option::query() const
+    {
+        auto res = _hwm->send( command( ds::ACCEL_SENSITIVITY, GET_ACCEL_SENSITIVITY ) );
+        if( res.empty() || ! is_valid( res.front() ) )
+            throw invalid_value_exception( "accel_sensitivity query failed! Invalid reply from FW" );
+        return res.front();
+    }
+
+    bool d400_accel_sensitivity_option::is_read_only() const
+    {
+        if( auto sensor = _sensor.lock() )
+            return sensor->is_opened();
+        return false;
+    }
+
+    const char * d400_accel_sensitivity_option::get_description() const
+    {
+        return "accel sensitivity (dynamic range), selects the saturation point without changing the unit scale";
+    }
+
+    const char * d400_accel_sensitivity_option::get_value_description( float value ) const
+    {
+        return get_accel_sensitivity_value_description( value, _is_bmi_088 );
+    }
  }
