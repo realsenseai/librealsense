@@ -350,6 +350,11 @@ namespace librealsense
             {
                 const std::string dfu_i2c_id = dfu_devname_to_i2c_id(dfu_device_path);
                 dfu_has_i2c_id |= !dfu_i2c_id.empty();
+                // Another camera's chardev is never used here (see the fallback below); don't open it:
+                // closing one whose camera does not answer blocks ~0.4s in the driver
+                if (!cam_i2c_id.empty() && !dfu_i2c_id.empty() && dfu_paths.size() > 1
+                    && !i2c_id_equal(dfu_i2c_id, cam_i2c_id))
+                    continue;
                 auto mipi_dfu_chardev = "/dev/" + dfu_device_path;
                 if (!can_open(mipi_dfu_chardev))
                     continue;
