@@ -138,7 +138,7 @@ TEST_CASE( "slot-2 error mapping" )
     CHECK_THAT( thrown_message( -1, 2 ), ContainsSubstring( "Custom NN upload is not supported by this camera's firmware" ) );
     CHECK_THAT( thrown_message( -1, 0 ), ContainsSubstring( "invalid command (-1)" ) );
     // Unsigned package
-    CHECK_THAT( thrown_message( -65, 2 ), ContainsSubstring( "not signed" ) && ContainsSubstring( "signed by RealSense" )
+    CHECK_THAT( thrown_message( -65, 2 ), ContainsSubstring( "not signed" ) && ContainsSubstring( "signed with the camera's key" )
                                               && ContainsSubstring( "(-65)" ) );
     for( int32_t code : { -65, -5, -10 } )
     {
