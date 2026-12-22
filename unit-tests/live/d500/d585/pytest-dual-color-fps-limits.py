@@ -8,7 +8,7 @@
 # rejects those combinations at sensor open with a user-friendly error, surfaced as a
 # RuntimeError in Python. Depth/IR and color resolutions may differ, but the two color streams
 # must share one resolution.
-# Full Passive Depth raises the cap to 60 FPS.
+# Full Passive Depth raises the cap to 60 FPS; a D535 Passive has no laser, so it always has the 60 FPS cap.
 #
 # The test adapts to the device: each case skips when the device does not publish the profiles
 # it needs, rather than gating on firmware versions; only D585 over GMSL needs FW 7.62.
@@ -102,6 +102,8 @@ def expect_rejected(sensor, profiles):
 
 
 def set_passive_depth_mode_or_skip(sensor, mode):
+    if mode == rs.passive_depth_mode.full and not sensor.supports( rs.option.emitter_enabled ):
+        return   # no laser: always fully passive, with no mode to set
     if not sensor.supports( rs.option.passive_depth_mode ):
         pytest.skip( "Device has no Passive Depth mode" )
     sensor.set_option( rs.option.passive_depth_mode, int( mode ) )

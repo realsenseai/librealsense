@@ -448,6 +448,19 @@ def test_pcl_record_playback(device, tmp_path, fmt):
     assert played == [( expected, data ) for data in recorded]
 
 
+def test_enable_all_streams_leaves_out_custom_nn(device):
+    """Custom NN can't stream with Object Detection, so only an explicit request opens it."""
+    cfg = rs.config()
+    cfg.enable_device( device.get_info( rs.camera_info.serial_number ) )
+    cfg.enable_all_streams()
+    try:
+        streams = [s.stream_type() for s in cfg.resolve( rs.pipeline_wrapper( rs.pipeline() ) ).get_streams()]
+    except RuntimeError as e:   # the camera may refuse other combinations; never over Custom NN
+        assert 'Custom NN' not in str( e )
+        return
+    assert rs.stream.custom_nn not in streams
+
+
 def test_one_mapping_stream_at_a_time(device):
     """Two Mapping streams are an SDK refusal, together or added to a running one, which keeps streaming."""
     require_min_fw_version( device, rsutils.version( MIN_FW[LPCL] ), "labeled point cloud" )
@@ -469,7 +482,7 @@ DEPTH_SOURCES = [( 640, 360, 30 ), ( 1280, 720, 30 ), ( 848, 480, 30 ),
 
 
 def xfail_fw_starvation(request, device, stream, segmented):
-    """Known FW starvation over USB: not run (xfail NOTRUN), as a starved session can leave the camera stuck for later tests."""
+    """Known FW starvation over USB: xfail before the test runs, as a starved session can leave the camera stuck for later tests."""
     params = request.node.callspec.params
     size = tuple( params.get( 'source', ( 640, 360 ) )[:2] )
     if is_gmsl( device ):
@@ -484,7 +497,7 @@ def xfail_fw_starvation(request, device, stream, segmented):
         reason = "3C LPCL sometimes stops when Depth + IR join at 1280x720"
     else:
         return
-    request.applymarker( pytest.mark.xfail( run=False, reason=reason ) )
+    pytest.xfail( reason )   # an applied run=False mark loses to an earlier known_issue xfail (pytest uses the first)
 
 
 MAPPINGS = { 'occupancy-seg-off': ( 'occupancy', 0 ), 'occupancy-seg-on': ( 'occupancy', 1 ),
