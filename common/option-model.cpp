@@ -8,6 +8,7 @@
 #include <imgui_internal.h>
 #include "device-model.h"
 #include "subdevice-model.h"
+#include "labeled-point-cloud-utilities.h"
 #include <os.h>
 
 #include <rsutils/easylogging/easyloggingpp.h>
@@ -717,10 +718,11 @@ bool option_model::draw_class_checkboxes( notifications_model & model,
         RsImGui::CustomTooltip( "%s", description );
     if( read_only )
         ImGui::BeginDisabled();
-    for( int flag = 1; flag <= supported; flag <<= 1 )
+    for( auto const & c : labeled_point_cloud_utilities::get_segmentation_classes( supported ) )
     {
+        int const flag = c.first;
         auto const name = endpoint->get_option_value_description( opt, float( flag ) );
-        if( ! ( supported & flag ) || ! name )
+        if( ! name )
             continue;
         bool checked = ( current & flag ) != 0;
         ImGui::SameLine();

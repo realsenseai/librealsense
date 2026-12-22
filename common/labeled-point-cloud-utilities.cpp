@@ -53,4 +53,13 @@ namespace rs2
             { 1.f, 0.75f, 0.f } }; // FORKLIFT
         return label < RS2_SEGMENTATION_LABEL_COUNT ? colors[label] : float3{ 1.f, 1.f, 1.f };
     }
+
+    std::vector< std::pair< int, rs2_segmentation_label > > labeled_point_cloud_utilities::get_segmentation_classes( int classes )
+    {
+        std::vector< std::pair< int, rs2_segmentation_label > > res;
+        for( int l = RS2_SEGMENTATION_LABEL_FLOOR; l < RS2_SEGMENTATION_LABEL_COUNT; ++l )
+            if( classes & ( 1 << ( l - 1 ) ) )  // label n + 1 is class flag bit n
+                res.emplace_back( 1 << ( l - 1 ), rs2_segmentation_label( l ) );
+        return res;
+    }
 } // rs2 namespace
