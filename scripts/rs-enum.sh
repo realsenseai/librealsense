@@ -398,31 +398,6 @@ process_single_rs_device() {
 # Check for Tegra devices by looking for RS mux in v4l2-ctl output
 rs_devices=$(detect_rs_devices)
 
-# For Jetson we have `simple` method
-if [ -n "${rs_devices}" ]; then
-  echo "DEBUG: Tegra RS devices detected"
-  [[ $quiet -eq 0 ]] && printf "Bus\tCamera\tSensor\tNode Type\tVideo Node\tRS Link\n"
-  
-  # Parse each RS mux device
-  while IFS= read -r rs_line; do
-    if [[ -z "${rs_line}" ]]; then
-      continue
-    fi
-    
-    process_single_rs_device "$rs_line"
-  done <<< "${rs_devices}"
-
-  # Create DFU device links for all detected cameras, matched by I2C address
-  for ((i=0; i<${depth_dev_counter}; i++)); do
-    if [[ ${i} -lt ${#camera_i2c_addrs[@]} ]]; then
-      create_dfu_link "$i" "${camera_i2c_addrs[$i]}"
-    fi
-  done
-
-  echo "DEBUG: Processed ${depth_dev_counter} Tegra cameras"
-  exit 0 # exit for Tegra
-fi # done for Jetson
-
 # Qualcomm CAMSS (QCS6490 / RB3 Gen 2)
 # The camera driver enables one path per sensor stream before the media device
 # appears. Follow each enabled path from its video node back to the sensor: the
@@ -431,11 +406,23 @@ fi # done for Jetson
 # Cameras are numbered by I2C address, which also names their DFU node.
 # The media device's model, which the udev rule and setup_udev_rules.sh match too
 camss_model="Qualcomm Camera Subsystem"
-mdev=""
-for m in /dev/media*; do
-  [[ -c "${m}" && "$(cat "/sys/bus/media/devices/${m##*/}/model" 2>/dev/null)" == "${camss_model}" ]] && mdev=${m} && break
-done
-if [ -n "${mdev}" ]; then
+
+camss_media_device() {
+  local m
+  for m in /dev/media*; do
+    [[ -c "${m}" && "$(cat "/sys/bus/media/devices/${m##*/}/model" 2>/dev/null)" == "${camss_model}" ]] && echo "${m}" && return
+  done
+}
+
+# Both read the topology process_camss_device() keeps in its local ${topo}
+camss_node() { echo "${topo}" | awk -F'\t' -v e="$1" '$1 == "NODE" && $2 == e { print $3 }'; }
+# The entity whose enabled link feeds entity $1, pad $2
+camss_src() { echo "${topo}" | awk -F'\t' -v e="$1" -v p="$2" '$1 == "LINK" && $4 == e && $5 == p { print $2; exit }'; }
+
+process_camss_device() {
+  local mdev=$1 topo line node rdi csid csid_node i2c sensor stream cam path vid name
+  local -a sensor_names paths cams
+  local md_first md_end
   [[ $quiet -eq 0 ]] && printf "Bus\tCamera\tSensor\tNode Type\tVideo Node\tRS Link\n"
   # One line per device node ("NODE entity node") and enabled link ("LINK src pad sink pad")
   topo=$(${media_util} -d "${mdev}" -p | awk '
@@ -448,9 +435,6 @@ if [ -n "${mdev}" ]; then
       sp = l; sub(/^[^"]*":/, "", sp); sub(/[^0-9].*$/, "", sp)
       print "LINK\t" e "\t" p "\t" s "\t" sp
     }')
-  camss_node() { echo "${topo}" | awk -F'\t' -v e="$1" '$1 == "NODE" && $2 == e { print $3 }'; }
-  # The entity whose enabled link feeds entity $1, pad $2
-  camss_src() { echo "${topo}" | awk -F'\t' -v e="$1" -v p="$2" '$1 == "LINK" && $4 == e && $5 == p { print $2; exit }'; }
 
   # d4xx numbers its image streams in this order, then the embedded data of
   # every sensor but the IMU
@@ -490,6 +474,37 @@ if [ -n "${mdev}" ]; then
     done
     create_dfu_link "${cam}" "${cams[$cam]}"
   done
+}
+
+# For Jetson we have `simple` method
+if [ -n "${rs_devices}" ]; then
+  echo "DEBUG: Tegra RS devices detected"
+  [[ $quiet -eq 0 ]] && printf "Bus\tCamera\tSensor\tNode Type\tVideo Node\tRS Link\n"
+  
+  # Parse each RS mux device
+  while IFS= read -r rs_line; do
+    if [[ -z "${rs_line}" ]]; then
+      continue
+    fi
+    
+    process_single_rs_device "$rs_line"
+  done <<< "${rs_devices}"
+
+  # Create DFU device links for all detected cameras, matched by I2C address
+  for ((i=0; i<${depth_dev_counter}; i++)); do
+    if [[ ${i} -lt ${#camera_i2c_addrs[@]} ]]; then
+      create_dfu_link "$i" "${camera_i2c_addrs[$i]}"
+    fi
+  done
+
+  echo "DEBUG: Processed ${depth_dev_counter} Tegra cameras"
+  exit 0 # exit for Tegra
+fi # done for Jetson
+
+# Qualcomm CAMSS (QCS6490 / RB3 Gen 2)
+mdev=$(camss_media_device)
+if [ -n "${mdev}" ]; then
+  process_camss_device "${mdev}"
   exit 0 # exit for CAMSS
 fi
 
