@@ -611,11 +611,10 @@ namespace librealsense
                              std::make_shared< segmentation_class_option >(
                                  xu_host, ds::mapping_xu, ds::d500_mapping_xu_id::SEGMENTATION_CLASS,
                                  "Classes to segment: Floor (1), Person (2), Forklift (4), combined with |",
-                                 // A class's flag names it; its mask pixels hold the matching rs2_segmentation_label
                                  std::map< float, std::string >{
-                                     { float( RS2_SEGMENTATION_CLASS_FLOOR ), get_string( RS2_SEGMENTATION_LABEL_FLOOR ) },
-                                     { float( RS2_SEGMENTATION_CLASS_PERSON ), get_string( RS2_SEGMENTATION_LABEL_PERSON ) },
-                                     { float( RS2_SEGMENTATION_CLASS_FORKLIFT ), get_string( RS2_SEGMENTATION_LABEL_FORKLIFT ) } } ) );
+                                     { float( 1 << RS2_SEGMENTATION_CLASS_FLOOR ), get_string( RS2_SEGMENTATION_CLASS_FLOOR ) },
+                                     { float( 1 << RS2_SEGMENTATION_CLASS_PERSON ), get_string( RS2_SEGMENTATION_CLASS_PERSON ) },
+                                     { float( 1 << RS2_SEGMENTATION_CLASS_FORKLIFT ), get_string( RS2_SEGMENTATION_CLASS_FORKLIFT ) } } ) );
 
         // Over USB only firmware with XYZRGB exposes occlusion removal.
         if( _is_mipi_device || _xyzrgb_format_control )

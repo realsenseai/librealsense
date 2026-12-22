@@ -10,7 +10,7 @@
 
 namespace librealsense
 {
-// D5xx EP12 segmentation masks: Y8, one rs2_segmentation_label per pixel, no in-band header; checked with
+// D5xx EP12 segmentation masks: Y8, each pixel rs2_segmentation_class + 1 or 0 for no class, no in-band header; checked with
 // check_pcl_frame() against the point-cloud metadata block they share with PCL and LPCL.
 
 struct segmentation_profile

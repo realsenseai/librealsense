@@ -444,12 +444,11 @@ const char * get_string( rs2_segmentation_output value )
 #undef CASE
 }
 
-const char * get_string( rs2_segmentation_label value )
+const char * get_string( rs2_segmentation_class value )
 {
-#define CASE( X ) STRCASE( SEGMENTATION_LABEL, X )
+#define CASE( X ) STRCASE( SEGMENTATION_CLASS, X )
     switch( value )
     {
-        CASE( NONE )
         CASE( FLOOR )
         CASE( PERSON )
         CASE( FORKLIFT )
@@ -1318,7 +1317,7 @@ const char * rs2_gyro_sensitivity_to_string( rs2_gyro_sensitivity mode ){return 
 const char * rs2_accel_sensitivity_to_string( rs2_accel_sensitivity mode ){return librealsense::get_string( mode );}
 const char * rs2_segmentation_mode_to_string( rs2_segmentation_mode mode ) { return librealsense::get_string( mode ); }
 const char * rs2_segmentation_output_to_string( rs2_segmentation_output output ) { return librealsense::get_string( output ); }
-const char * rs2_segmentation_label_to_string( rs2_segmentation_label label ) { return librealsense::get_string( label ); }
+const char * rs2_segmentation_class_to_string( rs2_segmentation_class segmentation_class ) { return librealsense::get_string( segmentation_class ); }
 const char * rs2_tracker_state_to_string( rs2_tracker_state state ) { return librealsense::get_string( state ); }
 const char * rs2_tracker_error_to_string( rs2_tracker_error error ) { return librealsense::get_string( error ); }
 const char * rs2_tracker_confidence_to_string( rs2_tracker_confidence confidence ) { return librealsense::get_string( confidence ); }

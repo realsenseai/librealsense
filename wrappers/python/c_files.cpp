@@ -79,14 +79,7 @@ void init_c_files(py::module &m) {
     BIND_ENUM(m, rs2_accel_sensitivity, RS2_ACCEL_SENSITIVITY_COUNT, "Accelerometer full-scale range levels, for the accel sensitivity option")
     BIND_ENUM_CUSTOM(m, rs2_segmentation_mode, RS2_SEGMENTATION_MODE_HIGH_SPEED, RS2_SEGMENTATION_MODE_COUNT - 1, "Values for the segmentation mode option")
     BIND_ENUM(m, rs2_segmentation_output, RS2_SEGMENTATION_OUTPUT_COUNT, "The mask a segmentation profile carries; its stream index")
-    BIND_ENUM(m, rs2_segmentation_label, RS2_SEGMENTATION_LABEL_COUNT, "The value of a segmentation mask pixel: one class")
-    // Flags for the segmentation class option, combined with |
-    m.attr( "segmentation_class" ) = py::module_::import( "enum" ).attr( "IntFlag" )(
-        "segmentation_class",
-        py::dict( "floor"_a = RS2_SEGMENTATION_CLASS_FLOOR,
-                  "person"_a = RS2_SEGMENTATION_CLASS_PERSON,
-                  "forklift"_a = RS2_SEGMENTATION_CLASS_FORKLIFT ),
-        "module"_a = m.attr( "__name__" ) );
+    BIND_ENUM(m, rs2_segmentation_class, RS2_SEGMENTATION_CLASS_COUNT, "Classes of the segmentation class option, a mask of 1 << class; a segmentation mask pixel holds class + 1, or 0")
     BIND_ENUM(m, rs2_tracker_state, RS2_TRACKER_STATE_COUNT, "State of an on-device pose tracker, in the tracker_state frame metadata")
     BIND_ENUM(m, rs2_tracker_error, RS2_TRACKER_ERROR_COUNT, "Error of an on-device pose tracker, in the tracker_error frame metadata")
     BIND_ENUM(m, rs2_tracker_confidence, RS2_TRACKER_CONFIDENCE_COUNT, "Confidence of an on-device pose tracker in a pose, the value of pose_data.tracker_confidence")

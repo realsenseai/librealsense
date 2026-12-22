@@ -24,7 +24,8 @@ pytestmark = [
 
 TIMEOUT = 10        # [sec]
 STREAM_TIME = 3     # [sec]
-MASK_LABELS = { int( rs.segmentation_label.none ), int( rs.segmentation_label.floor ) }   # floor only, for now
+FLOOR = 1 << int( rs.segmentation_class.floor )             # as the Class option and the metadata hold it
+MASK_LABELS = { 0, int( rs.segmentation_class.floor ) + 1 }  # no class, floor
 
 
 def perception( dev ):
@@ -55,9 +56,9 @@ def sensor( test_device ):
 def test_class_option( sensor ):
     r = sensor.get_option_range( rs.option.segmentation_class )
     assert r.min == 1
-    assert int( r.max ) & rs.segmentation_class.floor, "floor is not a supported class"
-    sensor.set_option( rs.option.segmentation_class, rs.segmentation_class.floor )
-    assert sensor.get_option( rs.option.segmentation_class ) == rs.segmentation_class.floor
+    assert int( r.max ) & FLOOR, "floor is not a supported class"
+    sensor.set_option( rs.option.segmentation_class, FLOOR )
+    assert sensor.get_option( rs.option.segmentation_class ) == FLOOR
     with pytest.raises( RuntimeError ):
         sensor.set_option( rs.option.segmentation_class, 0 )
     unsupported = ~int( r.max ) & 0xFF
@@ -80,7 +81,7 @@ def test_rgb_mask_streams( sensor, fps ):
     vsp = profile.as_video_stream_profile()
     assert ( vsp.width(), vsp.height(), profile.format() ) == ( 640, 360, rs.format.y8 )
     sensor.set_option( rs.option.segmentation_mode, rs.segmentation_mode.high_speed )
-    sensor.set_option( rs.option.segmentation_class, rs.segmentation_class.floor )
+    sensor.set_option( rs.option.segmentation_class, FLOOR )
 
     frames, errors = [], []
 
@@ -90,7 +91,8 @@ def test_rgb_mask_streams( sensor, fps ):
             md = { m: f.get_frame_metadata( m ) if f.supports_frame_metadata( m ) else None
                    for m in ( rs.frame_metadata_value.segmentation_mode, rs.frame_metadata_value.segmentation_classes,
                               rs.frame_metadata_value.color_frame_counter ) }
-            frames.append( ( f.get_profile().stream_type(), f.get_profile().stream_index(), f.get_data_size(), labels, md ) )
+            shape = ( f.as_video_frame().get_width(), f.as_video_frame().get_height() ) if f.is_video_frame() else None
+            frames.append( ( f.get_profile().stream_type(), f.get_profile().stream_index(), shape, f.get_data_size(), labels, md ) )
         except Exception as e:
             errors.append( str( e ) )
 
@@ -105,7 +107,7 @@ def test_rgb_mask_streams( sensor, fps ):
             time.sleep( STREAM_TIME )
             count = len( frames ) - first
             with pytest.raises( RuntimeError ):  # options are locked while a Mapping stream is open
-                sensor.set_option( rs.option.segmentation_class, rs.segmentation_class.floor )
+                sensor.set_option( rs.option.segmentation_class, FLOOR )
         finally:
             sensor.stop()
     finally:
@@ -114,14 +116,53 @@ def test_rgb_mask_streams( sensor, fps ):
     check.equal( errors, [], "reading a mask frame threw" )
     assert frames, f"no mask frame within {TIMEOUT}s"
     check.greater( count, fps * STREAM_TIME * 0.8, f"{count} frames in {STREAM_TIME}s at {fps} fps" )
-    for i, ( stream, index, size, labels, md ) in enumerate( frames ):
+    for i, ( stream, index, shape, size, labels, md ) in enumerate( frames ):
         check.equal( ( stream, index ), ( rs.stream.segmentation, int( rs.segmentation_output.rgb_mask ) ), f"frame {i}" )
+        check.equal( shape, ( 640, 360 ), f"frame {i} is not a 640x360 video frame" )
         check.equal( size, 640 * 360, f"frame {i} size" )
         check.is_true( labels <= MASK_LABELS, f"frame {i}: labels {labels}" )
         check.equal( md[rs.frame_metadata_value.segmentation_mode], int( rs.segmentation_mode.high_speed ), f"frame {i} mode" )
-        check.equal( md[rs.frame_metadata_value.segmentation_classes], int( rs.segmentation_class.floor ), f"frame {i} classes" )
+        check.equal( md[rs.frame_metadata_value.segmentation_classes], FLOOR, f"frame {i} classes" )
         check.is_not_none( md[rs.frame_metadata_value.color_frame_counter], f"frame {i} color frame counter" )
     log.info( f"{count} mask frames in {STREAM_TIME}s at {fps} fps" )
+
+
+def test_rgb_mask_with_color( test_device, sensor ):
+    """The mask beside the color image it is built from. Color streams first: in dual RGB the FW refuses
+    Color after the mask, and sends no mask frame when the mask opens before the first color frame"""
+    mask = mask_profile( sensor, 30 )
+    dev, _ = test_device
+    color_sensor = next( ( s for s in dev.query_sensors() if s.is_color_sensor() ), dev.first_depth_sensor() )
+    color = next( p for p in color_sensor.profiles
+                  if p.stream_type() == rs.stream.color and p.stream_index() in ( 0, 1 )
+                  and p.format() == rs.format.rgb8 and p.fps() == 30
+                  and ( p.as_video_stream_profile().width(), p.as_video_stream_profile().height() ) == ( 640, 360 ) )
+    sensor.set_option( rs.option.segmentation_mode, rs.segmentation_mode.high_speed )
+    sensor.set_option( rs.option.segmentation_class, FLOOR )
+
+    counts = { rs.stream.color: 0, rs.stream.segmentation: 0 }
+
+    def on_frame( f ):
+        counts[f.get_profile().stream_type()] += 1
+
+    started = []
+    try:
+        for s, profile in ( ( color_sensor, color ), ( sensor, mask ) ):
+            s.open( profile )
+            started.append( s )
+            s.start( on_frame )
+            deadline = time.time() + TIMEOUT
+            while counts[profile.stream_type()] == 0 and time.time() < deadline:
+                time.sleep( 0.05 )
+        first = dict( counts )
+        time.sleep( STREAM_TIME )
+        streamed = { stream: counts[stream] - first[stream] for stream in counts }
+    finally:
+        for s in reversed( started ):
+            s.stop()
+            s.close()
+    for stream, count in streamed.items():
+        check.greater( count, 30 * STREAM_TIME * 0.8, f"{count} {stream} frames in {STREAM_TIME}s at 30 fps" )
 
 
 def test_rgb_mask_is_alone_on_ep12( sensor ):

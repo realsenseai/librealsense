@@ -64,7 +64,7 @@ md_point_cloud make_md( std::vector< uint8_t > const & payload, uint16_t generat
     m.profile_id = RGB_MASK_30;
     m.stream_generation = generation;
     m.segmentation_mode = RS2_SEGMENTATION_MODE_HIGH_SPEED;
-    m.segmentation_classes = RS2_SEGMENTATION_CLASS_FLOOR;
+    m.segmentation_classes = 1 << RS2_SEGMENTATION_CLASS_FLOOR;
     m.payload_crc32 = rsutils::number::calc_crc32( payload.data(), payload.size() );
     return m;
 }
@@ -192,11 +192,10 @@ TEST_CASE( "segmentation enums: names", "[segmentation]" )
     CHECK( std::string( rs2_segmentation_output_to_string( RS2_SEGMENTATION_OUTPUT_DEPTH_MASK ) ) == "Depth Mask" );
     CHECK( std::string( rs2_segmentation_mode_to_string( RS2_SEGMENTATION_MODE_HIGH_SPEED ) ) == "High Speed" );
     CHECK( std::string( rs2_segmentation_mode_to_string( RS2_SEGMENTATION_MODE_HIGH_ACCURACY ) ) == "High Accuracy" );
-    CHECK( std::string( rs2_segmentation_label_to_string( RS2_SEGMENTATION_LABEL_NONE ) ) == "None" );
-    CHECK( std::string( rs2_segmentation_label_to_string( RS2_SEGMENTATION_LABEL_FLOOR ) ) == "Floor" );
-    CHECK( std::string( rs2_segmentation_label_to_string( RS2_SEGMENTATION_LABEL_PERSON ) ) == "Person" );
-    CHECK( std::string( rs2_segmentation_label_to_string( RS2_SEGMENTATION_LABEL_FORKLIFT ) ) == "Forklift" );
-    CHECK( RS2_SEGMENTATION_LABEL_FORKLIFT == 3 );  // n + 1 for the class at flag bit n (FORKLIFT = 4)
+    CHECK( std::string( rs2_segmentation_class_to_string( RS2_SEGMENTATION_CLASS_FLOOR ) ) == "Floor" );
+    CHECK( std::string( rs2_segmentation_class_to_string( RS2_SEGMENTATION_CLASS_PERSON ) ) == "Person" );
+    CHECK( std::string( rs2_segmentation_class_to_string( RS2_SEGMENTATION_CLASS_FORKLIFT ) ) == "Forklift" );
+    CHECK( RS2_SEGMENTATION_CLASS_FORKLIFT == 2 );  // the FW's bit index
     CHECK( std::string( rs2_option_to_string( RS2_OPTION_SEGMENTATION_MODE ) ) == "Segmentation Mode" );
     CHECK( std::string( rs2_option_to_string( RS2_OPTION_SEGMENTATION_CLASS ) ) == "Segmentation Class" );
 }

@@ -156,7 +156,7 @@ extern "C" {
         RS2_OPTION_BOOT_PRIORITY, /**< Preferred boot link (GMSL First or USB First), applied on the next boot. */
         RS2_OPTION_TRACKER_FEATURE_OVERLAY, /**< Debug: the pose tracker draws its features on the color frames: Off (0), On (1), or a Test pattern (2) */
         RS2_OPTION_SEGMENTATION_MODE, /**< Segmentation model, see rs2_segmentation_mode; used by the segmentation mask and by Occupancy / Labeled PCL segmentation (not settable while a Mapping stream is open) */
-        RS2_OPTION_SEGMENTATION_CLASS, /**< Classes to segment: RS2_SEGMENTATION_CLASS_* values combined with |, at least one; the range maximum holds every supported class (not settable while a Mapping stream is open) */
+        RS2_OPTION_SEGMENTATION_CLASS, /**< Classes to segment: a mask of 1 << rs2_segmentation_class, at least one class; the range maximum holds every supported class (not settable while a Mapping stream is open) */
         RS2_OPTION_COUNT /**< Number of enumeration values. Not a valid input: intended to be used in for-loops. */
     } rs2_option;
 
@@ -420,10 +420,15 @@ extern "C" {
     } rs2_segmentation_mode;
     const char * rs2_segmentation_mode_to_string( rs2_segmentation_mode mode );
 
-    /* Values for RS2_OPTION_SEGMENTATION_CLASS: flags, combined with | (e.g. FLOOR | PERSON) */
-    #define RS2_SEGMENTATION_CLASS_FLOOR    1
-    #define RS2_SEGMENTATION_CLASS_PERSON   2
-    #define RS2_SEGMENTATION_CLASS_FORKLIFT 4
+    /** \brief classes of RS2_OPTION_SEGMENTATION_CLASS, a mask of 1 << class; a RS2_STREAM_SEGMENTATION pixel holds class + 1, or 0 for no class. */
+    typedef enum rs2_segmentation_class
+    {
+        RS2_SEGMENTATION_CLASS_FLOOR,
+        RS2_SEGMENTATION_CLASS_PERSON,
+        RS2_SEGMENTATION_CLASS_FORKLIFT,
+        RS2_SEGMENTATION_CLASS_COUNT
+    } rs2_segmentation_class;
+    const char * rs2_segmentation_class_to_string( rs2_segmentation_class segmentation_class );
 
     /**
     * check if an option is read-only

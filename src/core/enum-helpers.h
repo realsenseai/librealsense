@@ -97,7 +97,7 @@ RS2_ENUM_HELPERS_CUSTOMIZED( rs2_segmentation_mode,
                              RS2_SEGMENTATION_MODE_COUNT - 1,
                              const char * )
 RS2_ENUM_HELPERS( rs2_segmentation_output, SEGMENTATION_OUTPUT )
-RS2_ENUM_HELPERS( rs2_segmentation_label, SEGMENTATION_LABEL )
+RS2_ENUM_HELPERS( rs2_segmentation_class, SEGMENTATION_CLASS )
 RS2_ENUM_HELPERS( rs2_tracker_state, TRACKER_STATE )
 RS2_ENUM_HELPERS( rs2_tracker_error, TRACKER_ERROR )
 RS2_ENUM_HELPERS( rs2_tracker_confidence, TRACKER_CONFIDENCE )
