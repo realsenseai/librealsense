@@ -4,12 +4,15 @@
 # The perception stream and the embedded filters can run at the same time.
 #
 # The decimation and temporal embedded filters (DPP) run on the camera CPU, so they no longer
-# compete with object detection for the DSP. Decimation still cannot change while Depth is running,
-# including when D555 DDS perception starts its own Depth stream for distance measurements.
+# compete with object detection for the DSP. The SDK must not reject either order: enabling a
+# filter and then starting perception, or toggling a filter while perception is opened or streaming.
+# The exception is Decimation on D555 DDS when OD measures distance (on by default), because OD
+# runs a private Depth stream and Decimation cannot change while Depth is running.
 #
 # The test adapts to the device at runtime: it skips when the perception stream or a
 # given embedded filter is not present. Older FW runs DPP on the DSP, so DPP filters need DPP_MIN_FW.
 
+import re
 import time
 import pytest
 import pyrealsense2 as rs
@@ -37,6 +40,8 @@ EMBEDDED_FILTERS = [
 ENABLED = rs.option.embedded_filter_enabled
 DPP_MIN_FW = rsutils.version( "7.59.46680" )  # first FW that runs DPP on the CPU by default
 DUAL_RGB_GMSL_DPP_MIN_FW = rsutils.version( "7.62.0.0" )  # older FW cannot read the DPP filters in dual RGB over GMSL
+OD_FRAME_TIMEOUT_MS = 5000
+DECIMATION_SET_REJECTION = "set-filter.*Option value error"
 
 
 @pytest.fixture
@@ -183,7 +188,7 @@ def test_filter_toggles_while_perception_streams(test_device, filter_type, perce
     start_perception( perception_sensor, perception_profile, frames )
     try:
         if frames is not None:
-            frames.wait_for_frame( 5000 )
+            frames.wait_for_frame( OD_FRAME_TIMEOUT_MS )
         embedded_filter.set( 1.0 )
         assert embedded_filter.get() == 1.0
         embedded_filter.set( 0.0 )
@@ -192,26 +197,32 @@ def test_filter_toggles_while_perception_streams(test_device, filter_type, perce
         stop_perception( perception_sensor )
 
 
+@pytest.mark.device_type( "DDS" )
+@pytest.mark.device_exclude( "D585" )
 @pytest.mark.parametrize( "filter_type", [rs.embedded_filter_type.decimation], ids=lambda t: t.name )
 def test_decimation_locked_while_d555_perception_measures_distance(perception_sensor, perception_profile,
-                                                                  d555_distance_option, request):
-    if d555_distance_option is None:
-        pytest.skip( "D555 DDS only" )
-    embedded_filter = request.getfixturevalue( "embedded_filter" )
+                                                                  d555_distance_option, embedded_filter):
     embedded_filter.set( 0.0 )
-    perception_sensor.set_option( d555_distance_option, 0.0 )
+    # Older FW can fall back to detection without distance while the option still reads 1.
     perception_sensor.set_option( d555_distance_option, 1.0 )
     frames = rs.frame_queue( 1 )
     start_perception( perception_sensor, perception_profile, frames )
     try:
-        frames.wait_for_frame( 5000 )
-        with pytest.raises( RuntimeError, match="set-filter.*Option value error" ):
+        frames.wait_for_frame( OD_FRAME_TIMEOUT_MS )
+        with pytest.raises( RuntimeError, match=DECIMATION_SET_REJECTION ):
             embedded_filter.set( 1.0 )
         assert embedded_filter.get() == 0.0
     finally:
         stop_perception( perception_sensor )
-    time.sleep( 2 )
-    embedded_filter.set( 1.0 )
+    deadline = time.monotonic() + 5.0
+    while True:
+        try:
+            embedded_filter.set( 1.0 )
+            break
+        except RuntimeError as error:
+            if not re.search( DECIMATION_SET_REJECTION, str( error ) ) or time.monotonic() >= deadline:
+                raise
+            time.sleep( 0.1 )
     assert embedded_filter.get() == 1.0
 
 
