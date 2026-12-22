@@ -395,9 +395,6 @@ process_single_rs_device() {
   process_rs_video_devices "$vid_devices" "$i2c_addr"
 }
 
-# Check for Tegra devices by looking for RS mux in v4l2-ctl output
-rs_devices=$(detect_rs_devices)
-
 # Qualcomm CAMSS (QCS6490 / RB3 Gen 2)
 # The camera driver enables one path per sensor stream before the media device
 # appears. Follow each enabled path from its video node back to the sensor: the
@@ -475,6 +472,9 @@ process_camss_device() {
     create_dfu_link "${cam}" "${cams[$cam]}"
   done
 }
+
+# Check for Tegra devices by looking for RS mux in v4l2-ctl output
+rs_devices=$(detect_rs_devices)
 
 # For Jetson we have `simple` method
 if [ -n "${rs_devices}" ]; then
