@@ -429,9 +429,11 @@ fi # done for Jetson
 # VFE line's CSID control rdiN_stream names the stream its RDI captures, which
 # d4xx numbers depth, color, ir, imu 0..3 and their embedded metadata 4..6.
 # Cameras are numbered by I2C address, which also names their DFU node.
+# The media device's model, which the udev rule and setup_udev_rules.sh match too
+camss_model="Qualcomm Camera Subsystem"
 mdev=""
 for m in /dev/media*; do
-  [[ -c "${m}" ]] && ${media_util} -d "${m}" -p 2>/dev/null | head -5 | grep -qE '^driver[[:space:]]+qcom-camss' && mdev=${m} && break
+  [[ -c "${m}" && "$(cat "/sys/bus/media/devices/${m##*/}/model" 2>/dev/null)" == "${camss_model}" ]] && mdev=${m} && break
 done
 if [ -n "${mdev}" ]; then
   [[ $quiet -eq 0 ]] && printf "Bus\tCamera\tSensor\tNode Type\tVideo Node\tRS Link\n"

@@ -30,7 +30,8 @@ fi
 
 is_tegra=$(${v4l2_util} --list-devices | grep tegra  || true)
 is_ipu6=$(${v4l2_util} --list-devices | grep ipu6  || true)
-is_camss=$(${v4l2_util} --list-devices | grep -i camss || true)
+# The CAMSS media model, as config/99-realsense-d4xx-mipi-dfu.rules and rs-enum.sh match it
+is_camss=$(${v4l2_util} --list-devices | grep "Qualcomm Camera Subsystem" || true)
 
 exec 3>&2
 exec 2> /dev/null
