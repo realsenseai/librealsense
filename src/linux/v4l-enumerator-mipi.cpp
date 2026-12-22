@@ -345,7 +345,10 @@ namespace librealsense
             std::string first_available_dfu;
             unsigned openable_dfu_count = 0;
             bool dfu_has_i2c_id = false;
-            const auto dfu_paths = get_mipi_dfu_paths();
+            // No i2c id (metadata nodes): the camera's own rs-enum chardev is taken below, so don't probe the others
+            const auto dfu_paths = ( cam_i2c_id.empty() && ! fallback_dfu_path.empty() && can_open( fallback_dfu_path ) )
+                                     ? std::vector< std::string >{}
+                                     : get_mipi_dfu_paths();
             for (const auto& dfu_device_path : dfu_paths)
             {
                 const std::string dfu_i2c_id = dfu_devname_to_i2c_id(dfu_device_path);
