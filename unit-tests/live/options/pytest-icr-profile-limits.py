@@ -254,7 +254,7 @@ def test_downscale_x4_with_decimation_stream_smoke(filters):
     _set_icr(icr, "downscale_x4", 1)
     queue = rs.frame_queue(10)
     with _streaming(sensor, profile, queue.enqueue):
-        frame_numbers = []
+        frame_numbers, metadata = [], []
         for _ in range(30):
             frame = queue.wait_for_frame(5000)
             video = frame.as_video_frame()
@@ -262,6 +262,8 @@ def test_downscale_x4_with_decimation_stream_smoke(filters):
             assert (video.get_width(), video.get_height()) == (640, 360)
             assert frame.get_data_size() == 640 * 360 * 2
             frame_numbers.append(frame.get_frame_number())
+            if frame.supports_frame_metadata(rs.frame_metadata_value.embedded_filters):  # DDS can miss a frame's metadata
+                metadata.append(frame.get_frame_metadata(rs.frame_metadata_value.embedded_filters))
         assert all(b > a for a, b in zip(frame_numbers, frame_numbers[1:])), f"frame numbers not increasing: {frame_numbers}"
-        metadata = frame.get_frame_metadata(rs.frame_metadata_value.embedded_filters)
-        assert metadata & ICR_APPLIED_BIT, f"ICR not applied: {metadata:#x}"
+        assert metadata, "no frame carried the embedded_filters metadata"
+        assert all(m & ICR_APPLIED_BIT for m in metadata), f"ICR not applied: {[f'{m:#x}' for m in metadata]}"
