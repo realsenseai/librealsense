@@ -23,7 +23,7 @@ struct model_description;
 class custom_nn_validator : public processing_block
 {
 public:
-    // describe: the description of the model of this generation installed on the camera, or null
+    // describe: the latest description read of the installed model, or null; describe_tensors checks its generation
     using describe_fn = std::function< std::shared_ptr< const nn::model_description >( uint32_t generation ) >;
 
     custom_nn_validator( describe_fn describe,
