@@ -490,9 +490,6 @@ def xfail_fw_starvation(request, device, stream, segmented):
     elif segmented and stream == 'labeled_point_cloud' \
             and rsutils.version( device.get_info( rs.camera_info.firmware_version ) ) < rsutils.version( "7.62.47495" ):
         reason = "RSDEV-16828: LPCL with segmentation on delivers no frames before FW 7.62.47495"
-    elif not segmented and 'indices' in params and ( stream == 'labeled_point_cloud' and size == ( 1280, 720 )
-                                                     or stream == 'occupancy' and is_2c( device ) and len( params['indices'] ) == 1 ):
-        reason = "RSDEV-17167: a stream sometimes stops when Depth + IR join Mapping"
     else:
         return
     pytest.xfail( reason )   # an applied run=False mark loses to an earlier known_issue xfail (pytest uses the first)
@@ -561,10 +558,21 @@ def test_depth_joins_occ(device, mapping, source):
     stop( occ )
 
 
+def ir_join_case(name, indices, source):
+    """Marks where a stream sometimes stops: LPCL at 1280x720, and in 2C also Occupancy with one IR."""
+    marks, reason = (), "a stream sometimes stops when Depth + IR join Mapping"
+    if name == 'lpcl-seg-off' and source == ( 1280, 720 ):
+        marks = pytest.mark.known_issue( "RSDEV-17167", reason=reason )
+    elif name == 'occupancy-seg-off' and len( indices ) == 1:
+        marks = pytest.mark.known_issue( "RSDEV-17167", device="Dual RGB", reason=reason )
+    irs = '+'.join( f"ir{i}" for i in indices )
+    return pytest.param( MAPPINGS[name], indices, source, marks=marks, id=f"{name}-{irs}-{source[0]}x{source[1]}" )
+
+
 @pytest.mark.device_exclude( "D555" )
 @pytest.mark.device_type_exclude( "GMSL" )
-@pytest.mark.parametrize( 'source', [( 640, 360 ), ( 1280, 720 )], ids=['640x360', '1280x720'] )
-@pytest.mark.parametrize( 'indices', [( 1, ), ( 2, ), ( 1, 2 )], ids=['ir1', 'ir2', 'ir1+ir2'] )
+@pytest.mark.parametrize( 'mapping, indices, source', [ir_join_case( *case ) for case in itertools.product(
+    MAPPINGS, [( 1, ), ( 2, ), ( 1, 2 )], [( 640, 360 ), ( 1280, 720 )] )], indirect=['mapping'] )
 def test_depth_and_ir_join_mapping(device, mapping, source, indices):
     """D585 USB can add matching stereo profiles while Mapping is already delivering frames."""
     occ, occ_profile = mapping
