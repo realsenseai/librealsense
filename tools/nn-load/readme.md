@@ -7,7 +7,7 @@
 D585, D585F and D555 over USB, with firmware that supports NN model upload. Other cameras, including D535 and D585S, D585 over GMSL and D555 over Ethernet, don't support it. Run `rs-nn-load -l` to check a camera.
 
 ## Prerequisites
-- A package the camera accepts: a locked camera takes only packages signed with its key.
+- A package the camera accepts: a locked camera takes only packages signed with its key, and only with firmware that checks NN package signatures. Older firmware refuses every upload to a locked camera, even though `rs-nn-load -l` lists the camera as supported.
 - No NN stream (Object Detection or Custom NN) may be streaming during the upload; other streams, e.g. Occupancy, may.
 
 ## Usage
