@@ -47,8 +47,6 @@ namespace librealsense
         , d500_pose( dev_info )
         , _object_detection_stream( new stream( RS2_STREAM_OBJECT_DETECTION ) )
         , _custom_nn_stream( new stream( RS2_STREAM_CUSTOM_NN ) )
-        , _custom_nn_description( std::make_shared< custom_nn_description >(
-              [hwm = _hw_monitor] { return nn_transport_hwm( hwm ).read_info( nn::CUSTOM_SLOT ); } ) )
     {
         std::string physical_port;
         auto od_dev = find_od_device( dev_info, physical_port );
@@ -151,8 +149,10 @@ namespace librealsense
         std::shared_ptr< raw_sensor_base > raw_ep = raw_od_ep;
         if( auto const & pose = get_pose_sensor() )
             raw_ep = std::make_shared< uvc_and_pose_sensor >( raw_od_ep, pose, this );
+        auto description = std::make_shared< custom_nn_description >(
+            [hwm = _hw_monitor] { return nn_transport_hwm( hwm ).read_info( nn::CUSTOM_SLOT ); } );
         auto od_ep = std::make_shared< d500_perception_sensor >( this, raw_ep, _object_detection_stream, _pose_stream,
-                                                                 _custom_nn_stream, _custom_nn_description );
+                                                                 _custom_nn_stream, description );
 
         if( ! xu_host )
             xu_host = raw_od_ep;
@@ -185,7 +185,7 @@ namespace librealsense
                                               []() { return std::make_shared< identity_processing_block >(); } );
         processing_block_factory custom_nn_pbf = { { { RS2_FORMAT_Y8, RS2_STREAM_CUSTOM_NN } },
                                                    { { RS2_FORMAT_Y8, RS2_STREAM_CUSTOM_NN } },
-                                                   [description = _custom_nn_description, keeper = std::weak_ptr< time_diff_keeper >( _tf_keeper ), enable_global_time_option,
+                                                   [description, keeper = std::weak_ptr< time_diff_keeper >( _tf_keeper ), enable_global_time_option,
                                                     notifications = std::weak_ptr< notifications_processor >( od_ep->get_notifications_processor() )]()
                                                    { return std::make_shared< custom_nn_validator >( [description]( uint32_t generation ) { return description->get( generation ); }, keeper, enable_global_time_option, notifications ); } };
         od_ep->register_processing_block( custom_nn_pbf );
