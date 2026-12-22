@@ -212,7 +212,7 @@ def test_lpcl_refused_on_a_smaller_capture(device):
     stop( [pd] )
 
 
-def test_pd_refused_with_lpcl(device, segmented_lpcl):
+def test_pd_refused_with_segmented_lpcl(device, segmented_lpcl):
     """The camera refuses PD joining a running segmented LPCL, which keeps streaming.
     PD started first is refused before the camera (test_lpcl_refused_on_a_smaller_capture)."""
     require_min_fw_version( device, rsutils.version( "7.62.0.0" ), "PD + LPCL refusal" )   # older FW lets PD join
