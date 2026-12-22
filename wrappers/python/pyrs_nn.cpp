@@ -62,7 +62,7 @@ void init_nn( py::module & m )
                   bool supported = self.is_upload_supported( &reason );
                   return std::make_tuple( supported, reason );
               },
-              "Whether the device supports NN model upload (product, firmware, not locked). Returns (supported, reason).",
+              "Whether the device supports NN model upload (product, firmware). Returns (supported, reason).",
               py::call_guard< py::gil_scoped_release >() )
         .def( "get_model_info", &rs2::nn_loader::get_model_info,
               "The NN model stored in a slot, as a JSON string: present, generation, frame_size, "
