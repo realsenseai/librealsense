@@ -400,7 +400,7 @@ extern "C" {
 
     /** \brief values for RS2_OPTION_ACCEL_SENSITIVITY option, the accelerometer full-scale range.
     * The values are level indexes, and the range of each level depends on the IMU chip. The names match BMI088;
-    * on BMI055 and BMI085 the levels are +/-2, 4, 8 and 16 g (e.g. RS2_ACCEL_SENSITIVITY_24G selects +/-16 g).
+    * on D400 cameras with BMI055 or BMI085 the levels are +/-2, 4, 8 and 16 g (e.g. RS2_ACCEL_SENSITIVITY_24G selects +/-16 g).
     * rs2_get_option_value_description() returns the actual range. */
     typedef enum rs2_accel_sensitivity
     {

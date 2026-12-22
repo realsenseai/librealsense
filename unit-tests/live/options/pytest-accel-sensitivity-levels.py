@@ -66,7 +66,7 @@ def test_accel_sensitivity_all_levels(test_device):
             started = True
             sensor = profile.get_device().first_motion_sensor()
             assert sensor.get_option(rs.option.accel_sensitivity) == expected, f"level {value}: readback while streaming"
-            with pytest.raises(RuntimeError):  # the range can't change while the sensor is open
+            with pytest.raises(RuntimeError, match="is open"):  # the range can't change while the sensor is open
                 sensor.set_option(rs.option.accel_sensitivity, expected)
 
             # The level selects the saturation point only: a unit at rest reads ~1g at every level
