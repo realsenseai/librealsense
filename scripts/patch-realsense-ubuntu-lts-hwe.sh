@@ -194,8 +194,12 @@ then
 			patch -p1 < ../scripts/realsense-hid-${ubuntu_codename}-${kernel_branch}.patch ||  patch -p1 < ../scripts/realsense-hid-${ubuntu_codename}-master.patch
 		fi
 		if [ ${apply_hub_patch} -eq 1 ]; then
-			echo -e "\e[32mApplying realsense-hid-sensor-hub hidraw patch\e[0m"
-			patch -p1 < ../scripts/realsense-hid-sensor-hub-hidraw.patch
+			if grep -q "hid_hw_start(hdev, HID_CONNECT_DEFAULT)" drivers/hid/hid-sensor-hub.c; then
+				echo -e "\e[36m  Skip the hid-sensor-hub hidraw patch - it is already found in the source tree\e[0m"
+			else
+				echo -e "\e[32mApplying realsense-hid-sensor-hub hidraw patch\e[0m"
+				patch -p1 < ../scripts/realsense-hid-sensor-hub-hidraw.patch
+			fi
 		fi
 		if [ ${apply_hid_gyro_patch} -eq 1 ]; then
 			echo -e "\e[32mApplying realsense-hid gyro patch\e[0m"
