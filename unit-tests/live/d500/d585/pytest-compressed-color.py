@@ -162,6 +162,7 @@ def test_rgb8_wire_format_in_pipeline(test_device):
         pipe.stop()   # reached only if it started
 
 
+@pytest.mark.device_type_exclude("GMSL")   # both color streams come from one node there, in one format
 def test_other_color_stream_keeps_its_default(test_device):
     # On Dual RGB one converter serves Color 1 and 2: naming a wire format for one leaves the other on its default
     dev, _ = test_device

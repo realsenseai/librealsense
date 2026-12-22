@@ -19,6 +19,8 @@ pytestmark = [
     pytest.mark.requires( fw="7.63.58809.19650" ),   # FW that takes native formats and control states
 ]
 
+declares_color = pytest.mark.known_issue( "RSDEV-17630", device_type="GMSL", reason="FW does not take Color in an Intent over GMSL yet" )
+
 
 def depth_profile( dev ):   # at 30 fps
     depth = dev.first_depth_sensor()
@@ -34,6 +36,14 @@ def color_profile( dev, fmt ):   # at 30 fps, uncompressed by default; with its 
 
 def stream_entry( p, stream="Depth", fmt="Z16" ):   # a profile, in the SDK names the Intent takes
     return { "stream": stream, "index": p.stream_index(), "output_format": fmt, "width": p.width(), "height": p.height(), "fps": p.fps() }
+
+
+def rgb8_with_wires( dev ):   # a Color RGB8 profile that has a wire format to choose, with its sensor and wire formats
+    sensor, p = color_profile( dev, rs.format.rgb8 )
+    wires = sensor.get_wire_formats( p )
+    if len( wires ) < 2:
+        pytest.skip( f"Color RGB8 has one wire format: {wires}" )
+    return sensor, p, wires
 
 
 def format_name( f ):   # as the Intent names it, e.g. rs.format.nv12 -> "NV12"
@@ -161,6 +171,7 @@ def test_set_get_clear( intent_dev ):
     assert not intent_dev.is_intent_set()
 
 
+@declares_color
 def test_formats_read_back( intent_dev ):
     # The camera gets the same wire format for both, so only the stored output format tells them apart
     wires = set()
@@ -174,6 +185,7 @@ def test_formats_read_back( intent_dev ):
     assert len( wires ) == 1
 
 
+@declares_color
 def test_wire_formats( intent_dev ):
     # Each wire format Color RGB8 can be converted from that the device admits is declared, read back, and streamed from by
     # another application, which must find the declared wire format itself
@@ -181,7 +193,6 @@ def test_wire_formats( intent_dev ):
     sensor, p = color_profile( intent_dev, rs.format.rgb8 )
     wires = sensor.get_wire_formats( p )
     log.info( "Color RGB8 wire formats: %s", wires )
-    assert len( wires ) > 1
     for wire in wires:
         entry = dict( stream_entry( p, "Color", "RGB8" ), wire_format=format_name( wire ) )
         try:
@@ -200,11 +211,10 @@ def test_wire_formats( intent_dev ):
         wait_for_frame( other_sensor, other_p )
 
 
+@declares_color
 def test_wire_format_against_intent( intent_dev ):
     # Opening a stream from another wire format than the Intent declares is refused before the camera is asked
-    sensor, p = color_profile( intent_dev, rs.format.rgb8 )
-    wires = sensor.get_wire_formats( p )
-    assert len( wires ) > 1
+    sensor, p, wires = rgb8_with_wires( intent_dev )
     set_with_depth( intent_dev, sensor, stream_entry( p, "Color", "RGB8" ) )
     with pytest.raises( RuntimeError, match=f"declared in the Intent from {format_name( wires[0] )}, not from {format_name( wires[1] )}" ):
         sensor.open( p, wires[1] )
@@ -282,8 +292,8 @@ def test_pipeline_as_intent( intent_dev ):
 
 def test_pipeline_as_intent_wire_format( intent_dev ):
     # The Intent the pipeline sets declares the wire format named for it; the device decides whether it takes it
-    sensor, p = color_profile( intent_dev, rs.format.rgb8 )
-    wire = sensor.get_wire_formats( p )[1]
+    _, p, wires = rgb8_with_wires( intent_dev )
+    wire = wires[1]
     depth = depth_profile( intent_dev )
     cfg = rs.config()
     cfg.enable_device( intent_dev.get_info( rs.camera_info.serial_number ) )
