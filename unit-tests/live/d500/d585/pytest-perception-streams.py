@@ -26,8 +26,6 @@ pytestmark = [
     pytest.mark.device_type_exclude( "DDS" ),   # SDK admission rules are USB/GMSL-only
     pytest.mark.device_exclude( "D585S" ),   # the safety SKU has no perception sensor
     pytest.mark.context( "nightly" ),
-    pytest.mark.known_issue( "RSDEV-17887", device="Dual RGB", device_type="GMSL", fw_below="7.63.58822",
-        reason="Occupancy/LPCL with segmentation on is refused while Depth streams" ),
 ]
 
 MIN_FRAMES = { rs.stream.object_detection: 8,   # GMSL runs PD at ~15 fps
@@ -493,7 +491,7 @@ def xfail_fw_starvation(request, device, stream, segmented):
             and rsutils.version( device.get_info( rs.camera_info.firmware_version ) ) < rsutils.version( "7.62.47495" ):
         reason = "RSDEV-16828: LPCL with segmentation on delivers no frames before FW 7.62.47495"
     elif not segmented and 'indices' in params and ( stream == 'labeled_point_cloud' and size == ( 1280, 720 )
-                                                     or stream == 'occupancy' and is_2c( device ) ):
+                                                     or stream == 'occupancy' and is_2c( device ) and len( params['indices'] ) == 1 ):
         reason = "RSDEV-17167: a stream sometimes stops when Depth + IR join Mapping"
     else:
         return
@@ -526,9 +524,12 @@ def mapping(device, request):
             sensor.set_option( option, original )
 
 
-@pytest.mark.parametrize( 'source', DEPTH_SOURCES, ids=[f"{w}x{h}" for w, h, _ in DEPTH_SOURCES] )
-@pytest.mark.parametrize( 'mapping', [pytest.param( p, id=i, marks=pytest.mark.known_issue( "RSDEV-17887", device_type="GMSL",
+mapping_after_depth = pytest.mark.parametrize( 'mapping', [pytest.param( p, id=i, marks=pytest.mark.known_issue( "RSDEV-17887", device_type="GMSL",
     fw_below="7.63.58822", reason="segmented Mapping stays not ready while Depth streams" ) if p[1] else () ) for i, p in MAPPINGS.items()], indirect=True )
+
+
+@pytest.mark.parametrize( 'source', DEPTH_SOURCES, ids=[f"{w}x{h}" for w, h, _ in DEPTH_SOURCES] )
+@mapping_after_depth
 def test_occ_after_depth(device, mapping, source):
     """With Depth running, Occupancy/LPCL starts with any native size at its frame rate."""
     occ, occ_profile = mapping
@@ -603,6 +604,7 @@ def test_colors_and_occ_2c(device, mapping):
     stop( occ )
 
 
+@mapping_after_depth
 def test_depth_and_colors_then_occ_2c(device, mapping):
     """Check both color pins while Mapping runs, after it closes and after reopening Stereo."""
     if not is_2c( device ):
