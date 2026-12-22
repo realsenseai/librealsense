@@ -4997,10 +4997,9 @@ namespace rs2
     viewer_model::label_legend viewer_model::mask_legend( int classes )
     {
         label_legend res;
-        for( int l = RS2_SEGMENTATION_LABEL_FLOOR; l < RS2_SEGMENTATION_LABEL_COUNT; ++l )
-            if( classes & ( 1 << ( l - 1 ) ) )  // label n + 1 is class flag bit n
-                res.emplace_back( rs2_segmentation_label_to_string( rs2_segmentation_label( l ) ),
-                                  labeled_point_cloud_utilities::get_segmentation_label_color3f( uint8_t( l ) ) );
+        for( auto const & c : labeled_point_cloud_utilities::get_segmentation_classes( classes ) )
+            res.emplace_back( rs2_segmentation_label_to_string( c.second ),
+                              labeled_point_cloud_utilities::get_segmentation_label_color3f( uint8_t( c.second ) ) );
         return res;
     }
 
