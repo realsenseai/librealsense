@@ -717,10 +717,11 @@ namespace librealsense
         depth_sensor.register_metadata(RS2_FRAME_METADATA_FRAME_LED_POWER, make_attribute_parser(&md_depth_control::ledPower, md_depth_control_attributes::led_power_attribute, md_prop_offset));
 
         // Post-processing filters applied bitmask - only where the DPP composite-option filters
-        // themselves are registered, and from the FW the DPP filters were first gated on
-        // (make_always_enabled_param_parser has no flags-bit check, so an older FW without this
-        // field would otherwise report it as supported and hand back garbage bytes). ICR registers
-        // later, from icr_filter_feature::MIN_FW.
+        // themselves are registered, and only from 7.58.45911.14188 (make_always_enabled_param_parser
+        // has no flags-bit check, so an older FW without this field would otherwise report it as
+        // supported and hand back garbage bytes). This is not the gate of every filter: D555 over USB
+        // registers Decimation/Temporal already from 7.58.39807.10573 (see d500-factory.cpp's
+        // rs555_device), and ICR registers only from icr_filter_feature::MIN_FW.
         bool registers_dpp_filters = d5x5_family_pids.count( _pid )
             || _pid == ds::D585_LEGACY_PID
             || ( _pid == ds::D555_PID && ! _is_mipi_device );
