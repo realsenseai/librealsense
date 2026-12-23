@@ -29,6 +29,8 @@ namespace rs2
         ~intent_model();  // clears the Intent this Viewer set, if nothing streams
 
         bool supported() const { return _supported; }
+        // The first background read has answered: the panel's "Intent:" line no longer appears or disappears
+        bool settled() const { return _supported || ! _probing; }
         bool is_set() const { return _set; }
         bool declares( int unique_id ) const;
         std::vector< stream_profile > declared_profiles( const subdevice_model & sub, bool ticked_only = false ) const;
