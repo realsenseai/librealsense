@@ -267,4 +267,7 @@ def test_downscale_x4_with_decimation_stream_smoke(filters):
         assert all(b > a for a, b in zip(frame_numbers, frame_numbers[1:])), f"frame numbers not increasing: {frame_numbers}"
         log.info(f"{len(metadata)} of 30 frames carried the embedded_filters metadata")
         assert len(metadata) >= 15, f"only {len(metadata)} of 30 frames carried the embedded_filters metadata"
-        assert all(m & ICR_APPLIED_BIT for m in metadata), f"ICR not applied: {[f'{m:#x}' for m in metadata]}"
+        # FW 7.62 applies ICR from the 2nd frame: once applied, it must stay applied
+        first = next( ( i for i, m in enumerate( metadata ) if m & ICR_APPLIED_BIT ), len( metadata ) )
+        assert first < len( metadata ) and all( m & ICR_APPLIED_BIT for m in metadata[first:] ), \
+            f"ICR not applied: {[f'{m:#x}' for m in metadata]}"
