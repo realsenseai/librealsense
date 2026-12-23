@@ -503,28 +503,28 @@ void uvc_sensor::open( const stream_profiles & requests )
                         else
                         {
                             // Y12I is sized at 32 bpp, as Jetson pads each pixel; a smaller frame holds the 3-byte
-                            // pixels as sent (USB, Qualcomm CAMSS), in lines of frame_size / height bytes. Copy
-                            // them packed and report their size, which selects the 3-byte decoder.
+                            // pixels as sent (USB, Qualcomm CAMSS), in lines of frame_size / height bytes. Copy them
+                            // packed; packed_size tells the MIPI Y12I block to use the 3-byte decoder.
                             size_t const y12i_line = size_t( width ) * 3;
                             size_t const y12i_stride = height > 0 ? f.frame_size / height : 0;
                             if( req_profile_base->get_format() == RS2_FORMAT_Y12I && f.frame_size < expected_size
                                 && y12i_stride >= y12i_line )
                             {
                                 expected_size = y12i_line * height;
-                                for( int y = 0; y < height; ++y )
-                                    memcpy( (uint8_t *)fh->get_frame_data() + y * y12i_line,
-                                            (const uint8_t *)f.pixels + y * y12i_stride, y12i_line );
-                                static_cast< librealsense::frame * >( fh.frame )->additional_data.raw_size
+                                if( y12i_stride == y12i_line )
+                                    memcpy( (void *)fh->get_frame_data(), f.pixels, expected_size );
+                                else
+                                    for( int y = 0; y < height; ++y )
+                                        memcpy( (uint8_t *)fh->get_frame_data() + y * y12i_line,
+                                                (const uint8_t *)f.pixels + y * y12i_stride, y12i_line );
+                                static_cast< librealsense::frame * >( fh.frame )->additional_data.packed_size
                                     = static_cast< uint32_t >( expected_size );
                             }
                             else
                             {
                                 assert( is_perception || msp
                                         || expected_size == sizeof( uint8_t ) * f.frame_size );
-                                // Never read past the backend buffer
-                                if( f.frame_size < expected_size )
-                                    LOG_ERROR( "Frame is " << f.frame_size << " bytes, expected " << expected_size );
-                                memcpy( (void *)fh->get_frame_data(), f.pixels, std::min( expected_size, f.frame_size ) );
+                                memcpy( (void *)fh->get_frame_data(), f.pixels, expected_size );
                             }
                         }
 

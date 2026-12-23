@@ -643,7 +643,7 @@ namespace librealsense
             planes[1] = (uint8_t *)rf.frame->get_frame_data();
 
             process_function(planes, (const uint8_t *)frame->get_frame_data(), w, h, 0,
-                             static_cast< librealsense::frame * >( frame.frame )->additional_data.raw_size );
+                             static_cast< librealsense::frame * >( frame.frame )->additional_data.packed_size );
 
             source->frame_ready(std::move(lf));
             source->frame_ready(std::move(rf));
