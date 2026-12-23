@@ -3,7 +3,7 @@
 ## Overview
 
 This sample streams color and the RGB segmentation mask of a D585, and draws the labels of the mask over the color image.
-Each mask pixel holds one `rs2_segmentation_label`: floor is green, person red and forklift blue; pixels without a label show the plain color image.
+Each mask pixel holds 0 for no class, or its `rs2_segmentation_class` + 1: floor is green, person red and forklift blue; pixels without a class show the plain color image.
 
 ## Requirements
 
@@ -33,16 +33,16 @@ cfg.enable_stream( RS2_STREAM_SEGMENTATION, RS2_SEGMENTATION_OUTPUT_RGB_MASK, 64
 ```
 
 `RS2_OPTION_SEGMENTATION_MODE` and `RS2_OPTION_SEGMENTATION_CLASS` cannot change while the mask streams, so they are set before `pipe.start()`.
-The class option takes `RS2_SEGMENTATION_CLASS_*` flags combined with `|`; its range maximum holds every class the camera supports, so the example stops with a message when a requested class is not among them:
+The class option takes a mask of `1 << rs2_segmentation_class`; its range maximum holds every class the camera supports, so the example stops with a message when a requested class is not among them:
 ```cpp
 sensor.set_option( RS2_OPTION_SEGMENTATION_MODE, RS2_SEGMENTATION_MODE_HIGH_SPEED );
 int const supported = int( sensor.get_option_range( RS2_OPTION_SEGMENTATION_CLASS ).max );
 if( classes & ~supported )
     throw std::runtime_error( "This camera segments: " + class_names( supported ) + ". Not supported: " + class_names( classes & ~supported ) );
-sensor.set_option( RS2_OPTION_SEGMENTATION_CLASS, float( classes ) );  // e.g. RS2_SEGMENTATION_CLASS_FLOOR | RS2_SEGMENTATION_CLASS_PERSON
+sensor.set_option( RS2_OPTION_SEGMENTATION_CLASS, float( classes ) );  // e.g. ( 1 << RS2_SEGMENTATION_CLASS_FLOOR ) | ( 1 << RS2_SEGMENTATION_CLASS_PERSON )
 ```
 
-Each label gets an RGBA color (transparent for `RS2_SEGMENTATION_LABEL_NONE`), and the colored mask is drawn on the rectangle of the color image.
+Each label gets an RGBA color (transparent for 0, no class), and the colored mask is drawn on the rectangle of the color image.
 The mask is scaled to the window with nearest neighbor (`GL_NEAREST`), which never blends two labels into one pixel.
 
 See [Perception](../../doc/perception.md#segmentation-mask) for the mask and its metadata.
