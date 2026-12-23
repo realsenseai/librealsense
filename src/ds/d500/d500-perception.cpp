@@ -6,7 +6,6 @@
 #include "ds/ds-private.h"
 #include "d500-info.h"
 #include "d500-private.h"
-#include "environment.h"
 #include "ds/ds-timestamp.h"
 #include <src/global_timestamp_reader.h>
 #include <src/backend.h>
@@ -150,9 +149,6 @@ namespace librealsense
             raw_ep = std::make_shared< uvc_and_pose_sensor >( raw_od_ep, pose, this );
         auto od_ep = std::make_shared< d500_perception_sensor >( this, raw_ep, _object_detection_stream, _pose_stream,
                                                                  _custom_nn_stream );
-        // Like the other Perception data streams, Custom NN takes the depth origin, so its profiles have extrinsics
-        register_stream_to_extrinsic_group( *_custom_nn_stream, 0 );
-        environment::get_instance().get_extrinsics_graph().register_same_extrinsics( *_depth_stream, *_custom_nn_stream );
 
         if( ! xu_host )
             xu_host = raw_od_ep;
