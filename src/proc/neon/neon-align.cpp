@@ -326,17 +326,16 @@ namespace librealsense
             _pre_compute_map_x_top_left.data(), _pre_compute_map_y_top_left.data(),
             (uint8_t *)_pixel_top_left_int.data(), to, from_to_other);
 
-        std::vector<int2> &bottom_right = _pixel_top_left_int;
-        if (to.height < _depth.height && to.width < _depth.width)
+        const bool map_bottom_right = to.height < _depth.height && to.width < _depth.width;
+        if (map_bottom_right)
         {
             // Map the bottom-right corner of the depth pixel onto the other image
             get_texture_map_neon<dist>(
                 z_pixels, depth_scale, _depth.height * _depth.width,
                 _pre_compute_map_x_bottom_right.data(), _pre_compute_map_y_bottom_right.data(),
                 (uint8_t *)_pixel_bottom_right_int.data(), to, from_to_other);
-
-            bottom_right = _pixel_bottom_right_int;
         }
+        const std::vector<int2> &bottom_right = map_bottom_right ? _pixel_bottom_right_int : _pixel_top_left_int;
 
         switch (bpp)
         {
@@ -383,24 +382,12 @@ namespace librealsense
             {
                 const auto depth_pixel_index = y * _depth.width + x;
                 // Skip over depth pixels with the value of zero, we have no depth data so we will not write anything into our aligned images
-                if (z_pixels[depth_pixel_index])
-                {
-                    for (int other_y = pixel_top_left_int[depth_pixel_index].y; other_y <= pixel_bottom_right_int[depth_pixel_index].y; ++other_y)
-                    {
-                        if (other_y < 0 || other_y >= to.height)
-                            continue;
-
-                        const auto y_width = other_y * to.width;
-                        for (int other_x = pixel_top_left_int[depth_pixel_index].x; other_x <= pixel_bottom_right_int[depth_pixel_index].x; ++other_x)
-                        {
-                            if (other_x < 0 || other_x >= to.width)
-                                continue;
-                            const auto other_ind = y_width + other_x;
-
-                            dest[depth_pixel_index] = source[other_ind];
-                        }
-                    }
-                }
+                if (!z_pixels[depth_pixel_index])
+                    continue;
+                const int other_index = other_pixel_index( pixel_top_left_int[depth_pixel_index],
+                                                           pixel_bottom_right_int[depth_pixel_index], to.width, to.height );
+                if( other_index >= 0 )
+                    dest[depth_pixel_index] = source[other_index];
             }
         }
     }

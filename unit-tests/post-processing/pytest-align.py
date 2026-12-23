@@ -10,6 +10,7 @@ import pyrealsense2 as rs
 WIDTH, HEIGHT = 640, 480
 COLOR_WIDTH, COLOR_HEIGHT = 320, 240
 SHIFT_PX = 20
+SMALL_COLOR_SHIFT_PX = -3   # moves the footprint of depth column 0 one pixel left of the half-size color image
 
 
 def make_intrinsics(width, height):
@@ -117,3 +118,53 @@ def test_align_uses_current_depth_units(send_frames):
         aligned_color = to_depth.process(frames).get_color_frame()
         assert np.asanyarray(aligned_depth.get_data())[y, target_x] == raw
         assert np.asanyarray(aligned_color.get_data())[y, x, 0] == 255
+
+
+def reference_color_to_depth(frames, shift_px):
+    """The generic (non-SIMD) color-to-depth align, for the pinhole intrinsics and x-only extrinsics used here.
+    Each depth pixel takes the bottom-right pixel of its footprint on the color image, and is left empty when that
+    footprint is not fully inside the color image."""
+    depth_frame, color_frame = frames.get_depth_frame(), frames.get_color_frame()
+    depth, color = np.asanyarray(depth_frame.get_data()), np.asanyarray(color_frame.get_data())
+    depth_intr = depth_frame.profile.as_video_stream_profile().intrinsics
+    color_intr = color_frame.profile.as_video_stream_profile().intrinsics
+    units = depth_frame.get_units()
+    ys, xs = np.mgrid[0:HEIGHT, 0:WIDTH].astype(np.float64)
+    z = depth * units
+
+    def corner(offset):
+        x = (xs + offset - depth_intr.ppx) / depth_intr.fx * z + shift_px / WIDTH
+        y = (ys + offset - depth_intr.ppy) / depth_intr.fy * z
+        u = x / z * color_intr.fx + color_intr.ppx
+        v = y / z * color_intr.fy + color_intr.ppy
+        return np.trunc(u + 0.5).astype(int), np.trunc(v + 0.5).astype(int)  # as static_cast<int>(p + 0.5f)
+
+    x0, y0 = corner(-0.5)
+    x1, y1 = corner(0.5)
+    inside = (depth > 0) & (x0 >= 0) & (y0 >= 0) & (x1 < color_intr.width) & (y1 < color_intr.height) \
+        & (x1 >= x0) & (y1 >= y0)
+    expected = np.zeros((HEIGHT, WIDTH, 3), dtype=np.uint8)
+    expected[inside] = color[y1[inside], x1[inside]]
+    return expected
+
+
+# Color at half the depth resolution, shifted so that the footprint of depth column 0 starts one pixel left of the color
+# image: that column must stay empty, as in the generic and CUDA paths
+@pytest.mark.parametrize("send_frames", [(COLOR_WIDTH, COLOR_HEIGHT, SMALL_COLOR_SHIFT_PX)], indirect=True)
+def test_align_smaller_color_to_depth(send_frames):
+    depth = np.full((HEIGHT, WIDTH), 1000, dtype=np.uint16)
+    cy, cx = np.mgrid[0:COLOR_HEIGHT, 0:COLOR_WIDTH]
+    color = np.dstack((cx % 256, cy, cx // 256 + 1)).astype(np.uint8)  # every pixel unique and non-zero
+    to_depth = rs.align(rs.stream.depth)
+    expected = None
+    for index in range(1, 4):
+        frames = send_frames(depth, color, index)
+        if index == 1 and frames.size() != 2:
+            continue
+        assert frames.size() == 2
+        if expected is None:
+            expected = reference_color_to_depth(frames, SMALL_COLOR_SHIFT_PX)
+            assert not expected[:, 0].any(), "the test setup must leave depth column 0 outside the color image"
+        aligned = np.asanyarray(to_depth.process(frames).get_color_frame().get_data())
+        bad = np.argwhere((aligned != expected).any(axis=2))
+        assert not len(bad), f"{len(bad)} pixels differ from the generic align, first (y, x): {bad[:5].tolist()}"
