@@ -89,7 +89,9 @@ int main( int argc, char * argv[] ) try
     rs2::video_frame color( rs2::frame{} );
     while( app )
     {
-        rs2::frameset frames = pipe.wait_for_frames();
+        rs2::frameset frames;
+        if( ! pipe.try_wait_for_frames( &frames, 10000 ) )
+            throw std::runtime_error( "No frames from the camera for 10 seconds. A D585 in dual RGB configuration may not stream the mask and color together" );
         if( auto f = frames.get_color_frame() )
             color = f;
         if( auto mask = frames.first_or_default( RS2_STREAM_SEGMENTATION ) )
