@@ -1,7 +1,7 @@
 # License: Apache 2.0. See LICENSE file in root directory.
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
-# D401 GMSL raw dual-RGB: both imagers stream as Color 1 / Color 2 through the raw (CSI pass-through)
+# D401 raw dual-RGB (GMSL or USB): both imagers stream as Color 1 / Color 2 through the raw (CSI pass-through)
 # path. Kept apart from the ISP-mode tests: switching raw <-> ISP needs a hardware reset, which the
 # test infra does only between files. Nightly: gating runs the golden FW/driver, which predate the
 # raw path, so only the nightly with the latest FW/driver can run these.
@@ -12,8 +12,7 @@ import d401_helper as helper
 from d401_helper import COLOR0, COLOR1, COLOR2, DEPTH, IR2
 
 pytestmark = [
-    pytest.mark.device_each( "D401" ),
-    pytest.mark.device_type( "GMSL" ),
+    pytest.mark.device_each( "D401", "D405" ),
     pytest.mark.context( "nightly" ),
 ]
 

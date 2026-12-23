@@ -83,6 +83,8 @@ set(COMMON_SRC
     "${CMAKE_CURRENT_LIST_DIR}/nn-upload-model.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/hdr-model.h"
     "${CMAKE_CURRENT_LIST_DIR}/hdr-model.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/intent-model.h"
+    "${CMAKE_CURRENT_LIST_DIR}/intent-model.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/embedded-filter-model.h"
     "${CMAKE_CURRENT_LIST_DIR}/composite-control-editor.h"
     "${CMAKE_CURRENT_LIST_DIR}/composite-control-editor.cpp"

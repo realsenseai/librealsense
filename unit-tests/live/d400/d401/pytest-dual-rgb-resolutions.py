@@ -1,7 +1,7 @@
 # License: Apache 2.0. See LICENSE file in root directory.
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
-# D401 GMSL raw dual-RGB across every output resolution. Each one is a different demosaic crop/scale of
+# D401 raw dual-RGB (GMSL or USB) across every output resolution. Each one is a different demosaic crop/scale of
 # the native 1288x808 image, so each gets its own Color 1 + Color 2 run. Nightly: too slow to gate PRs.
 
 import pytest
@@ -10,8 +10,7 @@ import d401_helper as helper
 from d401_helper import COLOR1, COLOR2
 
 pytestmark = [
-    pytest.mark.device_each( "D401" ),
-    pytest.mark.device_type( "GMSL" ),
+    pytest.mark.device_each( "D401", "D405" ),
     pytest.mark.context( "nightly" ),
 ]
 

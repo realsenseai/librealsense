@@ -56,9 +56,6 @@ namespace librealsense
         void register_occupancy_metadata(std::shared_ptr<uvc_sensor> raw_mapping_ep);
         void register_point_cloud_metadata(std::shared_ptr<uvc_sensor> raw_mapping_ep);
 
-        // Throws if depth sensor colors and Occupancy/LPCL would stream together over USB, in either start order
-        void colors_with_mapping_or_throw( const stream_profiles & depth_streams, const stream_profiles & mapping_streams ) const;
-
         // Selects mapping stream e.g. PCL XYZ vs XYZRGB; FW reads selection at the UVC commit that follows
         void select_mapping_stream( const stream_profiles & requests ) const;
 
@@ -74,6 +71,9 @@ namespace librealsense
         std::shared_ptr<stream_interface> _point_cloud_stream;
         std::shared_ptr<stream_interface> _pcl_stream;  // device point cloud (RS2_STREAM_POINT_CLOUD)
         std::shared_ptr<uvc_sensor> _raw_depth_mapping_ep;
+        // Serves the depth mapping params (see xu_host in register_options); null when FW or driver does not publish them over GMSL
+        std::shared_ptr<uvc_sensor> _params_xu_host;
+        uvc_sensor & params_xu_host() const;  // throws not_implemented when the params are not published
         bool _depth_mapping_active = false;
         // True for D585S (mapping on MI 13, 2880-wide payloads), false for every other
         // D5xx (mapping on MI 11, OCCG 320x256 and LPCL 640x360).

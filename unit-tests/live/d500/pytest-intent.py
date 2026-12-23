@@ -58,8 +58,8 @@ def test_rejected_before_sending( intent_dev ):
     for bad, why in [ ( "{", "not valid JSON" ),
                       ( '{"stream": []}', "unknown key" ),
                       ( json.dumps( { "streams": [ dict( stream_entry( p ), stream="Dept" ) ] } ), "unknown name" ),
-                      ( json.dumps( { "streams": [ dict( stream_entry( p ), fps=7 ) ] } ), "matches no profile" ),
-                      ( '{"controls": [{"sensor": "Stereo Module", "option": "Exposure", "value": 1000}]}', "not a control bound" ),
+                      ( json.dumps( { "streams": [ dict( stream_entry( p ), fps=7 ) ] } ), r"Intent streams\[0\].*matches no profile" ),
+                      ( '{"controls": [{"sensor": "Stereo Module", "option": "Exposure", "value": 1000}]}', r"Intent controls\[0\].*not a control bound" ),
                       ( '{"controls": [{"sensor": "Stereo Module", "option": "Emitter On Off", "value": [1]}]}', "expected a boolean" ) ]:
         with pytest.raises( RuntimeError, match=why ):
             intent_dev.set_intent( bad )
