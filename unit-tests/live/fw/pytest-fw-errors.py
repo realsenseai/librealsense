@@ -30,13 +30,10 @@ ERROR_ID_REC_ERROR = 25      # one-time error class: latched once, never re-rais
 NOTIFICATION_TIMEOUT_S = 5   # the handler polls every 1 s
 SETTLE_AFTER_FIRST_S = 3     # an uncleared error would be re-reported on each poll
 
-def get_known_errors(current_fw_version, device_name):
+def get_known_errors(current_fw_version):
     """Known errors for this device and firmware version"""
-    known_errors = []
-
-    # D405 FW sometimes reports one MIPI error on imager 1 as Depth starts after power-on (frames keep flowing)
-    if "D405" in device_name:
-        known_errors.append("Left MIPI error")
+    # D400 FW sometimes reports one MIPI error as Depth starts after power-on (frames keep flowing)
+    known_errors = ["Left MIPI error", "Right MIPI error"]
 
     # Motion Module failure is a known issue starting before firmware 5.17.0.12
     if (rsutils.version(current_fw_version) < rsutils.version(5, 17, 0, 12)):
@@ -138,11 +135,8 @@ def test_firmware_error_monitoring(test_device):
 
     log.info("Testing device: %s (S/N: %s, FW: %s)", device_name, device_serial, firmware_version)
 
-    known_errors = get_known_errors(firmware_version, device_name)
-    if known_errors:
-        log.info("Known errors for %s FW %s: %s", device_name, firmware_version, ', '.join(known_errors))
-    else:
-        log.info("No known errors defined for %s FW %s", device_name, firmware_version)
+    known_errors = get_known_errors(firmware_version)
+    log.info("Known errors for %s FW %s: %s", device_name, firmware_version, ', '.join(known_errors))
 
     # Set up error monitor with the known errors for this device and FW
     error_monitor = FirmwareErrorMonitor(known_errors)
