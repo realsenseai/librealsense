@@ -136,10 +136,7 @@ def test_firmware_error_monitoring(test_device):
     log.info("Testing device: %s (S/N: %s, FW: %s)", device_name, device_serial, firmware_version)
 
     known_errors = get_known_errors(firmware_version)
-    if known_errors:
-        log.info("Known errors for %s FW %s: %s", device_name, firmware_version, ', '.join(known_errors))
-    else:
-        log.info("No known errors defined for %s FW %s", device_name, firmware_version)
+    log.info("Known errors for %s FW %s: %s", device_name, firmware_version, ', '.join(known_errors))
 
     # Set up error monitor with the known errors for this device and FW
     error_monitor = FirmwareErrorMonitor(known_errors)
