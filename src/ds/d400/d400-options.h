@@ -206,28 +206,20 @@ namespace librealsense
 
     };
 
-    class d400_accel_sensitivity_option : public option_base
+    // The set is read back because FW returns to the previous level when the chip write fails
+    class d400_accel_sensitivity_option : public ensure_set_xu_option< uint8_t >
     {
     public:
-        d400_accel_sensitivity_option( std::shared_ptr< hw_monitor > hwm,
-                                       const std::weak_ptr< hid_sensor > & sensor,
+        d400_accel_sensitivity_option( const std::weak_ptr< uvc_sensor > & depth_ep,
+                                       const std::weak_ptr< hid_sensor > & motion_ep,
                                        bool is_bmi_088 );
 
         void set( float value ) override;
-        float query() const override;
-        bool is_enabled() const override { return true; }
         bool is_read_only() const override;
-        const char * get_description() const override;
         const char * get_value_description( float value ) const override;
-        void enable_recording( std::function< void( const option & ) > record_action ) override { _record_action = record_action; }
 
     private:
-        static int const GET_ACCEL_SENSITIVITY = 0;
-        static int const SET_ACCEL_SENSITIVITY = 1;
-
-        std::shared_ptr< hw_monitor > _hwm;
-        std::weak_ptr< hid_sensor > _sensor;
+        std::weak_ptr< hid_sensor > _motion_ep;
         bool _is_bmi_088;
-        std::function< void( const option & ) > _record_action = []( const option & ) {};
     };
 }

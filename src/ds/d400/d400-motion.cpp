@@ -327,8 +327,8 @@ namespace librealsense
 
     void d400_motion::register_accel_sensitivity()
     {
-        // TODO placeholder that no FW reaches, until the first FW with the ACCEL_SENSITIVITY command is known.
-        // Older FW must not advertise the option: it ignores the range or reports wrong accel values after a change.
+        // TODO placeholder that no FW reaches, until the first FW with the accel sensitivity control is known.
+        // Older FW does not have the control.
         static const firmware_version min_fw( 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF );
         if( _fw_version < min_fw )
             return;
@@ -336,7 +336,7 @@ namespace librealsense
         bool const is_bmi_088 = ( _device_capabilities & ds::ds_caps::CAP_BMI_088 ) == ds::ds_caps::CAP_BMI_088;
         get_motion_sensor().register_option(
             RS2_OPTION_ACCEL_SENSITIVITY,
-            std::make_shared< d400_accel_sensitivity_option >( _hw_monitor, get_raw_motion_sensor(), is_bmi_088 ) );
+            std::make_shared< d400_accel_sensitivity_option >( get_raw_depth_sensor(), get_raw_motion_sensor(), is_bmi_088 ) );
     }
 
     void d400_motion::register_fisheye_options()

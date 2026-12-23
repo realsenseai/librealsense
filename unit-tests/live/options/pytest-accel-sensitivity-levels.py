@@ -45,6 +45,20 @@ def test_accel_sensitivity_labels_match_imu(test_device):
     assert labels == expected, f"IMU type {imu_type}"
 
 
+def test_accel_sensitivity_range(test_device):
+    dev, _ = test_device
+    ms = dev.first_motion_sensor()
+    r = ms.get_option_range(rs.option.accel_sensitivity)
+    assert (r.min, r.max, r.step) == (0, len(LABELS) - 1, 1)
+    if dev.get_info(rs.camera_info.product_line) == "D400":
+        assert r.default == 1
+
+    before = ms.get_option(rs.option.accel_sensitivity)
+    with pytest.raises(RuntimeError):
+        ms.set_option(rs.option.accel_sensitivity, r.max + 1)
+    assert ms.get_option(rs.option.accel_sensitivity) == before
+
+
 def test_accel_sensitivity_all_levels(test_device):
     dev, ctx = test_device
     motion_sensor = dev.first_motion_sensor()
