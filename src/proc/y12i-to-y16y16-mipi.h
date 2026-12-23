@@ -6,10 +6,11 @@
 #include "synthetic-stream.h"
 #include "option.h"
 #include "image.h"
+#include "y12i-to-y16y16.h"
 
 namespace librealsense
 {
-    class y12i_to_y16y16_mipi : public interleaved_functional_processing_block
+    class y12i_to_y16y16_mipi : public y12i_to_y16y16
     {
     public:
         y12i_to_y16y16_mipi(int left_idx = 1, int right_idx = 2);
