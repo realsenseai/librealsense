@@ -32,15 +32,12 @@ namespace librealsense
         : y12i_to_y16y16_mipi("Y12I to Y16L Y16R Transform", left_idx, right_idx) {}
 
     y12i_to_y16y16_mipi::y12i_to_y16y16_mipi(const char * name, int left_idx, int right_idx)
-        : y12i_to_y16y16(name, left_idx, right_idx)
+        : interleaved_functional_processing_block(name, RS2_FORMAT_Y12I, RS2_FORMAT_Y16, RS2_STREAM_INFRARED, RS2_EXTENSION_VIDEO_FRAME, 1,
+                                                                         RS2_FORMAT_Y16, RS2_STREAM_INFRARED, RS2_EXTENSION_VIDEO_FRAME, 2)
     {}
 
     void y12i_to_y16y16_mipi::process_function( uint8_t * const dest[], const uint8_t * source, int width, int height, int actual_size, int input_size)
     {
-        // A capture that writes Y12I as sent (Qualcomm CAMSS) delivers USB's 3-byte pixels
-        if( input_size == width * height * 3 )
-            y12i_to_y16y16::process_function( dest, source, width, height, actual_size, input_size );
-        else
-            unpack_y16_y16_from_y12i_10_mipi( dest, source, width, height, actual_size );
+        unpack_y16_y16_from_y12i_10_mipi(dest, source, width, height, actual_size);
     }
 }
