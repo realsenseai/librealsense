@@ -12,21 +12,21 @@
 
 static const float ALPHA = 0.5f;  // opacity of the labels over color
 
-// RGBA color of each rs2_segmentation_label; NONE stays transparent
-static const std::array< std::array< uint8_t, 4 >, RS2_SEGMENTATION_LABEL_COUNT > LABEL_COLORS = { {
-    { 0, 0, 0, 0 },        // NONE
+// RGBA color of each mask pixel value: 0 is no class and stays transparent, the others are rs2_segmentation_class + 1
+static const std::array< std::array< uint8_t, 4 >, RS2_SEGMENTATION_CLASS_COUNT + 1 > LABEL_COLORS = { {
+    { 0, 0, 0, 0 },        // no class
     { 0, 255, 0, 255 },    // FLOOR
     { 255, 0, 0, 255 },    // PERSON
     { 0, 0, 255, 255 },    // FORKLIFT
 } };
 
-// Names the classes of RS2_SEGMENTATION_CLASS_* flags: flag bit n is label n + 1
-std::string class_names( int flags )
+// Names the classes of a RS2_OPTION_SEGMENTATION_CLASS mask
+std::string class_names( int mask )
 {
     std::string names;
-    for( int label = RS2_SEGMENTATION_LABEL_FLOOR; label < RS2_SEGMENTATION_LABEL_COUNT; ++label )
-        if( flags & ( 1 << ( label - 1 ) ) )
-            names += std::string( names.empty() ? "" : ", " ) + rs2_segmentation_label_to_string( rs2_segmentation_label( label ) );
+    for( int c = 0; c < RS2_SEGMENTATION_CLASS_COUNT; ++c )
+        if( mask & ( 1 << c ) )
+            names += std::string( names.empty() ? "" : ", " ) + rs2_segmentation_class_to_string( rs2_segmentation_class( c ) );
     return names;
 }
 
@@ -51,9 +51,9 @@ int main( int argc, char * argv[] ) try
     rs2::cli::flag floor_arg( "floor", "Segment the floor (the default when no class is given)" );
     rs2::cli::flag person_arg( "person", "Segment people" );
     auto settings = rs2::cli( "rs-segmentation example" ).arg( floor_arg ).arg( person_arg ).process( argc, argv );
-    int classes = ( floor_arg.getValue() ? RS2_SEGMENTATION_CLASS_FLOOR : 0 ) | ( person_arg.getValue() ? RS2_SEGMENTATION_CLASS_PERSON : 0 );
+    int classes = ( floor_arg.getValue() << RS2_SEGMENTATION_CLASS_FLOOR ) | ( person_arg.getValue() << RS2_SEGMENTATION_CLASS_PERSON );
     if( ! classes )
-        classes = RS2_SEGMENTATION_CLASS_FLOOR;
+        classes = 1 << RS2_SEGMENTATION_CLASS_FLOOR;
 
     rs2::context ctx( settings.dump() );
     std::string serial;
