@@ -177,6 +177,8 @@ namespace librealsense
         void enable_muxed_stream( uint32_t stream_id, bool on, uint32_t width, uint32_t height, uint32_t fps, uint8_t format = 0 );
         // The camera's state of a GMSL MUX stream; false when the camera does not know the stream, throws if the query fails
         bool query_muxed_stream( uint32_t stream_id, ds::d500_mux_state & state ) const;
+        // Until its tracker has stopped, the camera rejects the other MUX streams as if it did not know them
+        void wait_for_pose_stop() const;
         // The USB GET_PROFILES XU reply; empty when the device has no such control, throws if the read fails
         virtual std::vector< uint8_t > read_profiles_xu() const;
         // The GMSL GET_PROFILES reply; empty on camera FW without the command, throws if it fails

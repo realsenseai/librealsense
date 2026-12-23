@@ -915,7 +915,7 @@ namespace librealsense
     }
 
     // Off is "ensure off": a stream the camera does not know, or has no request for, is left alone. Sends the request
-    // and does not wait for the camera to apply it.
+    // and does not wait for the camera to apply it, except for the stop of the pose.
     void d500_device::enable_muxed_stream( uint32_t stream_id, bool on, uint32_t width, uint32_t height, uint32_t fps, uint8_t format )
     {
         using namespace ds;
@@ -957,21 +957,8 @@ namespace librealsense
                     throw invalid_value_exception( rsutils::string::from() << "MUX stream " << stream_id
                                                                            << " disable rejected, error " << response );
             }
-            // Until its tracker has stopped, the camera rejects the other streams as if it did not know them
-            const auto stop_deadline = std::chrono::steady_clock::now() + MUX_POSE_STOP_TIMEOUT;
-            while( stream_id == MUX_POSE_STREAM && state.applied )
-            {
-                if( std::chrono::steady_clock::now() >= stop_deadline )
-                {
-                    LOG_WARNING( "The pose tracker still runs " << MUX_POSE_STOP_TIMEOUT.count() << " ms after its stop" );
-                    break;
-                }
-                std::this_thread::sleep_for( MUX_POSE_STOP_POLL );
-                state = send( MUX_GET_STATE, 0 );
-                if( response != d500_hwmon_response::SUCCESS )
-                    throw invalid_value_exception( rsutils::string::from() << "MUX stream " << stream_id
-                                                                           << " state query rejected, error " << response );
-            }
+            if( stream_id == MUX_POSE_STREAM && state.applied )
+                wait_for_pose_stop();
         }
         else if( stream_id == MUX_POSE_STREAM )
         {
@@ -1031,6 +1018,26 @@ namespace librealsense
                                                                    << " state query failed, error " << response );
         std::memcpy( &state, reply.data(), sizeof( state ) );
         return true;
+    }
+
+    void d500_device::wait_for_pose_stop() const
+    {
+        const auto deadline = std::chrono::steady_clock::now() + ds::MUX_POSE_STOP_TIMEOUT;
+        while( std::chrono::steady_clock::now() < deadline )
+        {
+            try
+            {
+                ds::d500_mux_state state{};
+                if( ! query_muxed_stream( ds::MUX_POSE_STREAM, state ) || ! state.applied )
+                    return;
+            }
+            catch( const std::exception & e )
+            {
+                LOG_DEBUG( "Pose state while its tracker stops: " << e.what() );
+            }
+            std::this_thread::sleep_for( ds::MUX_POSE_STOP_POLL );
+        }
+        LOG_WARNING( "The pose tracker still runs " << ds::MUX_POSE_STOP_TIMEOUT.count() << " ms after its stop" );
     }
 
     std::vector< uint8_t > d500_device::read_profiles_xu() const

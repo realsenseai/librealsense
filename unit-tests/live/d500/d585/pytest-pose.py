@@ -285,9 +285,12 @@ def test_pose_joins_streaming_depth_and_color(test_device, pose_sensor):
     def on_frame(f):
         counts[f.get_profile().stream_type()] += 1
 
+    # NV12 is the tracker's own color format; some driver versions list only YUYV
+    color_formats = {p.format() for p in sensor_named(dev, "RGB Camera").get_stream_profiles()}
+    color_format = rs.format.nv12 if rs.format.nv12 in color_formats else rs.format.yuyv
     started = []
     try:
-        for name, stream, fmt in (("Stereo Module", rs.stream.depth, rs.format.z16), ("RGB Camera", rs.stream.color, rs.format.nv12)):
+        for name, stream, fmt in (("Stereo Module", rs.stream.depth, rs.format.z16), ("RGB Camera", rs.stream.color, color_format)):
             s = sensor_named(dev, name)
             s.open(video_profile(s, stream, 848, 480, 30, fmt))
             s.start(on_frame)
