@@ -7,9 +7,9 @@ Each mask pixel holds 0 for no class, or its `rs2_segmentation_class` + 1: floor
 
 ## Requirements
 
-- A D585 over USB (the mask is not offered over GMSL yet).
+- A D585 over USB.
 - FW that offers the mask (`RS2_STREAM_SEGMENTATION` profiles): 7.63.59102.19930 or later.
-- The camera segments only the classes its FW supports; FW 7.63.59102.19930 segments the floor only.
+- The camera segments only the classes its FW supports; asking for another one stops the example with a message that names the supported ones.
 
 ## Usage
 

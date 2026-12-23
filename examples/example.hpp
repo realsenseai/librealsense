@@ -456,14 +456,14 @@ public:
         set_params(GL_LINEAR);
     }
 
-    // Uploads an RGBA image that is not a frame; GL_NEAREST keeps its pixel values unblended when scaled
-    void upload(const uint8_t* rgba, int width, int height, GLint filter)
+    // Uploads an RGBA image that is not a frame; its pixel values are not blended when scaled
+    void upload(const uint8_t* rgba, int width, int height)
     {
         if (!_gl_handle)
             glGenTextures(1, &_gl_handle);
         glBindTexture(GL_TEXTURE_2D, _gl_handle);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
-        set_params(filter);
+        set_params(GL_NEAREST);
     }
 
     void show(const rect& r, float alpha = 1.f) const
