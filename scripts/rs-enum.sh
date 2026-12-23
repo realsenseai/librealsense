@@ -395,15 +395,10 @@ process_single_rs_device() {
   process_rs_video_devices "$vid_devices" "$i2c_addr"
 }
 
-# Qualcomm CAMSS (QCS6490 / RB3 Gen 2)
-# The camera driver enables one path per sensor stream before the media device
-# appears. Follow each enabled path from its video node back to the sensor: the
-# VFE line's CSID control rdiN_stream names the stream its RDI captures, which
-# d4xx numbers depth, color, ir, imu 0..3 and their embedded metadata 4..6.
-# Cameras are numbered by I2C address, which also names their DFU node.
-# The media device's model, which the udev rule and setup_udev_rules.sh match too
+# Qualcomm CAMSS (QCS6490 / RB3 Gen 2) media device model; the udev rule and setup_udev_rules.sh match it too
 camss_model="Qualcomm Camera Subsystem"
 
+# Helper function: the CAMSS media device, if any (e.g. /dev/media0)
 camss_media_device() {
   local m
   for m in /dev/media*; do
@@ -411,15 +406,20 @@ camss_media_device() {
   done
 }
 
-# Both read the topology process_camss_device() keeps in its local ${topo}
+# Helper functions on process_camss_device()'s ${topo}: an entity's device node; the entity feeding entity $1, pad $2
 camss_node() { echo "${topo}" | awk -F'\t' -v e="$1" '$1 == "NODE" && $2 == e { print $3 }'; }
-# The entity whose enabled link feeds entity $1, pad $2
 camss_src() { echo "${topo}" | awk -F'\t' -v e="$1" -v p="$2" '$1 == "LINK" && $4 == e && $5 == p { print $2; exit }'; }
 
+# Helper function: link each enabled path, from its video node back to its camera; cameras are numbered by I2C address
+# Input: CAMSS media device (e.g. /dev/media0)
 process_camss_device() {
   local mdev=$1 topo line node rdi csid csid_node i2c sensor stream cam path vid name
   local -a sensor_names paths cams
   local md_first md_end
+  if [ -z "${media_util}" ]; then
+    echo "Error: media-ctl not found, install with: sudo apt install v4l-utils" >&2
+    return 1
+  fi
   [[ $quiet -eq 0 ]] && printf "Bus\tCamera\tSensor\tNode Type\tVideo Node\tRS Link\n"
   # One line per device node ("NODE entity node") and enabled link ("LINK src pad sink pad")
   topo=$(${media_util} -d "${mdev}" -p | awk '
@@ -433,8 +433,8 @@ process_camss_device() {
       print "LINK\t" e "\t" p "\t" s "\t" sp
     }')
 
-  # d4xx numbers its image streams in this order, then the embedded data of
-  # every sensor but the IMU
+  # The CSID control rdiN_stream names the d4xx stream its RDI captures: the image
+  # streams in this order (0..3), then the embedded data of every sensor but the IMU
   sensor_names=(depth color ir imu)
   md_first=${#sensor_names[@]}
   md_end=$((2 * md_first - 1))
@@ -445,8 +445,7 @@ process_camss_device() {
     csid=$(camss_src "${line}" 0)
     [[ "${csid}" =~ ^msm_csid[0-9]+$ ]] || continue
     csid_node=$(camss_node "${csid}")
-    # The CSID names the sensor it serves (two may share its CSIPHY); an older
-    # driver without that control has one sensor, the CSIPHY's
+    # The CSID's Sensor control (two cameras may share a CSIPHY), else the CSIPHY's one sensor
     i2c=$(${v4l2_util} -d "${csid_node}" -C sensor 2>/dev/null | grep -oE '[0-9]+-[0-9a-fA-F]{4}')
     if [[ -z "${i2c}" ]]; then
       sensor=$(camss_src "$(camss_src "${csid}" 0)" 0)
