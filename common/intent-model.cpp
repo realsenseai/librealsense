@@ -22,7 +22,8 @@ namespace rs2
     static int const MAX_LISTED_VALUES = 32;  // a control with more values gets a number input instead of a list
 
     // Column positions, shared by the headers and their rows
-    static float const FORMAT_X = 200, SIZE_X = 350, FPS_X = 480;       // streams
+    static float const FORMAT_X = 200, SIZE_X = 330, FPS_X = 460, WIRE_X = 540;  // streams
+    static float const FORMAT_W = 120;  // the format and wire format lists: fits MOTION_XYZ32F
     static float const CONTROL_X = 150, REQUIRED_X = 380, NOW_X = 560;  // controls
 
     // Any composite option of the DPP family (see rs_dpp_header.h); its state is the first parameter
@@ -49,8 +50,26 @@ namespace rs2
     {
         auto vp = p.as< video_stream_profile >();
         return { { "stream", rs2_stream_to_string( p.stream_type() ) }, { "index", p.stream_index() },
-                 { "format", rs2_format_to_string( p.format() ) }, { "width", vp ? vp.width() : 0 },
+                 { "output_format", rs2_format_to_string( p.format() ) }, { "width", vp ? vp.width() : 0 },
                  { "height", vp ? vp.height() : 0 }, { "fps", p.fps() } };
+    }
+
+    static std::string sensor_name( const subdevice_model & sub )
+    {
+        return sub.s->get_info( RS2_CAMERA_INFO_NAME );
+    }
+
+    // The controls of an Intent JSON, each with its "sensor"
+    static rsutils::json bound_controls( const std::string & json )
+    {
+        rsutils::json controls = rsutils::json::array();
+        for( auto & sensor : rsutils::json::parse( json ).value( "sensors", rsutils::json::array() ) )
+            for( auto c : sensor.value( "controls", rsutils::json::array() ) )
+            {
+                c["sensor"] = sensor["sensor"];
+                controls.push_back( c );
+            }
+        return controls;
     }
 
     static void push_unique( std::vector< std::string > & v, const std::string & s )
@@ -99,15 +118,22 @@ namespace rs2
         return profiles;
     }
 
+    // get_intent() also names each stream's wire format, which no profile carries
     void intent_model::set_declared( device_model & model )
     {
         _declared.clear();
-        for( auto & s : rsutils::json::parse( _json ).value( "streams", rsutils::json::array() ) )
-            for( auto & sub : model.subdevices )
+        for( auto & sensor : rsutils::json::parse( _json ).value( "sensors", rsutils::json::array() ) )
+            for( auto s : sensor.value( "streams", rsutils::json::array() ) )
             {
-                auto it = std::find_if( sub->profiles.begin(), sub->profiles.end(), [&]( const stream_profile & p ) { return stream_entry( p ) == s; } );
-                if( it != sub->profiles.end() )
-                    _declared.push_back( *it );
+                s.erase( "wire_format" );
+                for( auto & sub : model.subdevices )
+                {
+                    if( sensor_name( *sub ) != sensor.value( "sensor", std::string() ) )
+                        continue;
+                    auto it = std::find_if( sub->profiles.begin(), sub->profiles.end(), [&]( const stream_profile & p ) { return stream_entry( p ) == s; } );
+                    if( it != sub->profiles.end() )
+                        _declared.push_back( *it );
+                }
             }
     }
 
@@ -228,7 +254,7 @@ namespace rs2
 
         // get_intent() lists every bound control
         _controls.clear();
-        for( auto & c : rsutils::json::parse( _json ).value( "controls", rsutils::json::array() ) )
+        for( auto & c : bound_controls( _json ) )
         {
             control_row row;
             row.sensor = c.value( "sensor", std::string() );
@@ -236,7 +262,7 @@ namespace rs2
             row.name = c.value( row.composite ? "composite_option" : "option", std::string() );
             row.required = c.value( "value", 0 );
             auto sub = std::find_if( model.subdevices.begin(), model.subdevices.end(), [&]( const std::shared_ptr< subdevice_model > & s )
-                                     { return row.sensor == s->s->get_info( RS2_CAMERA_INFO_NAME ); } );
+                                     { return row.sensor == sensor_name( *s ); } );
             if( sub == model.subdevices.end() )
                 continue;
             auto s = ( *sub )->s;
@@ -300,6 +326,7 @@ namespace rs2
         {
             auto it = std::find_if( profiles.begin(), profiles.end(), [&]( const stream_profile & p ) { return p.unique_id() == row.selected.unique_id(); } );
             row.declared = it != profiles.end();
+            row.wire.clear();
             if( row.declared )
                 row.selected = *it;
         }
@@ -330,7 +357,20 @@ namespace rs2
     void intent_model::fill_from_intent()
     {
         declare( _declared );
-        for( auto & e : rsutils::json::parse( _json ).value( "controls", rsutils::json::array() ) )
+        // A wire format other than the default was chosen
+        for( auto & sensor : rsutils::json::parse( _json ).value( "sensors", rsutils::json::array() ) )
+            for( auto s : sensor.value( "streams", rsutils::json::array() ) )
+            {
+                auto const wire = s.value( "wire_format", std::string() );
+                s.erase( "wire_format" );
+                for( auto & row : _streams )
+                    if( row.declared && stream_entry( row.selected ) == s )
+                    {
+                        auto const wires = row.sub->s->get_wire_formats( row.selected );
+                        row.wire = wires.empty() || wire == rs2_format_to_string( wires.front() ) ? "" : wire;
+                    }
+            }
+        for( auto & e : bound_controls( _json ) )
             for( auto & c : _controls )
                 if( e.value( "sensor", std::string() ) == c.sensor && e.value( c.composite ? "composite_option" : "option", std::string() ) == c.name )
                     c.required = e.value( "value", 0 );
@@ -344,24 +384,41 @@ namespace rs2
             auto def = std::find_if( row.profiles.begin(), row.profiles.end(), []( const stream_profile & p ) { return p.is_default(); } );
             row.declared = def != row.profiles.end();
             row.selected = row.declared ? *def : row.profiles.front();
+            row.wire.clear();
         }
         for( auto & c : _controls )
             c.required = c.def;
     }
 
-    std::string intent_model::to_json() const
+    rsutils::json intent_model::entry( const stream_row & row ) const
     {
-        rsutils::json streams = rsutils::json::array(), controls = rsutils::json::array();
-        for( auto & row : _streams )
-            if( row.declared )
-                streams.push_back( stream_entry( row.selected ) );
-        for( auto & c : _controls )
-            controls.push_back( { { "sensor", c.sensor }, { c.composite ? "composite_option" : "option", c.name }, { "value", c.required } } );
-        return rsutils::json( { { "streams", streams }, { "controls", controls } } ).dump( 2 );
+        auto e = stream_entry( row.selected );
+        if( ! row.wire.empty() )
+            e["wire_format"] = row.wire;
+        return e;
     }
 
-    // "streams[N]" / "controls[N]" in an error is the entry's index in the input JSON, i.e. to_json() (see
-    // rs2_validate_intent). It means nothing to the user: mark that row and cut it from the text
+    std::string intent_model::to_json() const
+    {
+        rsutils::json sensors = rsutils::json::array();
+        auto const sensor_entry = [&]( const std::string & name ) -> rsutils::json &
+        {
+            for( auto & e : sensors )
+                if( e["sensor"] == name )
+                    return e;
+            sensors.push_back( { { "sensor", name }, { "streams", rsutils::json::array() }, { "controls", rsutils::json::array() } } );
+            return sensors.back();
+        };
+        for( auto & row : _streams )
+            if( row.declared )
+                sensor_entry( sensor_name( *row.sub ) )["streams"].push_back( entry( row ) );
+        for( auto & c : _controls )
+            sensor_entry( c.sensor )["controls"].push_back( { { c.composite ? "composite_option" : "option", c.name }, { "value", c.required } } );
+        return rsutils::json( { { "sensors", sensors } } ).dump( 2 );
+    }
+
+    // "sensors[S].streams[N]" / "sensors[S].controls[N]" in an error is the entry's place in the input JSON, i.e.
+    // to_json() (see rs2_validate_intent). It means nothing to the user: mark that row and cut it from the text
     void intent_model::report( const std::string & text, bool error )
     {
         _message = text;
@@ -371,16 +428,21 @@ namespace rs2
         for( auto & c : _controls )
             c.named_by_error = false;
         std::smatch m;
-        if( ! error || ! std::regex_search( text, m, std::regex( R"(Intent (streams|controls)\[(\d+)\]:? *)" ) ) )
+        if( ! error || ! std::regex_search( text, m, std::regex( R"(Intent sensors\[(\d+)\]\.(streams|controls)\[(\d+)\]:? *)" ) ) )
             return;
         _message = m.prefix().str() + m.suffix().str();
-        size_t k = std::stoul( m[2] );
-        if( m[1] == "controls" && k < _controls.size() )
-            _controls[k].named_by_error = true;
-        else if( m[1] == "streams" )
+        auto const sensors = rsutils::json::parse( to_json() )["sensors"];
+        size_t const s = std::stoul( m[1] ), k = std::stoul( m[3] );
+        if( s >= sensors.size() || k >= sensors[s][m[2].str()].size() )
+            return;
+        auto const & sensor = sensors[s]["sensor"];
+        auto const & e = sensors[s][m[2].str()][k];
+        if( m[2] == "controls" )
+            for( auto & c : _controls )
+                c.named_by_error = c.sensor == sensor && c.name == e.value( c.composite ? "composite_option" : "option", std::string() );
+        else
             for( auto & row : _streams )
-                if( row.declared && k-- == 0 )
-                    row.named_by_error = true;
+                row.named_by_error = row.declared && sensor_name( *row.sub ) == sensor && entry( row ) == e;
     }
 
     // Declares, then sets the bound controls to their declared values: the Intent itself changes no control
@@ -407,11 +469,6 @@ namespace rs2
         _json = _own = _dev.get_intent();
         _set = true;
         set_declared( model );
-        // The camera keeps the native stream, so the read back names its first SDK format: keep the one declared here
-        for( auto & p : _declared )
-            for( auto & row : _streams )
-                if( row.declared && row.selected.unique_id() == p.unique_id() )
-                    p = row.selected;
         model.follow_intent();
         if( failed.empty() )
             report( "Applied. The sensors' stream selection and controls follow the Intent.", false );
@@ -422,9 +479,12 @@ namespace rs2
     static int combo( const char * id, float x, float width, const std::vector< std::string > & labels, const std::string & current )
     {
         ImGui::SameLine( x );
-        if( labels.empty() )
+        if( labels.size() < 2 )  // nothing to choose: a read-only box
         {
-            ImGui::Text( "-" );
+            std::string text = labels.empty() ? "-" : labels.front();
+            ImGui::PushItemWidth( width );
+            ImGui::InputText( id, &text[0], text.size() + 1, ImGuiInputTextFlags_ReadOnly );
+            ImGui::PopItemWidth();
             return -1;
         }
         std::vector< const char * > items;
@@ -465,9 +525,27 @@ namespace rs2
                 push_unique( rates, std::to_string( p.fps() ) );
         }
         std::sort( rates.begin(), rates.end(), []( const std::string & a, const std::string & b ) { return std::stoi( a ) < std::stoi( b ); } );
-        int const f = combo( "##format", FORMAT_X, 140, formats, format );
+        int const f = combo( "##format", FORMAT_X, FORMAT_W, formats, format );
         int const s = combo( "##size", SIZE_X, 120, sizes, size );
         int const r = combo( "##fps", FPS_X, 70, rates, fps );
+        // The first wire format is the SDK's default, which the Intent JSON leaves out
+        if( row.wires_of != row.selected.get() )
+        {
+            row.wires.clear();
+            for( auto w : row.sub->s->get_wire_formats( row.selected ) )
+                row.wires.push_back( rs2_format_to_string( w ) );
+            row.wires_of = row.selected.get();
+            if( std::find( row.wires.begin(), row.wires.end(), row.wire ) == row.wires.end() )
+                row.wire.clear();
+        }
+        if( row.wires.size() > 1 )  // shown only when there is a choice
+        {
+            int const w = combo( "##wire", WIRE_X, FORMAT_W, row.wires, row.wire.empty() ? row.wires.front() : row.wire );
+            if( w >= 0 )
+                row.wire = w ? row.wires[w] : "";
+            if( ImGui::IsItemHovered() )
+                RsImGui::CustomTooltip( "%s", "The format the camera sends, converted by the SDK. The first is the default" );
+        }
         std::string const want_format = f >= 0 ? formats[f] : format, want_size = s >= 0 ? sizes[s] : size, want_fps = r >= 0 ? rates[r] : fps;
         if( f >= 0 || s >= 0 || r >= 0 )
         {
@@ -546,6 +624,8 @@ namespace rs2
         ImGui::TextDisabled( "Resolution" );
         ImGui::SameLine( FPS_X );
         ImGui::TextDisabled( "FPS" );
+        ImGui::SameLine( WIRE_X );
+        ImGui::TextDisabled( "Wire format" );
         subdevice_model * sensor = nullptr;
         for( auto & row : _streams )
         {
@@ -567,6 +647,7 @@ namespace rs2
             for( auto & c : _controls )
                 draw_control_row( c );
         }
+        ImGui::Separator();
         if( ImGui::TreeNode( "JSON that Apply sends" ) )
         {
             std::string text = to_json();
@@ -647,7 +728,8 @@ namespace rs2
             return false;
 
         bool start = false;
-        float const w = 680, h = std::min( 720.f, window.height() - 20 );
+        // The rows end at the wire format list, then the rows' padding and scrollbar, then the window's 10 px each side
+        float const w = WIRE_X + FORMAT_W + 30 + ImGui::GetStyle().ScrollbarSize, h = std::min( 720.f, window.height() - 20 );
         ImGui::SetNextWindowPos( { std::max( window.width() - w, 0.f ) / 2, std::max( window.height() - h, 0.f ) / 2 } );
         ImGui::SetNextWindowSize( { w, h } );
         ImGui::PushStyleColor( ImGuiCol_PopupBg, sensor_bg );
@@ -712,7 +794,7 @@ namespace rs2
             }
 
             start = draw_actions( model, busy );
-            ImGui::SameLine( w - 80 );
+            ImGui::SameLine( w - 10 - ImGui::CalcTextSize( "Close" ).x - ImGui::GetStyle().FramePadding.x * 2 );  // right-aligned
             if( ImGui::Button( "Close" ) || start )
             {
                 _window_open = false;
