@@ -24,6 +24,8 @@ rs-segmentation --floor --person    # floor and people
 
 A window shows the color stream with the segmented labels blended on top of it.
 
+If no frames arrive for 10 seconds, the example stops with a message. This happens on a D585 in dual RGB configuration when its FW does not stream the mask and color together; use the dedicated color sensor configuration there (`RS2_OPTION_SENSORS_CONFIG_MODE` 0, then a hardware reset).
+
 ## Code Overview
 
 The mask is a stream of the Perception sensor. Its stream index is an `rs2_segmentation_output`: `RS2_SEGMENTATION_OUTPUT_RGB_MASK` lines up with the color image of the RGB camera, at 640x360 Y8. The camera runs it next to color at 640x360 only:
