@@ -71,7 +71,7 @@ namespace librealsense
             // Extract the control group from the underlying control query
             v4l2_ext_controls ctrls_block { control.id&0xffff0000, 1, 0, 0, 0, &control};
 
-            if (xioctl(_fd, VIDIOC_G_EXT_CTRLS, &ctrls_block) < 0)
+            if (xioctl(control_fd(), VIDIOC_G_EXT_CTRLS, &ctrls_block) < 0)
             {
                 if (errno == EIO || errno == EAGAIN || errno == EBUSY) // TODO: Log?
                     return false;
@@ -96,7 +96,7 @@ namespace librealsense
 
             // Extract the control group from the underlying control query
             v4l2_ext_controls ctrls_block{ control.id & 0xffff0000, 1, 0, 0, 0, &control };
-            if (xioctl(_fd, VIDIOC_S_EXT_CTRLS, &ctrls_block) < 0)
+            if (xioctl(control_fd(), VIDIOC_S_EXT_CTRLS, &ctrls_block) < 0)
             {
                 if (errno == EIO || errno == EAGAIN || errno == EBUSY) // TODO: Log?
                     return false;
@@ -124,7 +124,7 @@ namespace librealsense
             {
                 v4l2_query_ext_ctrl qctrl{};
                 qctrl.id = cid;
-                if( ioctl(_fd, VIDIOC_QUERY_EXT_CTRL, &qctrl) == 0 )
+                if( ioctl(control_fd(), VIDIOC_QUERY_EXT_CTRL, &qctrl) == 0 )
                     use_pointer = (qctrl.flags & V4L2_CTRL_FLAG_HAS_PAYLOAD) != 0;
             }
             if (use_pointer)
@@ -144,7 +144,7 @@ namespace librealsense
             // Extract the control group from the underlying control query
             v4l2_ext_controls ctrls_block { xctrl.id&0xffff0000, 1, 0, 0, 0, &xctrl };
 
-            int retVal = xioctl(_fd, VIDIOC_S_EXT_CTRLS, &ctrls_block);
+            int retVal = xioctl(control_fd(), VIDIOC_S_EXT_CTRLS, &ctrls_block);
             if (retVal < 0)
             {
                 if (errno == EIO || errno == EAGAIN || errno == EBUSY) // TODO: Log?
@@ -169,7 +169,7 @@ namespace librealsense
             int tries = 2;
             while(tries--)
             {
-                int ret = xioctl(_fd, VIDIOC_G_EXT_CTRLS, &ext);
+                int ret = xioctl(control_fd(), VIDIOC_G_EXT_CTRLS, &ext);
                 if (ret < 0)
                 {
                     // exception is thrown if the ioctl fails twice
@@ -198,7 +198,7 @@ namespace librealsense
             v4l2_query_ext_ctrl xctrl_query{};
             xctrl_query.id = v4l_mipi_logic::xu_to_cid(xu,control,is_d5xx_product_line(_info.pid));
 
-            if(0 > ioctl(_fd,VIDIOC_QUERY_EXT_CTRL,&xctrl_query)){
+            if(0 > ioctl(control_fd(),VIDIOC_QUERY_EXT_CTRL,&xctrl_query)){
                 throw linux_backend_exception(rsutils::string::from() << "xioctl(VIDIOC_QUERY_EXT_CTRL) failed, errno=" << errno);
             }
             // The driver registers controls the FW lacks as disabled
@@ -234,7 +234,7 @@ namespace librealsense
 
             struct v4l2_query_ext_ctrl query = {};
             query.id = v4l_mipi_logic::option_to_cid(option);
-            if (xioctl(_fd, VIDIOC_QUERY_EXT_CTRL, &query) < 0)
+            if (xioctl(control_fd(), VIDIOC_QUERY_EXT_CTRL, &query) < 0)
             {
                 // Some controls (exposure, auto exposure, auto hue) do not seem to work on V4L2
                 // Instead of throwing an error, return an empty range. This will cause this control to be omitted on our UI sample.

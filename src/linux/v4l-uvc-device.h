@@ -104,6 +104,7 @@ namespace librealsense
             virtual void map_device_descriptor() override;
             virtual void unmap_device_descriptor() override;
             virtual void set_format(stream_profile profile) override;
+            virtual void set_frame_rate(uint32_t fps);
             virtual void prepare_capture_buffers() override;
             virtual void stop_data_capture() override;
             virtual void acquire_metadata(buffers_mgr & buf_mgr,fd_set &fds, bool compressed_format = false) override;
