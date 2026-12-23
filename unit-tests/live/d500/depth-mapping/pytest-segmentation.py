@@ -43,6 +43,17 @@ def mask_profile( sensor, fps ):
     pytest.skip( f"FW offers no {fps} fps RGB mask (STREAM_SELECT < 4)" )
 
 
+def select_floor( sensor ):
+    sensor.set_option( rs.option.segmentation_mode, rs.segmentation_mode.high_speed )
+    sensor.set_option( rs.option.segmentation_class, FLOOR )
+
+
+def wait_for( condition ):
+    deadline = time.time() + TIMEOUT
+    while not condition() and time.time() < deadline:
+        time.sleep( 0.05 )
+
+
 @pytest.fixture
 def sensor( test_device ):
     dev, _ = test_device
@@ -80,8 +91,7 @@ def test_rgb_mask_streams( sensor, fps ):
     profile = mask_profile( sensor, fps )
     vsp = profile.as_video_stream_profile()
     assert ( vsp.width(), vsp.height(), profile.format() ) == ( 640, 360, rs.format.y8 )
-    sensor.set_option( rs.option.segmentation_mode, rs.segmentation_mode.high_speed )
-    sensor.set_option( rs.option.segmentation_class, FLOOR )
+    select_floor( sensor )
 
     frames, errors = [], []
 
@@ -100,9 +110,7 @@ def test_rgb_mask_streams( sensor, fps ):
     try:
         sensor.start( on_frame )
         try:
-            deadline = time.time() + TIMEOUT
-            while not frames and time.time() < deadline:
-                time.sleep( 0.05 )
+            wait_for( lambda: frames )
             first = len( frames )
             time.sleep( STREAM_TIME )
             count = len( frames ) - first
@@ -137,8 +145,7 @@ def test_rgb_mask_with_color( test_device, sensor ):
                   if p.stream_type() == rs.stream.color and p.stream_index() in ( 0, 1 )
                   and p.format() == rs.format.rgb8 and p.fps() == 30
                   and ( p.as_video_stream_profile().width(), p.as_video_stream_profile().height() ) == ( 640, 360 ) )
-    sensor.set_option( rs.option.segmentation_mode, rs.segmentation_mode.high_speed )
-    sensor.set_option( rs.option.segmentation_class, FLOOR )
+    select_floor( sensor )
 
     counts = { rs.stream.color: 0, rs.stream.segmentation: 0 }
 
@@ -151,9 +158,7 @@ def test_rgb_mask_with_color( test_device, sensor ):
             s.open( profile )
             started.append( s )
             s.start( on_frame )
-            deadline = time.time() + TIMEOUT
-            while counts[profile.stream_type()] == 0 and time.time() < deadline:
-                time.sleep( 0.05 )
+            wait_for( lambda: counts[profile.stream_type()] )
         first = dict( counts )
         time.sleep( STREAM_TIME )
         streamed = { stream: counts[stream] - first[stream] for stream in counts }
@@ -163,6 +168,40 @@ def test_rgb_mask_with_color( test_device, sensor ):
             s.close()
     for stream, count in streamed.items():
         check.greater( count, 30 * STREAM_TIME * 0.8, f"{count} {stream} frames in {STREAM_TIME}s at 30 fps" )
+
+
+@pytest.mark.parametrize( "with_color", [False, True], ids=["mask", "mask-color"] )
+def test_rgb_mask_pipeline( request, test_device, sensor, with_color ):
+    mask_profile( sensor, 30 )  # skips on FW without the mask
+    dev, ctx = test_device
+    dual_rgb = not any( s.is_color_sensor() for s in dev.query_sensors() )
+    if with_color and dual_rgb:
+        request.applymarker( pytest.mark.xfail( reason="dual RGB: FW sends no frames when a pipeline opens the mask with Color" ) )
+    select_floor( sensor )
+
+    cfg = rs.config()
+    cfg.enable_device( dev.get_info( rs.camera_info.serial_number ) )
+    cfg.enable_stream( rs.stream.segmentation, int( rs.segmentation_output.rgb_mask ), 640, 360, rs.format.y8, 30 )
+    expected = { rs.stream.segmentation }
+    if with_color:
+        cfg.enable_stream( rs.stream.color, 1 if dual_rgb else 0, 640, 360, rs.format.rgb8, 30 )
+        expected.add( rs.stream.color )
+
+    pipe = rs.pipeline( ctx )
+    pipe.start( cfg )
+    try:
+        # The first framesets may miss a stream while it starts
+        deadline = time.time() + TIMEOUT
+        while { f.get_profile().stream_type() for f in pipe.wait_for_frames( TIMEOUT * 1000 ) } != expected:
+            assert time.time() < deadline, f"no frameset with {expected} within {TIMEOUT}s"
+        complete = 0
+        start = time.time()
+        while time.time() - start < STREAM_TIME:
+            complete += { f.get_profile().stream_type() for f in pipe.wait_for_frames() } == expected
+    finally:
+        pipe.stop()
+    log.info( f"{complete} complete framesets in {STREAM_TIME}s" )
+    assert complete > 30 * STREAM_TIME * 0.8, f"{complete} framesets with {expected} in {STREAM_TIME}s at 30 fps"
 
 
 def test_rgb_mask_is_alone_on_ep12( sensor ):
