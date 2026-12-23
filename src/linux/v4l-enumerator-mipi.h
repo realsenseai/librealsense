@@ -27,10 +27,11 @@ namespace librealsense
             void foreach_mipi_device( std::function<void(const mipi_device_info&, const std::string&)> action );
 
             // The DFU chardev is matched to the camera by i2c id; when ids cannot be derived, fallback_dfu_path
-            // is used if it opens, else the first openable chardev.
+            // is used if it opens, else the first openable chardev. A non-empty subdev_path is where the controls live.
             uvc_device_info get_info_from_mipi_device_path( const std::string & video_path, const std::string & name,
                                                             camera_identifier_v4l_mipi & mipi_id,
-                                                            const std::string & fallback_dfu_path = {} );
+                                                            const std::string & fallback_dfu_path = {},
+                                                            const std::string & subdev_path = {} );
 
             // Nodes published by the rs-enum udev rules as /dev/video-rs-<sensor>[-md]-<idx>.
             std::vector<node_info> get_mipi_rs_enum_nodes();

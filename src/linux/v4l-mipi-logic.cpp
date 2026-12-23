@@ -338,6 +338,11 @@ namespace librealsense
                 return "video-rs-" + sensor + ( metadata ? "-md-" : "-" ) + std::to_string( cam_idx );
             }
 
+            std::string rs_enum_subdev_node_name( const std::string & sensor, int cam_idx )
+            {
+                return "video-rs-" + sensor + "-sd-" + std::to_string( cam_idx );
+            }
+
             std::string rs_enum_dfu_node_path( int cam_idx )
             {
                 return "/dev/d4xx-dfu-" + std::to_string( cam_idx );
