@@ -44,22 +44,23 @@ namespace rs2
         return label_to_color3f;
     }
 
-    float3 labeled_point_cloud_utilities::get_segmentation_label_color3f(uint8_t label)
+    float3 labeled_point_cloud_utilities::get_segmentation_class_color3f( rs2_segmentation_class segmentation_class )
     {
-        static const float3 colors[RS2_SEGMENTATION_LABEL_COUNT] = {
-            { 0.f, 0.f, 0.f },     // NONE
-            { 0.f, 0.8f, 0.2f },   // FLOOR
-            { 1.f, 0.2f, 0.2f },   // PERSON
-            { 1.f, 0.75f, 0.f } }; // FORKLIFT
-        return label < RS2_SEGMENTATION_LABEL_COUNT ? colors[label] : float3{ 1.f, 1.f, 1.f };
+        switch( segmentation_class )
+        {
+        case RS2_SEGMENTATION_CLASS_FLOOR: return { 0.f, 0.8f, 0.2f };
+        case RS2_SEGMENTATION_CLASS_PERSON: return { 1.f, 0.2f, 0.2f };
+        case RS2_SEGMENTATION_CLASS_FORKLIFT: return { 1.f, 0.75f, 0.f };
+        default: return { 1.f, 1.f, 1.f };
+        }
     }
 
-    std::vector< std::pair< int, rs2_segmentation_label > > labeled_point_cloud_utilities::get_segmentation_classes( int classes )
+    std::vector< rs2_segmentation_class > labeled_point_cloud_utilities::get_segmentation_classes( int mask )
     {
-        std::vector< std::pair< int, rs2_segmentation_label > > res;
-        for( int l = RS2_SEGMENTATION_LABEL_FLOOR; l < RS2_SEGMENTATION_LABEL_COUNT; ++l )
-            if( classes & ( 1 << ( l - 1 ) ) )  // label n + 1 is class flag bit n
-                res.emplace_back( 1 << ( l - 1 ), rs2_segmentation_label( l ) );
+        std::vector< rs2_segmentation_class > res;
+        for( int c = 0; c < RS2_SEGMENTATION_CLASS_COUNT; ++c )
+            if( mask & ( 1 << c ) )
+                res.push_back( rs2_segmentation_class( c ) );
         return res;
     }
 } // rs2 namespace

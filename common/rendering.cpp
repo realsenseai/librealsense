@@ -215,11 +215,11 @@ namespace rs2
         static const auto lut = []()
         {
             std::array< std::array< uint8_t, 4 >, 256 > res;
-            for( int i = 0; i < 256; ++i )
+            res[0] = { 0, 0, 0, 0 };  // no class
+            for( int i = 1; i < 256; ++i )  // a pixel holds class + 1
             {
-                auto c = labeled_point_cloud_utilities::get_segmentation_label_color3f( uint8_t( i ) );
-                res[i] = { uint8_t( c.x * 255.f + .5f ), uint8_t( c.y * 255.f + .5f ), uint8_t( c.z * 255.f + .5f ),
-                           uint8_t( i == RS2_SEGMENTATION_LABEL_NONE ? 0 : 255 ) };
+                auto c = labeled_point_cloud_utilities::get_segmentation_class_color3f( rs2_segmentation_class( i - 1 ) );
+                res[i] = { uint8_t( c.x * 255.f + .5f ), uint8_t( c.y * 255.f + .5f ), uint8_t( c.z * 255.f + .5f ), 255 };
             }
             return res;
         }();

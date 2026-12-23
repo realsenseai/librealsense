@@ -1759,7 +1759,7 @@ namespace rs2
                 }
                 else if (profile.stream_type() == RS2_STREAM_SEGMENTATION)
                 {
-                    ss << " " << rs2_segmentation_label_to_string( rs2_segmentation_label( int( val ) ) );
+                    ss << " " << ( val ? rs2_segmentation_class_to_string( rs2_segmentation_class( int( val ) - 1 ) ) : "None" );
                 }
                 else
                 {
