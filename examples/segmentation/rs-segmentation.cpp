@@ -41,8 +41,7 @@ void upload_mask( texture & image, const rs2::video_frame & mask, std::vector< u
         auto const & color = LABEL_COLORS[labels[i] < LABEL_COLORS.size() ? labels[i] : 0];
         std::copy( color.begin(), color.end(), &rgba[i * 4] );
     }
-    // Scale the mask to the window with nearest neighbor, so no label is blended into another
-    image.upload( rgba.data(), mask.get_width(), mask.get_height(), GL_NEAREST );
+    image.upload( rgba.data(), mask.get_width(), mask.get_height() );
 }
 
 int main( int argc, char * argv[] ) try
