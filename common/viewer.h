@@ -333,7 +333,7 @@ namespace rs2
         void draw_3d_labeled_points(const rect& viewer_rect, rs2::labeled_points labeled_points);
         typedef std::vector< std::pair< std::string, float3 > > label_legend;
         static label_legend const & lpcl_legend();
-        // The segmentation mask labels whose RS2_SEGMENTATION_CLASS_* flag is set in classes
+        // The classes set in a RS2_OPTION_SEGMENTATION_CLASS mask
         static label_legend mask_legend( int classes );
         // Label color legend of the labeled point cloud or segmentation mask; (x, y) is the corner given by right / bottom
         static void draw_label_legend(float x, float y, bool right, bool bottom, label_legend const & entries);

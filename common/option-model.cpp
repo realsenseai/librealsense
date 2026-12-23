@@ -718,9 +718,9 @@ bool option_model::draw_class_checkboxes( notifications_model & model,
         RsImGui::CustomTooltip( "%s", description );
     if( read_only )
         ImGui::BeginDisabled();
-    for( auto const & c : labeled_point_cloud_utilities::get_segmentation_classes( supported ) )
+    for( auto c : labeled_point_cloud_utilities::get_segmentation_classes( supported ) )
     {
-        int const flag = c.first;
+        int const flag = 1 << c;
         auto const name = endpoint->get_option_value_description( opt, float( flag ) );
         if( ! name )
             continue;
