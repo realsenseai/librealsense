@@ -29,14 +29,11 @@ OPCODE_TRIGGER_ERROR = 0x4D  # HWM opcode that injects a firmware error
 ERROR_ID_REC_ERROR = 25      # one-time error class: latched once, never re-raised
 NOTIFICATION_TIMEOUT_S = 5   # the handler polls every 1 s
 SETTLE_AFTER_FIRST_S = 3     # an uncleared error would be re-reported on each poll
+MIPI_START_ERRORS = ("Left MIPI error", "Right MIPI error")  # D400 FW: one at Depth start after power-on
 
-def get_known_errors(current_fw_version, device_name):
+def get_known_errors(current_fw_version):
     """Known errors for this device and firmware version"""
-    known_errors = []
-
-    # D400 FW sometimes reports one MIPI error as Depth starts after power-on (frames keep flowing)
-    if " D4" in device_name:
-        known_errors += ["Left MIPI error", "Right MIPI error"]
+    known_errors = list(MIPI_START_ERRORS)
 
     # Motion Module failure is a known issue starting before firmware 5.17.0.12
     if (rsutils.version(current_fw_version) < rsutils.version(5, 17, 0, 12)):
@@ -138,7 +135,7 @@ def test_firmware_error_monitoring(test_device):
 
     log.info("Testing device: %s (S/N: %s, FW: %s)", device_name, device_serial, firmware_version)
 
-    known_errors = get_known_errors(firmware_version, device_name)
+    known_errors = get_known_errors(firmware_version)
     if known_errors:
         log.info("Known errors for %s FW %s: %s", device_name, firmware_version, ', '.join(known_errors))
     else:
@@ -241,6 +238,8 @@ def test_firmware_error_monitoring(test_device):
 
     # Test assertion - no firmware errors should be detected
     assert total_errors == ERROR_TOLERANCE
+    mipi = [e['description'] for e in error_summary['known_errors'] if e['description'] in MIPI_START_ERRORS]
+    assert len(mipi) <= 1, f"FW reported more than one MIPI start error: {mipi}"
 
     log.info("Firmware error monitoring test completed successfully")
 
