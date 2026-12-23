@@ -268,7 +268,7 @@ def test_downscale_x4_with_decimation_stream_smoke(test_device, filters):
         assert all(b > a for a, b in zip(frame_numbers, frame_numbers[1:])), f"frame numbers not increasing: {frame_numbers}"
         log.info(f"{len(metadata)} of 30 frames carried the embedded_filters metadata")
         assert len(metadata) >= 15, f"only {len(metadata)} of 30 frames carried the embedded_filters metadata"
-        # FW below 7.63 applies ICR from the 2nd frame: once applied, it must stay applied
+        # Golden FW below 7.63 can apply ICR a few frames late: once applied, it must stay applied
         dev, _ = test_device
         first = 0 if rsutils.version(dev.get_info(rs.camera_info.firmware_version)) >= rsutils.version(7, 63, 0, 0) \
             else next((i for i, m in enumerate(metadata) if m & ICR_APPLIED_BIT), len(metadata))
