@@ -34,9 +34,9 @@ def get_known_errors(current_fw_version, device_name):
     """Known errors for this device and firmware version"""
     known_errors = []
 
-    # D405 FW sometimes reports one MIPI error on imager 1 as Depth starts after power-on (frames keep flowing)
-    if "D405" in device_name:
-        known_errors.append("Left MIPI error")
+    # D400 FW sometimes reports one MIPI error as Depth starts after power-on (frames keep flowing)
+    if " D4" in device_name:
+        known_errors += ["Left MIPI error", "Right MIPI error"]
 
     # Motion Module failure is a known issue starting before firmware 5.17.0.12
     if (rsutils.version(current_fw_version) < rsutils.version(5, 17, 0, 12)):
