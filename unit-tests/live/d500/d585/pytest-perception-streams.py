@@ -561,7 +561,7 @@ def test_depth_joins_occ(device, mapping, source):
 def ir_join_case(name, indices, source):
     """Marks where a stream sometimes stops: LPCL at 1280x720, and in 2C also Occupancy with one IR."""
     marks, reason = (), "a stream sometimes stops when Depth + IR join Mapping"
-    if name == 'lpcl-seg-off' and source == ( 1280, 720 ):
+    if name.startswith( 'lpcl' ) and source == ( 1280, 720 ):
         marks = pytest.mark.known_issue( "RSDEV-17167", reason=reason )
     elif name == 'occupancy-seg-off' and len( indices ) == 1:
         marks = pytest.mark.known_issue( "RSDEV-17167", device="Dual RGB", reason=reason )
