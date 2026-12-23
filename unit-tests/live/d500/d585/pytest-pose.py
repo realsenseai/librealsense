@@ -1,8 +1,8 @@
 # License: Apache 2.0. See LICENSE file in root directory.
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
-# Pose of the D585 on-device tracker over USB, a stream of the Perception sensor: start/stop, rate, decoding, adding and
-# closing it with the other Perception streams, the pipeline open order, and the IMU and depth around tracker mode.
+# Pose of the D585 on-device tracker over USB and GMSL, a stream of the Perception sensor: start/stop, rate, decoding,
+# adding and closing it with the other Perception streams, the pipeline open order, and the IMU and depth around tracker mode.
 # Keep the camera still: the tracker reaches RUNNING only after its initialization.
 
 import math
@@ -17,7 +17,6 @@ pytestmark = [
     pytest.mark.device_each("D585"),
     pytest.mark.device_exclude("D585S"),
     pytest.mark.device_exclude("Dual RGB"),   # the tracker sends no pose in dual RGB
-    pytest.mark.device_type_exclude("GMSL"),   # no pose transport over GMSL yet
     pytest.mark.device_type_exclude("DDS"),
     pytest.mark.requires(fw="7.62.8662.19384"),   # the pose at report ID 8
 ]
@@ -44,6 +43,17 @@ def pose_sensor(test_device):
     if pid not in TRACKER_PIDS:
         pytest.skip(f"PID {pid} is not a D5x5 3C: no tracker mode")
     return s
+
+
+def is_gmsl(dev):
+    return dev.get_info(rs.camera_info.connection_type) == "GMSL"
+
+
+def occupancy_profile(dev, sensor):
+    """An Occupancy profile that can run with the pose, or None."""
+    if is_gmsl(dev):
+        return None   # the FW refuses it with the pose over GMSL
+    return next((p for p in sensor.get_stream_profiles() if p.stream_type() == rs.stream.occupancy), None)
 
 
 def pose_profile(sensor):
@@ -109,8 +119,8 @@ def record_poses(dev, path, seconds):
     recorder = rs.recorder(path, dev)
     poses, grids = [], []
     sensor = sensor_named(recorder, "Perception")
-    occupancy = [p for p in sensor.get_stream_profiles() if p.stream_type() == rs.stream.occupancy][:1]
-    sensor.open([pose_profile(sensor)] + occupancy)
+    occupancy = occupancy_profile(dev, sensor)
+    sensor.open([pose_profile(sensor)] + ([occupancy] if occupancy else []))
     sensor.start(lambda f: poses.append(pose_values(f)) if f.is_pose_frame() else grids.append(f.get_frame_number()))
     try:
         time.sleep(seconds)
@@ -168,8 +178,10 @@ def test_restart_starts_a_new_session(pose_sensor):
     check.less(frames[0][0], 100)
 
 
-def test_pose_added_and_closed_live(pose_sensor):
-    occupancy = next((p for p in pose_sensor.get_stream_profiles() if p.stream_type() == rs.stream.occupancy), None)
+@pytest.mark.device_type_exclude("GMSL")   # the FW refuses Occupancy with the pose
+def test_pose_added_and_closed_live(test_device, pose_sensor):
+    dev, ctx = test_device
+    occupancy = occupancy_profile(dev, pose_sensor)
     if not occupancy:
         pytest.skip("No Occupancy stream to join the pose")
     poses, grids = [], []
@@ -212,11 +224,12 @@ def test_depth_while_pose_on(test_device, pose_sensor):
         pose_sensor.close()
 
 
+@pytest.mark.device_type_exclude("GMSL")   # the FW refuses Occupancy with the pose
 def test_pipeline_pose_depth_occupancy(test_device, pose_sensor):
     """The pipeline opens the pose alone first, then depth, then Occupancy, which needs depth open."""
     dev, ctx = test_device
-    if not any(p.stream_type() == rs.stream.occupancy for p in pose_sensor.get_stream_profiles()):
-        pytest.skip("No Occupancy stream")
+    if not occupancy_profile(dev, pose_sensor):
+        pytest.skip("No Occupancy stream to join the pose")
     cfg = rs.config()
     cfg.enable_device(dev.get_info(rs.camera_info.serial_number))
     cfg.enable_stream(rs.stream.pose, rs.format.six_dof, POSE_FPS)
@@ -263,6 +276,38 @@ def test_pipeline_pose_only(test_device, pose_sensor):
         check.greater_equal(cov.pose[k], 0)
 
 
+@pytest.mark.device_type("GMSL")
+def test_pose_joins_streaming_depth_and_color(test_device, pose_sensor):
+    """Over GMSL the pose joins running depth and color without a gap of its own, and leaves them running."""
+    dev, ctx = test_device
+    counts = {rs.stream.depth: 0, rs.stream.color: 0}
+
+    def on_frame(f):
+        counts[f.get_profile().stream_type()] += 1
+
+    started = []
+    try:
+        for name, stream, fmt in (("Stereo Module", rs.stream.depth, rs.format.z16), ("RGB Camera", rs.stream.color, rs.format.nv12)):
+            s = sensor_named(dev, name)
+            s.open(video_profile(s, stream, 848, 480, 30, fmt))
+            s.start(on_frame)
+            started.append(s)
+        numbers = [f[0] for f in collect_poses(pose_sensor, 5)]
+        assert numbers, "no pose while depth and color stream"
+        check.between(len(numbers) / 5, POSE_FPS * 0.9, POSE_FPS * 1.05)
+        check.equal(numbers[-1] - numbers[0] + 1, len(numbers), "sequence gaps")
+        time.sleep(1)   # the video pauses briefly when the pose stops
+        before = dict(counts)
+        time.sleep(2)
+        for stream, count in before.items():
+            check.greater(counts[stream] - count, 30, f"{stream} frames after the pose stopped")
+    finally:
+        for s in started:
+            s.stop()
+            s.close()
+
+
+@pytest.mark.device_type_exclude("GMSL")
 @pytest.mark.priority(800)
 def test_pose_fails_while_depth_streams(test_device, pose_sensor):
     """The pose doesn't start while depth streams: the FW takes tracker mode but sends no pose."""

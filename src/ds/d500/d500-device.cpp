@@ -950,12 +950,32 @@ namespace librealsense
                                                                        << " state query rejected, error " << response );
             if( response != d500_hwmon_response::SUCCESS )
                 LOG_DEBUG( "MUX stream " << stream_id << " is unknown to the camera; nothing to disable" );
-            if( ! state.requested )
-                return;
-            state = send( MUX_SET_ENABLE, 0 );
-            if( state.requested || response != d500_hwmon_response::SUCCESS )
-                throw invalid_value_exception( rsutils::string::from() << "MUX stream " << stream_id
-                                                                       << " disable rejected, error " << response );
+            if( state.requested )
+            {
+                state = send( MUX_SET_ENABLE, 0 );
+                if( state.requested || response != d500_hwmon_response::SUCCESS )
+                    throw invalid_value_exception( rsutils::string::from() << "MUX stream " << stream_id
+                                                                           << " disable rejected, error " << response );
+            }
+            // Until its tracker has stopped, the camera rejects the other streams as if it did not know them
+            const auto stop_deadline = std::chrono::steady_clock::now() + MUX_POSE_STOP_TIMEOUT;
+            while( stream_id == MUX_POSE_STREAM && state.applied )
+            {
+                if( std::chrono::steady_clock::now() >= stop_deadline )
+                {
+                    LOG_WARNING( "The pose tracker still runs " << MUX_POSE_STOP_TIMEOUT.count() << " ms after its stop" );
+                    break;
+                }
+                std::this_thread::sleep_for( MUX_POSE_STOP_POLL );
+                state = send( MUX_GET_STATE, 0 );
+                if( response != d500_hwmon_response::SUCCESS )
+                    throw invalid_value_exception( rsutils::string::from() << "MUX stream " << stream_id
+                                                                           << " state query rejected, error " << response );
+            }
+        }
+        else if( stream_id == MUX_POSE_STREAM )
+        {
+            state = send( MUX_SET_ENABLE, 1 );
         }
         else
         {
@@ -985,6 +1005,9 @@ namespace librealsense
                 LOG_WARNING( "MUX stream " << stream_id << " profile action not supported by the camera; enabling it at its own 30 fps" );
                 state = send( MUX_SET_ENABLE, 1 );
             }
+        }
+        if( on )
+        {
             if( response != d500_hwmon_response::SUCCESS )
                 throw invalid_value_exception( rsutils::string::from() << "MUX stream " << stream_id
                                                                        << " enable rejected, error " << response );
@@ -994,6 +1017,20 @@ namespace librealsense
         }
         LOG_DEBUG( "MUX stream " << stream_id << " enable(" << on << "): requested " << state.requested << ", applied "
                                  << state.applied << ", capture active " << state.capture_active );
+    }
+
+    bool d500_device::query_muxed_stream( uint32_t stream_id, ds::d500_mux_state & state ) const
+    {
+        using namespace ds;
+        hwmon_response_type response = d500_hwmon_response::SUCCESS;
+        auto const reply = _hw_monitor->send( command( MUX_CONTROL, MUX_CONTROL_VERSION, MUX_GET_STATE, stream_id, 0 ), &response );
+        if( response == d500_hwmon_response::INVALID_PARAM || response == d500_hwmon_response::COMMAND_NOT_SUPPORTED )
+            return false;
+        if( response != d500_hwmon_response::SUCCESS || reply.size() < sizeof( state ) )
+            throw invalid_value_exception( rsutils::string::from() << "MUX stream " << stream_id
+                                                                   << " state query failed, error " << response );
+        std::memcpy( &state, reply.data(), sizeof( state ) );
+        return true;
     }
 
     std::vector< uint8_t > d500_device::read_profiles_xu() const
