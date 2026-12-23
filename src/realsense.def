@@ -42,6 +42,8 @@ EXPORTS
 
     rs2_open
     rs2_open_multiple
+    rs2_open_multiple_with_wire_formats
+    rs2_get_wire_formats
     rs2_close
     rs2_close_multiple
 
@@ -367,6 +369,7 @@ EXPORTS
     rs2_config_disable_indexed_stream
     rs2_config_disable_all_streams
     rs2_config_set_as_intent
+    rs2_config_set_wire_format
     rs2_config_resolve
     rs2_config_can_resolve
 

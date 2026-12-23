@@ -129,11 +129,20 @@ namespace librealsense
 
                 explicit multistream(std::map<int, sensor_interface*> results,
                                      std::map<index_type, std::shared_ptr<stream_profile_interface>> profiles,
-                                     std::map<int, stream_profiles> dev_to_profiles)
+                                     std::map<int, stream_profiles> dev_to_profiles,
+                                     std::map< index_type, rs2_format > wire_formats)
                         :   _profiles(std::move(profiles)),
                             _dev_to_profiles(std::move(dev_to_profiles)),
-                            _results(std::move(results))
+                            _results(std::move(results)),
+                            _wire_formats(std::move(wire_formats))
                 {}
+
+                // The wire format a stream is opened from; RS2_FORMAT_ANY for the default
+                rs2_format wire_format( index_type stream ) const
+                {
+                    auto it = _wire_formats.find( stream );
+                    return it != _wire_formats.end() ? it->second : RS2_FORMAT_ANY;
+                }
 
                 void open()
                 {
@@ -150,7 +159,7 @@ namespace librealsense
                     {
                         for( auto const & step : ordered_opens( true ) )
                         {
-                            _results.at( step.first )->open( step.second );
+                            open( _results.at( step.first ), step.second );
                             _opened.push_back( _results.at( step.first ) );
                         }
                     } );
@@ -184,7 +193,7 @@ namespace librealsense
                         for( auto const & step : ordered_opens( true ) )
                         {
                             auto sub = _results.at( step.first );
-                            sub->open( step.second );
+                            open( sub, step.second );
                             _opened.push_back( sub );
                             if( std::find( _started.begin(), _started.end(), sub ) != _started.end() )
                                 continue;   // the rest of the pose's sensor joins its running streams
@@ -216,6 +225,14 @@ namespace librealsense
                 }
             private:
                 friend class config;
+
+                void open( sensor_interface * sub, const stream_profiles & profiles ) const
+                {
+                    std::vector< rs2_format > wires;
+                    for( auto & p : profiles )
+                        wires.push_back( wire_format( { p->get_stream_type(), p->get_stream_index() } ) );
+                    sub->open_with_wire_formats( profiles, wires );
+                }
 
                 // On failure, stops and closes only what this multistream started and opened, then rethrows: the
                 // pipeline never becomes active, so nothing else would release them.
@@ -302,6 +319,7 @@ namespace librealsense
                 std::map<index_type, sensor_interface*> _devices;
                 std::map<int, sensor_interface*> _results;
                 std::map<int, stream_profiles> _dev_to_profiles;
+                std::map< index_type, rs2_format > _wire_formats;
                 std::vector< sensor_interface * > _opened, _started;   // for rollback when open/start fails
             };
 
@@ -360,6 +378,12 @@ namespace librealsense
             void disable_all()
             {
                 _requests.clear();
+            }
+
+            // The wire format named per stream and index (-1: any); ANY at an exact index overrides one named for -1
+            void set_wire_formats( std::map< index_type, rs2_format > wire_formats )
+            {
+                _wire_formats = std::move( wire_formats );
             }
 
             void close(multistream stream)
@@ -427,14 +451,16 @@ namespace librealsense
                     }
                 }
 
+                std::map< index_type, rs2_format > wire_formats;
                 for (auto && kvp : mapping) {
                     dev_to_profiles[kvp.first].push_back(kvp.second);
                     index_type idx{ kvp.second->get_stream_type(), kvp.second->get_stream_index() };
                     stream_to_profile[idx] = kvp.second;
+                    wire_formats[idx] = wire_format_of( kvp.second.get() );
                 }
 
                 // TODO: make sure it works
-                return multistream(std::move(sensors_map), std::move(stream_to_profile), std::move(dev_to_profiles));
+                return multistream(std::move(sensors_map), std::move(stream_to_profile), std::move(dev_to_profiles), std::move(wire_formats));
             }
 
         private:
@@ -510,8 +536,30 @@ namespace librealsense
                 return r;
             }
 
-            stream_profiles map_sub_device(stream_profiles profiles,const device_interface* dev) const
+            // The wire format named for the profile's stream and index, else for any index of its stream
+            rs2_format wire_format_of( const stream_profile_interface * p ) const
             {
+                for( int index : { p->get_stream_index(), -1 } )
+                {
+                    auto it = _wire_formats.find( { p->get_stream_type(), index } );
+                    if( it != _wire_formats.end() )
+                        return it->second;
+                }
+                return RS2_FORMAT_ANY;
+            }
+
+            stream_profiles map_sub_device( const sensor_interface & sub, stream_profiles profiles, const device_interface * dev ) const
+            {
+                // A profile serves a request only if it can be converted from the wire format named for it
+                profiles.erase( std::remove_if( profiles.begin(), profiles.end(), [&]( const std::shared_ptr< stream_profile_interface > & p )
+                                {
+                                    auto const wire = wire_format_of( p.get() );
+                                    if( wire == RS2_FORMAT_ANY )
+                                        return false;
+                                    auto const wires = sub.get_wire_formats( *p );
+                                    return std::find( wires.begin(), wires.end(), wire ) == wires.end();
+                                } ),
+                                profiles.end() );
                 stream_profiles rv;
                 std::set<index_type> satisfied_streams;
                 try
@@ -569,8 +617,8 @@ namespace librealsense
                 {
                     auto&& sub = dev->get_sensor(i);
 
-                    auto default_profiles = map_sub_device(sub.get_stream_profiles(profile_tag::PROFILE_TAG_SUPERSET), dev);
-                    auto any_profiles = map_sub_device(sub.get_stream_profiles(profile_tag::PROFILE_TAG_ANY), dev);
+                    auto default_profiles = map_sub_device(sub, sub.get_stream_profiles(profile_tag::PROFILE_TAG_SUPERSET), dev);
+                    auto any_profiles = map_sub_device(sub, sub.get_stream_profiles(profile_tag::PROFILE_TAG_ANY), dev);
 
                     //use any streams if default streams wasn't satisfy
                     auto profiles = default_profiles.size() == any_profiles.size() ? default_profiles : any_profiles;
@@ -586,6 +634,7 @@ namespace librealsense
             }
 
             std::map<index_type, stream_profile> _requests;
+            std::map< index_type, rs2_format > _wire_formats;
             bool require_all;
         };
     }

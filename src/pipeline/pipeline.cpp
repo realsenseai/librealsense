@@ -134,9 +134,13 @@ namespace librealsense
                 if( ! intent )
                     throw not_implemented_exception( "Global Intent is not supported by this device" );
                 stream_profiles declared;
+                std::vector< rs2_format > wire_formats;
                 for( auto & p : profile->_multistream.get_profiles() )
+                {
                     declared.push_back( p.second );
-                intent->set_intent( declared );
+                    wire_formats.push_back( profile->_multistream.wire_format( p.first ) );
+                }
+                intent->set_intent( declared, wire_formats );
                 _intent = intent;
             }
 
