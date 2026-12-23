@@ -65,6 +65,7 @@ struct frame_additional_data : frame_header
                                // will be replaced by FW metadata
 
     uint32_t raw_size = 0;  // The frame transmitted size (payload only)
+    uint32_t packed_size = 0;  // Bytes copied when the frame holds fewer than its profile's; internal, not metadata
 
     frame_additional_data() {}
 

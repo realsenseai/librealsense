@@ -488,6 +488,7 @@ namespace librealsense
                                                                 std::min(buf.bytesused - buf_mgr.metadata_size(), buffer->get_length_frame_only());
                                             frame_object fo{ frame_sz, buf_mgr.metadata_size(),
                                                              buffer->get_frame_start(), buf_mgr.metadata_start(), timestamp };
+                                            fo.line_stride = _line_stride;
 
                                             buffer->attach_buffer(buf);
                                             buf_mgr.handle_buffer(e_video_buf,-1); // transfer new buffer request to the frame callback
@@ -551,6 +552,7 @@ namespace librealsense
                                                 else
                                                 {
                                                     frame_object fo{ frame_sz, md_size, frame_start, md_start, timestamp };
+                                                    fo.line_stride = _line_stride;
 
                                                     //Invoke user callback and enqueue next frame
                                                     _callback(_profile, fo, [buf_mgr]() mutable {
@@ -657,6 +659,7 @@ namespace librealsense
                     //frame_object fo{ buf.bytesused - MAX_META_DATA_SIZE, buf_mgr.metadata_size(),
                     frame_object fo{ frame_sz, buf_mgr.metadata_size(),
                                      video_buffer->get_frame_start(), buf_mgr.metadata_start(), timestamp };
+                    fo.line_stride = _line_stride;
 
                     //Invoke user callback and enqueue next frame
                     _callback(_profile, fo, [buf_mgr]() mutable {
@@ -1218,6 +1221,8 @@ namespace librealsense
             }
             else
                 LOG_INFO("Video node was successfully configured to " << fourcc_to_string(fmt.fmt.pix.pixelformat) << " format" <<", fd " << std::dec << _fd);
+            _line_stride = _dev.buf_type == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE ? fmt.fmt.pix_mp.plane_fmt[0].bytesperline
+                                                                              : fmt.fmt.pix.bytesperline;
 
             LOG_INFO("Trying to configure fourcc " << fourcc_to_string(fmt.fmt.pix.pixelformat));
         }

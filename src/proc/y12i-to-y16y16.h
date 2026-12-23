@@ -9,6 +9,8 @@
 
 namespace librealsense
 {
+    struct y12i_pixel { uint8_t rl : 8, rh : 4, ll : 4, lh : 8; int l() const { return lh << 4 | ll; } int r() const { return rh << 8 | rl; } };
+
     class y12i_to_y16y16 : public interleaved_functional_processing_block
     {
     public:

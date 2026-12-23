@@ -20,6 +20,7 @@ struct frame_object
     const void * pixels;
     const void * metadata;
     rs2_time_t backend_time;
+    uint32_t line_stride = 0;  // bytes per image line as the backend reports it; 0 when unknown
 };
 
 
