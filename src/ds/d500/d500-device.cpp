@@ -950,14 +950,17 @@ namespace librealsense
                                                                        << " state query rejected, error " << response );
             if( response != d500_hwmon_response::SUCCESS )
                 LOG_DEBUG( "MUX stream " << stream_id << " is unknown to the camera; nothing to disable" );
+            bool pose_stopping = false;
             if( state.requested )
             {
                 state = send( MUX_SET_ENABLE, 0 );
-                if( state.requested || response != d500_hwmon_response::SUCCESS )
+                // The end of the capture already stops the tracker; the camera is not ready until that is done
+                pose_stopping = stream_id == MUX_POSE_STREAM && response == d500_hwmon_response::SW_NOT_READY;
+                if( ! pose_stopping && ( state.requested || response != d500_hwmon_response::SUCCESS ) )
                     throw invalid_value_exception( rsutils::string::from() << "MUX stream " << stream_id
                                                                            << " disable rejected, error " << response );
             }
-            if( stream_id == MUX_POSE_STREAM && state.applied )
+            if( pose_stopping || ( stream_id == MUX_POSE_STREAM && state.applied ) )
                 wait_for_pose_stop();
         }
         else if( stream_id == MUX_POSE_STREAM )
