@@ -50,8 +50,16 @@ def select_floor( sensor ):
 
 def wait_for( condition ):
     deadline = time.time() + TIMEOUT
-    while not condition() and time.time() < deadline:
+    while not condition():
+        if time.time() >= deadline:
+            return False
         time.sleep( 0.05 )
+    return True
+
+
+def find_color_sensor( dev ):
+    """:return: the dedicated color sensor, or None in dual RGB, where Color belongs to the depth sensor"""
+    return next( ( s for s in dev.query_sensors() if s.is_color_sensor() ), None )
 
 
 @pytest.fixture
@@ -140,7 +148,7 @@ def test_rgb_mask_with_color( test_device, sensor ):
     Color after the mask, and sends no mask frame when the mask opens before the first color frame"""
     mask = mask_profile( sensor, 30 )
     dev, _ = test_device
-    color_sensor = next( ( s for s in dev.query_sensors() if s.is_color_sensor() ), dev.first_depth_sensor() )
+    color_sensor = find_color_sensor( dev ) or dev.first_depth_sensor()
     color = next( p for p in color_sensor.profiles
                   if p.stream_type() == rs.stream.color and p.stream_index() in ( 0, 1 )
                   and p.format() == rs.format.rgb8 and p.fps() == 30
@@ -170,13 +178,13 @@ def test_rgb_mask_with_color( test_device, sensor ):
         check.greater( count, 30 * STREAM_TIME * 0.8, f"{count} {stream} frames in {STREAM_TIME}s at 30 fps" )
 
 
-@pytest.mark.parametrize( "with_color", [False, True], ids=["mask", "mask-color"] )
-def test_rgb_mask_pipeline( request, test_device, sensor, with_color ):
+@pytest.mark.parametrize( "with_color", [
+    pytest.param( False, id="mask" ),
+    pytest.param( True, id="mask-color", marks=pytest.mark.known_issue( "RSDEV-18103", device="Dual RGB",
+        reason="no frames when the mask and Color start together" ) ) ] )
+def test_rgb_mask_pipeline( test_device, sensor, with_color ):
     mask_profile( sensor, 30 )  # skips on FW without the mask
     dev, ctx = test_device
-    dual_rgb = not any( s.is_color_sensor() for s in dev.query_sensors() )
-    if with_color and dual_rgb:
-        request.applymarker( pytest.mark.xfail( reason="dual RGB: FW sends no frames when a pipeline opens the mask with Color" ) )
     select_floor( sensor )
 
     cfg = rs.config()
@@ -184,20 +192,22 @@ def test_rgb_mask_pipeline( request, test_device, sensor, with_color ):
     cfg.enable_stream( rs.stream.segmentation, int( rs.segmentation_output.rgb_mask ), 640, 360, rs.format.y8, 30 )
     expected = { rs.stream.segmentation }
     if with_color:
-        cfg.enable_stream( rs.stream.color, 1 if dual_rgb else 0, 640, 360, rs.format.rgb8, 30 )
+        cfg.enable_stream( rs.stream.color, 0 if find_color_sensor( dev ) else 1, 640, 360, rs.format.rgb8, 30 )
         expected.add( rs.stream.color )
 
     pipe = rs.pipeline( ctx )
+
+    def complete_frameset():
+        return { f.get_profile().stream_type() for f in pipe.wait_for_frames( TIMEOUT * 1000 ) } == expected
+
     pipe.start( cfg )
     try:
         # The first framesets may miss a stream while it starts
-        deadline = time.time() + TIMEOUT
-        while { f.get_profile().stream_type() for f in pipe.wait_for_frames( TIMEOUT * 1000 ) } != expected:
-            assert time.time() < deadline, f"no frameset with {expected} within {TIMEOUT}s"
+        assert wait_for( complete_frameset ), f"no frameset with {expected} within {TIMEOUT}s"
         complete = 0
         start = time.time()
         while time.time() - start < STREAM_TIME:
-            complete += { f.get_profile().stream_type() for f in pipe.wait_for_frames() } == expected
+            complete += complete_frameset()
     finally:
         pipe.stop()
     log.info( f"{complete} complete framesets in {STREAM_TIME}s" )
