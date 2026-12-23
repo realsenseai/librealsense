@@ -236,6 +236,7 @@ namespace librealsense
         const uint32_t MUX_POINT_CLOUD_STREAM = RS_INTENT_GMSL_MEMBER_PCL;  // starts only with its profile; a plain enable picks the camera's default
         const uint32_t MUX_DEPTH_STREAM = 10;  // Depth and Color run on the camera as dependencies of the streams above
         const uint32_t MUX_COLOR_STREAM = 11;
+        const uint32_t MUX_RGB_MASK_STREAM = 14;  // segmentation RGB mask; starts only with its profile, and GET_PROFILES for all streams leaves it out
         // One entry per camera stream id: the SDK stream and the native format of each of the camera's format codes
         // (PCL: XYZ = 0, XYZRGB = 1, the same in the action 6 profile and the Mapping XU; Depth 10 and Color 11 run for the others)
         const size_t FORMATS_PER_STREAM = 2;

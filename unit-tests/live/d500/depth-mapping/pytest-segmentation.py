@@ -1,10 +1,10 @@
 # License: Apache 2.0. See LICENSE file in root directory.
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
-# D585 segmentation over USB: the Mode and Class options, and the RGB mask stream (RS2_STREAM_SEGMENTATION,
-# index RGB_MASK). The mask profiles show only on FW whose STREAM_SELECT reaches 4: the USB mask test build
-# 7.63.59102.19930 does, default FW builds don't yet, so the stream tests skip on those. The mask content depends
-# on the scene: only its values are checked.
+# D585 segmentation over USB and GMSL: the Mode and Class options, and the RGB mask stream (RS2_STREAM_SEGMENTATION,
+# index RGB_MASK). The mask profiles show only on FW that offers the mask: over USB its STREAM_SELECT reaches 4 (the
+# test build 7.63.59102.19930 does), over GMSL its IR node has the mask's RSVL record. The stream tests skip on other
+# FW. The mask content depends on the scene: only its values are checked.
 
 import pytest
 import time
@@ -18,7 +18,6 @@ log = logging.getLogger(__name__)
 pytestmark = [
     pytest.mark.device_each( "D585" ),
     pytest.mark.device_exclude( "D585S" ),    # no segmentation on D585S
-    pytest.mark.device_type_exclude( "GMSL" ),  # no mask member over GMSL yet
     pytest.mark.requires( option=rs.option.segmentation_class ),
 ]
 
@@ -40,7 +39,7 @@ def mask_profile( sensor, fps ):
     for p in mask_profiles( sensor ):
         if p.fps() == fps and p.stream_index() == int( rs.segmentation_output.rgb_mask ):
             return p
-    pytest.skip( f"FW offers no {fps} fps RGB mask (STREAM_SELECT < 4)" )
+    pytest.skip( f"FW offers no {fps} fps RGB mask" )
 
 
 def select_floor( sensor ):
@@ -88,7 +87,7 @@ def test_class_option( sensor ):
 
 def test_mode_option( sensor ):
     r = sensor.get_option_range( rs.option.segmentation_mode )
-    assert r.min <= int( rs.segmentation_mode.high_speed ) <= r.max
+    assert r.min == int( rs.segmentation_mode.high_speed ) <= r.max
     sensor.set_option( rs.option.segmentation_mode, rs.segmentation_mode.high_speed )
     assert sensor.get_option( rs.option.segmentation_mode ) == rs.segmentation_mode.high_speed
     assert sensor.get_option_value_description( rs.option.segmentation_mode, rs.segmentation_mode.high_speed ) == "High Speed"
@@ -144,7 +143,7 @@ def test_rgb_mask_streams( sensor, fps ):
 
 
 def test_rgb_mask_with_color( test_device, sensor ):
-    """The mask beside the color image it is built from. Color streams first: in dual RGB the FW refuses
+    """The mask beside the color image it is built from. Color streams first: in dual RGB over USB the FW refuses
     Color after the mask, and sends no mask frame when the mask opens before the first color frame"""
     mask = mask_profile( sensor, 30 )
     dev, _ = test_device
@@ -180,7 +179,7 @@ def test_rgb_mask_with_color( test_device, sensor ):
 
 @pytest.mark.parametrize( "with_color", [
     pytest.param( False, id="mask" ),
-    pytest.param( True, id="mask-color", marks=pytest.mark.known_issue( "RSDEV-18103", device="Dual RGB",
+    pytest.param( True, id="mask-color", marks=pytest.mark.known_issue( "RSDEV-18103", device="Dual RGB", device_type="USB",
         reason="no frames when the mask and Color start together" ) ) ] )
 def test_rgb_mask_pipeline( test_device, sensor, with_color ):
     mask_profile( sensor, 30 )  # skips on FW without the mask
@@ -214,7 +213,7 @@ def test_rgb_mask_pipeline( test_device, sensor, with_color ):
     assert complete > 30 * STREAM_TIME * 0.8, f"{complete} framesets with {expected} in {STREAM_TIME}s at 30 fps"
 
 
-def test_rgb_mask_is_alone_on_ep12( sensor ):
+def test_rgb_mask_excludes_mapping_streams( sensor ):
     profile = mask_profile( sensor, 30 )
     others = [p for p in sensor.profiles if p.stream_type() in
               ( rs.stream.occupancy, rs.stream.labeled_point_cloud, rs.stream.point_cloud )]

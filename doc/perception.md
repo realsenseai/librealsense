@@ -47,7 +47,7 @@ Over USB and GMSL, `open()` on the Perception sensor while it is open or streami
 
 ### Streams
 
-The camera builds the depth mapping streams from its depth, and the RGB segmentation mask from color. One depth mapping stream, or one mask, runs at a time; object detection can run beside it.
+The camera builds the depth mapping streams from its depth, and the RGB segmentation mask from color. One depth mapping stream, or one mask, runs at a time. Object detection can run beside a depth mapping stream, but not beside the mask.
 
 | Stream | `rs2_stream` | Description |
 | --- | --- | --- |
@@ -58,9 +58,9 @@ The camera builds the depth mapping streams from its depth, and the RGB segmenta
 
 #### Segmentation mask
 
-The stream index is an `rs2_segmentation_output`. `RS2_SEGMENTATION_OUTPUT_RGB_MASK` lines up pixel for pixel with the color image of the RGB camera the mask is built from, at 640x360@30 or 640x360@15, over USB. Each pixel holds 0 for no class, or its `rs2_segmentation_class` + 1: 1 for floor, 2 for person, 3 for forklift. The model and classes come from `RS2_OPTION_SEGMENTATION_MODE` and `RS2_OPTION_SEGMENTATION_CLASS`, and each frame reports them in `RS2_FRAME_METADATA_SEGMENTATION_MODE` and `RS2_FRAME_METADATA_SEGMENTATION_CLASSES`; `RS2_FRAME_METADATA_COLOR_FRAME_COUNTER` is the color frame it was built from.
+The stream index is an `rs2_segmentation_output`. `RS2_SEGMENTATION_OUTPUT_RGB_MASK` lines up pixel for pixel with the color image of the RGB camera the mask is built from, at 640x360@30 or 640x360@15. Each pixel holds 0 for no class, or its `rs2_segmentation_class` + 1: 1 for floor, 2 for person, 3 for forklift. The model and classes come from `RS2_OPTION_SEGMENTATION_MODE` and `RS2_OPTION_SEGMENTATION_CLASS`, and each frame reports them in `RS2_FRAME_METADATA_SEGMENTATION_MODE` and `RS2_FRAME_METADATA_SEGMENTATION_CLASSES`; `RS2_FRAME_METADATA_COLOR_FRAME_COUNTER` is the color frame it was built from.
 
-The mask profiles are offered only on FW that can select the mask; frames whose size, profile or CRC don't match the opened profile are dropped.
+The mask profiles are offered, over USB and GMSL, only on FW that supports the mask on that connection. Over GMSL the camera starts the mask only with the High Speed mode and the floor class, refuses it beside object detection, and `RS2_OPTION_SEGMENTATION_MODE` / `RS2_OPTION_SEGMENTATION_CLASS` also need a MIPI driver that publishes the FW's controls. Frames whose size, profile or CRC don't match the opened profile are dropped.
 
 ```python
 perception_sensor.set_option( rs.option.segmentation_class, 1 << int( rs.segmentation_class.floor ) )
