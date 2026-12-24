@@ -627,12 +627,9 @@ namespace librealsense
                     auto video_buffer = get_video_buffer(video_v4l2_buffer->index);
                     video_buffer->attach_buffer(*video_v4l2_buffer);
 
-                    // happens when the video did not arrive on
-                    // the current polling iteration (was taken from the syncer's video queue)
-                    if (buf_mgr.get_buffers()[e_video_buf]._file_desc == -1)
-                    {
-                        buf_mgr.handle_buffer(e_video_buf, video_fd, *video_v4l2_buffer, video_buffer);
-                    }
+                    // The pair may come from the syncer's queues and not from this polling iteration:
+                    // the frame callback must give back the buffers of the pair, or they are lost
+                    buf_mgr.handle_buffer(e_video_buf, video_fd, *video_v4l2_buffer, video_buffer);
                     buf_mgr.handle_buffer(e_video_buf, -1); // transfer new buffer request to the frame callback
 
                     // Preparing metadata buffer
@@ -640,10 +637,7 @@ namespace librealsense
                     set_metadata_attributes(buf_mgr, md_v4l2_buffer->bytesused, metadata_buffer->get_frame_start());
                     metadata_buffer->attach_buffer(*md_v4l2_buffer);
 
-                    if (buf_mgr.get_buffers()[e_metadata_buf]._file_desc == -1)
-                    {
-                        buf_mgr.handle_buffer(e_metadata_buf, md_fd, *md_v4l2_buffer, metadata_buffer);
-                    }
+                    buf_mgr.handle_buffer(e_metadata_buf, md_fd, *md_v4l2_buffer, metadata_buffer);
                     buf_mgr.handle_buffer(e_metadata_buf, -1); // transfer new buffer request to the frame callback
 
                     auto frame_sz = buf_mgr.md_node_present() ? video_v4l2_buffer->bytesused :
