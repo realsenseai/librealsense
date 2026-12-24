@@ -16,6 +16,8 @@
 #include <vector>
 #include <map>
 #include <cstddef>
+#include <chrono>
+#include <thread>
 
 #include "ds/ds-timestamp.h"
 #include "ds/ds-options.h"
@@ -31,6 +33,7 @@ using rs_fourcc = rsutils::type::fourcc;
 #include <src/metadata-parser.h>
 #include <rsutils/json.h>
 #include <rsutils/number/crc32.h>
+#include <rsutils/time/timer.h>
 #include <set>
 #include <cstring>
 
@@ -77,14 +80,15 @@ namespace librealsense
         {pcl_xyzrgb_mux_fourcc, RS2_FORMAT_XYZRGB32F}
     };
     // Device point-cloud profiles: formats may share a resolution, so format + resolution pick one.
-    // pcl_format is both the requested PCL format and the metadata point_format.
+    // pcl_code( format ) is both the requested PCL format and the metadata point_format.
     namespace {
 
-    struct pcl_profile { rs2_format format; uint32_t width, height, fps; uint16_t profile_id; uint8_t pcl_format, point_stride; };
-    const pcl_profile pcl_profiles[] = { { RS2_FORMAT_XYZ32F, 640, 480, 30, 0x0001, ds::MAPPING_PCL_FORMAT_XYZ, 12 },
-                                         { RS2_FORMAT_XYZ32F, 1280, 720, 15, 0x0002, ds::MAPPING_PCL_FORMAT_XYZ, 12 },
-                                         { RS2_FORMAT_XYZRGB32F, 640, 480, 15, 0x0003, ds::MAPPING_PCL_FORMAT_XYZRGB, 16 },
-                                         { RS2_FORMAT_XYZRGB32F, 1280, 720, 15, 0x0004, ds::MAPPING_PCL_FORMAT_XYZRGB, 16 } };
+    struct pcl_profile { rs2_format format; uint32_t width, height, fps; uint16_t profile_id; uint8_t point_stride; };
+    uint8_t pcl_code( rs2_format format ) { return ds::stream_format_code( ds::MUX_POINT_CLOUD_STREAM, format ); }
+    const pcl_profile pcl_profiles[] = { { RS2_FORMAT_XYZ32F, 640, 480, 30, 0x0001, 12 },
+                                         { RS2_FORMAT_XYZ32F, 1280, 720, 15, 0x0002, 12 },
+                                         { RS2_FORMAT_XYZRGB32F, 640, 480, 15, 0x0003, 16 },
+                                         { RS2_FORMAT_XYZRGB32F, 1280, 720, 15, 0x0004, 16 } };
 
     // The table entry for a requested Point Cloud profile or nullptr
     const pcl_profile * find_pcl_profile( const stream_profile_interface & profile )
@@ -99,6 +103,17 @@ namespace librealsense
     }
 
     }  // namespace
+
+    // RSUSB reports both Occupancy and Labeled Point Cloud as GREY.
+    // Identify the payload by size and keep the original format for UVC negotiation.
+    bool is_labeled_point_cloud_transport( const platform::stream_profile & p, bool safety_layout )
+    {
+        if( p.format != rs_fourcc( 'G', 'R', 'E', 'Y' ) )
+            return false;
+        if( safety_layout )
+            return p.width == 2880 && ( p.height == 1040 || p.height == 260 || p.height == 32 );
+        return p.width == 640 && p.height == 360;
+    }
 
     // True for a device point-cloud transport profile: GREY carries no point format, so any table resolution matches
     bool is_pcl_transport( const platform::stream_profile & p )
@@ -155,7 +170,7 @@ namespace librealsense
                     {
                         _expected.profile_id = p->profile_id;
                         _expected.point_stride = p->point_stride;
-                        _expected.point_format = p->pcl_format;
+                        _expected.point_format = pcl_code( p->format );
                     }
                 }
             }
@@ -232,7 +247,7 @@ namespace librealsense
     // block of 136+ bytes) and the 320x256 grid; 80 KB, so reserved on every capture
     const platform::muxed_stream occupancy_muxed_stream
         = { "Occupancy",
-            7,
+            ds::MUX_OCCUPANCY_STREAM,
             { uint32_t( md_type::META_DATA_INTEL_OCCUPANCY_ID ), uint32_t( md_type::META_DATA_INTEL_OCCUPANCY_ID ), 136, true },
             { 320, 256, rs_fourcc( 'G', 'R', 'E', 'Y' ), 320 * 256, true } };
 
@@ -240,7 +255,7 @@ namespace librealsense
     // block: 640x360 headerless XYZ + label points. PAL8 as the USB backends tag it. About 3 MB, so not reserved
     const platform::muxed_stream labeled_point_cloud_muxed_stream
         = { "Labeled Point Cloud",
-            8,
+            ds::MUX_LPCL_STREAM,
             { 0x80000043, uint32_t( md_type::META_DATA_INTEL_POINT_CLOUD_ID ), sizeof( md_point_cloud ), true },
             { 640, 360, rs_fourcc( 'P', 'A', 'L', '8' ), 640 * 360 * ( 3 * sizeof( float ) + 1 ), false } };
 
@@ -275,7 +290,7 @@ namespace librealsense
         {
             if( *alive )  // sensors outlive the device's HW monitor
                 enable_muxed_stream( stream_id, on, p.width, p.height, p.fps,
-                                     p.format == pcl_xyzrgb_mux_fourcc ? MAPPING_PCL_FORMAT_XYZRGB : MAPPING_PCL_FORMAT_XYZ );
+                                     pcl_code( p.format == pcl_xyzrgb_mux_fourcc ? RS2_FORMAT_XYZRGB32F : RS2_FORMAT_XYZ32F ) );
         };
         std::vector< std::shared_ptr< platform::uvc_device > > perception_devs;
         std::vector< platform::muxed_stream > descs = { occupancy_muxed_stream, labeled_point_cloud_muxed_stream };
@@ -323,8 +338,6 @@ namespace librealsense
             _depth_mapping_idx = add_sensor(mapping_ep);
             _depth_mapping_active = true;
         }
-        add_stream_combination_validator( [this]( const stream_profiles & requests )
-            { colors_with_mapping_or_throw( requests, get_sensor( _depth_mapping_idx ).get_active_streams() ); } );
     }
 
     std::shared_ptr< stream_profile_interface > find_stream( const stream_profiles & profiles, rs2_stream type )
@@ -332,20 +345,6 @@ namespace librealsense
         auto it = std::find_if( profiles.begin(), profiles.end(),
                                 [type]( const std::shared_ptr< stream_profile_interface > & p ) { return p && p->get_stream_type() == type; } );
         return it == profiles.end() ? nullptr : *it;
-    }
-
-    void d500_depth_mapping::colors_with_mapping_or_throw( const stream_profiles & depth_streams,
-                                                           const stream_profiles & mapping_streams ) const
-    {
-        // Over USB, 2C colors that streamed with Occupancy/LPCL can deliver no frames after they stop, until a hardware reset
-        if( _is_safety_layout || _is_mipi_device || ! find_stream( depth_streams, RS2_STREAM_COLOR ) )
-            return;
-        auto mapping = find_stream( mapping_streams, RS2_STREAM_OCCUPANCY );
-        if( ! mapping )
-            mapping = find_stream( mapping_streams, RS2_STREAM_LABELED_POINT_CLOUD );
-        if( mapping )
-            throw wrong_api_call_sequence_exception( rsutils::string::from()
-                << "Color and " << rs2_stream_to_string( mapping->get_stream_type() ) << " cannot stream together over USB" );
     }
 
     std::shared_ptr<synthetic_sensor> d500_depth_mapping::create_depth_mapping_device(std::shared_ptr<context> ctx,
@@ -362,6 +361,13 @@ namespace librealsense
             mapping_device,
             std::unique_ptr<frame_timestamp_reader>(new global_timestamp_reader(std::move(ds_timestamp_reader_metadata), _tf_keeper, enable_global_time_option)),
             this);
+
+        raw_mapping_ep->set_stream_id_resolver( [](
+            const std::vector< platform::stream_profile > &, const platform::stream_profile & p, rs2_stream & type, std::vector< int > & )
+        {
+            if( is_labeled_point_cloud_transport( p, true ) )
+                type = RS2_STREAM_LABELED_POINT_CLOUD;
+        } );
 
         auto mapping_ep = std::make_shared<d500_depth_mapping_camera>(this,
             raw_mapping_ep,
@@ -494,52 +500,60 @@ namespace librealsense
         if( _is_d585s )
             return;
 
-        _raw_depth_mapping_ep = raw_mapping_sensor;  // the depth mapping params share the Mapping XU
+        _raw_depth_mapping_ep = raw_mapping_sensor;  // stream selection and profiles go through the Mapping interface
+        // The Mapping XU (params, PCL occlusion, segmentation) is served by the depth node over MIPI and by the Mapping sensor over USB
+        auto const xu_host = _is_mipi_device ? get_raw_depth_sensor() : raw_mapping_sensor;
         raw_mapping_sensor->register_xu( ds::mapping_xu ); // make sure the XU is initialized every time we power the camera
+        if( xu_host != raw_mapping_sensor )
+            xu_host->register_xu( ds::mapping_xu );
+        // Over GMSL the params are a depth node control that older FW or driver do not publish
+        if( ! _is_mipi_device
+            || is_xu_published( xu_host, ds::mapping_xu, ds::d500_mapping_xu_id::DEPTH_MAPPING_PARAMS,
+                                ds::DEPTH_MAPPING_PARAMS_LEN ) )
+            _params_xu_host = xu_host;
 
         _supports_stream_selection = is_xu_published( raw_mapping_sensor, ds::mapping_xu, ds::d500_mapping_xu_id::STREAM_SELECT,
                                                       sizeof( uint8_t ) );
+        try  // GMSL: a "not supported" answer clears it later. USB: the read-only control has no range, so read it once
+        {
+            _profiles_supported = _is_mipi_device || ! read_profiles_xu().empty();
+        }
+        catch( const std::exception & e )
+        {
+            LOG_DEBUG( "GET_PROFILES not published: " << e.what() );
+        }
         platform::control_range pcl_format;
         _supports_pcl_format = _supports_stream_selection
                             && is_xu_published( raw_mapping_sensor, ds::mapping_xu, ds::d500_mapping_xu_id::PCL_FORMAT,
                                                 sizeof( uint8_t ), RS2_OPTION_COUNT, &pcl_format );
         // The PCL format maximum tells whether the USB FW produces XYZRGB
         _xyzrgb_format_control = _supports_pcl_format && ! pcl_format.max.empty()
-                              && pcl_format.max[0] >= ds::MAPPING_PCL_FORMAT_XYZRGB;
-        // Over MIPI the control is reached through the depth node, but it applies to the Mapping streams,
-        // so it locks while the Mapping sensor streams. Over USB it is on the Mapping sensor, and only FW with XYZRGB has it.
-        auto const xu_host = _is_mipi_device ? get_raw_depth_sensor() : raw_mapping_sensor;
-        std::weak_ptr< uvc_sensor > const mapping = raw_mapping_sensor;
-        if( ( _is_mipi_device || _xyzrgb_format_control )
-            && is_xu_published( xu_host, ds::mapping_xu, ds::d500_mapping_xu_id::PCL_OCCLUSION_REMOVAL,
-                                sizeof( uint8_t ), RS2_OPTION_PCL_OCCLUSION_REMOVAL ) )
-            occupancy_ep->register_option( RS2_OPTION_PCL_OCCLUSION_REMOVAL,
-                std::make_shared< locked_option >(
-                    std::make_shared< uvc_xu_option< uint8_t > >( xu_host,
-                                                                  ds::mapping_xu,
-                                                                  ds::d500_mapping_xu_id::PCL_OCCLUSION_REMOVAL,
-                                                                  "PCL_Occlusion_Removal: On = XYZRGB points hidden from the RGB camera get no color" ),
-                    [mapping] { auto const s = mapping.lock(); return s && s->is_streaming(); },
-                    "setting this option during streaming is not allowed!" ) );
+                              && pcl_format.max[0] >= pcl_code( RS2_FORMAT_XYZRGB32F );
+        // The camera reads these only when a Mapping stream starts, so Object Detection alone doesn't stop a write
+        auto mapping_open = [sensor = occupancy_ep.get()]
+        {
+            auto const active = sensor->get_active_streams();
+            return std::any_of( active.begin(), active.end(),
+                                []( auto & p ) { return p->get_stream_type() != RS2_STREAM_OBJECT_DETECTION; } );
+        };
+        std::string const mapping_open_reason = "Not settable while a Mapping stream (Occupancy Grid, Labeled PCL or Point Cloud) is open";
 
-        // Not every transport exposes these controls (no GMSL driver CIDs yet)
-        if( is_xu_published( raw_mapping_sensor, ds::mapping_xu, ds::d500_mapping_xu_id::OCCUPANCY_GRID_SEGMENTATION,
-                             sizeof( uint8_t ), RS2_OPTION_OCCUPANCY_GRID_SEGMENTATION ) )
-            occupancy_ep->register_option( RS2_OPTION_OCCUPANCY_GRID_SEGMENTATION,
-                std::make_shared< uvc_xu_option< uint8_t > >( raw_mapping_sensor,
-                                                              ds::mapping_xu,
-                                                              ds::d500_mapping_xu_id::OCCUPANCY_GRID_SEGMENTATION,
-                                                              "OccupancyGrid_Segmentation: Off = depth-only labeling, On = segmentation labels in the occupancy grid",
-                                                              false /* not settable while streaming */ ) );
+        auto register_mapping_option = [&]( ds::d500_mapping_xu_id control, rs2_option option, const char * description )
+        {
+            if( is_xu_published( xu_host, ds::mapping_xu, control, sizeof( uint8_t ), option ) )
+                occupancy_ep->register_option( option, std::make_shared< locked_option >(
+                    std::make_shared< uvc_xu_option< uint8_t > >( xu_host, ds::mapping_xu, control, description ),
+                    mapping_open, mapping_open_reason ) );
+        };
 
-        if( is_xu_published( raw_mapping_sensor, ds::mapping_xu, ds::d500_mapping_xu_id::LPCL_SEGMENTATION,
-                             sizeof( uint8_t ), RS2_OPTION_LPCL_SEGMENTATION ) )
-            occupancy_ep->register_option( RS2_OPTION_LPCL_SEGMENTATION,
-                std::make_shared< uvc_xu_option< uint8_t > >( raw_mapping_sensor,
-                                                              ds::mapping_xu,
-                                                              ds::d500_mapping_xu_id::LPCL_SEGMENTATION,
-                                                              "LPCL_Segmentation: Off = depth-only labeling, On = segmentation labels in the labeled point cloud",
-                                                              false /* not settable while streaming */ ) );
+        // Over USB only firmware with XYZRGB exposes occlusion removal.
+        if( _is_mipi_device || _xyzrgb_format_control )
+            register_mapping_option( ds::d500_mapping_xu_id::PCL_OCCLUSION_REMOVAL, RS2_OPTION_POINT_CLOUD_OCCLUSION_REMOVAL,
+                                     "On = XYZRGB points hidden from the RGB camera get no color" );
+        register_mapping_option( ds::d500_mapping_xu_id::OCCUPANCY_GRID_SEGMENTATION, RS2_OPTION_OCCUPANCY_GRID_SEGMENTATION,
+                                 "Off = depth-only labeling, On = segmentation labels in the occupancy grid" );
+        register_mapping_option( ds::d500_mapping_xu_id::LPCL_SEGMENTATION, RS2_OPTION_LABELED_POINT_CLOUD_SEGMENTATION,
+                                 "Off = depth-only labeling, On = segmentation labels in the labeled point cloud" );
     }
 
     void d500_depth_mapping::register_metadata(std::shared_ptr<uvc_sensor> raw_mapping_ep)
@@ -1029,7 +1043,6 @@ void d500_depth_mapping::register_processing_blocks( std::shared_ptr< d500_depth
                 << "The Depth Mapping Camera streams one of Point Cloud, Labeled Point Cloud, or Occupancy at a time; "
                 << requests.size() << " profiles were requested");
 
-        _owner->colors_with_mapping_or_throw( _owner->get_depth_sensor().get_active_streams(), requests );
         // The selection and the commit inside open() are one transaction; an open sensor reports its own error
         std::lock_guard< std::recursive_mutex > lock( _synthetic_configure_lock );
         if( ! is_opened() )
@@ -1050,9 +1063,9 @@ void d500_depth_mapping::register_processing_blocks( std::shared_ptr< d500_depth
             return;
         auto const pcl = _supports_pcl_format ? find_pcl_profile( *requests.front() ) : nullptr;
         LOG_DEBUG( "Mapping XU stream select " << int( it->second ) << " for " << rs2_stream_to_string( type )
-                                               << ( pcl ? ", PCL format " + std::to_string( pcl->pcl_format ) : std::string() ) );
+                                               << ( pcl ? ", PCL format " + std::to_string( pcl_code( pcl->format ) ) : std::string() ) );
         // Writable copies: on Windows the KS SET buffer is in/out, and a read-only one faults
-        uint8_t select = it->second, format = pcl ? pcl->pcl_format : 0;
+        uint8_t select = it->second, format = pcl ? pcl_code( pcl->format ) : 0;
         _raw_depth_mapping_ep->invoke_powered( [&]( platform::uvc_device & dev )
         {
             if( ! dev.set_xu( ds::mapping_xu, ds::STREAM_SELECT, &select, sizeof( select ) )
@@ -1069,7 +1082,7 @@ void d500_depth_mapping::register_processing_blocks( std::shared_ptr< d500_depth
 
     // FW replies with the header followed by { "result": { "code", "message" }, "configured", "params" }.
     // "result" is the outcome of the last SET ("OK", "OUT_OF_RANGE", ...; "IDLE" before any); the rest is read from flash.
-    static rsutils::json read_depth_mapping_reply( uvc_sensor & raw_ep )
+    static rsutils::json read_depth_mapping_reply_once( uvc_sensor & raw_ep )
     {
         std::vector< uint8_t > reply( ds::DEPTH_MAPPING_PARAMS_LEN, 0 );
         raw_ep.invoke_powered( [&]( platform::uvc_device & dev )
@@ -1093,6 +1106,26 @@ void d500_depth_mapping::register_processing_blocks( std::shared_ptr< d500_depth
         return reply_json;
     }
 
+    // FW serves GET from a copy it prepares off the I2C thread. Right after boot, or after the table changed some
+    // other way, that copy is not current yet and FW answers NOT_READY; it clears within milliseconds.
+    static rsutils::json read_depth_mapping_reply( uvc_sensor & raw_ep )
+    {
+        static constexpr std::chrono::milliseconds not_ready_timeout( 500 );
+        static constexpr std::chrono::milliseconds not_ready_retry_interval( 10 );
+
+        rsutils::time::timer timer( not_ready_timeout );
+        while( true )
+        {
+            auto reply = read_depth_mapping_reply_once( raw_ep );
+            if( reply.nested( "result", "code" ).string_ref_or_empty() != "NOT_READY" )
+                return reply;
+            if( timer.has_expired() )
+                throw io_exception( rsutils::string::from() << "Depth mapping params reply was still NOT_READY after "
+                                                            << not_ready_timeout.count() << " ms" );
+            std::this_thread::sleep_for( not_ready_retry_interval );
+        }
+    }
+
     // A missing key means FW broke the reply contract; say which key instead of surfacing a bare json error
     static rsutils::json const & depth_mapping_reply_field( rsutils::json const & j, char const * key )
     {
@@ -1102,19 +1135,37 @@ void d500_depth_mapping::register_processing_blocks( std::shared_ptr< d500_depth
         return *it;
     }
 
+    std::vector< uint8_t > d500_depth_mapping::read_profiles_xu() const
+    {
+        std::vector< uint8_t > reply( ds::GET_PROFILES_XU_LEN, 0 );
+        bool ok = false;
+        _raw_depth_mapping_ep->invoke_powered( [&]( platform::uvc_device & dev )
+        {
+            ok = dev.get_xu( ds::mapping_xu, ds::GET_PROFILES, reply.data(), ds::GET_PROFILES_XU_LEN );
+        } );
+        if( ! ok )
+            throw invalid_value_exception( "GET_PROFILES read failed" );
+        return reply;
+    }
+
+    uvc_sensor & d500_depth_mapping::params_xu_host() const
+    {
+        if( ! _params_xu_host )
+            throw not_implemented_exception( "Depth mapping params are not supported on this device, FW or driver version" );
+        return *_params_xu_host;
+    }
+
     std::string d500_depth_mapping::get_depth_mapping_params() const
     {
-        if( ! _raw_depth_mapping_ep )
-            throw not_implemented_exception( "Depth mapping params are not supported on this device" );
+        auto & raw_ep = params_xu_host();
         std::lock_guard< std::mutex > lock( _depth_mapping_params_mutex );
-        auto reply = read_depth_mapping_reply( *_raw_depth_mapping_ep );
+        auto reply = read_depth_mapping_reply( raw_ep );
         return depth_mapping_reply_field( reply, "params" ).dump();
     }
 
     void d500_depth_mapping::set_depth_mapping_params( const std::string & params_json_str ) const
     {
-        if( ! _raw_depth_mapping_ep )
-            throw not_implemented_exception( "Depth mapping params are not supported on this device" );
+        auto & raw_ep = params_xu_host();
 
         ds::depth_mapping_params_header header;
         const size_t max_json_size = ds::DEPTH_MAPPING_PARAMS_LEN - sizeof( header );
@@ -1129,7 +1180,6 @@ void d500_depth_mapping::register_processing_blocks( std::shared_ptr< d500_depth
 
         // Held across SET_CUR and the GET that explains a failure, so that GET reads this call's result
         std::lock_guard< std::mutex > lock( _depth_mapping_params_mutex );
-        auto & raw_ep = *_raw_depth_mapping_ep;
         std::vector< uint8_t > data( ds::DEPTH_MAPPING_PARAMS_LEN, 0 );
         std::memcpy( data.data(), &header, sizeof( header ) );
         std::copy( params_json_str.begin(), params_json_str.end(), data.begin() + sizeof( header ) );
@@ -1159,9 +1209,9 @@ void d500_depth_mapping::register_processing_blocks( std::shared_ptr< d500_depth
         {
             reply = read_depth_mapping_reply( raw_ep );
         }
-        catch( std::exception const & )
+        catch( std::exception const & e )
         {
-            throw io_exception( failed );
+            throw io_exception( failed + " (reading the reply: " + e.what() + ")" );
         }
         auto & result = depth_mapping_reply_field( reply, "result" );
         auto & code_field = depth_mapping_reply_field( result, "code" );

@@ -246,6 +246,8 @@ namespace librealsense
         stream_profiles const & get_raw_stream_profiles() const override { return _raw_sensor->get_raw_stream_profiles(); }
 
         void open(const stream_profiles& requests) override;
+        std::vector< rs2_format > get_wire_formats( const stream_profile_interface & profile ) const override;
+        void open_with_wire_formats( const stream_profiles & requests, const std::vector< rs2_format > & wire_formats ) override;
         void close() override;
         void close_streams( const stream_profiles & profiles ) override;
         void start( rs2_frame_callback_sptr callback ) override;
@@ -260,6 +262,16 @@ namespace librealsense
         void register_processing_block(const std::vector<processing_block_factory>& pbfs);
 
         std::shared_ptr< raw_sensor_base > const & get_raw_sensor() const { return _raw_sensor; }
+        // The raw profiles that opening this profile alone reads
+        stream_profiles get_source_profiles( std::shared_ptr< stream_profile_interface > const & profile ) const
+        {
+            return _formats_converter.get_opened_source_profiles( profile );
+        }
+        // Every raw profile this profile can be converted from
+        stream_profiles get_source_candidates( std::shared_ptr< stream_profile_interface > const & profile ) const
+        {
+            return _formats_converter.get_source_profiles_from_target( profile );
+        }
         rs2_frame_callback_sptr get_frames_callback() const override;
         void set_frames_callback( rs2_frame_callback_sptr callback ) override;
         void register_notifications_callback( rs2_notifications_callback_sptr callback ) override;
@@ -293,16 +305,23 @@ namespace librealsense
         std::recursive_mutex _synthetic_configure_lock;  // recursive: close_streams() stops and closes under it
 
     private:
-        void add_streams( const stream_profiles & requests );
+        void add_streams( const stream_profiles & requests, const formats_converter::source_formats & sources );
+        void open_raw( const stream_profiles & profiles );
         void update_active_streams( const stream_profiles & streams );
 
         rs2_frame_callback_sptr _post_process_callback;
         std::shared_ptr<raw_sensor_base> _raw_sensor;
         formats_converter _formats_converter;
+        formats_converter::source_formats _requested_wire_formats;  // set only while open_with_wire_formats() runs its open()
 
         synthetic_options_watcher _options_watcher;
     };
 
+
+    // Maps each request to the wire format the application asked for (requests given RS2_FORMAT_ANY are left out);
+    // throws if a format is not one of the sensor's get_wire_formats() for its request
+    formats_converter::source_formats requested_wire_formats( const sensor_interface & sensor, const stream_profiles & requests,
+                                                              const std::vector< rs2_format > & wire_formats );
 
     processing_blocks get_color_recommended_proccesing_blocks();
     processing_blocks get_depth_recommended_proccesing_blocks();

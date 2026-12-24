@@ -400,6 +400,26 @@ def require_min_fw_version(dev, min_version, feature_name="", inclusive=True):
     _fw_version_cache[key] = True
 
 
+def require_min_driver_version(dev, min_version, feature_name=""):
+    """Skip the test if the MIPI driver (Jetson GMSL) is older than min_version, or its version is unknown.
+
+    Args:
+        dev: RealSense device (rs.device).
+        min_version: rsutils.version — the minimum acceptable driver version.
+        feature_name: Optional name of the feature requiring this driver, included in the skip message.
+    """
+    import pytest
+    import pyrealsense2 as rs
+    import pyrsutils as rsutils
+
+    if not dev.supports(rs.camera_info.mipi_driver_version):
+        pytest.skip("MIPI driver version unknown")
+    driver = rsutils.version(dev.get_info(rs.camera_info.mipi_driver_version))
+    if driver < min_version:
+        feature_str = f" ({feature_name})" if feature_name else ""
+        pytest.skip(f"MIPI driver {driver} does not meet minimum >= {min_version}{feature_str}, skipping test...")
+
+
 def is_d585_on_gmsl(dev):
     """True when the device is a D585 connected over GMSL"""
     import pyrealsense2 as rs
@@ -409,7 +429,7 @@ def is_d585_on_gmsl(dev):
 
 
 REQUIRES_FLAGS = ('fw', 'option', 'sensor')
-KNOWN_ISSUE_FLAGS = ('device', 'fw', 'device_type', 'reason', 'run')
+KNOWN_ISSUE_FLAGS = ('device', 'fw', 'fw_below', 'device_type', 'reason', 'run')
 
 
 def parse_fw_version(text):
@@ -460,12 +480,13 @@ def unmet_requirement(device, requires_markers):
 
 
 def known_issue_xfail(device, known_issue_markers, instance=None):
-    """xfail() kwargs of the first ``known_issue(ticket, device=, fw=, device_type=, reason=, run=)`` marker that matches
-    the camera (a device_each-style spec), its FW (this version and up) and its connection type ("USB", "GMSL", "DDS"),
-    or None; no device= / fw= / device_type= matches any camera.
+    """xfail() kwargs of the first ``known_issue(ticket, device=, fw=, fw_below=, device_type=, reason=, run=)`` marker
+    that matches the camera (a device_each-style spec), its FW (fw= this version and up, fw_below= every version below
+    this one, e.g. a golden FW without the fix) and its connection type ("USB", "GMSL", "DDS"), or None;
+    no device= / fw= / fw_below= / device_type= matches any camera.
     A "Dual RGB" spec matches only the dual RGB run of the camera, the test instance id passed as `instance`."""
     for marker in known_issue_markers:
-        spec, min_fw = marker.kwargs.get('device'), marker.kwargs.get('fw')
+        spec, min_fw, below_fw = marker.kwargs.get('device'), marker.kwargs.get('fw'), marker.kwargs.get('fw_below')
         if spec and 'DUAL RGB' in spec.upper():
             matches = device and d585_config.runs_last(instance) and d585_config.matches_dual_rgb(spec, device)
         else:
@@ -475,11 +496,13 @@ def known_issue_xfail(device, known_issue_markers, instance=None):
         device_type = marker.kwargs.get('device_type')
         if device_type and (not device or not _passes_connection_type(device.serial_number, {device_type.upper()}, set())):
             continue
-        if min_fw:
+        if min_fw or below_fw:
             import pyrealsense2 as rs
             dev = device.handle if device else None
-            if not dev or dev.is_in_recovery_mode() or not dev.supports(rs.camera_info.firmware_version) \
-                    or parse_fw_version(dev.get_info(rs.camera_info.firmware_version)) < parse_fw_version(min_fw):
+            if not dev or dev.is_in_recovery_mode() or not dev.supports(rs.camera_info.firmware_version):
+                continue
+            fw = parse_fw_version(dev.get_info(rs.camera_info.firmware_version))
+            if (min_fw and fw < parse_fw_version(min_fw)) or (below_fw and fw >= parse_fw_version(below_fw)):
                 continue
         reason = ' - '.join(filter(None, (marker.args[0], marker.kwargs.get('reason'))))
         return dict(reason=reason, run=marker.kwargs.get('run', True), strict=False)

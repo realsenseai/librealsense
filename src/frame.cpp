@@ -2,6 +2,8 @@
 // Copyright(c) 2021 RealSense, Inc. All Rights Reserved.
 
 #include "core/depth-frame.h"
+#include "core/disparity-frame.h"
+#include "core/video.h"
 #include "composite-frame.h"
 #include "core/stream-profile-interface.h"
 
@@ -12,6 +14,8 @@
 #endif
 
 #include <rsutils/string/from.h>
+#include <cstring>
+#include <cmath>
 
 
 namespace librealsense {
@@ -205,34 +209,57 @@ rs2_time_t frame::get_frame_system_time() const
     return additional_data.system_time;
 }
 
+template< typename T >
+static T read_depth_pixel( const uint8_t * row, int x )
+{
+    // A padded row need not be aligned to the pixel type.
+    T value;
+    std::memcpy( &value, row + x * sizeof( T ), sizeof( value ) );
+    return value;
+}
+
 float depth_frame::get_distance( int x, int y ) const
 {
+    if( get_stream()->get_format() == RS2_FORMAT_DISPARITY32 )
+        if( auto df = dynamic_cast< const disparity_frame * >( this ) )
+            return df->get_distance( x, y );
+
     // If this frame does not itself contain Z16 depth data,
     // fall back to the original frame it was created from
     if( _original && get_stream()->get_format() != RS2_FORMAT_Z16 )
         return ( (depth_frame *)_original.frame )->get_distance( x, y );
 
+    int const bytes_per_pixel = get_bpp() / 8;
+    uint8_t const * row = get_frame_data() + static_cast< size_t >( y ) * get_stride();
     uint64_t pixel = 0;
-    switch( get_bpp() / 8 )  // bits per pixel
+    switch( bytes_per_pixel )
     {
     case 1:
-        pixel = get_frame_data()[y * get_width() + x];
+        pixel = row[x];
         break;
     case 2:
-        pixel = reinterpret_cast< const uint16_t * >( get_frame_data() )[y * get_width() + x];
+        pixel = read_depth_pixel< uint16_t >( row, x );
         break;
     case 4:
-        pixel = reinterpret_cast< const uint32_t * >( get_frame_data() )[y * get_width() + x];
+        pixel = read_depth_pixel< uint32_t >( row, x );
         break;
     case 8:
-        pixel = reinterpret_cast< const uint64_t * >( get_frame_data() )[y * get_width() + x];
+        pixel = read_depth_pixel< uint64_t >( row, x );
         break;
     default:
         throw std::runtime_error( rsutils::string::from()
-                                  << "Unrecognized depth format " << int( get_bpp() / 8 ) << " bytes per pixel" );
+                                  << "Unrecognized depth format " << bytes_per_pixel << " bytes per pixel" );
     }
 
     return pixel * get_units();
+}
+
+float disparity_frame::get_distance( int x, int y ) const
+{
+    // Pixels hold SUBPIXEL_STEPS * baseline * fx / Z (see disparity_transform), so invert that
+    float d = read_depth_pixel< float >( get_frame_data() + static_cast< size_t >( y ) * get_stride(), x );
+    auto fx = As< video_stream_profile_interface >( get_stream() )->get_intrinsics().fx;
+    return std::isnormal( d ) ? SUBPIXEL_STEPS * get_stereo_baseline() * 0.001f * fx / d : 0;
 }
 
 

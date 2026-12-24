@@ -17,6 +17,7 @@
 #include "platform/uvc-option.h"
 #include "core/depth-frame.h"
 #include "core/stream-profile-interface.h"
+#include "core/intent-device-interface.h"
 #include "core/frame-callback.h"
 #include "core/notification.h"
 #include <src/metadata-parser.h>
@@ -571,23 +572,92 @@ void log_callback_end( uint32_t fps,
         return result_profiles;
     }
 
+    std::vector< rs2_format > sensor_interface::get_wire_formats( const stream_profile_interface & profile ) const
+    {
+        return { profile.get_format() };
+    }
+
+    formats_converter::source_formats requested_wire_formats( const sensor_interface & sensor, const stream_profiles & requests,
+                                                              const std::vector< rs2_format > & wire_formats )
+    {
+        if( wire_formats.size() != requests.size() )
+            throw invalid_value_exception( "Expected a wire format for each stream profile" );
+        formats_converter::source_formats requested;
+        for( size_t i = 0; i < requests.size(); ++i )
+        {
+            if( wire_formats[i] == RS2_FORMAT_ANY )
+                continue;
+            auto const wires = sensor.get_wire_formats( *requests[i] );
+            if( std::find( wires.begin(), wires.end(), wire_formats[i] ) == wires.end() )
+            {
+                std::string names;
+                for( auto w : wires )
+                    names += ( names.empty() ? "" : " or " ) + std::string( rs2_format_to_string( w ) );
+                throw invalid_value_exception( rsutils::string::from() << requests[i] << " cannot be converted from "
+                                                                       << rs2_format_to_string( wire_formats[i] ) << ", only from " << names );
+            }
+            requested[to_profile( requests[i].get() )] = wire_formats[i];
+        }
+        return requested;
+    }
+
+    void sensor_interface::open_with_wire_formats( const stream_profiles & requests, const std::vector< rs2_format > & wire_formats )
+    {
+        requested_wire_formats( *this, requests, wire_formats );
+        open( requests );
+    }
+
+    std::vector< rs2_format > synthetic_sensor::get_wire_formats( const stream_profile_interface & profile ) const
+    {
+        if( get_format_conversion() == format_conversion::raw )
+            return sensor_interface::get_wire_formats( profile );
+        auto const p = to_profile( &profile );
+        for( auto & sp : get_stream_profiles() )
+            if( to_profile( sp.get() ) == p )
+                return _formats_converter.get_source_formats( sp );
+        throw invalid_value_exception( rsutils::string::from() << "Not a stream profile of " << get_info( RS2_CAMERA_INFO_NAME ) );
+    }
+
+    void synthetic_sensor::open_with_wire_formats( const stream_profiles & requests, const std::vector< rs2_format > & wire_formats )
+    {
+        std::lock_guard< std::recursive_mutex > lock( _synthetic_configure_lock );
+        _requested_wire_formats = requested_wire_formats( *this, requests, wire_formats );
+        rsutils::deferred clear( [this] { _requested_wire_formats.clear(); } );
+        open( requests );  // virtual: a device's sensor may add to it
+    }
+
     void synthetic_sensor::open(const stream_profiles & requests)
     {
         if( get_format_conversion() == format_conversion::raw )
             throw wrong_api_call_sequence_exception( "'raw' format-conversion is not meant for streaming" );
+        formats_converter::source_formats sources;
+        if( auto intent = As< intent_device_interface >( &get_device() ) )
+            sources = intent->declared_wire_formats_or_throw( requests );
 
         std::lock_guard< std::recursive_mutex > lock( _synthetic_configure_lock );
+        // A wire format requested through open_with_wire_formats() must be the one an Intent declares, if any
+        for( auto & requested : _requested_wire_formats )
+        {
+            auto declared = sources.find( requested.first );
+            if( declared != sources.end() && declared->second != requested.second )
+                throw invalid_value_exception( rsutils::string::from()
+                                               << rs2_stream_to_string( requested.first.stream )
+                                               << ( requested.first.index ? " " + std::to_string( requested.first.index ) : "" ) << " "
+                                               << rs2_format_to_string( requested.first.format ) << " is declared in the Intent from "
+                                               << rs2_format_to_string( declared->second ) << ", not from " << rs2_format_to_string( requested.second ) );
+            sources[requested.first] = requested.second;
+        }
         if( is_opened() && _raw_sensor->supports_incremental_streams() )
-            return add_streams( requests );
+            return add_streams( requests, sources );
 
-        _formats_converter.prepare_to_convert( requests );
+        _formats_converter.prepare_to_convert( requests, sources );
 
         const auto & resolved_req = _formats_converter.get_active_source_profiles();
 
         _raw_sensor->set_source_owner(this);
         try
         {
-            _raw_sensor->open( resolved_req );
+            open_raw( resolved_req );
         }
         catch (const std::runtime_error& e)
         {
@@ -605,6 +675,21 @@ void log_callback_end( uint32_t fps,
         set_active_streams(requests);
 
         rum::hooks::on_open( get_device(), requests );
+    }
+
+    // Opening starts the raw streams; a device that admits them under an Intent says why it refused
+    void synthetic_sensor::open_raw( const stream_profiles & profiles )
+    {
+        try
+        {
+            _raw_sensor->open( profiles );
+        }
+        catch( const backend_exception & )
+        {
+            if( auto intent = As< intent_device_interface >( &get_device() ) )
+                intent->throw_if_start_refused();
+            throw;
+        }
     }
 
     void synthetic_sensor::close()
@@ -626,7 +711,7 @@ void log_callback_end( uint32_t fps,
                              { return to_profile( sp.get() ) == to_profile( profile.get() ); } );
     }
 
-    void synthetic_sensor::add_streams( const stream_profiles & requests )
+    void synthetic_sensor::add_streams( const stream_profiles & requests, const formats_converter::source_formats & sources )
     {
         auto active = get_active_streams();
         for( auto & request : requests )
@@ -634,11 +719,11 @@ void log_callback_end( uint32_t fps,
                 throw wrong_api_call_sequence_exception( rsutils::string::from() << request << " is already open" );
 
         // Requests served by raw profiles that already stream only add converters
-        auto const sources = _formats_converter.add_to_convert( requests );
+        auto const raw = _formats_converter.add_to_convert( requests, sources );
         try
         {
-            if( ! sources.empty() )
-                _raw_sensor->open( sources );
+            if( ! raw.empty() )
+                open_raw( raw );
         }
         catch( ... )
         {
@@ -676,6 +761,7 @@ void log_callback_end( uint32_t fps,
         }
 
         // A raw profile closes only when none of the remaining streams uses it
+        auto const sources = _formats_converter.get_active_source_formats( closing );
         auto const unused = _formats_converter.remove_from_convert( closing );
         try
         {
@@ -684,7 +770,7 @@ void log_callback_end( uint32_t fps,
         }
         catch( ... )
         {
-            _formats_converter.add_to_convert( closing );
+            _formats_converter.add_to_convert( closing, sources );
             throw;
         }
         update_active_streams( remaining );

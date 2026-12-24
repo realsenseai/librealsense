@@ -21,7 +21,9 @@
 #include "d500-safety.h"
 #include "d500-depth-mapping.h"
 #include "d500-perception.h"
+#include "d500-pose.h"
 #include "d500-nn-loader.h"
+#include "d500-intent.h"
 #include "sync.h"
 #include <src/ds/ds-thermal-monitor.h>
 #include <src/ds/d500/d500-options.h>
@@ -123,6 +125,7 @@ namespace librealsense
         , public d500_dual_color
         , public d500_perception
         , public d500_nn_loader
+        , public d500_intent_device
         , public ds_advanced_mode_base
         , public extended_firmware_logger_device
     {
@@ -136,6 +139,7 @@ namespace librealsense
             , d500_dual_color( dev_info )
             , d500_perception( dev_info )
             , d500_nn_loader( dev_info )
+            , d500_intent_device( dev_info )
             , ds_advanced_mode_base()
             , extended_firmware_logger_device( dev_info, d500_device::_hw_monitor, get_firmware_logs_command() )
         {
@@ -171,7 +175,7 @@ namespace librealsense
 
             std::vector< std::shared_ptr< stream_interface > > streams = { _depth_stream, _left_ir_stream, _right_ir_stream,
                                                                            _color_stream_1, _color_stream_2,
-                                                                           _object_detection_stream };
+                                                                           _object_detection_stream, _custom_nn_stream };
             d500_depth_mapping::add_streams_if_active( streams );
             add_motion_streams( _ds_motion_common, streams );
             return create_default_matcher( streams );
@@ -226,6 +230,7 @@ namespace librealsense
         , public d500_motion
         , public d500_perception
         , public d500_nn_loader
+        , public d500_intent_device
         , public ds_advanced_mode_base
         , public extended_firmware_logger_device
     {
@@ -239,6 +244,7 @@ namespace librealsense
             , d500_motion( dev_info )
             , d500_perception( dev_info )
             , d500_nn_loader( dev_info )
+            , d500_intent_device( dev_info )
             , ds_advanced_mode_base()
             , extended_firmware_logger_device( dev_info, d500_device::_hw_monitor, get_firmware_logs_command() )
         {
@@ -251,10 +257,20 @@ namespace librealsense
         {
 
             std::vector< std::shared_ptr< stream_interface > > streams = { _depth_stream, _left_ir_stream, _right_ir_stream, _color_stream,
-                                                                           _object_detection_stream };
+                                                                           _object_detection_stream, _custom_nn_stream };
             d500_depth_mapping::add_streams_if_active( streams );
             add_motion_streams( _ds_motion_common, streams );
+            add_pose_stream_if_present( streams );
             return create_default_matcher( streams );
+        }
+
+        // The pose has a rate of its own
+        bool contradicts( const stream_profile_interface * a, const std::vector< stream_profile > & others ) const override
+        {
+            std::vector< stream_profile > no_pose;
+            std::copy_if( others.begin(), others.end(), std::back_inserter( no_pose ),
+                          []( const stream_profile & sp ) { return sp.stream != RS2_STREAM_POSE; } );
+            return device::contradicts( a, no_pose );
         }
 
         std::vector<tagged_profile> get_profiles_tags() const override
@@ -307,7 +323,7 @@ namespace librealsense
         {
 
             std::vector< std::shared_ptr< stream_interface > > streams = { _depth_stream, _left_ir_stream, _right_ir_stream, _color_stream,
-                                                                           _object_detection_stream };
+                                                                           _object_detection_stream, _custom_nn_stream };
             d500_depth_mapping::add_streams_if_active( streams );
             add_motion_streams( _ds_motion_common, streams );
             return create_default_matcher( streams );
@@ -415,6 +431,7 @@ namespace librealsense
         , public ds_advanced_mode_base
         , public extended_firmware_logger_device
         , public eth_config_device
+        , public d500_nn_loader
     {
     public:
         rs555_device( std::shared_ptr< const d500_info > dev_info )
@@ -427,6 +444,7 @@ namespace librealsense
             , d500_perception( dev_info )
             , ds_advanced_mode_base()
             , extended_firmware_logger_device( dev_info, d500_device::_hw_monitor, get_firmware_logs_command() )
+            , d500_nn_loader( dev_info )
         {
             eth_config_device::init( static_cast< debug_interface * >( this ) );
             ds_advanced_mode_base::initialize_advanced_mode( this );
@@ -460,9 +478,8 @@ namespace librealsense
                     dynamic_cast< d500_depth_sensor & >( depth_sensor ), _is_mipi_device ) );
             }
 
-            // Improved Close Range Control composite option - D555 only, same FW gate as
-            // above. Formerly the scalar "Improved Close Range Depth" (now retired).
-            if( d500_device::_fw_version >= firmware_version( "7.58.45911.14188" ) )
+            // Improved Close Range Control composite option
+            if( d500_device::_fw_version >= icr_filter_feature::MIN_FW )
             {
                 register_feature( std::make_shared< icr_filter_feature >(
                     *this, dynamic_cast< d500_depth_sensor & >( depth_sensor ), _is_mipi_device ) );
@@ -473,7 +490,7 @@ namespace librealsense
         {
 
             std::vector< std::shared_ptr< stream_interface > > streams = { _depth_stream, _left_ir_stream, _right_ir_stream, _color_stream,
-                                                                           _object_detection_stream };
+                                                                           _object_detection_stream, _custom_nn_stream };
             d500_depth_mapping::add_streams_if_active( streams );
             add_motion_streams( _ds_motion_common, streams );
             return create_default_matcher( streams );

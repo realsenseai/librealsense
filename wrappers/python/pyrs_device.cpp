@@ -4,6 +4,7 @@ Copyright(c) 2017 RealSense, Inc. All Rights Reserved. */
 #include "pyrealsense2.h"
 #include <librealsense2/hpp/rs_device.hpp>
 #include <librealsense2/hpp/rs_safety_sensor.hpp>
+#include <librealsense2/hpp/rs_intent.hpp>
 #include <common/metadata-helper.h>
 
 #include <iostream>
@@ -249,6 +250,27 @@ void init_device(py::module &m) {
             "Register (only once!) a callback that gets called for each change in calibration", "callback"_a );
 
 
+    py::class_< rs2::intent_device, rs2::device, py_holder< rs2::intent_device > > intent_device( m, "intent_device",
+        "Device that takes a Global Intent: the streams and bound-control values it will be used with" );
+    intent_device.def( py::init< rs2::device >(), "device"_a )
+        .def( "set_intent", &rs2::intent_device::set_intent, "Declare the Intent JSON: streams not listed are disabled, "
+              "bound controls not listed keep their current values. Only while no stream of the device runs. E.g.:\n"
+              "{ \"sensors\": [ { \"sensor\": \"Stereo Module\",\n"
+              "    \"streams\": [ { \"stream\": \"Depth\", \"index\": 0, \"output_format\": \"Z16\", \"width\": 640, \"height\": 480, \"fps\": 30 } ],\n"
+              "    \"controls\": [ { \"option\": \"Emitter On Off\", \"value\": false } ] } ] }\n"
+              "See doc/intent.md for every field, including the optional \"state\" and \"wire_format\" of a stream.", "json"_a )
+        .def( "validate_intent", &rs2::intent_device::validate_intent,
+              "Check the Intent JSON (see set_intent), device side included, without storing it. The error may name the "
+              "entry as \"Intent sensors[S].streams[N]\" or \"Intent sensors[S].controls[N]\", S and N being its indexes in "
+              "the input JSON.", "json"_a )
+        .def( "clear_intent", &rs2::intent_device::clear_intent, "Clear the Intent. Only while no stream of the device runs." )
+        .def( "is_intent_set", &rs2::intent_device::is_intent_set, "Whether an Intent is set, by any application" )
+        .def( "is_streaming", &rs2::intent_device::is_streaming,
+              "Whether any stream of the device runs, by any application; the Intent is set or cleared only when none does" )
+        .def( "get_intent", &rs2::intent_device::get_intent,
+              "The Intent set on the device, in the JSON form of set_intent: the enabled streams, each with its \"wire_format\", "
+              "and every bound control. With no Intent set, no streams and the controls' current values." );
+
     py::class_<rs2::calibration_change_device, rs2::device, py_holder<rs2::calibration_change_device>> calibration_change_device(m, "calibration_change_device");
     calibration_change_device.def(py::init<rs2::device>(), "device"_a)
         .def("register_calibration_change_callback",
@@ -276,9 +298,10 @@ void init_device(py::module &m) {
     py::class_<rs2::debug_protocol, py_holder<rs2::debug_protocol>> debug_protocol(m, "debug_protocol"); // No docstring in C++
     debug_protocol.def(py::init<rs2::device>())
         .def("build_command", &rs2::debug_protocol::build_command, "opcode"_a, "param1"_a = 0, 
-            "param2"_a = 0, "param3"_a = 0, "param4"_a = 0, "data"_a = std::vector<uint8_t>()) 
+            "param2"_a = 0, "param3"_a = 0, "param4"_a = 0, "data"_a = std::vector<uint8_t>(),
+            py::call_guard<py::gil_scoped_release>())
         .def("send_and_receive_raw_data", &rs2::debug_protocol::send_and_receive_raw_data,
-            "input"_a);  // No docstring in C++
+            "input"_a, py::call_guard<py::gil_scoped_release>());
 
     py::class_<rs2::device_list> device_list(m, "device_list"); // No docstring in C++
     device_list.def(py::init<>())

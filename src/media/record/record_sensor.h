@@ -32,6 +32,8 @@ namespace librealsense
         }
         void on_frame( std::function< void( frame_holder ) > && callback )
             { _on_frame = std::move( callback ); }
+        void on_stop( std::function< void() > && callback )
+            { _on_stop = std::move( callback ); }
         void on_extension_change( std::function< void( rs2_extension, std::shared_ptr< extension_snapshot > ) > && callback )
         {
             std::lock_guard< std::mutex > lock( m_callback_lifetime->mutex );
@@ -41,6 +43,14 @@ namespace librealsense
         void init();
         stream_profiles get_stream_profiles(int tag = profile_tag::PROFILE_TAG_ANY) const override;
         void open(const stream_profiles& requests) override;
+        std::vector< rs2_format > get_wire_formats( const stream_profile_interface & profile ) const override
+        {
+            return m_sensor.get_wire_formats( profile );
+        }
+        void open_with_wire_formats( const stream_profiles & requests, const std::vector< rs2_format > & wire_formats ) override
+        {
+            m_sensor.open_with_wire_formats( requests, wire_formats );
+        }
         void close() override;
         void close_streams( const stream_profiles & profiles ) override { m_sensor.close_streams( profiles ); }
         option& get_option(rs2_option id) override;
@@ -75,6 +85,7 @@ namespace librealsense
     private /*methods*/:
         std::function< void( const notification & ) > _on_notification;
         std::function< void( frame_holder ) > _on_frame;
+        std::function< void() > _on_stop;
         std::function< void( rs2_extension, std::shared_ptr< extension_snapshot > ) > _on_extension_change;
 
         void record_frame(frame_holder holder);

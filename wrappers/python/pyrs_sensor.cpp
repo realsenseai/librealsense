@@ -55,13 +55,21 @@ void init_sensor(py::module &m) {
         .def("open", (void (rs2::sensor::*)(const std::vector<rs2::stream_profile>&) const) &rs2::sensor::open,
              "Open sensor for exclusive access, by committing to a composite configuration, specifying one or "
              "more stream profiles.", "profiles"_a, py::call_guard<py::gil_scoped_release>())
+        .def( "open", (void (rs2::sensor::*)( const std::vector< rs2::stream_profile > &, const std::vector< rs2_format > & ) const) &rs2::sensor::open,
+              "Open the profiles, each converted from the wire format given for it: one of get_wire_formats(), or "
+              "format.any for the default.", "profiles"_a, "wire_formats"_a, py::call_guard< py::gil_scoped_release >() )
+        .def( "open", (void (rs2::sensor::*)( const rs2::stream_profile &, rs2_format ) const) &rs2::sensor::open,
+              "Open the profile, converted from the given wire format: one of get_wire_formats().", "profile"_a,
+              "wire_format"_a, py::call_guard< py::gil_scoped_release >() )
+        .def( "get_wire_formats", &rs2::sensor::get_wire_formats, "The wire formats of a profile: the formats the device "
+              "can send it in, each of which the SDK converts into the profile's format. The default first.", "profile"_a )
         .def("close", (void (rs2::sensor::*)() const) &rs2::sensor::close, "Close sensor for exclusive access.", py::call_guard<py::gil_scoped_release>())
         .def("close", (void (rs2::sensor::*)(const std::vector<rs2::stream_profile>&) const) &rs2::sensor::close,
              "Close only the given streams, while the sensor's other streams keep streaming. Supported by sensors "
              "whose open() also adds streams to an open or streaming sensor.", "profiles"_a,
              py::call_guard<py::gil_scoped_release>())
         .def("start", [](const rs2::sensor& self, std::function<void(rs2::frame)> callback) {
-            self.start(std::move(callback));
+            self.start(rsutils::py::gated(std::move(callback)));
         }, "Start passing frames into user provided callback.", "callback"_a,py::call_guard< py::gil_scoped_release >())
         .def("start", [](const rs2::sensor& self, rs2::syncer& syncer) {
             self.start(syncer);
@@ -72,9 +80,9 @@ void init_sensor(py::module &m) {
         .def("stop", &rs2::sensor::stop, "Stop streaming.", py::call_guard<py::gil_scoped_release>())
         .def("get_stream_profiles", &rs2::sensor::get_stream_profiles, "Retrieves the list of stream profiles supported by the sensor.")
         .def("get_active_streams", &rs2::sensor::get_active_streams, "Retrieves the list of stream profiles currently streaming on the sensor.")
-        .def("get_sensor_active_streams", &rs2::sensor::get_sensor_active_streams,
-             "Retrieves the profiles running on the camera for this sensor; on sensors whose camera reports it, this "
-             "includes streams activated on behalf of another stream.")
+        .def("get_camera_active_streams", &rs2::sensor::get_camera_active_streams,
+             "Retrieves every stream the camera is streaming for this sensor; on cameras that report it, this includes streams it started internally "
+             "as a dependency of another stream (e.g. Depth for Occupancy Grid), with their profiles; elsewhere it returns the same as get_active_streams.")
         .def_property_readonly("profiles", &rs2::sensor::get_stream_profiles, "The list of stream profiles supported by the sensor. Identical to calling get_stream_profiles")
         .def("get_recommended_filters", &rs2::sensor::get_recommended_filters, "Return the recommended list of filters by the sensor.")
 		.def("query_embedded_filters", &rs2::sensor::query_embedded_filters, "Return the list of embedded filters in the sensor.")

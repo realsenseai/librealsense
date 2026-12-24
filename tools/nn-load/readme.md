@@ -4,11 +4,11 @@
 `rs-nn-load` is a console application for uploading an NN model package from the Perception Service to a camera.
 
 ## Supported Cameras
-D585 and D585F over USB, unlocked, with firmware that supports NN model upload. Other cameras, including D555, D535 and D585S, and D585 over GMSL, don't support it. Run `rs-nn-load -l` to check a camera.
+D585, D585F and D555 over USB, unlocked, with firmware that supports NN model upload. Other cameras, including D535 and D585S, D585 over GMSL and D555 over Ethernet, don't support it. Run `rs-nn-load -l` to check a camera.
 
 ## Prerequisites
 - An unlocked camera: in this release, models can only be uploaded to unlocked cameras.
-- No NN stream (Object Detection) may be streaming during the upload; other streams, e.g. Occupancy, may.
+- No NN stream (Object Detection or Custom NN) may be streaming during the upload; other streams, e.g. Occupancy, may.
 
 ## Usage
 Run `rs-nn-load -l` to list the connected cameras that accept NN models and whether upload is available on each:

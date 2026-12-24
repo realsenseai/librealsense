@@ -193,9 +193,8 @@ inline void get_texture_map_sse(const uint16_t * depth,
     }
 }
 
-image_transform::image_transform(const rs2_intrinsics& from, float depth_scale)
+image_transform::image_transform(const rs2_intrinsics& from)
     :_depth(from),
-    _depth_scale(depth_scale),
     _pixel_top_left_int(from.width*from.height),
     _pixel_bottom_right_int(from.width*from.height)
 {
@@ -239,16 +238,17 @@ void image_transform::pre_compute_x_y_map(std::vector<float>& pre_compute_map_x,
     }
 }
 
-void image_transform::align_depth_to_other(const uint16_t* z_pixels, uint16_t* dest, int bpp, const rs2_intrinsics& depth, const rs2_intrinsics& to,
+void image_transform::align_depth_to_other(const uint16_t* z_pixels, float depth_scale,
+    uint16_t* dest, int bpp, const rs2_intrinsics& depth, const rs2_intrinsics& to,
     const rs2_extrinsics& from_to_other)
 {
     switch (to.model)
     {
     case RS2_DISTORTION_MODIFIED_BROWN_CONRADY:
-        align_depth_to_other_sse<RS2_DISTORTION_MODIFIED_BROWN_CONRADY>(z_pixels, dest, depth, to, from_to_other);
+        align_depth_to_other_sse<RS2_DISTORTION_MODIFIED_BROWN_CONRADY>(z_pixels, depth_scale, dest, depth, to, from_to_other);
         break;
     default:
-        align_depth_to_other_sse(z_pixels, dest, depth, to, from_to_other);
+        align_depth_to_other_sse(z_pixels, depth_scale, dest, depth, to, from_to_other);
         break;
     }
 }
@@ -281,27 +281,29 @@ inline void image_transform::move_depth_to_other(const uint16_t* z_pixels, uint1
     }
 }
 
-void image_transform::align_other_to_depth(const uint16_t* z_pixels, const uint8_t * source, uint8_t * dest, int bpp, const rs2_intrinsics& to,
+void image_transform::align_other_to_depth(const uint16_t* z_pixels, float depth_scale,
+    const uint8_t * source, uint8_t * dest, int bpp, const rs2_intrinsics& to,
     const rs2_extrinsics& from_to_other)
 {
     switch (to.model)
     {
     case RS2_DISTORTION_MODIFIED_BROWN_CONRADY:
     case RS2_DISTORTION_INVERSE_BROWN_CONRADY:
-        align_other_to_depth_sse<RS2_DISTORTION_MODIFIED_BROWN_CONRADY>(z_pixels, source, dest, bpp, to, from_to_other);
+        align_other_to_depth_sse<RS2_DISTORTION_MODIFIED_BROWN_CONRADY>(z_pixels, depth_scale, source, dest, bpp, to, from_to_other);
         break;
     default:
-        align_other_to_depth_sse(z_pixels, source, dest, bpp, to, from_to_other);
+        align_other_to_depth_sse(z_pixels, depth_scale, source, dest, bpp, to, from_to_other);
         break;
     }
 }
 
 
 template<rs2_distortion dist>
-inline void image_transform::align_depth_to_other_sse(const uint16_t * z_pixels, uint16_t * dest, const rs2_intrinsics& depth, const rs2_intrinsics& to,
+inline void image_transform::align_depth_to_other_sse(const uint16_t * z_pixels, float depth_scale,
+    uint16_t * dest, const rs2_intrinsics& depth, const rs2_intrinsics& to,
     const rs2_extrinsics& from_to_other)
 {
-    get_texture_map_sse<dist>(z_pixels, _depth_scale, _depth.height*_depth.width, _pre_compute_map_x_top_left.data(),
+    get_texture_map_sse<dist>(z_pixels, depth_scale, _depth.height*_depth.width, _pre_compute_map_x_top_left.data(),
         _pre_compute_map_y_top_left.data(), (uint8_t *)_pixel_top_left_int.data(), to, from_to_other);
 
     float fov[2];
@@ -313,7 +315,7 @@ inline void image_transform::align_depth_to_other_sse(const uint16_t * z_pixels,
 
     if (pixels_per_angle_depth.x < pixels_per_angle_target.x || pixels_per_angle_depth.y < pixels_per_angle_target.y || is_special_resolution(depth, to))
     {
-        get_texture_map_sse<dist>(z_pixels, _depth_scale, _depth.height*_depth.width, _pre_compute_map_x_bottom_right.data(),
+        get_texture_map_sse<dist>(z_pixels, depth_scale, _depth.height*_depth.width, _pre_compute_map_x_bottom_right.data(),
             _pre_compute_map_y_bottom_right.data(), (uint8_t *)_pixel_bottom_right_int.data(), to, from_to_other);
 
         move_depth_to_other(z_pixels, dest, to, _pixel_top_left_int, _pixel_bottom_right_int);
@@ -326,20 +328,18 @@ inline void image_transform::align_depth_to_other_sse(const uint16_t * z_pixels,
 }
 
 template<rs2_distortion dist>
-inline void image_transform::align_other_to_depth_sse(const uint16_t * z_pixels, const uint8_t * source, uint8_t * dest, int bpp, const rs2_intrinsics& to,
+inline void image_transform::align_other_to_depth_sse(const uint16_t * z_pixels, float depth_scale,
+    const uint8_t * source, uint8_t * dest, int bpp, const rs2_intrinsics& to,
     const rs2_extrinsics& from_to_other)
 {
-    get_texture_map_sse<dist>(z_pixels, _depth_scale, _depth.height*_depth.width, _pre_compute_map_x_top_left.data(),
+    get_texture_map_sse<dist>(z_pixels, depth_scale, _depth.height*_depth.width, _pre_compute_map_x_top_left.data(),
         _pre_compute_map_y_top_left.data(), (uint8_t *)_pixel_top_left_int.data(), to, from_to_other);
 
-    std::vector<int2>& bottom_right = _pixel_top_left_int;
-    if (to.height < _depth.height && to.width < _depth.width)
-    {
-        get_texture_map_sse<dist>(z_pixels, _depth_scale, _depth.height*_depth.width, _pre_compute_map_x_bottom_right.data(),
+    const bool map_bottom_right = to.height < _depth.height && to.width < _depth.width;
+    if (map_bottom_right)
+        get_texture_map_sse<dist>(z_pixels, depth_scale, _depth.height*_depth.width, _pre_compute_map_x_bottom_right.data(),
             _pre_compute_map_y_bottom_right.data(), (uint8_t *)_pixel_bottom_right_int.data(), to, from_to_other);
-
-        bottom_right = _pixel_bottom_right_int;
-    }
+    const std::vector<int2>& bottom_right = map_bottom_right ? _pixel_bottom_right_int : _pixel_top_left_int;
 
     switch (bpp)
     {
@@ -378,20 +378,12 @@ void image_transform::move_other_to_depth(const uint16_t* z_pixels,
         {
             auto depth_pixel_index = y * _depth.width + x;
             // Skip over depth pixels with the value of zero, we have no depth data so we will not write anything into our aligned images
-            if (z_pixels[depth_pixel_index])
-            {
-                for (int other_y = pixel_top_left_int[depth_pixel_index].y; other_y <= pixel_bottom_right_int[depth_pixel_index].y; ++other_y)
-                {
-                    for (int other_x = pixel_top_left_int[depth_pixel_index].x; other_x <= pixel_bottom_right_int[depth_pixel_index].x; ++other_x)
-                    {
-                        if (other_x < 0 || other_y < 0 || other_x >= to.width || other_y >= to.height)
-                            continue;
-                        auto other_ind = other_y * to.width + other_x;
-
-                        dest[depth_pixel_index] = source[other_ind];
-                    }
-                }
-            }
+            if (!z_pixels[depth_pixel_index])
+                continue;
+            const int other_index = other_pixel_index( pixel_top_left_int[depth_pixel_index],
+                                                       pixel_bottom_right_int[depth_pixel_index], to.width, to.height );
+            if( other_index >= 0 )
+                dest[depth_pixel_index] = source[other_index];
         }
     }
 }
@@ -417,10 +409,11 @@ void align_sse::align_z_to_other(rs2::video_frame& aligned, const rs2::video_fra
 
     if (_stream_transform == nullptr)
     {
-        _stream_transform = std::make_shared<image_transform>(z_intrin, z_scale);
+        _stream_transform = std::make_shared<image_transform>(z_intrin);
         _stream_transform->pre_compute_x_y_map_corners();
     }
-    _stream_transform->align_depth_to_other(z_pixels, reinterpret_cast<uint16_t*>(aligned_data), 2, z_intrin, other_intrin, z_to_other);
+    _stream_transform->align_depth_to_other(
+        z_pixels, z_scale, reinterpret_cast<uint16_t*>(aligned_data), 2, z_intrin, other_intrin, z_to_other);
 }
 
 void align_sse::align_other_to_z(rs2::video_frame& aligned, const rs2::video_frame& depth, const rs2::video_frame& other, float z_scale)
@@ -441,10 +434,11 @@ void align_sse::align_other_to_z(rs2::video_frame& aligned, const rs2::video_fra
 
     if (_stream_transform == nullptr)
     {
-        _stream_transform = std::make_shared<image_transform>(z_intrin, z_scale);
+        _stream_transform = std::make_shared<image_transform>(z_intrin);
         _stream_transform->pre_compute_x_y_map_corners();
     }
 
-    _stream_transform->align_other_to_depth(z_pixels, other_pixels, aligned_data, other.get_bytes_per_pixel(), other_intrin, z_to_other);
+    _stream_transform->align_other_to_depth(
+        z_pixels, z_scale, other_pixels, aligned_data, other.get_bytes_per_pixel(), other_intrin, z_to_other);
 }
 #endif

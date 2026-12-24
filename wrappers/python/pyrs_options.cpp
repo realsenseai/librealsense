@@ -200,6 +200,8 @@ void init_options(py::module &m) {
     py::class_<rs2::options> options(m, "options", "Base class for options interface. Should be used via sensor or processing_block."); // No docstring in C++
     options.def("is_option_read_only", &rs2::options::is_option_read_only, "Check if particular option "
                 "is read only.", "option"_a)
+        .def( "get_option_stream", &rs2::options::get_option_stream, "The stream that owns the option "
+              "(identity and grouping only), or stream.any for a sensor-level option.", "option"_a )
         .def("get_option", &rs2::options::get_option, "Read option value from the device.", "option"_a, py::call_guard<py::gil_scoped_release>())
         .def( "get_option_value",
               []( rs2::options const & self, rs2_option option_id ) -> option_value
@@ -235,7 +237,8 @@ void init_options(py::module &m) {
                       throw std::runtime_error( "invalid value type: " + value.dump() );
                   }
                   self.set_option_value( rs2_value );
-              } )
+              },
+              py::call_guard< py::gil_scoped_release >() )
         .def("get_option_range", &rs2::options::get_option_range, "Retrieve the available range of values "
              "of a supported option", "option"_a, py::call_guard<py::gil_scoped_release>())
         .def("set_option", &rs2::options::set_option, "Write new value to device option", "option"_a, "value"_a, py::call_guard<py::gil_scoped_release>())

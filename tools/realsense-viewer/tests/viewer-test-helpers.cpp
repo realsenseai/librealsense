@@ -25,7 +25,16 @@ rs2::device_model & viewer_test::find_first_device_or_exit()
         IM_ERRORF( "%s", "no device connected" );
         throw test_exit();
     }
-    return *device_models[0];
+    // The "Intent:" line above the sensors is added once the camera answers the first (background) Intent read,
+    // which moves every sensor row down; let that happen before a test locates and clicks the panel's items
+    auto & model = *device_models[0];
+    int const intent_attempts = 200;
+    float const intent_interval = 0.05f;  // seconds
+    if( ! wait_until( intent_attempts, intent_interval, [&]() { return model.intent_settled(); } ) )
+        imgui->LogWarning( "the camera did not answer the Global Intent read in %.0f s; the panel may still move",
+                           intent_attempts * intent_interval );
+    imgui->Yield( 2 );
+    return model;
 }
 
 std::string viewer_test::sensor_label( rs2::device_model & model,

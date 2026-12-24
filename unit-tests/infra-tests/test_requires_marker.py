@@ -4,7 +4,7 @@
 """
 Tests for the ``requires(fw=, option=, sensor=)`` marker: FW version parsing, the per-camera evaluation done by
 module_device_setup before it powers the camera (unmet_requirement), and the collection-time marker check.
-Also the ``known_issue(ticket, device=, fw=, device_type=, reason=, run=)`` marker, which shares the FW parsing and camera specs.
+Also the ``known_issue(ticket, device=, fw=, fw_below=, device_type=, reason=, run=)`` marker, which shares the FW parsing and camera specs.
 """
 
 import sys
@@ -204,11 +204,21 @@ class TestKnownIssue:
     def test_fw_from(self, fw, hit):
         assert bool(known_issue(camera('D585S', fw=fw), "RSDEV-1", device="D585S", fw="8.62.47520")) == hit
 
+    @pytest.mark.parametrize("fw, hit", [("7.59.46979.17549", True), ("7.61.99999.0", True), ("7.62.0.0", False),
+                                         ("7.62.47850.19535", False)])
+    def test_fw_below(self, fw, hit):
+        assert bool(known_issue(camera('D585', fw=fw), "RSDEV-1", device="D585", fw_below="7.62")) == hit
+
+    @pytest.mark.parametrize("fw, hit", [("7.59.0.0", False), ("7.60.0.0", True), ("7.61.5.0", True), ("7.62.0.0", False)])
+    def test_fw_range(self, fw, hit):
+        assert bool(known_issue(camera('D585', fw=fw), "RSDEV-1", fw="7.60", fw_below="7.62")) == hit
+
     @pytest.mark.parametrize("kind", ["recovery", "no FW info", "not enumerated"])
-    def test_fw_unknown_is_not_xfailed(self, kind):
+    @pytest.mark.parametrize("flag", ["fw", "fw_below"])
+    def test_fw_unknown_is_not_xfailed(self, kind, flag):
         dev = {"recovery": lambda: camera(recovery=True), "no FW info": lambda: camera(fw=None),
                "not enumerated": lambda: None}[kind]()
-        assert known_issue(dev, "RSDEV-1", fw="1.0") is None
+        assert known_issue(dev, "RSDEV-1", **{flag: "1.0"}) is None
 
     def test_first_matching_marker_wins(self):
         markers = [pytest.mark.known_issue("RSDEV-1", device="D585S").mark, pytest.mark.known_issue("RSDEV-2").mark]
@@ -220,6 +230,8 @@ class TestKnownIssueMarkerValidation:
     @pytest.mark.parametrize("marker", [
         pytest.mark.known_issue("RSDEV-1"),
         pytest.mark.known_issue("RSDEV-1", device="D585S", fw="8.62.47520", device_type="GMSL", reason="x", run=False),
+        pytest.mark.known_issue("RSDEV-1", fw_below="7.62"),
+        pytest.mark.known_issue("RSDEV-1", fw="7.60", fw_below="7.62"),
     ])
     def test_valid(self, marker):
         assert_known_issue_markers_valid([item_with(marker, module_level=False)])
@@ -229,6 +241,8 @@ class TestKnownIssueMarkerValidation:
         pytest.mark.known_issue("RSDEV-1", "RSDEV-2"),        # two tickets
         pytest.mark.known_issue("RSDEV-1", firmware="8.62"),  # unknown flag
         pytest.mark.known_issue("RSDEV-1", fw="8.62b"),       # bad version
+        pytest.mark.known_issue("RSDEV-1", fw_below="7.62b"), # bad upper version
+        pytest.mark.known_issue("RSDEV-1", fw="7.62", fw_below="7.62"),  # empty range
     ])
     def test_invalid(self, marker):
         with pytest.raises(pytest.UsageError, match="bad known_issue marker"):

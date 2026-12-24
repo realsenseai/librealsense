@@ -30,9 +30,10 @@ extern "C" {
 #include "h/rs_temporal_filter_dpp.h"
 #include "h/rs_icr_control.h"
 #include "h/rs_decimation_filter_dpp.h"
+#include "h/rs_intent.h"
 
 #define RS2_API_MAJOR_VERSION    2
-#define RS2_API_MINOR_VERSION    59
+#define RS2_API_MINOR_VERSION    60
 #define RS2_API_PATCH_VERSION    0
 #define RS2_API_BUILD_VERSION    0
 

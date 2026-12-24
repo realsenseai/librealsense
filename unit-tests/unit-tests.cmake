@@ -17,3 +17,4 @@ endif()
 
 include(algo/CMakeLists.txt)
 include(live/CMakeLists.txt)
+include(nn/CMakeLists.txt)

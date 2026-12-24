@@ -407,7 +407,8 @@ void uvc_sensor::open( const stream_profiles & requests )
                         bpp = 4;
 
                     auto extension = frame_source::stream_to_frame_types( req_profile_base->get_stream_type() );
-                    const bool is_perception = ( extension == RS2_EXTENSION_OBJECT_DETECTION_FRAME );
+                    const bool is_perception
+                        = ( extension == RS2_EXTENSION_OBJECT_DETECTION_FRAME || extension == RS2_EXTENSION_CUSTOM_NN_FRAME );
                     // The depth-mapping streams are the same case: the profile describes the
                     // occupancy canvas / point-cloud geometry, while the wire carries a framed
                     // payload with its own headers, so width*height*bpp is not its length.
@@ -429,7 +430,7 @@ void uvc_sensor::open( const stream_profiles & requests )
 
                     // D401 raw color (GMSL pBAA, USB pRAA) is packed MIPI RAW10 but sized at 16 bpp
                     // (unpacked) here; copy the packed payload verbatim, the rggb converter
-                    // unpacks it downstream. Applies to any raw color frame (e.g. Depth + Color 1,
+                    // unpacks it downstream. Applies to any raw color frame (e.g. Depth + Color 2,
                     // a single color stream), not only the multi-color path.
                     if( req_profile_base->get_format() == RS2_FORMAT_RAW10
                         && req_profile_base->get_stream_type() == RS2_STREAM_COLOR )

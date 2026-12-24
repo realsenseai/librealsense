@@ -168,6 +168,42 @@ namespace rs2
         }
 
         /**
+        * open the profiles, each converted from the wire format given for it: one of get_wire_formats(), or
+        * RS2_FORMAT_ANY for the default. While a Global Intent is set, a wire format given must be the one it declares.
+        */
+        void open( const std::vector< stream_profile > & profiles, const std::vector< rs2_format > & wire_formats ) const
+        {
+            rs2_error * e = nullptr;
+            std::vector< const rs2_stream_profile * > profs;
+            profs.reserve( profiles.size() );
+            for( auto & p : profiles )
+                profs.push_back( p.get() );
+            if( wire_formats.size() != profiles.size() )
+                throw error( "Expected a wire format for each stream profile" );
+            rs2_open_multiple_with_wire_formats( _sensor.get(), profs.data(), wire_formats.data(), static_cast< int >( profiles.size() ), &e );
+            error::handle( e );
+        }
+
+        void open( const stream_profile & profile, rs2_format wire_format ) const
+        {
+            open( std::vector< stream_profile >{ profile }, std::vector< rs2_format >{ wire_format } );
+        }
+
+        /**
+        * the wire formats of a profile of this sensor: the formats the device can send it in, each of which the SDK
+        * converts into the profile's format. The first is the default, used unless open() is given another; most have one.
+        */
+        std::vector< rs2_format > get_wire_formats( const stream_profile & profile ) const
+        {
+            rs2_error * e = nullptr;
+            std::vector< rs2_format > formats( RS2_FORMAT_COUNT );
+            int const count = rs2_get_wire_formats( _sensor.get(), profile.get(), formats.data(), int( formats.size() ), &e );
+            error::handle( e );
+            formats.resize( count );
+            return formats;
+        }
+
+        /**
         * close sensor for exclusive access
         * this method should be used for releasing sensor resource
         */
@@ -271,14 +307,14 @@ namespace rs2
         }
 
         /**
-        * Retrieves the profiles running on the camera for this sensor; on sensors whose camera reports it, this includes
-        * streams activated on behalf of another stream
+        * Retrieves every stream the camera is streaming for this sensor; on cameras that report it, this includes streams it started internally as a dependency
+        * of another stream (e.g. Depth for Occupancy Grid), with their profiles; elsewhere it returns the same as get_active_streams
         * \return list of stream profiles running on the camera for this sensor
         */
-        std::vector<stream_profile> get_sensor_active_streams() const
+        std::vector<stream_profile> get_camera_active_streams() const
         {
             rs2_error* e = nullptr;
-            auto list = rs2_get_sensor_active_streams(_sensor.get(), &e);
+            auto list = rs2_get_camera_active_streams(_sensor.get(), &e);
             error::handle(e);
             return to_profiles(list);
         }

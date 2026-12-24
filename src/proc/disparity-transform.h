@@ -8,6 +8,7 @@
 #include <librealsense2/hpp/rs_frame.hpp>
 #include <librealsense2/hpp/rs_processing.hpp>
 #include <src/core/depth-frame.h>
+#include <src/core/disparity-frame.h>
 #include <src/core/sensor-interface.h>
 #include <src/depth-sensor.h>
 #include "synthetic-stream.h"
@@ -110,12 +111,10 @@ namespace librealsense
             {
                 auto vp = f.get_profile().as<rs2::video_stream_profile>();
                 auto focal_lenght_mm = vp.get_intrinsics().fx;
-                const uint8_t fractional_bits = 5;
-                const uint8_t fractions = 1 << fractional_bits;
                 float depth_units = 0.001f;
                 if (f.as<rs2::depth_frame>())
                     depth_units = ((depth_frame*)f.get())->get_units();
-                info.d2d_convert_factor = (stereo_baseline_meter * focal_lenght_mm * fractions) / depth_units;
+                info.d2d_convert_factor = (stereo_baseline_meter * focal_lenght_mm * disparity_frame::SUBPIXEL_STEPS) / depth_units;
             }
 
             return info;

@@ -197,6 +197,32 @@ namespace librealsense
         readonly_option::set(value);
     }
 
+    tracker_overlay_option::tracker_overlay_option( std::shared_ptr< hw_monitor > hwm )
+        : option_base( option_range{ 0, 2, 1, 0 } )
+        , _hwm( hwm )
+    {
+    }
+
+    void tracker_overlay_option::set( float value )
+    {
+        auto hwm = _hwm.lock();
+        if( ! hwm )
+            throw camera_disconnected_exception( "Cannot set the tracker overlay: the device is gone" );
+        hwm->send( command( ds::d500_fw_cmd::TRACKER_OVERLAY, SET_OVERLAY_STATE, int( value ) ) );
+        _recording_function( *this );
+    }
+
+    float tracker_overlay_option::query() const
+    {
+        auto hwm = _hwm.lock();
+        if( ! hwm )
+            throw camera_disconnected_exception( "Cannot query the tracker overlay: the device is gone" );
+        auto res = hwm->send( command( ds::d500_fw_cmd::TRACKER_OVERLAY, GET_OVERLAY_STATE ) );
+        if( res.empty() )
+            throw invalid_value_exception( "tracker overlay query returned no data" );
+        return res.front();
+    }
+
     d500_thermal_compensation_option::d500_thermal_compensation_option( std::shared_ptr< hw_monitor > hwm )
         : _hwm( hwm )
     {
@@ -342,21 +368,21 @@ namespace librealsense
 
     colored_ir_ae_policy_option::colored_ir_ae_policy_option( const std::weak_ptr< uvc_sensor > & raw_ep,
                                                               const std::map< float, std::string > & description_per_value,
-                                                              const std::weak_ptr< passive_depth_mode_option > & passive_depth_mode )
+                                                              std::function< bool() > laser_off )
         : uvc_xu_option< uint8_t >( raw_ep,
                                     ds::depth_xu,
                                     ds::d500_xu_id::COLORED_IR_AE_POLICY,
                                     "Auto exposure policy for sensor with both color and depth streams",
                                     description_per_value,
                                     false ) // Not settable while streaming
-        , _passive_depth_mode( passive_depth_mode )
+        , _laser_off( std::move( laser_off ) )
     {
     }
 
     void colored_ir_ae_policy_option::set( float value )
     {
-        if( value == RS2_COLORED_IR_AUTO_EXPOSURE_HYBRID && in_full_passive_depth( _passive_depth_mode ) )
-            throw invalid_value_exception( "Hybrid auto exposure is not available in Full Passive Depth!" );
+        if( value == RS2_COLORED_IR_AUTO_EXPOSURE_HYBRID && _laser_off() )
+            throw invalid_value_exception( "Hybrid auto exposure is not available in Full Passive Depth or without a projector!" );
 
         uvc_xu_option< uint8_t >::set( value );
     }
@@ -364,8 +390,11 @@ namespace librealsense
     option_range colored_ir_ae_policy_option::get_range() const
     {
         auto range = uvc_xu_option< uint8_t >::get_range();
-        if( in_full_passive_depth( _passive_depth_mode ) )
+        if( _laser_off() )
+        {
             range.max = RS2_COLORED_IR_AUTO_EXPOSURE_COLOR_PRIORITY;
+            range.def = std::min( range.def, range.max );  // the FW default is Hybrid
+        }
         return range;
     }
 

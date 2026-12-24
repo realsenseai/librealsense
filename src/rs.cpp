@@ -73,9 +73,11 @@
 #include "points.h"
 #include "labeled-points.h"
 #include "object-detection-frame.h"
+#include "nn/custom-nn-frame.h"
 #include "perception-frame.h"
 #include "eth-config-device.h"
 #include "nn/nn-loader.h"
+#include "core/intent-device-interface.h"
 #include "embedded-filter-interface.h"
 
 #ifdef RS2_USE_CUDA_ZEROCOPY
@@ -362,6 +364,7 @@ rs2_device* rs2_device_hub_wait_for_device(const rs2_device_hub* hub, rs2_error*
 {
     VALIDATE_NOT_NULL(hub);
     auto dev = hub->hub->wait_for_device();
+    rum::hooks::on_device( *dev );
     return new rs2_device{ dev };
 }
 HANDLE_EXCEPTIONS_AND_RETURN(nullptr, hub)
@@ -545,10 +548,10 @@ rs2_stream_profile_list* rs2_get_active_streams(rs2_sensor* sensor, rs2_error** 
 }
 HANDLE_EXCEPTIONS_AND_RETURN(nullptr, sensor)
 
-rs2_stream_profile_list* rs2_get_sensor_active_streams(const rs2_sensor* sensor, rs2_error** error) BEGIN_API_CALL
+rs2_stream_profile_list* rs2_get_camera_active_streams(const rs2_sensor* sensor, rs2_error** error) BEGIN_API_CALL
 {
     VALIDATE_NOT_NULL(sensor);
-    return new rs2_stream_profile_list{ sensor->sensor->get_sensor_active_streams() };
+    return new rs2_stream_profile_list{ sensor->sensor->get_camera_active_streams() };
 }
 HANDLE_EXCEPTIONS_AND_RETURN(nullptr, sensor)
 
@@ -890,6 +893,36 @@ void rs2_open_multiple(rs2_sensor* sensor,
 }
 HANDLE_EXCEPTIONS_AND_RETURN(, sensor, profiles, count)
 
+int rs2_get_wire_formats( const rs2_sensor * sensor, const rs2_stream_profile * profile, rs2_format * formats, int size,
+                          rs2_error ** error ) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL( sensor );
+    VALIDATE_NOT_NULL( profile );
+    if( size > 0 )
+        VALIDATE_NOT_NULL( formats );
+    auto const wires = sensor->sensor->get_wire_formats( *profile->profile );
+    std::copy_n( wires.begin(), std::min( size_t( std::max( size, 0 ) ), wires.size() ), formats );
+    return int( wires.size() );
+}
+HANDLE_EXCEPTIONS_AND_RETURN( 0, sensor, profile, formats, size )
+
+void rs2_open_multiple_with_wire_formats( rs2_sensor * sensor, const rs2_stream_profile ** profiles, const rs2_format * wire_formats,
+                                          int count, rs2_error ** error ) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL( sensor );
+    VALIDATE_NOT_NULL( profiles );
+    VALIDATE_NOT_NULL( wire_formats );
+    std::vector< std::shared_ptr< stream_profile_interface > > request;
+    for( int i = 0; i < count; ++i )
+    {
+        VALIDATE_NOT_NULL( profiles[i] );
+        VALIDATE_ENUM( wire_formats[i] );
+        request.push_back( std::dynamic_pointer_cast< stream_profile_interface >( profiles[i]->profile->shared_from_this() ) );
+    }
+    sensor->sensor->open_with_wire_formats( request, std::vector< rs2_format >( wire_formats, wire_formats + std::max( count, 0 ) ) );
+}
+HANDLE_EXCEPTIONS_AND_RETURN(, sensor, profiles, wire_formats, count )
+
 void rs2_close(const rs2_sensor* sensor, rs2_error** error) BEGIN_API_CALL
 {
     VALIDATE_NOT_NULL(sensor);
@@ -916,6 +949,32 @@ int rs2_is_option_read_only(const rs2_options* options, rs2_option option, rs2_e
 }
 HANDLE_EXCEPTIONS_AND_RETURN(0, options, option)
 
+rs2_stream rs2_get_option_stream(const rs2_options* options, rs2_option option, rs2_error** error) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL(options);
+    options->options->get_option(option);  // throws if the option isn't supported
+    return options->options->get_option_stream(option);
+}
+HANDLE_EXCEPTIONS_AND_RETURN(RS2_STREAM_ANY, options, option)
+
+// The index of an "enum" string option's choice, as rs2_get_option reports it; -1 if the value isn't a choice
+static float enum_index( librealsense::option & option, json const & value )
+{
+    auto r = option.get_range();
+    if( r.min == 0.f && r.step == 1.f )
+    {
+        for( auto i = 0.f; i <= r.max; i += r.step )
+        {
+            auto desc = option.get_value_description( i );
+            if( ! desc )
+                break;
+            if( value == desc )
+                return i;
+        }
+    }
+    return -1.f;
+}
+
 float rs2_get_option(const rs2_options* options, rs2_option option_id, rs2_error** error) BEGIN_API_CALL
 {
     VALIDATE_NOT_NULL(options);
@@ -932,19 +991,9 @@ float rs2_get_option(const rs2_options* options, rs2_option option_id, rs2_error
 
     case RS2_OPTION_TYPE_STRING: {
         // We can convert "enum" options to a float value
-        auto r = option.get_range();
-        if( r.min == 0.f && r.step == 1.f )
-        {
-            json value = option.get_value();
-            for( auto i = 0.f; i <= r.max; i += r.step )
-            {
-                auto desc = option.get_value_description( i );
-                if( ! desc )
-                    break;
-                if( value == desc )
-                    return i;
-            }
-        }
+        auto i = enum_index( option, option.get_value() );
+        if( i >= 0.f )
+            return i;
         throw not_implemented_exception( "use rs2_get_option_value to get string values" );
     }
 
@@ -1041,25 +1090,33 @@ void rs2_set_option_value( rs2_options const * options, rs2_option_value const *
     if( option_value->type != option_type )
         throw invalid_value_exception( "expected " + get_string( option_type ) + " type" );
     auto range = option.get_range();
+    float applied = 0;  // what RUM records: a number, or an enum's choice index
     switch( option_type )
     {
     case RS2_OPTION_TYPE_FLOAT:
         VALIDATE_RANGE( option_value->as_float, range.min, range.max );
         option.set_value( option_value->as_float );
+        applied = option_value->as_float;
         break;
 
     case RS2_OPTION_TYPE_INTEGER:
         VALIDATE_RANGE( option_value->as_integer, range.min, range.max );
         option.set_value( option_value->as_integer );
+        applied = float( option_value->as_integer );
         break;
 
     case RS2_OPTION_TYPE_BOOLEAN:
         VALIDATE_RANGE( option_value->as_integer, range.min, range.max );
         option.set_value( (bool)option_value->as_integer );
+        applied = float( (bool)option_value->as_integer );
         break;
 
     case RS2_OPTION_TYPE_STRING:
         option.set_value( option_value->as_string );
+        // RUM records an enum choice by its index; free text has no index and isn't recorded
+        applied = enum_index( option, option_value->as_string );
+        if( applied < 0.f )
+            return;
         break;
 
     case RS2_OPTION_TYPE_RECT:
@@ -1067,11 +1124,12 @@ void rs2_set_option_value( rs2_options const * options, rs2_option_value const *
                                          option_value->as_rect.y1,
                                          option_value->as_rect.x2,
                                          option_value->as_rect.y2 } ) );
-        break;
+        return;  // not a number, so RUM doesn't record it
 
     default:
         throw not_implemented_exception( "unexpected option type " + get_string( option_type ) );
     }
+    librealsense::rum::hooks::on_set_option( *options->options, option_value->id, applied, range.def );
 }
 HANDLE_EXCEPTIONS_AND_RETURN( , options, option_value )
 
@@ -2217,6 +2275,7 @@ int rs2_is_device_extendable_to(const rs2_device* dev, rs2_extension extension, 
         case RS2_EXTENSION_FW_LOGGER             : return VALIDATE_INTERFACE_NO_THROW(dev->device, librealsense::firmware_logger_extensions)    != nullptr;
         case RS2_EXTENSION_CALIBRATION_CHANGE_DEVICE: return VALIDATE_INTERFACE_NO_THROW(dev->device, librealsense::calibration_change_device)  != nullptr;
         case RS2_EXTENSION_ETH_CONFIG            : return VALIDATE_INTERFACE_NO_THROW(dev->device, librealsense::eth_config_device )            != nullptr;
+        case RS2_EXTENSION_INTENT_DEVICE         : return VALIDATE_INTERFACE_NO_THROW(dev->device, librealsense::intent_device_interface )      != nullptr;
         case RS2_EXTENSION_NN_LOADER:
         {
             auto nn_loader = VALIDATE_INTERFACE_NO_THROW( dev->device, librealsense::nn_loader_interface );
@@ -2252,6 +2311,7 @@ int rs2_is_frame_extendable_to(const rs2_frame* f, rs2_extension extension_type,
     case RS2_EXTENSION_LABELED_POINTS         : return VALIDATE_INTERFACE_NO_THROW((frame_interface*)f, librealsense::labeled_points) != nullptr;
     case RS2_EXTENSION_PERCEPTION_FRAME       : return VALIDATE_INTERFACE_NO_THROW((frame_interface*)f, librealsense::perception_frame) != nullptr;
     case RS2_EXTENSION_OBJECT_DETECTION_FRAME : return VALIDATE_INTERFACE_NO_THROW((frame_interface*)f, librealsense::object_detection_frame) != nullptr;
+    case RS2_EXTENSION_CUSTOM_NN_FRAME        : return VALIDATE_INTERFACE_NO_THROW((frame_interface*)f, librealsense::custom_nn_frame) != nullptr;
     case RS2_EXTENSION_GPU_FRAME              :
         // A frame is extendable to gpu_frame only when its pixels truly reside in GPU-accessible
         // (zero-copy) memory, i.e. a CUDA device pointer aliasing the frame data resolves. This
@@ -2751,6 +2811,7 @@ rs2_device* rs2_pipeline_profile_get_device(rs2_pipeline_profile* profile, rs2_e
     VALIDATE_NOT_NULL(profile);
 
     auto dev = profile->profile->get_device();
+    rum::hooks::on_device( *dev );
     return new rs2_device{ dev };
 }
 HANDLE_EXCEPTIONS_AND_RETURN(nullptr, profile)
@@ -2863,6 +2924,22 @@ void rs2_config_disable_all_streams(rs2_config* config, rs2_error ** error) BEGI
     config->config->disable_all_streams();
 }
 HANDLE_EXCEPTIONS_AND_RETURN(, config)
+
+void rs2_config_set_as_intent(rs2_config* config, int as_intent, rs2_error ** error) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL(config);
+    config->config->set_as_intent(as_intent != 0);
+}
+HANDLE_EXCEPTIONS_AND_RETURN(, config, as_intent)
+
+void rs2_config_set_wire_format( rs2_config * config, rs2_stream stream, int index, rs2_format wire_format, rs2_error ** error ) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL( config );
+    VALIDATE_ENUM( stream );
+    VALIDATE_ENUM( wire_format );
+    config->config->set_wire_format( stream, index, wire_format );
+}
+HANDLE_EXCEPTIONS_AND_RETURN(, config, stream, index, wire_format )
 
 rs2_pipeline_profile* rs2_config_resolve(rs2_config* config, rs2_pipeline* pipe, rs2_error ** error) BEGIN_API_CALL
 {
@@ -3415,6 +3492,16 @@ float rs2_depth_stereo_frame_get_baseline(const rs2_frame* frame_ref, rs2_error*
 }
 HANDLE_EXCEPTIONS_AND_RETURN(0, frame_ref)
 
+void rs2_pose_frame_get_pose_covariance(const rs2_frame* frame, rs2_pose_covariance* covariance, rs2_error** error) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL(frame);
+    VALIDATE_NOT_NULL(covariance);
+
+    auto pf = VALIDATE_INTERFACE((frame_interface*)frame, librealsense::pose_frame);
+    *covariance = pf->get_pose_covariance();
+}
+HANDLE_EXCEPTIONS_AND_RETURN(, frame, covariance)
+
 void rs2_pose_frame_get_pose_data(const rs2_frame* frame, rs2_pose* pose, rs2_error** error) BEGIN_API_CALL
 {
     VALIDATE_NOT_NULL(frame);
@@ -3555,6 +3642,7 @@ HANDLE_EXCEPTIONS_AND_RETURN(nullptr, dev, sensor_name)
 void rs2_software_sensor_on_video_frame(rs2_sensor* sensor, rs2_software_video_frame frame, rs2_error** error) BEGIN_API_CALL
 {
     VALIDATE_NOT_NULL(sensor);
+    VALIDATE_NOT_NULL(frame.pixels);
     auto bs = VALIDATE_INTERFACE(sensor->sensor, librealsense::software_sensor);
     return bs->on_video_frame(frame);
 }
@@ -3563,6 +3651,7 @@ HANDLE_EXCEPTIONS_AND_RETURN(, sensor, frame.pixels)
 void rs2_software_sensor_on_motion_frame(rs2_sensor* sensor, rs2_software_motion_frame frame, rs2_error** error) BEGIN_API_CALL
 {
     VALIDATE_NOT_NULL(sensor);
+    VALIDATE_NOT_NULL(frame.data);
     auto bs = VALIDATE_INTERFACE(sensor->sensor, librealsense::software_sensor);
     return bs->on_motion_frame(frame);
 }
@@ -3571,6 +3660,7 @@ HANDLE_EXCEPTIONS_AND_RETURN(, sensor, frame.data)
 void rs2_software_sensor_on_pose_frame(rs2_sensor* sensor, rs2_software_pose_frame frame, rs2_error** error) BEGIN_API_CALL
 {
     VALIDATE_NOT_NULL(sensor);
+    VALIDATE_NOT_NULL(frame.data);
     auto bs = VALIDATE_INTERFACE(sensor->sensor, librealsense::software_sensor);
     return bs->on_pose_frame(frame);
 }
@@ -4063,6 +4153,59 @@ int rs2_nn_is_upload_supported( const rs2_device * device, char * reason, int re
     return supported;
 }
 HANDLE_EXCEPTIONS_AND_RETURN( 0, device, reason_size )
+
+void rs2_set_intent( const rs2_device * device, const char * json, rs2_error ** error ) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL( device );
+    VALIDATE_NOT_NULL( json );
+    VALIDATE_INTERFACE( device->device, librealsense::intent_device_interface )->set_intent( std::string( json ) );
+}
+HANDLE_EXCEPTIONS_AND_RETURN( , device, json )
+
+void rs2_validate_intent( const rs2_device * device, const char * json, rs2_error ** error ) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL( device );
+    VALIDATE_NOT_NULL( json );
+    VALIDATE_INTERFACE( device->device, librealsense::intent_device_interface )->validate_intent( json );
+}
+HANDLE_EXCEPTIONS_AND_RETURN( , device, json )
+
+void rs2_clear_intent( const rs2_device * device, rs2_error ** error ) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL( device );
+    VALIDATE_INTERFACE( device->device, librealsense::intent_device_interface )->clear_intent();
+}
+HANDLE_EXCEPTIONS_AND_RETURN( , device )
+
+int rs2_is_intent_set( const rs2_device * device, rs2_error ** error ) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL( device );
+    return VALIDATE_INTERFACE( device->device, librealsense::intent_device_interface )->is_intent_set();
+}
+HANDLE_EXCEPTIONS_AND_RETURN( 0, device )
+
+int rs2_is_intent_device_streaming( const rs2_device * device, rs2_error ** error ) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL( device );
+    return VALIDATE_INTERFACE( device->device, librealsense::intent_device_interface )->is_streaming();
+}
+HANDLE_EXCEPTIONS_AND_RETURN( 0, device )
+
+const rs2_raw_data_buffer * rs2_get_intent( const rs2_device * device, rs2_error ** error ) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL( device );
+    auto json = VALIDATE_INTERFACE( device->device, librealsense::intent_device_interface )->get_intent();
+    return new rs2_raw_data_buffer{ std::vector< uint8_t >( json.begin(), json.end() ) };
+}
+HANDLE_EXCEPTIONS_AND_RETURN( nullptr, device )
+
+const rs2_raw_data_buffer * rs2_nn_get_model_info( const rs2_device * device, int slot, rs2_error ** error ) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL( device );
+    auto info = VALIDATE_INTERFACE( device->device, librealsense::nn_loader_interface )->get_model_info( slot );
+    return new rs2_raw_data_buffer{ std::vector< uint8_t >( info.begin(), info.end() ) };
+}
+HANDLE_EXCEPTIONS_AND_RETURN( nullptr, device, slot )
 
 const rs2_raw_data_buffer* rs2_create_flash_backup_cpp(const rs2_device* device, rs2_update_progress_callback* callback, rs2_error** error) BEGIN_API_CALL
 {
@@ -5528,3 +5671,25 @@ void rs2_get_frame_object_detection(const rs2_frame* frame, unsigned int index, 
     detection->center_of_mass_valid = entry.com_valid ? 1 : 0;
 }
 HANDLE_EXCEPTIONS_AND_RETURN(, frame, index, output_arg(detection))
+
+int rs2_custom_nn_frame_get_tensor_count(const rs2_frame* frame, rs2_error** error) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL(frame);
+    return int( VALIDATE_INTERFACE((frame_interface*)frame, librealsense::custom_nn_frame)->get_tensor_count() );
+}
+HANDLE_EXCEPTIONS_AND_RETURN(0, frame)
+
+void rs2_custom_nn_frame_get_tensor(const rs2_frame* frame, int index, rs2_nn_tensor* tensor, rs2_error** error) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL(frame);
+    VALIDATE_NOT_NULL(tensor);
+    *tensor = VALIDATE_INTERFACE((frame_interface*)frame, librealsense::custom_nn_frame)->get_tensor( index );
+}
+HANDLE_EXCEPTIONS_AND_RETURN(, frame, index, output_arg(tensor))
+
+const char* rs2_custom_nn_frame_get_status_message(const rs2_frame* frame, rs2_error** error) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL(frame);
+    return VALIDATE_INTERFACE((frame_interface*)frame, librealsense::custom_nn_frame)->get_status_message();
+}
+HANDLE_EXCEPTIONS_AND_RETURN(nullptr, frame)

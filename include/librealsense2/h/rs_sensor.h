@@ -62,6 +62,7 @@ typedef enum rs2_stream
     RS2_STREAM_LABELED_POINT_CLOUD              , /**< labeled point cloud stream */
     RS2_STREAM_OBJECT_DETECTION                 , /**< object detection stream */
     RS2_STREAM_POINT_CLOUD                      , /**< device-generated point cloud stream (D5xx EP12 Mapping) */
+    RS2_STREAM_CUSTOM_NN                        , /**< output tensors of a custom neural network installed on the device */
     RS2_STREAM_COUNT
 } rs2_stream;
 const char* rs2_stream_to_string(rs2_stream stream);
@@ -249,6 +250,30 @@ void rs2_open(rs2_sensor* device, const rs2_stream_profile* profile, rs2_error**
 void rs2_open_multiple(rs2_sensor* device, const rs2_stream_profile** profiles, int count, rs2_error** error);
 
 /**
+* Get the wire formats of a stream profile: the formats the device can send it in, each of which the SDK converts into
+* the profile's format. The first is the default, used unless the application chooses another; most profiles have one.
+* \param[in] sensor   RealSense sensor
+* \param[in] profile  A stream profile of the sensor
+* \param[out] formats Receives the formats, up to size of them
+* \param[in] size     Number of formats the array takes
+* \param[out] error   If non-null, receives any error that occurs during this call, otherwise, errors are ignored
+* \return             The number of formats, which can be more than size
+*/
+int rs2_get_wire_formats( const rs2_sensor * sensor, const rs2_stream_profile * profile, rs2_format * formats, int size, rs2_error ** error );
+
+/**
+* As rs2_open_multiple, converting each profile from the wire format given for it: one of rs2_get_wire_formats, or
+* RS2_FORMAT_ANY for the default. While a Global Intent is set, a wire format given must be the one the Intent declares.
+* \param[in] sensor        RealSense sensor
+* \param[in] profiles      Stream profiles of the sensor
+* \param[in] wire_formats  The wire format for each profile
+* \param[in] count         Number of profiles and of wire formats
+* \param[out] error        If non-null, receives any error that occurs during this call, otherwise, errors are ignored
+*/
+void rs2_open_multiple_with_wire_formats( rs2_sensor * sensor, const rs2_stream_profile ** profiles, const rs2_format * wire_formats,
+                                          int count, rs2_error ** error );
+
+/**
 * stop any streaming from specified subdevice
 * \param[in] sensor     RealSense device
 * \param[out] error  if non-null, receives any error that occurs during this call, otherwise, errors are ignored
@@ -393,12 +418,13 @@ void rs2_delete_embedded_filter_list(rs2_embedded_filter_list* embedded_filter_l
 rs2_stream_profile_list* rs2_get_active_streams(rs2_sensor* sensor, rs2_error** error);
 
 /**
-* check which of the sensor's streams run on the camera; on sensors whose camera reports it, this includes streams activated on behalf of another stream
+* get every stream the camera is streaming for this sensor; on cameras that report it, this includes streams it started internally as a dependency of another stream
+* (e.g. Depth for Occupancy Grid), with their profiles; elsewhere it returns the same as rs2_get_active_streams, which returns only the streams the user opened
 * \param[in] sensor  input RealSense subdevice
 * \param[out] error  if non-null, receives any error that occurs during this call, otherwise, errors are ignored
 * \return            list of stream profiles running on the camera for this sensor, should be released by rs2_delete_profiles_list
 */
-rs2_stream_profile_list* rs2_get_sensor_active_streams(const rs2_sensor* sensor, rs2_error** error);
+rs2_stream_profile_list* rs2_get_camera_active_streams(const rs2_sensor* sensor, rs2_error** error);
 
 /**
 * Get pointer to specific stream profile

@@ -38,6 +38,7 @@ namespace librealsense
         void frame_rates_allowed_or_throw( const stream_profiles & requests ) const;
         static void color_resolutions_allowed_or_throw( const stream_profiles & requests );
         bool color_shares_imagers();
+        bool laser_off() const { return ! has_projector() || ( _passive_depth_mode && _passive_depth_mode->is_full_passive() ); }
 
         void register_color_extrinsics();
         void register_color_metadata();
