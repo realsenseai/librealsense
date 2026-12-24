@@ -413,7 +413,7 @@ camss_src() { echo "${topo}" | awk -F'\t' -v e="$1" -v p="$2" '$1 == "LINK" && $
 # Helper function: link each enabled path, from its video node back to its camera; cameras are numbered by I2C address
 # Input: CAMSS media device (e.g. /dev/media0)
 process_camss_device() {
-  local mdev=$1 topo line node rdi csid csid_node i2c sensor stream cam path vid name
+  local mdev=$1 topo line node rdi csid csid_node i2c stream cam path vid name
   local -a sensor_names paths cams
   local md_first md_end
   if [ -z "${media_util}" ]; then
@@ -446,10 +446,9 @@ process_camss_device() {
     [[ "${csid}" =~ ^msm_csid[0-9]+$ ]] || continue
     csid_node=$(camss_node "${csid}")
     # The CSID's Sensor control (two cameras may share a CSIPHY), else the CSIPHY's one sensor
-    i2c=$(${v4l2_util} -d "${csid_node}" -C sensor 2>/dev/null | grep -oE '[0-9]+-[0-9a-fA-F]{4}')
+    i2c=$(extract_i2c_address "$(${v4l2_util} -d "${csid_node}" -C sensor 2>/dev/null)")
     if [[ -z "${i2c}" ]]; then
-      sensor=$(camss_src "$(camss_src "${csid}" 0)" 0)
-      i2c=$(echo "${sensor}" | grep -oE '[0-9]+-[0-9a-fA-F]{4}$')
+      i2c=$(extract_i2c_address "$(camss_src "$(camss_src "${csid}" 0)" 0)")
     fi
     stream=$(${v4l2_util} -d "${csid_node}" -C "rdi${rdi}_stream" 2>/dev/null | awk '{ print $2 }')
     [[ -z "${i2c}" || -z "${stream}" ]] && continue
