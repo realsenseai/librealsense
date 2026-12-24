@@ -3,6 +3,7 @@
 
 """Run an SDK tool (rs-fw-update, rs-enumerate-devices, ...) with its console output in the test log."""
 
+import io
 import logging
 import os
 import subprocess
@@ -24,9 +25,12 @@ def run_tool( cmd, timeout, **kwargs ):
     lines = []
 
     def read( pipe ):
+        if isinstance( pipe, io.TextIOWrapper ):
+            pipe.reconfigure( newline='\n' )  # keep progress updates on the same line
         for raw in pipe:
+            line = raw.decode( errors='replace' ) if isinstance( raw, bytes ) else raw
             # progress is redrawn with '\r': keep each line's last non-blank state
-            states = [s for s in raw.decode( errors='replace' ).rstrip( '\r\n' ).split( '\r' ) if s.strip()]
+            states = [s for s in line.rstrip( '\r\n' ).split( '\r' ) if s.strip()]
             if states:
                 lines.append( states[-1] )
                 log.debug( f'    {states[-1]}' )
