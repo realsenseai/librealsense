@@ -245,48 +245,6 @@ void image_transform::align_depth_to_other(const uint16_t* z_pixels, float depth
     }
 }
 
-inline void image_transform::move_depth_to_other(const uint16_t* z_pixels, float depth_scale, uint16_t* dest,
-    const rs2_intrinsics& to, const rs2_extrinsics& from_to_other,
-    const std::vector<librealsense::int2>& pixel_top_left_int,
-    const std::vector<librealsense::int2>& pixel_bottom_right_int)
-{
-    const float* r = from_to_other.rotation;
-    for (int y = 0; y < _depth.height; ++y)
-    {
-        for (int x = 0; x < _depth.width; ++x)
-        {
-            auto depth_pixel_index = y * _depth.width + x;
-            const uint16_t z = z_pixels[depth_pixel_index];
-            // Skip over depth pixels with the value of zero, we have no depth data so we will not write anything into our aligned images
-            if (!z)
-                continue;
-
-            // Skip a depth pixel with a corner behind the other camera: its projection is meaningless
-            const float depth = z * depth_scale;
-            auto is_behind = [&](float map_x, float map_y)
-            {
-                return depth * (r[2] * map_x + r[5] * map_y + r[8]) + from_to_other.translation[2] <= 0;
-            };
-            if (is_behind(_pre_compute_map_x_top_left[depth_pixel_index], _pre_compute_map_y_top_left[depth_pixel_index]) ||
-                is_behind(_pre_compute_map_x_bottom_right[depth_pixel_index], _pre_compute_map_y_bottom_right[depth_pixel_index]))
-                continue;
-
-            // A roll between the sensors can swap the order of the corners, so sort them, then clip to the image
-            const int2 a = pixel_top_left_int[depth_pixel_index], b = pixel_bottom_right_int[depth_pixel_index];
-            const int first_x = std::max(std::min(a.x, b.x), 0), last_x = std::min(std::max(a.x, b.x), to.width - 1);
-            const int first_y = std::max(std::min(a.y, b.y), 0), last_y = std::min(std::max(a.y, b.y), to.height - 1);
-            for (int other_y = first_y; other_y <= last_y; ++other_y)
-            {
-                for (int other_x = first_x; other_x <= last_x; ++other_x)
-                {
-                    auto other_ind = other_y * to.width + other_x;
-                    dest[other_ind] = dest[other_ind] ? std::min(dest[other_ind], z) : z;
-                }
-            }
-        }
-    }
-}
-
 void image_transform::align_other_to_depth(const uint16_t* z_pixels, float depth_scale,
     const uint8_t * source, uint8_t * dest, int bpp, const rs2_intrinsics& to,
     const rs2_extrinsics& from_to_other)
@@ -316,7 +274,9 @@ inline void image_transform::align_depth_to_other_sse(const uint16_t * z_pixels,
         _pre_compute_map_y_bottom_right.data(), (uint8_t *)_pixel_bottom_right_int.data(), to, from_to_other);
 
     // Fill the whole footprint of each depth pixel: at any pixel density, neighbors may land more than one pixel apart
-    move_depth_to_other(z_pixels, depth_scale, dest, to, from_to_other, _pixel_top_left_int, _pixel_bottom_right_int);
+    move_depth_to_other(_depth, z_pixels, depth_scale, dest, to, from_to_other,
+        { _pre_compute_map_x_top_left, _pre_compute_map_y_top_left, _pixel_top_left_int },
+        { _pre_compute_map_x_bottom_right, _pre_compute_map_y_bottom_right, _pixel_bottom_right_int });
 }
 
 template<rs2_distortion dist>

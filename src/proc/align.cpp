@@ -25,6 +25,43 @@ namespace librealsense
 {
     template<int N> struct bytes { uint8_t b[N]; };
 
+    void move_depth_to_other( const rs2_intrinsics & depth_intrin, const uint16_t * z_pixels, float depth_scale,
+        uint16_t * dest, const rs2_intrinsics & to, const rs2_extrinsics & from_to_other,
+        const depth_pixel_corners & top_left, const depth_pixel_corners & bottom_right )
+    {
+        const float * r = from_to_other.rotation;
+        const int depth_size = depth_intrin.width * depth_intrin.height;
+        for( int i = 0; i < depth_size; ++i )
+        {
+            const uint16_t z = z_pixels[i];
+            // Skip over depth pixels with the value of zero, we have no depth data so we will not write anything into our aligned images
+            if( ! z )
+                continue;
+
+            // Skip a depth pixel with a corner behind the other camera: its projection is meaningless
+            const float depth = z * depth_scale;
+            auto is_behind = [&]( const depth_pixel_corners & corner )
+            {
+                return depth * ( r[2] * corner.x[i] + r[5] * corner.y[i] + r[8] ) + from_to_other.translation[2] <= 0;
+            };
+            if( is_behind( top_left ) || is_behind( bottom_right ) )
+                continue;
+
+            // A roll between the sensors can swap the order of the corners, so sort them, then clip to the image
+            const int2 a = top_left.other_pixels[i], b = bottom_right.other_pixels[i];
+            const int first_x = std::max( std::min( a.x, b.x ), 0 ), last_x = std::min( std::max( a.x, b.x ), to.width - 1 );
+            const int first_y = std::max( std::min( a.y, b.y ), 0 ), last_y = std::min( std::max( a.y, b.y ), to.height - 1 );
+            for( int other_y = first_y; other_y <= last_y; ++other_y )
+            {
+                for( int other_x = first_x; other_x <= last_x; ++other_x )
+                {
+                    const int other_ind = other_y * to.width + other_x;
+                    dest[other_ind] = dest[other_ind] ? std::min( dest[other_ind], z ) : z;
+                }
+            }
+        }
+    }
+
     std::shared_ptr<align> align::create_align(rs2_stream align_to)
     {
         #if defined(RS2_USE_CUDA)

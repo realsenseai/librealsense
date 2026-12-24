@@ -195,28 +195,27 @@ def test_align_depth_to_tilted_color_has_no_gaps(send_frames):
     check_flat_depth(send_frames, rs.align(rs.stream.color), (HEIGHT, WIDTH), 1000)
 
 
-def simd_align_to_color():
-    """Only the SSE and NEON paths sort the projected corners and reject points behind the color camera"""
-    to_color = rs.align(rs.stream.color)
-    name = to_color.get_info(rs.camera_info.name)
-    if "SSE" not in name and "NEON" not in name:
-        pytest.skip(f"not supported by {name}")
-    return to_color
+# Only the SSE and NEON paths sort the projected corners and reject points behind the color camera
+simd_only = pytest.mark.skipif(
+    not any(simd in rs.align(rs.stream.color).get_info(rs.camera_info.name) for simd in ("SSE", "NEON")),
+    reason="needs the SSE or NEON align")
 
 
 # The roll swaps the order of the projected corners of each depth pixel
+@simd_only
 @pytest.mark.parametrize("send_frames, color_shape", [
     ((WIDTH, HEIGHT, 0, UPSIDE_DOWN), (HEIGHT, WIDTH)),
     ((2 * WIDTH, 2 * HEIGHT, 0, UPSIDE_DOWN), (2 * HEIGHT, 2 * WIDTH)),
 ], indirect=["send_frames"], ids=["same-size", "larger-color"])
 def test_align_depth_to_upside_down_color(send_frames, color_shape):
-    check_flat_depth(send_frames, simd_align_to_color(), color_shape, 1000)
+    check_flat_depth(send_frames, rs.align(rs.stream.color), color_shape, 1000)
 
 
 # All the depth points are behind the color camera, so none may appear in its image.
+@simd_only
 @pytest.mark.parametrize("send_frames, color_shape", [
     ((WIDTH, HEIGHT, 0, FACING_BACK), (HEIGHT, WIDTH)),
     ((2 * WIDTH, 2 * HEIGHT, 0, FACING_BACK), (2 * HEIGHT, 2 * WIDTH)),
 ], indirect=["send_frames"], ids=["same-size", "larger-color"])
 def test_align_depth_behind_color_is_empty(send_frames, color_shape):
-    check_flat_depth(send_frames, simd_align_to_color(), color_shape, 0)
+    check_flat_depth(send_frames, rs.align(rs.stream.color), color_shape, 0)
