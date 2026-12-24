@@ -410,8 +410,8 @@ namespace librealsense
                                     return;
                                 }
 
-                                // Drop partial and overflow frames (assumes D4XX metadata only)
-                                bool partial_frame = (!skip_partial_frame_check && (buf.bytesused < buffer->get_full_length() - MAX_META_DATA_SIZE));
+                                // Drop partial and overflow frames
+                                bool partial_frame = (!skip_partial_frame_check && (buf.bytesused < min_frame_size(*buffer)));
                                 bool overflow_frame = (buf.bytesused ==  buffer->get_length_frame_only() + MAX_META_DATA_SIZE);
                                 if (_dev.buf_type == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE) {
                                     /* metadata size is one line of profile, temporary disable validation */
@@ -420,12 +420,12 @@ namespace librealsense
                                 }
                                 if (partial_frame || overflow_frame)
                                 {
-                                    auto percentage = (100 * buf.bytesused) / buffer->get_full_length();
                                     std::stringstream s;
                                     if (partial_frame)
                                     {
+                                        auto expected = min_frame_size(*buffer);
                                         s << "Incomplete video frame detected!\nSize " << buf.bytesused
-                                            << " out of " << buffer->get_full_length() << " bytes (" << percentage << "%)";
+                                            << " out of " << expected << " bytes (" << (100 * buf.bytesused) / expected << "%)";
                                         if (overflow_frame)
                                         {
                                             s << ". Overflow detected: payload size " << buffer->get_length_frame_only();
@@ -1207,8 +1207,8 @@ namespace librealsense
             {
                 throw linux_backend_exception(rsutils::string::from() << "xioctl(VIDIOC_S_FMT) failed, errno=" << errno);
             }
-            else
-                LOG_INFO("Video node was successfully configured to " << fourcc_to_string(fmt.fmt.pix.pixelformat) << " format" <<", fd " << std::dec << _fd);
+            _fmt = fmt;
+            LOG_INFO("Video node was successfully configured to " << fourcc_to_string(fmt.fmt.pix.pixelformat) << " format" <<", fd " << std::dec << _fd);
 
             LOG_INFO("Trying to configure fourcc " << fourcc_to_string(fmt.fmt.pix.pixelformat));
         }

@@ -91,6 +91,12 @@ namespace librealsense
             v4l_mipi_device::set_format( profile );
         }
 
+        // The ISYS sizeimage includes DMA over-allocation, so judge frames by the payload, with one line of slack
+        uint32_t v4l_mipi_subdev_device::min_frame_size( const buffer & ) const
+        {
+            return _fmt.fmt.pix.bytesperline * ( _fmt.fmt.pix.height ? _fmt.fmt.pix.height - 1 : 0 );
+        }
+
         void v4l_mipi_subdev_device::map_device_descriptor()
         {
             _sub_fd = open( _info.subdev_path.c_str(), O_RDWR | O_NONBLOCK );

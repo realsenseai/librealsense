@@ -105,6 +105,8 @@ namespace librealsense
             virtual void unmap_device_descriptor() override;
             virtual void set_format(stream_profile profile) override;
             virtual void set_frame_rate(uint32_t fps);
+            // Frames shorter than this are dropped as partial; the default assumes D4XX metadata only.
+            virtual uint32_t min_frame_size(const buffer& buf) const { return buf.get_full_length() - MAX_META_DATA_SIZE; }
             virtual void prepare_capture_buffers() override;
             virtual void stop_data_capture() override;
             virtual void acquire_metadata(buffers_mgr & buf_mgr,fd_set &fds, bool compressed_format = false) override;
@@ -132,6 +134,7 @@ namespace librealsense
 
             std::vector<std::shared_ptr<buffer>> _buffers;
             stream_profile _profile;
+            v4l2_format _fmt = {};              // as negotiated by VIDIOC_S_FMT
             bool _variable_frame_size = false; // some frames may arrive in shorter size than the buffer - skip the partial frame check
             frame_callback _callback;
             std::atomic<bool> _is_capturing;

@@ -22,6 +22,7 @@ namespace librealsense
             int control_fd() const override { return _sub_fd; }
             void set_frame_rate(uint32_t fps) override;
             void set_format(stream_profile profile) override;
+            uint32_t min_frame_size(const buffer&) const override;
             void map_device_descriptor() override;
             void unmap_device_descriptor() override;
 
