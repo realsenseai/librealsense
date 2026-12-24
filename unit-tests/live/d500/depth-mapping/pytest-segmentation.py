@@ -142,6 +142,8 @@ def test_rgb_mask_streams( sensor, fps ):
     log.info( f"{count} mask frames in {STREAM_TIME}s at {fps} fps" )
 
 
+@pytest.mark.known_issue( "RSDEV-18145", device="Dual RGB", device_type="GMSL",
+    reason="the FW refuses the mask while Color streams" )
 def test_rgb_mask_with_color( test_device, sensor ):
     """The mask beside the color image it is built from. Color streams first: in dual RGB over USB the FW refuses
     Color after the mask, and sends no mask frame when the mask opens before the first color frame"""
@@ -179,8 +181,11 @@ def test_rgb_mask_with_color( test_device, sensor ):
 
 @pytest.mark.parametrize( "with_color", [
     pytest.param( False, id="mask" ),
-    pytest.param( True, id="mask-color", marks=pytest.mark.known_issue( "RSDEV-18103", device="Dual RGB", device_type="USB",
-        reason="no frames when the mask and Color start together" ) ) ] )
+    pytest.param( True, id="mask-color", marks=[
+        pytest.mark.known_issue( "RSDEV-18103", device="Dual RGB", device_type="USB",
+            reason="no frames when the mask and Color start together" ),
+        pytest.mark.known_issue( "RSDEV-18145", device="Dual RGB", device_type="GMSL",
+            reason="the FW refuses the mask while Color streams" )] ) ] )
 def test_rgb_mask_pipeline( test_device, sensor, with_color ):
     mask_profile( sensor, 30 )  # skips on FW without the mask
     dev, ctx = test_device
