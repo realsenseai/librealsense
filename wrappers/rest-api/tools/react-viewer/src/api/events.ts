@@ -54,6 +54,6 @@ onEvent('devices_changed', () => useAppStore.getState().fetchDevices())
 onEvent<{ device_id: string; group: string; options: Record<string, number | boolean | string | null> }>('options_changed',
   m => useAppStore.getState().applyOptionsChanged(m.device_id, m.group, m.options).catch(() => {})) // a device gone meanwhile
 
-// Any client's start or stop, through either API: every page shows what streams
+// Any client's open or close, or pipeline start or stop: every page shows what streams
 onEvent<{ device_id: string; sensors: SupportedStreamProfile[][] }>('streaming_changed', // by sensor_index
   m => useAppStore.getState().applyStreaming(m.device_id, m.sensors))

@@ -80,6 +80,20 @@ export const applyFormat = (profiles: Profile[], sel: Selection, key: string, fo
     p => `${p.width}x${p.height}@${p.fps}`)
 }
 
+/** One stream that is its own profile (Perception), from that stream's profiles: the change stays, the rest moves to the nearest profile that has it */
+export function applyToStream(profiles: Profile[], config: StreamConfig,
+  change: Partial<Pick<StreamConfig, 'resolution' | 'framerate' | 'format'>>): StreamConfig {
+  const wanted = { ...config, ...change }
+  const misses = (p: Profile) =>
+    Number(!sameRes(p, wanted.resolution)) + Number(p.fps !== wanted.framerate) + Number(p.format !== wanted.format)
+  const [p] = profiles
+    .filter(p => (!change.resolution || sameRes(p, change.resolution))
+      && (!change.framerate || p.fps === change.framerate)
+      && (!change.format || p.format === change.format))
+    .sort((a, b) => misses(a) - misses(b))
+  return { ...config, format: p.format, framerate: p.fps, resolution: { width: p.width, height: p.height } }
+}
+
 // Unchecking needs no snap: the other streams already sit on real profiles
 export const applyToggle = (profiles: Profile[], sel: Selection, key: string, enable: boolean) =>
   enable

@@ -79,14 +79,6 @@ export interface SupportedStreamProfile {
 export const streamKey = (p: SupportedStreamProfile) =>
   p.stream_type === 'infrared' ? `infrared-${p.stream_index}` : p.stream_type
 
-/** A sensor's profiles of one stream at a resolution/fps. */
-export function profilesAt(
-  sensor: SensorInfo, stream: string, resolution: { width: number; height: number }, fps: number
-): SupportedStreamProfile[] {
-  return sensor.stream_profiles.filter(p => streamKey(p) === stream && p.fps === fps &&
-    p.width === resolution.width && p.height === resolution.height)
-}
-
 // Wire shapes: the API keys each option by its ID
 // Null fields as the SDK reports them: current_value, one it can't read now (a temperature while not streaming);
 // default, min, max and step, one whose range it couldn't read
@@ -113,6 +105,7 @@ export interface OptionInfo {
   min_value: number
   max_value: number
   read_only: boolean
+  stream?: string  // the stream it belongs to, "any" for the whole sensor; none for advanced-mode controls
 }
 
 // A sensor's post-processing filters, keyed by name. Filters share option names
@@ -171,6 +164,8 @@ export interface DeviceState {
   isLoading: boolean // loading sensors/options
   // Per-sensor streaming state (sensor API)
   sensorStreamingStatus: Record<number, SensorStreamStatus> // keyed by sensor_index
+  // What the camera runs for each sensor, by sensor_index: also streams it started for a Perception stream
+  cameraStreams?: Record<number, SupportedStreamProfile[]>
 }
 
 /** Whether any of its sensors streams */
@@ -202,6 +197,11 @@ export interface SensorStreamStatus {
   profiles?: SupportedStreamProfile[]  // what it streams now, started by any client
   error?: string | null
   // UI-only: pending operation state for optimistic updates
-  pendingOp?: 'stopping' | null
+  pendingOp?: 'stopping' | 'changing' | null
   startedHere?: boolean // this page started it, so this page stops it when the device is hidden
 }
+
+/** The sensor's profile a stream config names */
+export const profileOf = (sensor: SensorInfo, c: StreamConfig) => sensor.stream_profiles.find(p =>
+  streamKey(p) === c.stream_type && p.format === c.format && p.fps === c.framerate
+  && p.width === c.resolution.width && p.height === c.resolution.height)

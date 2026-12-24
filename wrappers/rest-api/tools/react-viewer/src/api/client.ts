@@ -161,13 +161,29 @@ class ApiClient {
     profiles: SupportedStreamProfile[]
   ): Promise<void> {
     const path = `/devices/${deviceId}/sensors/${sensorIndex}`
-    await this.client.post(`${path}/open`, { profiles })
+    await this.openStreams(deviceId, sensorIndex, profiles)
     try {
       await this.client.post(`${path}/start`)
     } catch (error) {
       await this.client.post(`${path}/close`)
       throw error
     }
+  }
+
+  /** Open the sensor with the profiles; on a running Perception sensor they join it */
+  async openStreams(deviceId: string, sensorIndex: number, profiles: SupportedStreamProfile[]): Promise<void> {
+    await this.client.post(`/devices/${deviceId}/sensors/${sensorIndex}/open`, profiles)
+  }
+
+  /** Close only these streams of a sensor; its others keep streaming */
+  async closeStreams(deviceId: string, sensorIndex: number, profiles: SupportedStreamProfile[]): Promise<void> {
+    await this.client.post(`/devices/${deviceId}/sensors/${sensorIndex}/close`, profiles)
+  }
+
+  /** What the camera runs for the sensor, the streams it started for another one included */
+  async getCameraActiveStreams(deviceId: string, sensorIndex: number): Promise<SupportedStreamProfile[]> {
+    return (await this.client.get<SupportedStreamProfile[]>(
+      `/devices/${deviceId}/sensors/${sensorIndex}/camera_active_streams`)).data
   }
 
   /** The device's calibration from one stream to another, as the SDK's get_extrinsics_to */

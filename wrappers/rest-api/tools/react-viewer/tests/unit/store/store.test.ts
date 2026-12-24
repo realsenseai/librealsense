@@ -384,7 +384,7 @@ expect(pick('infrared-1')).toMatchObject({ format: 'y8', resolution: { width: 84
 
       await useAppStore.getState().startSensorStreaming(mockDevice.device_id, depthId)
 
-      expect(bodies).toEqual([{ profiles: [rowOf('depth', 'z16', 848, 30), rowOf('infrared', 'y8', 848, 30)] }])
+      expect(bodies).toEqual([[rowOf('depth', 'z16', 848, 30), rowOf('infrared', 'y8', 848, 30)]])
       expect(useAppStore.getState().deviceStates[mockDevice.device_id].sensorStreamingStatus[depthId])
         .toMatchObject({ is_streaming: true, profiles: [rowOf('depth', 'z16', 848, 30), rowOf('infrared', 'y8', 848, 30)] })
     })

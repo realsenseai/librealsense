@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { render, createMockDevice, createMockDeviceState, createMockSensor, createMockOption } from '../../utils/test-utils'
 import { DevicePanel } from '@/components/DevicePanel'
@@ -8,6 +8,8 @@ import { apiClient } from '@/api/client'
 import { VERSIONS_DB_URL } from '@/api/firmware'
 import { http, HttpResponse } from 'msw'
 import { server } from '../../mocks/server'
+import type { DeviceState } from '@/api/types'
+import { COLOR, DEPTH, OG, perceptionDevice } from '../../mocks/fixtures/perception'
 
 describe('DevicePanel', () => {
   beforeEach(() => {
@@ -486,5 +488,49 @@ streamConfigs: [{ sensor_index: 0, stream_type: 'depth', format: 'z16',
 
       expect(setControl).toHaveBeenCalledWith(id, 'sensors/0/options', 'Exposure', 500)
     })
+  })
+})
+
+describe('Perception panel', () => {
+  const show = async (ds: DeviceState) => {
+    const setPerceptionStream = vi.fn()
+    render(<DevicePanel />, { initialStoreState: {
+      devices: [ds.device], deviceStates: { [ds.device.device_id]: ds }, setPerceptionStream, fetchDevices: vi.fn() } })
+    await userEvent.click(screen.getByText('Perception'))
+    return setPerceptionStream
+  }
+  const section = (stream: string) => within(screen.getByTestId(`perception-${stream}`))
+
+  it("lists each stream with its BETA badge, profile and own options", async () => {
+    await show(perceptionDevice())
+    await userEvent.click(screen.getByText('Occupancy Grid'))
+    const grid = section('occupancy')
+    expect(grid.getByText('BETA')).toBeInTheDocument()
+    expect(grid.getByLabelText('Resolution')).toHaveValue('320 x 256')
+    expect(grid.getByText('Segmentation')).toBeInTheDocument()
+    await userEvent.click(screen.getByText('Object Detection'))
+    expect(section('object_detection').getByText('Distance')).toBeInTheDocument()
+    expect(section('object_detection').queryByLabelText('Resolution')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByText('Controls'))
+    expect(screen.getByText('Global Time Enabled')).toBeInTheDocument()
+    expect(screen.queryByText('Occupancy Grid Segmentation')).not.toBeInTheDocument()
+  })
+
+  it('turns a stream on while the sensor runs, unless something blocks it', async () => {
+    const setPerceptionStream = await show(perceptionDevice({ 2: [OG] }))
+    expect(screen.getByTestId('toggle-stream-object_detection')).toBeDisabled() // no Color
+    await userEvent.click(screen.getByTestId('toggle-stream-labeled_point_cloud'))
+    expect(setPerceptionStream).toHaveBeenCalledWith('test-device-1', expect.objectContaining({ stream_type: 'labeled_point_cloud' }), true)
+  })
+
+  it('locks the streams of a running sensor over DDS, where none can join', async () => {
+    await show(perceptionDevice({ 1: [COLOR], 2: [OG] }, { connection_type: 'DDS' }))
+    expect(screen.getByTestId('toggle-stream-object_detection')).toBeDisabled()
+    expect(screen.getByTestId('toggle-stream-occupancy')).toBeDisabled()
+  })
+
+  it('marks a module the camera runs for a Perception stream', async () => {
+    await show({ ...perceptionDevice({ 2: [OG] }), cameraStreams: { 0: [DEPTH], 2: [OG] } })
+    expect(screen.getAllByTestId('running-dot').map(d => d.title)).toEqual(['Active: Depth', 'Active: Occupancy Grid', 'Active'])
   })
 })

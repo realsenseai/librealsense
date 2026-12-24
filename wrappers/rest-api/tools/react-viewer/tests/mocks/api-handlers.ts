@@ -48,6 +48,8 @@ export const handlers = [
     return HttpResponse.json(mockSensors)
   }),
 
+  http.get(`${API_BASE}/devices/:deviceId/sensors/:sensorIndex/camera_active_streams`, () => HttpResponse.json([])),
+
   // Get sensor options
   http.get(`${API_BASE}/devices/:deviceId/sensors/:sensorIndex/options/`, ({ params }) => {
     return HttpResponse.json(byId(sensorOptionsMap[params.sensorIndex as string] || []))

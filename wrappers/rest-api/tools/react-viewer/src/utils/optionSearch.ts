@@ -9,7 +9,7 @@ import { optionLabel } from '../api/types'
  *
  * An empty query returns every option, in the original order.
  */
-export function searchGroup(group: ControlGroup, query: string): OptionInfo[] | null {
+export function searchGroup(group: Pick<ControlGroup, 'name' | 'options'>, query: string): OptionInfo[] | null {
   const q = query.trim().toLowerCase()
   if (!q) return group.options
 

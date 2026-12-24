@@ -106,7 +106,7 @@ describe('API Client', () => {
 
       await apiClient.startSensor(mockDevice.device_id, 0, [profile])
 
-      expect(body).toEqual({ profiles: [profile] })
+      expect(body).toEqual([profile])
     })
 
     it('closes a sensor that opened but would not start', async () => {
