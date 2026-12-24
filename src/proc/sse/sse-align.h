@@ -16,7 +16,6 @@ namespace librealsense
 
         inline void align_depth_to_other(const uint16_t* z_pixels, float depth_scale,
             uint16_t* dest, int bpp,
-            const rs2_intrinsics& depth,
             const rs2_intrinsics& to,
             const rs2_extrinsics& from_to_other);
 
@@ -45,7 +44,7 @@ namespace librealsense
 
         template<rs2_distortion dist = RS2_DISTORTION_NONE>
         inline void align_depth_to_other_sse(const uint16_t* z_pixels, float depth_scale,
-            uint16_t* dest, const rs2_intrinsics& depth,
+            uint16_t* dest,
             const rs2_intrinsics& to,
             const rs2_extrinsics& from_to_other);
 
@@ -55,8 +54,8 @@ namespace librealsense
             uint8_t* dest, int bpp, const rs2_intrinsics& to,
             const rs2_extrinsics& from_to_other);
 
-        inline void move_depth_to_other(const uint16_t* z_pixels,
-            uint16_t* dest, const rs2_intrinsics& to,
+        inline void move_depth_to_other(const uint16_t* z_pixels, float depth_scale,
+            uint16_t* dest, const rs2_intrinsics& to, const rs2_extrinsics& from_to_other,
             const std::vector<int2>& pixel_top_left_int,
             const std::vector<int2>& pixel_bottom_right_int);
 
