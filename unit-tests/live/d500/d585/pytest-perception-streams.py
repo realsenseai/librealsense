@@ -466,7 +466,7 @@ def test_one_mapping_stream_at_a_time(device):
     require_min_fw_version( device, rsutils.version( MIN_FW[LPCL] ), "labeled point cloud" )
     sensor, occ = perception( device, OCC )
     _, lpcl = perception( device, LPCL )
-    message = "one of Point Cloud, Labeled Point Cloud, or Occupancy at a time"
+    message = "one of Point Cloud, Labeled Point Cloud, Occupancy, or Segmentation at a time"
     frames = Collector()
     assert rejected( sensor, [occ, lpcl], frames, match=message )
     frames.wait( OCC, start( sensor, occ, frames ) )
