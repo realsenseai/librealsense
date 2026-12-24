@@ -24,7 +24,7 @@ rs-segmentation --floor --person    # floor and people
 
 A window shows the color stream with the segmented labels blended on top of it.
 
-If no frames arrive for 10 seconds, the example stops with a message. This happens on a D585 in dual RGB configuration when its FW does not stream the mask and color together; use the dedicated color sensor configuration there (`RS2_OPTION_SENSORS_CONFIG_MODE` 0, then a hardware reset).
+If no frames arrive for 10 seconds, the example stops with a message. This happens when the FW does not produce the mask, or does not stream it together with color in dual RGB configuration; for the second case, use the dedicated color sensor configuration (`RS2_OPTION_SENSORS_CONFIG_MODE` 0, then a hardware reset).
 
 ## Code Overview
 
