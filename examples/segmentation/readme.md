@@ -34,10 +34,9 @@ cfg.enable_stream( RS2_STREAM_COLOR, 640, 360, RS2_FORMAT_RGB8, 30 );
 cfg.enable_stream( RS2_STREAM_SEGMENTATION, RS2_SEGMENTATION_OUTPUT_RGB_MASK, 640, 360, RS2_FORMAT_Y8, 30 );
 ```
 
-`RS2_OPTION_SEGMENTATION_MODE` and `RS2_OPTION_SEGMENTATION_CLASS` cannot change while the mask streams, so they are set before `pipe.start()`.
-The class option takes a mask of `1 << rs2_segmentation_class`; its range maximum holds every class the camera supports, so the example stops with a message when a requested class is not among them:
+`RS2_OPTION_SEGMENTATION_CLASS` cannot change while the mask streams, so it is set before `pipe.start()`.
+It takes a mask of `1 << rs2_segmentation_class`; its range maximum holds every class the camera supports, so the example stops with a message when a requested class is not among them:
 ```cpp
-sensor.set_option( RS2_OPTION_SEGMENTATION_MODE, RS2_SEGMENTATION_MODE_HIGH_SPEED );
 int const supported = int( sensor.get_option_range( RS2_OPTION_SEGMENTATION_CLASS ).max );
 if( classes & ~supported )
     throw std::runtime_error( "This camera segments: " + class_names( supported ) + ". Not supported: " + class_names( classes & ~supported ) );

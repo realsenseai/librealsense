@@ -66,12 +66,11 @@ int main( int argc, char * argv[] ) try
     cfg.enable_stream( RS2_STREAM_COLOR, 640, 360, RS2_FORMAT_RGB8, 30 );
     cfg.enable_stream( RS2_STREAM_SEGMENTATION, RS2_SEGMENTATION_OUTPUT_RGB_MASK, 640, 360, RS2_FORMAT_Y8, 30 );
 
-    // The segmentation options are locked while the mask streams: set them first, on the Perception sensor
+    // The class option is locked while the mask streams: set it first, on the Perception sensor
     for( auto && sensor : cfg.resolve( pipe ).get_device().query_sensors() )
     {
         if( ! sensor.supports( RS2_OPTION_SEGMENTATION_CLASS ) )
             continue;
-        sensor.set_option( RS2_OPTION_SEGMENTATION_MODE, RS2_SEGMENTATION_MODE_HIGH_SPEED );
         // The range maximum holds every class the camera supports
         int const supported = int( sensor.get_option_range( RS2_OPTION_SEGMENTATION_CLASS ).max );
         if( classes & ~supported )
