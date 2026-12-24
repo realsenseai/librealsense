@@ -131,7 +131,6 @@ namespace librealsense
 
             std::vector<std::shared_ptr<buffer>> _buffers;
             stream_profile _profile;
-            uint32_t _line_stride = 0;  // the driver's bytesperline for _profile
             bool _variable_frame_size = false; // some frames may arrive in shorter size than the buffer - skip the partial frame check
             frame_callback _callback;
             std::atomic<bool> _is_capturing;

@@ -15,7 +15,6 @@
 #include <rsutils/string/from.h>
 #include <src/core/time-service.h>
 #include <src/core/frame-continuation.h>
-#include <src/proc/y12i-to-y16y16.h>  // y12i_pixel
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -503,25 +502,23 @@ void uvc_sensor::open( const stream_profiles & requests )
                         }
                         else
                         {
-                            // Y12I is sized at 32 bpp, for captures that pad each pixel; a smaller frame holds the
-                            // 3-byte pixels as sent. Copy them packed; packed_size selects the 3-byte decoder.
-                            size_t const y12i_line = size_t( width ) * sizeof( y12i_pixel );
-                            size_t const y12i_stride
-                                = f.line_stride >= y12i_line && size_t( f.line_stride ) * height <= f.frame_size
-                                    ? f.line_stride
-                                    : y12i_line;
+                            // The calibration format Y12BPP is modified to be 32 bits instead of 24 due to an issue
+                            // with MIPI driver and padding that occurs in transmission. For D4xx cameras the original
+                            // 24 bit support is achieved by comparing actual vs expected size: when it is exactly 75%
+                            // of the MIPI-generated size (24/32bpp), then 24bpp-sized image will be processed
+                            if( req_profile_base->get_format() == RS2_FORMAT_Y12I )
+                                if( ( ( expected_size >> 2 ) * 3 ) == sizeof( uint8_t ) * f.frame_size )
+                                    expected_size = sizeof( uint8_t ) * f.frame_size;
+
+                            // Qualcomm CAMSS also pads each line of 24 bit Y12I to 16 bytes: copy the pixels alone
+                            size_t const y12i_line = size_t( width ) * 3;
                             if( req_profile_base->get_format() == RS2_FORMAT_Y12I && f.frame_size < expected_size
-                                && y12i_stride * height <= f.frame_size )
+                                && f.frame_size > y12i_line * height )
                             {
-                                expected_size = y12i_line * height;
-                                if( y12i_stride == y12i_line )
-                                    memcpy( (void *)fh->get_frame_data(), f.pixels, expected_size );
-                                else
-                                    for( int y = 0; y < height; ++y )
-                                        memcpy( (uint8_t *)fh->get_frame_data() + y * y12i_line,
-                                                (const uint8_t *)f.pixels + y * y12i_stride, y12i_line );
-                                static_cast< librealsense::frame * >( fh.frame )->additional_data.packed_size
-                                    = static_cast< uint32_t >( expected_size );
+                                size_t const stride = f.frame_size % height ? y12i_line : f.frame_size / height;
+                                for( int y = 0; y < height; ++y )
+                                    memcpy( (uint8_t *)fh->get_frame_data() + y * y12i_line,
+                                            (const uint8_t *)f.pixels + y * stride, y12i_line );
                             }
                             else
                             {
