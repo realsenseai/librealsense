@@ -84,6 +84,7 @@ TEST_CASE( "upload arguments" )
 TEST_CASE( "NN streams" )
 {
     CHECK( is_nn_stream( RS2_STREAM_OBJECT_DETECTION ) );
+    CHECK( is_nn_stream( RS2_STREAM_CUSTOM_NN ) );
     // Occupancy and the other depth-derived streams don't run a network: an upload is allowed while they stream
     for( auto stream : { RS2_STREAM_OCCUPANCY, RS2_STREAM_LABELED_POINT_CLOUD, RS2_STREAM_POINT_CLOUD, RS2_STREAM_DEPTH,
                          RS2_STREAM_COLOR, RS2_STREAM_INFRARED, RS2_STREAM_SAFETY } )
@@ -154,9 +155,10 @@ TEST_CASE( "slot-2 error mapping" )
     CHECK_THAT( thrown_message( -10, 0 ), ContainsSubstring( "too large for this camera's model slot" ) );
     CHECK_THAT( thrown_message( -15, 2 ), ContainsSubstring( "no custom network" ) );
     CHECK_THAT( thrown_message( -15, 0 ), ContainsSubstring( "no detection model" ) );
-    // Busy: OD streaming, a FW update or another writer
+    // Busy: an NN stream, a FW update or another writer
     CHECK_THAT( nn::error_message( -41, 0 ),
-                ContainsSubstring( "Object Detection" ) && ContainsSubstring( "firmware update" ) );
+                ContainsSubstring( "Object Detection" ) && ContainsSubstring( "Custom NN" )
+                    && ContainsSubstring( "firmware update" ) );
     // The rest read the same on either slot
     CHECK( thrown_message( -6, 2 ) == thrown_message( -6, 0 ) );
     CHECK( thrown_message( -41, 2 ) == thrown_message( -41, 0 ) );
@@ -233,4 +235,24 @@ TEST_CASE( "status reply" )
     CHECK_THAT( parse_error( truncated ), ContainsSubstring( "invalid NN status" ) );
     // The status alone, without the header, as before FW added it
     CHECK_THAT( parse_error( std::vector< uint8_t >( bytes, bytes + sizeof( sent ) ) ), ContainsSubstring( "too short" ) );
+}
+
+
+// Custom NN frames are parsed in nn/pytest-custom-nn-frames.py, through a software device
+TEST_CASE( "custom nn frame layout" )
+{
+    CHECK( offsetof( nn::custom_nn_frame_header, payload_size ) == 7 );
+    CHECK( offsetof( nn::custom_nn_frame_header, model_id ) == 11 );
+    CHECK( offsetof( nn::custom_nn_frame_header, generation ) == 15 );
+    CHECK( offsetof( nn::custom_nn_frame_header, crc32 ) == 19 );
+    CHECK( offsetof( nn::custom_nn_payload_header, frame_id ) == 8 );
+    CHECK( offsetof( nn::custom_nn_payload_header, source_frame_id ) == 16 );
+    CHECK( offsetof( nn::custom_nn_payload_header, tensor_count ) == 20 );
+    CHECK( offsetof( nn::custom_nn_payload_header, status ) == 21 );
+    CHECK( offsetof( nn::custom_nn_tensor_header, byte_size ) == 2 );
+
+    CHECK( nn::dtype_size( RS2_NN_DTYPE_S16 ) == 2 );
+    CHECK( nn::dtype_size( RS2_NN_DTYPE_U8 ) == 1 );
+    CHECK( nn::dtype_size( RS2_NN_DTYPE_F32 ) == 4 );
+    CHECK( nn::dtype_size( RS2_NN_DTYPE_COUNT ) == 0 );
 }

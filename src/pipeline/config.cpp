@@ -28,6 +28,13 @@ namespace librealsense
                 _streams_to_disable.erase(position); //means the element was found
         }
 
+        void config::set_wire_format( rs2_stream stream, int index, rs2_format wire_format )
+        {
+            std::lock_guard< std::mutex > lock( _mtx );
+            _resolved_profile.reset();
+            _wire_formats[{ stream, index }] = wire_format;  // ANY too: it overrides one named for any index
+        }
+
         void config::enable_all_stream()
         {
             std::lock_guard<std::mutex> lock(_mtx);
@@ -106,6 +113,7 @@ namespace librealsense
         util::config config::filter_stream_requests(const stream_profiles& profiles) const
         {
             util::config config;
+            config.set_wire_formats( _wire_formats );
             if (!_streams_to_disable.empty())
             {
                 for (auto prof : profiles)
@@ -143,6 +151,7 @@ namespace librealsense
         {
             util::config config;
             util::config filtered_config;
+            config.set_wire_formats( _wire_formats );
 
             //if the user requested all streams
             if (_enable_all_streams)

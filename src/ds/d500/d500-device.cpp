@@ -299,8 +299,7 @@ namespace librealsense
 
     void d500_depth_sensor::set_depth_scale( float val )
     {
-        _depth_units = val;
-        set_frame_metadata_modifier([&](frame_additional_data& data) {data.depth_units = _depth_units.load(); });
+        _depth_units = val;  // open() installed the modifier that reads it; re-setting it would race the frame thread
     }
 
     float d500_depth_sensor::get_stereo_baseline_mm() const
@@ -716,13 +715,8 @@ namespace librealsense
         depth_sensor.register_metadata(RS2_FRAME_METADATA_FRAME_EMITTER_MODE, make_attribute_parser(&md_depth_control::emitterMode, md_depth_control_attributes::emitter_mode_attribute, md_prop_offset));
         depth_sensor.register_metadata(RS2_FRAME_METADATA_FRAME_LED_POWER, make_attribute_parser(&md_depth_control::ledPower, md_depth_control_attributes::led_power_attribute, md_prop_offset));
 
-        // Post-processing filters applied bitmask - only where the DPP composite-option filters
-        // themselves are registered, and gated behind the highest FW version any of the three
-        // filters that can set a bit here requires (make_always_enabled_param_parser has no
-        // flags-bit check, so an older FW without this field would otherwise report it as
-        // supported and hand back garbage bytes). On D555, Decimation/Temporal register at
-        // 7.58.39807.10573 but ICR needs 7.58.45911.14188 (see d500-factory.cpp's rs555_device) -
-        // the higher of the two applies here too, so this PID currently needs no special case.
+        // Embedded-filters bitmask: make_always_enabled_param_parser has no flags-bit check, so FW
+        // older than this gate would report the field as supported and return garbage bytes.
         bool registers_dpp_filters = d5x5_family_pids.count( _pid )
             || _pid == ds::D585_LEGACY_PID
             || ( _pid == ds::D555_PID && ! _is_mipi_device );
@@ -1106,8 +1100,7 @@ namespace librealsense
         auto & depth_sensor = dynamic_cast< d500_depth_sensor & >( get_depth_sensor() );
         register_feature( std::make_shared< decimation_filter_feature >( depth_sensor, _is_mipi_device ) );
         register_feature( std::make_shared< temporal_filter_feature >( depth_sensor, _is_mipi_device ) );
-        // Older FW cannot serve the 8-parameter ICR control and a failed read disturbs the next HW commands
-        if( _fw_version >= firmware_version( "7.62.0.0" ) )
+        if( _fw_version >= icr_filter_feature::MIN_FW )
             register_feature( std::make_shared< icr_filter_feature >( *this, depth_sensor, _is_mipi_device ) );
     }
 

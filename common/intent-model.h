@@ -29,6 +29,8 @@ namespace rs2
         ~intent_model();  // clears the Intent this Viewer set, if nothing streams
 
         bool supported() const { return _supported; }
+        // The first background read has answered: the panel's "Intent:" line no longer appears or disappears
+        bool settled() const { return _supported || ! _probing; }
         bool is_set() const { return _set; }
         bool declares( int unique_id ) const;
         std::vector< stream_profile > declared_profiles( const subdevice_model & sub, bool ticked_only = false ) const;
@@ -53,6 +55,9 @@ namespace rs2
             std::vector< stream_profile > profiles;  // of this stream
             std::string name;                        // as the SDK names it, e.g. "Infrared 1"
             stream_profile selected;
+            std::vector< std::string > wires;  // the formats the selected profile can be sent in, the default first
+            const rs2_stream_profile * wires_of = nullptr;  // the profile they are of
+            std::string wire;                  // the one chosen; empty for the default
             bool declared = false;
             bool named_by_error = false;
         };
@@ -77,6 +82,7 @@ namespace rs2
         void fill_from_selection( device_model & model );
         void fill_from_intent();
         void fill_defaults();
+        rsutils::json entry( const stream_row & row ) const;  // the row's stream entry of to_json()
         std::string to_json() const;
         void report( const std::string & text, bool error );
         void apply( device_model & model );

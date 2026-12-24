@@ -37,22 +37,29 @@ namespace librealsense
         // Convert only interleaved formats (Y8I, Y12I), no colored infrared.
         void drop_non_basic_formats();
 
+        // The source format a requested profile must be converted from, where several are possible
+        using source_formats = std::unordered_map< stream_profile, rs2_format >;
+
         stream_profiles get_all_possible_profiles( const stream_profiles & raw_profiles );
-        void prepare_to_convert( stream_profiles to_profiles );
+        void prepare_to_convert( stream_profiles to_profiles, const source_formats & sources );
         // Converts more profiles while the active ones keep converting; returns the raw profiles that become active
-        stream_profiles add_to_convert( stream_profiles to_profiles );
+        stream_profiles add_to_convert( stream_profiles to_profiles, const source_formats & sources );
         // Stops converting these profiles; returns the raw profiles no other active profile uses
         stream_profiles remove_from_convert( const stream_profiles & to_profiles );
 
         stream_profiles get_active_source_profiles() const;
+        // The source format each of these active profiles is converted from
+        source_formats get_active_source_formats( const stream_profiles & profiles ) const;
 
         void set_frames_callback( rs2_frame_callback_sptr callback );
         rs2_frame_callback_sptr get_frames_callback() const;
         void convert_frame( frame_holder & f );
 
         stream_profiles const & get_source_profiles_from_target( std::shared_ptr< stream_profile_interface > const & target_profile ) const;
-        // The raw profiles that opening this profile alone reads
+        // The raw profiles that opening this profile alone reads by default
         stream_profiles get_opened_source_profiles( std::shared_ptr< stream_profile_interface > const & target_profile ) const;
+        // The formats of the raw profiles this profile can be converted from: the default, then in converter registration order
+        std::vector< rs2_format > get_source_formats( std::shared_ptr< stream_profile_interface > const & target_profile ) const;
 
     protected:
         void clear_active_cache();
@@ -64,10 +71,10 @@ namespace librealsense
         bool is_profile_in_list( const std::shared_ptr< stream_profile_interface > & profile, const stream_profiles & profiles ) const;
 
         std::pair< std::shared_ptr< processing_block_factory >, stream_profiles >
-            find_pbf_matching_most_profiles( const stream_profiles & profiles ) const;
+            find_pbf_matching_most_profiles( const stream_profiles & profiles, const source_formats & sources ) const;
         // The converters opening these profiles uses, each with the profiles it outputs
         std::vector< std::pair< std::shared_ptr< processing_block_factory >, stream_profiles > >
-            select_converters( stream_profiles profiles ) const;
+            select_converters( stream_profiles profiles, const source_formats & sources = {} ) const;
 
         std::shared_ptr< stream_profile_interface > find_cached_profile_for_frame( rs2_format format, rs2_stream stream, int index );
 

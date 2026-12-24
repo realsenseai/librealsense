@@ -304,6 +304,18 @@ namespace rs2
         }
 
         /**
+        * Convert a stream enabled with enable_stream() from the given wire format: one of sensor::get_wire_formats() for
+        * its profiles, or RS2_FORMAT_ANY for the default. Resolving picks only profiles that can be converted from it.
+        * \param[in] index  Stream index, or -1 for any
+        */
+        void set_wire_format( rs2_stream stream, rs2_format wire_format, int index = -1 )
+        {
+            rs2_error * e = nullptr;
+            rs2_config_set_wire_format( _config.get(), stream, index, wire_format, &e );
+            error::handle( e );
+        }
+
+        /**
         * Resolve the configuration filters, to find a matching device and streams profiles.
         * The method resolves the user configuration filters for the device and streams, and combines them with the requirements
         * of the computer vision modules and processing blocks attached to the pipeline. If there are no conflicts of requests,

@@ -184,6 +184,7 @@ namespace librealsense
         std::shared_ptr<hw_monitor_extended_buffers> _hw_monitor;
         firmware_version _fw_version;
         ds::ds_caps _device_capabilities;
+        bool has_projector() const { return ( _device_capabilities & ds::ds_caps::CAP_ACTIVE_PROJECTOR ) == ds::ds_caps::CAP_ACTIVE_PROJECTOR; }
 
         std::shared_ptr<stream_interface> _depth_stream;
         std::shared_ptr<stream_interface> _left_ir_stream;

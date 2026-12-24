@@ -145,6 +145,8 @@ def test_rgb_and_depth_values_are_independent(depth_sensor):
     assert depth_sensor.get_option( RGB_GAIN ) == 80
 
 
+@pytest.mark.known_issue( "RSDEV-18064", device_type="GMSL", fw="7.63",
+                          reason="FW rejects RGB AE off with ERANGE over GMSL while depth + both colors stream" )
 def test_rgb_options_work_while_streaming(test_device, depth_sensor):
     # Hybrid streaming: depth and both color streams at once
     dev, ctx = test_device

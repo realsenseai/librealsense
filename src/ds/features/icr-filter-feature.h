@@ -5,6 +5,7 @@
 
 #include <src/feature-interface.h>
 #include <src/embedded-filter-interface.h>
+#include <src/firmware-version.h>
 
 #include <memory>
 
@@ -23,6 +24,8 @@ class icr_filter_feature : public feature_interface
 {
 public:
     static const feature_id ID;
+    // Older FW cannot serve the 8-parameter ICR control, and a failed read disturbs the next HW commands
+    static const firmware_version MIN_FW;
 
     // USB/MIPI: the control is the HKR XU, and the filter is added to depth_sensor
     icr_filter_feature( d500_device & owner, d500_depth_sensor & depth_sensor, bool is_mipi );
