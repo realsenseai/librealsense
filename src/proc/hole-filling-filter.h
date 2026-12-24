@@ -124,6 +124,7 @@ namespace librealsense
 
             T tmp = 0;
             T * p = image_data + width;
+            T * q = nullptr;
             for (int j = 1; j < height - 1; ++j)
             {
                 ++p;
@@ -131,29 +132,26 @@ namespace librealsense
                 {
                     if (empty(p))
                     {
-                        // Take the nearest valid neighbor. The pixel above
-                        // may itself be a hole, so it cannot seed tmp
-                        // unconditionally: with tmp == 0 no valid neighbor
-                        // would be smaller and the hole would stay empty.
-                        bool found = false;
-                        auto consider = [&tmp, &found, &empty](T* neighbor)
-                        {
-                            if (!empty(neighbor) &&
-                                (!found || *neighbor < tmp))
-                            {
-                                tmp = *neighbor;
-                                found = true;
-                            }
-                        };
+                        // Nearest valid neighbor; the hole stays empty if none is valid
+                        tmp = *(p - width);
 
-                        consider(p - width);
-                        consider(p - width - 1);
-                        consider(p - 1);
-                        consider(p + width - 1);
-                        consider(p + width);
+                        q = p - width - 1;
+                        if (!empty(q) && (empty(&tmp) || *q < tmp))
+                            tmp = *q;
 
-                        if (found)
-                            *p = tmp;
+                        q = p - 1;
+                        if (!empty(q) && (empty(&tmp) || *q < tmp))
+                            tmp = *q;
+
+                        q = p + width - 1;
+                        if (!empty(q) && (empty(&tmp) || *q < tmp))
+                            tmp = *q;
+
+                        q = p + width;
+                        if (!empty(q) && (empty(&tmp) || *q < tmp))
+                            tmp = *q;
+
+                        *p = tmp;
                     }
 
                     p++;
