@@ -489,12 +489,12 @@ void uvc_sensor::open( const stream_profiles & requests )
                             }
                         }
                         // method should be limited to use of MIPI - not for USB
-                        // the aim is to grab the data from a bigger buffer, which is aligned to 64 bytes,
-                        // when the resolution's width is not aligned to 64
+                        // the aim is to grab the data from a bigger buffer, whose lines the capture driver padded
+                        // because the resolution's width is not aligned to 64
                         else if( align64 )
                         {
-                            std::vector< uint8_t > pixels = align_width_to_64(
-                                width, height, bpp, req_profile_base->get_format(), (uint8_t *)f.pixels );
+                            std::vector< uint8_t > pixels = remove_line_padding(
+                                width, height, bpp, req_profile_base->get_format(), (const uint8_t *)f.pixels, f.frame_size );
                             // Clamp rather than trust the layout: a short repack would otherwise read past the buffer
                             if( pixels.size() < expected_size )
                                 LOG_ERROR( "Realigned frame is " << pixels.size() << " bytes, expected " << expected_size );
