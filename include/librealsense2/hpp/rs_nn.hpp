@@ -71,7 +71,7 @@ namespace rs2
         }
 
         /**
-         * Whether the device supports NN model upload (product, firmware, not locked)
+         * Whether the device supports NN model upload (product, firmware)
          * \param[out] reason  If non-null, receives why not
          */
         bool is_upload_supported( std::string * reason = nullptr ) const
