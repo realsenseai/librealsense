@@ -1,7 +1,7 @@
 # License: Apache 2.0. See LICENSE file in root directory.
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
-# D585 segmentation over USB and GMSL: the Mode and Class options, and the RGB mask stream (RS2_STREAM_SEGMENTATION,
+# D585 segmentation over USB and GMSL: the Class option, and the RGB mask stream (RS2_STREAM_SEGMENTATION,
 # index RGB_MASK). The mask profiles show only on FW that offers the mask: over USB its STREAM_SELECT reaches 4 (the
 # test build 7.63.59102.19930 does), over GMSL its IR node has the mask's RSVL record. The stream tests skip on other
 # FW. The mask content depends on the scene: only its values are checked.
@@ -43,7 +43,6 @@ def mask_profile( sensor, fps ):
 
 
 def select_floor( sensor ):
-    sensor.set_option( rs.option.segmentation_mode, rs.segmentation_mode.high_speed )
     sensor.set_option( rs.option.segmentation_class, FLOOR )
 
 
@@ -65,9 +64,8 @@ def find_color_sensor( dev ):
 def sensor( test_device ):
     dev, _ = test_device
     s = perception( dev )
-    mode, classes = s.get_option( rs.option.segmentation_mode ), s.get_option( rs.option.segmentation_class )
+    classes = s.get_option( rs.option.segmentation_class )
     yield s
-    s.set_option( rs.option.segmentation_mode, mode )
     s.set_option( rs.option.segmentation_class, classes )
 
 
@@ -83,14 +81,6 @@ def test_class_option( sensor ):
     if unsupported:
         with pytest.raises( RuntimeError ):
             sensor.set_option( rs.option.segmentation_class, unsupported & -unsupported )
-
-
-def test_mode_option( sensor ):
-    r = sensor.get_option_range( rs.option.segmentation_mode )
-    assert r.min == int( rs.segmentation_mode.high_speed ) <= r.max
-    sensor.set_option( rs.option.segmentation_mode, rs.segmentation_mode.high_speed )
-    assert sensor.get_option( rs.option.segmentation_mode ) == rs.segmentation_mode.high_speed
-    assert sensor.get_option_value_description( rs.option.segmentation_mode, rs.segmentation_mode.high_speed ) == "High Speed"
 
 
 @pytest.mark.parametrize( "fps", [30, 15] )
@@ -136,7 +126,7 @@ def test_rgb_mask_streams( sensor, fps ):
         check.equal( shape, ( 640, 360 ), f"frame {i} is not a 640x360 video frame" )
         check.equal( size, 640 * 360, f"frame {i} size" )
         check.is_true( labels <= MASK_LABELS, f"frame {i}: labels {labels}" )
-        check.equal( md[rs.frame_metadata_value.segmentation_mode], int( rs.segmentation_mode.high_speed ), f"frame {i} mode" )
+        check.equal( md[rs.frame_metadata_value.segmentation_mode], 1, f"frame {i} mode" )
         check.equal( md[rs.frame_metadata_value.segmentation_classes], FLOOR, f"frame {i} classes" )
         check.is_not_none( md[rs.frame_metadata_value.color_frame_counter], f"frame {i} color frame counter" )
     log.info( f"{count} mask frames in {STREAM_TIME}s at {fps} fps" )

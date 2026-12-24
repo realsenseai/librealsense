@@ -60,8 +60,7 @@ namespace librealsense
 
         enum d500_mapping_xu_id : uint8_t
         {
-            STREAM_SELECT               = 0x01,  // Phase 2: 0 auto, 1 PCL, 2 LPCL, 3 OG, 4 RGB mask, 5 depth mask (SDK-internal)
-            SEGMENTATION_MODE           = 0x02,  // 1 = high speed (RGB), 2 = high accuracy (RGBD)
+            STREAM_SELECT               = 0x01,  // Phase 2: 0 auto, 1 PCL, 2 LPCL, 3 OG, 4 RGB mask (SDK-internal)
             SEGMENTATION_CLASS          = 0x03,  // bitmask of segmentation classes
             PCL_FORMAT                  = 0x04,  // Phase 2: 0 = XYZ, 1 = XYZRGB (SDK-internal)
             OCCUPANCY_GRID_SEGMENTATION = 0x05,  // OccupancyGrid_Segmentation: 0 = off, 1 = on
@@ -76,8 +75,7 @@ namespace librealsense
             MAPPING_STREAM_PCL = 1,
             MAPPING_STREAM_LPCL = 2,
             MAPPING_STREAM_OG = 3,
-            MAPPING_STREAM_RGB_MASK = 4,
-            MAPPING_STREAM_DEPTH_MASK = 5
+            MAPPING_STREAM_RGB_MASK = 4
         };
         const int DEPTH_MAPPING_PARAMS_LEN = 1024;  // fixed control length; caps the JSON
         const uint16_t DEPTH_MAPPING_PARAMS_VERSION = 1;

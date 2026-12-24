@@ -47,7 +47,7 @@ Over USB and GMSL, `open()` on the Perception sensor while it is open or streami
 
 ### Streams
 
-The camera builds the depth mapping streams from its depth, and the RGB segmentation mask from color. One depth mapping stream, or one mask, runs at a time. Object detection can run beside a depth mapping stream, but not beside the mask.
+The camera builds the depth mapping streams from its depth, and the RGB segmentation mask from color and depth. One depth mapping stream, or one mask, runs at a time. Object detection can run beside a depth mapping stream, but not beside the mask.
 
 | Stream | `rs2_stream` | Description |
 | --- | --- | --- |
@@ -58,9 +58,9 @@ The camera builds the depth mapping streams from its depth, and the RGB segmenta
 
 #### Segmentation mask
 
-The stream index is an `rs2_segmentation_output`. `RS2_SEGMENTATION_OUTPUT_RGB_MASK` lines up pixel for pixel with the color image of the RGB camera the mask is built from, at 640x360@30 or 640x360@15. Each pixel holds 0 for no class, or its `rs2_segmentation_class` + 1: 1 for floor, 2 for person, 3 for forklift. The model and classes come from `RS2_OPTION_SEGMENTATION_MODE` and `RS2_OPTION_SEGMENTATION_CLASS`, and each frame reports them in `RS2_FRAME_METADATA_SEGMENTATION_MODE` and `RS2_FRAME_METADATA_SEGMENTATION_CLASSES`; `RS2_FRAME_METADATA_COLOR_FRAME_COUNTER` is the color frame it was built from.
+The stream index is an `rs2_segmentation_output`. `RS2_SEGMENTATION_OUTPUT_RGB_MASK` lines up pixel for pixel with the color image of the RGB camera the mask is built from, at 640x360@30 or 640x360@15. Each pixel holds 0 for no class, or its `rs2_segmentation_class` + 1: 1 for floor, 2 for person, 3 for forklift. The mask comes from the camera's RGB-D segmentation model. `RS2_OPTION_SEGMENTATION_CLASS`, the only control, sets the classes, and each frame reports them in `RS2_FRAME_METADATA_SEGMENTATION_CLASSES`. `RS2_FRAME_METADATA_SEGMENTATION_MODE` is 1, the RGB-D model; `RS2_FRAME_METADATA_COLOR_FRAME_COUNTER` is the color frame it was built from.
 
-The mask profiles are offered, over USB and GMSL, only on FW that supports the mask on that connection. Over GMSL the camera starts the mask only with the High Speed mode and the floor class, refuses it beside object detection, and `RS2_OPTION_SEGMENTATION_MODE` / `RS2_OPTION_SEGMENTATION_CLASS` also need a MIPI driver that publishes the FW's controls. Frames whose size, profile or CRC don't match the opened profile are dropped.
+The mask profiles are offered, over USB and GMSL, only on FW that supports the mask on that connection. Over GMSL the camera starts the mask only with the floor class and refuses it beside object detection, and `RS2_OPTION_SEGMENTATION_CLASS` also needs a MIPI driver that publishes the FW's control. Frames whose size, profile or CRC don't match the opened profile are dropped.
 
 ```python
 perception_sensor.set_option( rs.option.segmentation_class, 1 << int( rs.segmentation_class.floor ) )
@@ -106,7 +106,6 @@ FW without `GET_PROFILES` is used as before: `get_camera_active_streams()` lists
 | `RS2_OPTION_OCCUPANCY_GRID_SEGMENTATION` | 0 = off, 1 = on | When segmentation is enabled, the occupancy grid flow activates an RGB-D segmentation NN, refining the quality of the floor detection pixels and resulting in a more accurate occupancy grid. |
 | `RS2_OPTION_LABELED_POINT_CLOUD_SEGMENTATION` | 0 = off, 1 = on | When segmentation is enabled, the labeled point cloud flow activates an RGB-D segmentation NN, refining the quality of the floor detection labeling. |
 | `RS2_OPTION_POINT_CLOUD_OCCLUSION_REMOVAL` | 0 = off, 1 = on | Clears the color of XYZRGB point cloud points the RGB camera cannot see. |
-| `RS2_OPTION_SEGMENTATION_MODE` | `rs2_segmentation_mode`: 1 = High Speed (RGB), 2 = High Accuracy (RGB-D) | The segmentation model used by the segmentation mask and by occupancy grid / labeled point cloud segmentation. |
 | `RS2_OPTION_SEGMENTATION_CLASS` | A mask of `1 << rs2_segmentation_class`: 1 = floor, 2 = person, 4 = forklift | The classes to segment, at least one. The range maximum holds every class the camera supports. |
 
 These options can be set while only Object Detection streams, and are blocked while a Mapping stream (Occupancy Grid, Labeled PCL, Point Cloud or Segmentation) is open. The segmentation options are on USB, and on GMSL with FW that publishes them; occlusion removal is on GMSL, and on USB with FW that has XYZRGB.
