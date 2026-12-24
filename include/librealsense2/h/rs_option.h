@@ -150,12 +150,11 @@ extern "C" {
         RS2_OPTION_DUAL_RGB_EXPOSURE, /**< D585 2C: RGB exposure time in 100 microsecond units, like other color sensors. Setting any value disables RGB auto-exposure */
         RS2_OPTION_DUAL_RGB_GAIN, /**< D585 2C: RGB gain. Setting any value disables RGB auto-exposure */
         RS2_OPTION_ACCEL_SENSITIVITY, /**< Control of the accel sensitivity (dynamic range) level, see rs2_accel_sensitivity for values. Selects the saturation point only, the reported unit scale is unchanged */
-        RS2_OPTION_OCCUPANCY_GRID_SEGMENTATION, /**< Occupancy grid segmentation: Off (0) = depth-only labeling, On (1) = OG uses the segmentation mode and classes (not settable while a Mapping stream is open) */
-        RS2_OPTION_LABELED_POINT_CLOUD_SEGMENTATION, /**< Labeled point cloud segmentation: Off (0) = depth-only labeling, On (1) = Labeled PCL uses the segmentation mode and classes (not settable while a Mapping stream is open) */
+        RS2_OPTION_OCCUPANCY_GRID_SEGMENTATION, /**< Occupancy grid segmentation: Off (0) = depth-only labeling, On (1) = OG uses the segmentation classes (not settable while a Mapping stream is open) */
+        RS2_OPTION_LABELED_POINT_CLOUD_SEGMENTATION, /**< Labeled point cloud segmentation: Off (0) = depth-only labeling, On (1) = Labeled PCL uses the segmentation classes (not settable while a Mapping stream is open) */
         RS2_OPTION_POINT_CLOUD_OCCLUSION_REMOVAL, /**< Device XYZRGB point cloud: Off (0) / On (1) clears the color of points the RGB camera cannot see (not settable while a Mapping stream is open) */
         RS2_OPTION_BOOT_PRIORITY, /**< Preferred boot link (GMSL First or USB First), applied on the next boot. */
         RS2_OPTION_TRACKER_FEATURE_OVERLAY, /**< Debug: the pose tracker draws its features on the color frames: Off (0), On (1), or a Test pattern (2) */
-        RS2_OPTION_SEGMENTATION_MODE, /**< Segmentation model, see rs2_segmentation_mode; used by the segmentation mask and by Occupancy / Labeled PCL segmentation (not settable while a Mapping stream is open) */
         RS2_OPTION_SEGMENTATION_CLASS, /**< Classes to segment: a mask of 1 << rs2_segmentation_class, at least one class; the range maximum holds every supported class (not settable while a Mapping stream is open) */
         RS2_OPTION_COUNT /**< Number of enumeration values. Not a valid input: intended to be used in for-loops. */
     } rs2_option;
@@ -410,15 +409,6 @@ extern "C" {
         RS2_ACCEL_SENSITIVITY_COUNT
     } rs2_accel_sensitivity;
     const char * rs2_accel_sensitivity_to_string( rs2_accel_sensitivity mode );
-
-    /** \brief values for RS2_OPTION_SEGMENTATION_MODE option. */
-    typedef enum rs2_segmentation_mode
-    {
-        RS2_SEGMENTATION_MODE_HIGH_SPEED = 1,     /**< RGB model */
-        RS2_SEGMENTATION_MODE_HIGH_ACCURACY = 2,  /**< RGB-D model */
-        RS2_SEGMENTATION_MODE_COUNT
-    } rs2_segmentation_mode;
-    const char * rs2_segmentation_mode_to_string( rs2_segmentation_mode mode );
 
     /** \brief classes of RS2_OPTION_SEGMENTATION_CLASS, a mask of 1 << class; a RS2_STREAM_SEGMENTATION pixel holds class + 1, or 0 for no class. */
     typedef enum rs2_segmentation_class

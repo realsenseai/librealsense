@@ -61,7 +61,7 @@ namespace librealsense
         enum d500_mapping_xu_id : uint8_t
         {
             STREAM_SELECT               = 0x01,  // Phase 2: 0 auto, 1 PCL, 2 LPCL, 3 OG, 4 RGB mask, 5 depth mask (SDK-internal)
-            SEGMENTATION_MODE           = 0x02,  // 1 = high speed (RGB), 2 = high accuracy (RGBD)
+            SEGMENTATION_MODE           = 0x02,  // 1 = RGB-D, the only mode
             SEGMENTATION_CLASS          = 0x03,  // bitmask of segmentation classes
             PCL_FORMAT                  = 0x04,  // Phase 2: 0 = XYZ, 1 = XYZRGB (SDK-internal)
             OCCUPANCY_GRID_SEGMENTATION = 0x05,  // OccupancyGrid_Segmentation: 0 = off, 1 = on

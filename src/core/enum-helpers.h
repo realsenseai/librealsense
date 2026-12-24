@@ -92,10 +92,6 @@ RS2_ENUM_HELPERS( rs2_calib_location, CALIB_LOCATION )
 RS2_ENUM_HELPERS( rs2_embedded_filter_type, EMBEDDED_FILTER_TYPE )
 RS2_ENUM_HELPERS( rs2_gyro_sensitivity, GYRO_SENSITIVITY )
 RS2_ENUM_HELPERS( rs2_accel_sensitivity, ACCEL_SENSITIVITY )
-RS2_ENUM_HELPERS_CUSTOMIZED( rs2_segmentation_mode,
-                             RS2_SEGMENTATION_MODE_HIGH_SPEED,
-                             RS2_SEGMENTATION_MODE_COUNT - 1,
-                             const char * )
 RS2_ENUM_HELPERS( rs2_segmentation_output, SEGMENTATION_OUTPUT )
 RS2_ENUM_HELPERS( rs2_segmentation_class, SEGMENTATION_CLASS )
 RS2_ENUM_HELPERS( rs2_tracker_state, TRACKER_STATE )
