@@ -2,7 +2,7 @@
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
 import logging
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import pyrealsense2 as rs
 
@@ -127,7 +127,7 @@ class Camera:
     # ---- streaming ---------------------------------
 
     def _streaming_changed(self) -> None:
-        """Tell every client what each of its sensors streams now, as a start or stop by any client changed it."""
+        """Tell every client what each of its sensors streams now, as any client's open, close or pipeline changed it."""
         self._events.emit("streaming_changed", {"device_id": self.id, "sensors": [
             [r.model_dump() for r in s.active_streams()] for s in self.sensors]})
 
@@ -169,20 +169,20 @@ class Camera:
         self.pipeline.stop()
         self._streaming_changed()
 
-    # Clients are told after start and after close: an opened or stopped sensor still lists its profiles as active
+    # Clients are told after open and close, which change a sensor's active streams; start and stop don't
 
     def open_sensor(self, sensor_index: int, rows: List[StreamProfile]) -> None:
         self.sensors[sensor_index].open(rows)
+        self._streaming_changed()
 
     def start_sensor(self, sensor_index: int) -> None:
         self.sensors[sensor_index].start(self._frame_callback())
-        self._streaming_changed()
 
     def stop_sensor(self, sensor_index: int) -> None:
         self.sensors[sensor_index].stop()
 
-    def close_sensor(self, sensor_index: int) -> None:
-        self.sensors[sensor_index].close()
+    def close_sensor(self, sensor_index: int, rows: Optional[List[StreamProfile]] = None) -> None:
+        self.sensors[sensor_index].close(rows)
         self._streaming_changed()
 
     # ---- hardware monitor ---------------------------------

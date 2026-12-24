@@ -50,7 +50,7 @@ def test_get_sensor_by_index(setup_mock_managers):
 def test_sensor_routes_refuse_a_negative_index(setup_mock_managers):
     """Python would take -1 as the last sensor"""
     for action in ("open", "start", "stop", "close"):
-        assert client.post(f"/api/v1/devices/device1/sensors/-1/{action}", json={"profiles": []}).status_code == 422
+        assert client.post(f"/api/v1/devices/device1/sensors/-1/{action}", json=[]).status_code == 422
 
 
 def test_sensor_lists_each_profile(setup_mock_managers):
@@ -67,7 +67,7 @@ def test_sensor_lists_each_profile(setup_mock_managers):
 def test_open_sensor_opens_listed_profile(setup_mock_managers):
     url = "/api/v1/devices/device1/sensors/0"
     profile = client.get(url).json()["stream_profiles"][3]
-    assert client.post(f"{url}/open", json={"profiles": [profile]}).status_code == 200
+    assert client.post(f"{url}/open", json=[profile]).status_code == 200
     sensor = FAKE_DEVICES[0].sensors[0]
     assert sensor.opened_profiles == [sensor.get_stream_profiles()[3]]
     assert client.post(f"{url}/start").status_code == 200

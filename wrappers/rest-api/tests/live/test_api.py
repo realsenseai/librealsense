@@ -165,7 +165,7 @@ class TestRealSenseAPIIntegration:
         default = next(p for p in sensor["stream_profiles"] if p["default"])
         url = f"/api/v1/devices/{device_id}/sensors/{sensor['sensor_index']}"
 
-        response = client.post(f"{url}/open", json={"profiles": [default]})
+        response = client.post(f"{url}/open", json=[default])
         assert response.status_code == 200, response.text
         try:
             response = client.post(f"{url}/start")
@@ -203,7 +203,7 @@ class TestRealSenseAPIIntegration:
         url = f"/api/v1/devices/{device_id}/sensors/{sensor['sensor_index']}"
 
         assert client.post(f"{url}/start").status_code == 400
-        assert client.post(f"{url}/open", json={"profiles": [default]}).status_code == 200
+        assert client.post(f"{url}/open", json=[default]).status_code == 200
         try:
             assert client.post(f"{url}/start").status_code == 200
             try:
