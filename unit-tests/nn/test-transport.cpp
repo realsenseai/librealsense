@@ -456,7 +456,16 @@ TEST_CASE( "model info read" )
     }
     SECTION( "not supported" )
     {
-        t.read_errors[0] = -1;
-        CHECK_THAT( read_info_error( t ), ContainsSubstring( "doesn't describe" ) );
+        // -1 invalid command, -12 table id not valid, -19 command not supported
+        for( int32_t code : { -1, -12, -19 } )
+        {
+            CAPTURE( code );
+            fake_transport fw;
+            fw.read_errors[0] = code;
+            CHECK_THROWS_AS( fw.read_info( nn::CUSTOM_SLOT ), not_implemented_exception );
+            fake_transport again;
+            again.read_errors[0] = code;
+            CHECK_THAT( read_info_error( again ), ContainsSubstring( "doesn't describe" ) );
+        }
     }
 }

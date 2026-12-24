@@ -356,6 +356,7 @@ TEST_CASE( "model description" )
     CHECK_THAT( description_error( with( "\"index\": 1", "\"index\": 0" ) ), ContainsSubstring( "output index 0" ) );
     CHECK_THAT( description_error( with( "\"dtype\": \"s16\"", "\"dtype\": \"bf16\"" ) ), ContainsSubstring( "bf16" ) );
     CHECK_THAT( description_error( with( "\"name\": \"boxes\", ", "" ) ), ContainsSubstring( "name" ) );
+    CHECK_THAT( description_error( with( "\"name\": \"boxes\"", "\"name\": \"\"" ) ), ContainsSubstring( "output 1 has no name" ) );
     CHECK_THAT( description_error( "not json" ), ContainsSubstring( "Invalid Custom NN model metadata" ) );
 
     // Strides: dense (a size-1 dimension's stride is never used), padded, or not given
@@ -393,7 +394,6 @@ TEST_CASE( "tensor descriptions" )
     nn::custom_nn_tensor const scores = { 0, RS2_NN_DTYPE_S16, 13632, 1701 * 80 * 2 };
 
     auto d = nn::describe_tensors( frame( 7, { boxes, scores } ), desc.get() );
-    CHECK_FALSE( d.mismatch );
     REQUIRE( d.outputs.size() == 2 );
     CHECK( d.outputs[0] == &desc->outputs[1] );
     CHECK( d.outputs[1] == &desc->outputs[0] );
@@ -403,7 +403,7 @@ TEST_CASE( "tensor descriptions" )
     // Raw, with a flat shape: another model, no model loaded (generation 0), or no description
     auto all_raw = [&]( nn::tensor_descriptions const & r )
     {
-        return r.mismatch && r.outputs == std::vector< const nn::output_description * >{ nullptr, nullptr }
+        return r.outputs == std::vector< const nn::output_description * >{ nullptr, nullptr }
             && r.shapes == std::vector< std::vector< int > >{ { 1701 * 4 }, { 1701 * 80 } };
     };
     CHECK( all_raw( nn::describe_tensors( frame( 8, { boxes, scores } ), desc.get() ) ) );
@@ -414,7 +414,7 @@ TEST_CASE( "tensor descriptions" )
     auto first_raw = [&]( nn::custom_nn_tensor t, const nn::model_description * md )
     {
         auto r = nn::describe_tensors( frame( 7, { t, scores } ), md );
-        return r.mismatch && ! r.outputs[0] && r.outputs[1] == &md->outputs[0];
+        return ! r.outputs[0] && r.outputs[1] == &md->outputs[0];
     };
     CHECK( first_raw( { 1, RS2_NN_DTYPE_U16, 64, 1701 * 4 * 2 }, desc.get() ) );
     CHECK( first_raw( { 1, RS2_NN_DTYPE_S16, 64, 1701 * 4 * 2 - 2 }, desc.get() ) );

@@ -34,7 +34,6 @@ struct tensor_descriptions
 {
     std::vector< const output_description * > outputs;  // point into the description
     std::vector< std::vector< int > > shapes;
-    bool mismatch = false;  // a tensor is exposed raw
 };
 
 // A tensor is exposed raw when the description (may be null) is another model's or the frame has none loaded

@@ -25,8 +25,6 @@ public:
     bool is_valid() const { return layout() != nullptr; }
     size_t get_tensor_count() const;
     rs2_nn_tensor get_tensor( size_t index ) const;
-    // True when a tensor is exposed raw: no description of the frame's model, or its output doesn't match the tensor
-    bool get_description_mismatch() const;
     uint8_t get_status() const;
     const char * get_status_message() const;
 

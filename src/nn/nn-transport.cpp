@@ -66,7 +66,8 @@ nn::stored_model nn_transport::read_info( int slot )
         for( size_t i = 1; ! err && table.size() < total && i < n_chunks; ++i )
             err = read_chunk( nn::INFO_TABLE_ID, nn::RAM_REGION, uint32_t( slot ), nn::chunk_param( n_chunks, i ), table );
     }
-    if( err == -1 )
+    // -1 invalid command, -12 table id not valid, -19 command not supported: the same codes the NN loader takes as no NN support
+    if( err == -1 || err == -12 || err == -19 )
         throw not_implemented_exception( "This camera's firmware doesn't describe Custom NN models" );
     if( err )
         throw invalid_value_exception( rsutils::string::from() << "Reading the NN model description failed: "

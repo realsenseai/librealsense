@@ -62,8 +62,11 @@ std::shared_ptr< const model_description > parse_model_description( const std::s
             if( index >= outputs.size() || seen[index] )
                 throw invalid_value_exception( rsutils::string::from() << "output index " << index );
             seen[index] = true;
+            auto name = o.at( "name" ).get< std::string >();
+            if( name.empty() )  // an empty name marks a tensor exposed raw
+                throw invalid_value_exception( rsutils::string::from() << "output " << index << " has no name" );
             auto const sizes = o.at( "sizes" ).get< std::vector< int > >();
-            desc->outputs[index] = { o.at( "name" ).get< std::string >(),
+            desc->outputs[index] = { std::move( name ),
                                      parse_dtype( o.at( "dtype" ).get< std::string >() ),
                                      sizes,
                                      o.value( "format", "" ),
@@ -94,7 +97,6 @@ tensor_descriptions describe_tensors( const custom_nn_frame_layout & frame, cons
                 described *= size_t( size );
         if( out && ( ! out->dense || out->dtype != t.dtype || described != elements ) )
             out = nullptr;
-        d.mismatch |= ! out;
         d.outputs.push_back( out );
         d.shapes.push_back( out ? out->sizes : std::vector< int >{ int( elements ) } );
     }

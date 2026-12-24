@@ -243,7 +243,10 @@ namespace librealsense
         if( find_stream( requests, RS2_STREAM_CUSTOM_NN ) && find_stream( requests, RS2_STREAM_OBJECT_DETECTION ) )
             throw wrong_api_call_sequence_exception( "Custom NN and Object Detection can't stream together" );
         if( find_stream( requests, RS2_STREAM_CUSTOM_NN ) )
+        {
+            auto power = depth_sensor.bulk_operation();  // the read is one command per chunk; keep depth powered for all
             _custom_nn_description->read();
+        }
 
         // The checks, the selection and the commit inside open() are one transaction, also when a Mapping stream joins live
         std::lock_guard< std::recursive_mutex > lock( _synthetic_configure_lock );

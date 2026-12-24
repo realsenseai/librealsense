@@ -73,12 +73,6 @@ rs2_nn_tensor custom_nn_frame::get_tensor( size_t index ) const
              out ? out->format.c_str() : "", get_frame_data() + t.offset, t.size, out ? out->dequant_scale : 0.f };
 }
 
-bool custom_nn_frame::get_description_mismatch() const
-{
-    auto p = layout();
-    return p && p->tensors.mismatch;
-}
-
 uint8_t custom_nn_frame::get_status() const
 {
     auto p = layout();
