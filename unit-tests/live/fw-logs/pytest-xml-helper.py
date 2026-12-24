@@ -12,7 +12,6 @@ import pyrealsense2 as rs
 
 pytestmark = [
     pytest.mark.device("D585S"),
-    pytest.mark.skip(reason="until fw issue resolved"),
 ]
 
 
