@@ -62,6 +62,8 @@ def restore_depth_table(test_device_wrapped):
     am.set_depth_table(original)
 
 
+@pytest.mark.device_type("GMSL")
+@pytest.mark.device_exclude("Dual RGB")
 def test_d585_gmsl_rgb_depth_units_on_reopen(test_device_wrapped, request):
     dev, ctx = test_device_wrapped
     if (dev.get_info(rs.camera_info.product_id) != "0C08"
