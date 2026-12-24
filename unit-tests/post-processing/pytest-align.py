@@ -174,10 +174,11 @@ def test_align_smaller_color_to_depth(send_frames):
         assert not len(bad), f"{len(bad)} pixels differ from the generic align, first (y, x): {bad[:5].tolist()}"
 
 
-def check_flat_depth(send_frames, to_color, color_shape, expected):
+def check_flat_depth(send_frames, color_shape, expected):
+    to_color = rs.align(rs.stream.color)
     depth = np.full((HEIGHT, WIDTH), 1000, dtype=np.uint16)
     color = np.zeros((*color_shape, 3), dtype=np.uint8)
-    margin = 40     # the tilt moves the depth image by about 13 pixels, leaving the border of the color image empty
+    margin = 40     # skip the border of the color image: depth may not reach it, e.g. the tilt shifts it by 13 pixels
     for index in range(1, 4):
         frames = send_frames(depth, color, index)
         if index == 1 and frames.size() != 2:
@@ -192,7 +193,7 @@ def check_flat_depth(send_frames, to_color, color_shape, expected):
 # depth pixels land two color pixels apart there. A full depth image must still align without empty lines
 @pytest.mark.parametrize("send_frames", [(WIDTH, HEIGHT, 0, TILT)], indirect=True)
 def test_align_depth_to_tilted_color_has_no_gaps(send_frames):
-    check_flat_depth(send_frames, rs.align(rs.stream.color), (HEIGHT, WIDTH), 1000)
+    check_flat_depth(send_frames, (HEIGHT, WIDTH), 1000)
 
 
 # Only the SSE and NEON paths sort the projected corners and reject points behind the color camera
@@ -208,7 +209,7 @@ simd_only = pytest.mark.skipif(
     ((2 * WIDTH, 2 * HEIGHT, 0, UPSIDE_DOWN), (2 * HEIGHT, 2 * WIDTH)),
 ], indirect=["send_frames"], ids=["same-size", "larger-color"])
 def test_align_depth_to_upside_down_color(send_frames, color_shape):
-    check_flat_depth(send_frames, rs.align(rs.stream.color), color_shape, 1000)
+    check_flat_depth(send_frames, color_shape, 1000)
 
 
 # All the depth points are behind the color camera, so none may appear in its image.
@@ -218,4 +219,4 @@ def test_align_depth_to_upside_down_color(send_frames, color_shape):
     ((2 * WIDTH, 2 * HEIGHT, 0, FACING_BACK), (2 * HEIGHT, 2 * WIDTH)),
 ], indirect=["send_frames"], ids=["same-size", "larger-color"])
 def test_align_depth_behind_color_is_empty(send_frames, color_shape):
-    check_flat_depth(send_frames, rs.align(rs.stream.color), color_shape, 0)
+    check_flat_depth(send_frames, color_shape, 0)
