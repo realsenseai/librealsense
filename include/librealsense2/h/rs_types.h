@@ -338,7 +338,6 @@ const char* rs2_point_cloud_label_to_string(rs2_point_cloud_label label);
 typedef enum rs2_segmentation_output
 {
     RS2_SEGMENTATION_OUTPUT_RGB_MASK,     /**< Labels on the color image of the source RGB camera */
-    RS2_SEGMENTATION_OUTPUT_DEPTH_MASK,   /**< Labels on depth aligned to color */
     RS2_SEGMENTATION_OUTPUT_COUNT
 } rs2_segmentation_output;
 const char* rs2_segmentation_output_to_string(rs2_segmentation_output output);
