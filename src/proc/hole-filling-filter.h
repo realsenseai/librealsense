@@ -124,7 +124,6 @@ namespace librealsense
 
             T tmp = 0;
             T * p = image_data + width;
-            T * q = nullptr;
             for (int j = 1; j < height - 1; ++j)
             {
                 ++p;
@@ -132,25 +131,29 @@ namespace librealsense
                 {
                     if (empty(p))
                     {
-                        tmp = *(p - width);
+                        // Take the nearest valid neighbor. The pixel above
+                        // may itself be a hole, so it cannot seed tmp
+                        // unconditionally: with tmp == 0 no valid neighbor
+                        // would be smaller and the hole would stay empty.
+                        bool found = false;
+                        auto consider = [&tmp, &found, &empty](T* neighbor)
+                        {
+                            if (!empty(neighbor) &&
+                                (!found || *neighbor < tmp))
+                            {
+                                tmp = *neighbor;
+                                found = true;
+                            }
+                        };
 
-                        q = p - width - 1;
-                        if (!empty(q) && (*q < tmp))
-                            tmp = *q;
+                        consider(p - width);
+                        consider(p - width - 1);
+                        consider(p - 1);
+                        consider(p + width - 1);
+                        consider(p + width);
 
-                        q = p - 1;
-                        if (!empty(q) && (*q < tmp))
-                            tmp = *q;
-
-                        q = p + width - 1;
-                        if (!empty(q) && (*q < tmp))
-                            tmp = *q;
-
-                        q = p + width;
-                        if (!empty(q) && (*q < tmp))
-                            tmp = *q;
-
-                        *p = tmp;
+                        if (found)
+                            *p = tmp;
                     }
 
                     p++;
