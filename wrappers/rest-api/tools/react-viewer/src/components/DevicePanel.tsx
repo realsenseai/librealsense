@@ -50,7 +50,7 @@ function showMetadataEnablePromptIfNeeded(
           addToast('success', 'Metadata enabled.')
         } catch (err: any) {
           removeToast(toastId)
-          addToast('error', `Failed to enable metadata: ${err?.response?.data?.detail ?? err?.message ?? 'unknown error'}`)
+          addToast('error', `Failed to enable metadata: ${err?.message ?? 'unknown error'}`)
         } finally {
           enableInFlightRef.current = false
         }
@@ -202,7 +202,7 @@ startSensorStreaming,
       setFirmwareProgressDevice(device)
       setFirmwareProgressState({ is_updating: true, phase, progress: 0, last_error: null })
       run(device.device_id).then(handleFirmwareSuccess, (err: any) =>
-        handleFirmwareError(err?.response?.data?.detail ?? err?.message ?? 'Firmware update failed'))
+        handleFirmwareError(err?.message ?? 'Firmware update failed'))
     },
     [handleFirmwareSuccess, handleFirmwareError],
   )
@@ -596,7 +596,7 @@ function SensorPanel({
   deviceId, sensor, groups, streams, status,
   onUpdateStreamConfig, onStartStreaming, onStopStreaming,
 }: SensorPanelProps) {
-  const { setControl, setControlEnabled, setPostProcessing, setPerceptionStream, deviceStates } = useAppStore()
+  const { setControl, setControlEnabled, setPostProcessing, deviceStates } = useAppStore()
   const deviceState = deviceStates[deviceId]
   const postProcessing = deviceState?.postProcessing?.[sensor.sensor_index] !== false
   // What the camera runs for this sensor: also without it streaming, for a Perception stream
@@ -745,12 +745,7 @@ function SensorPanel({
             deviceState={deviceState}
             sensor={sensor}
             config={config}
-            running={running.includes(config.stream_type)}
-            options={groups.flatMap(([, g]) => g.options).filter(o => o.stream === config.stream_type)}
             searchQuery={searchQuery}
-            onToggle={(enable) => setPerceptionStream(deviceId, config, enable)}
-            onChange={onUpdateStreamConfig}
-            onSet={(optionId, value) => setControl(deviceId, `sensors/${sensor.sensor_index}/options`, optionId, value)}
           />
         ))}
 
@@ -797,19 +792,18 @@ interface PerceptionStreamProps {
   deviceState: DeviceState
   sensor: SensorInfo
   config: StreamConfig
-  running: boolean
-  options: OptionInfo[] // the stream's own
   searchQuery: string
-  onToggle: (enable: boolean) => void
-  onChange: (config: StreamConfig) => void
-  onSet: (optionId: string, value: number | boolean | string) => Promise<void>
 }
 
 /** One Perception stream: its on/off, its profile and its options, as the legacy viewer's stream section */
-function PerceptionStream({
-  deviceState, sensor, config, running, options, searchQuery, onToggle, onChange, onSet,
-}: PerceptionStreamProps) {
+function PerceptionStream({ deviceState, sensor, config, searchQuery }: PerceptionStreamProps) {
+  const { setControl, setPerceptionStream, updateStreamConfig } = useAppStore()
+  const deviceId = deviceState.device.device_id
   const stream = config.stream_type
+  const controls = `sensors/${sensor.sensor_index}/options`
+  const options = (deviceState.controls[controls]?.options ?? []).filter(o => o.stream === stream)
+  const running = deviceState.cameraStreams?.[sensor.sensor_index]?.some(p => p.stream_type === stream)
+  const onChange = (change: StreamConfig) => updateStreamConfig(deviceId, change)
   const searching = searchQuery.trim().length > 0
   const shown = searchGroup({ name: streamTitle(stream), options }, searchQuery)
   if (!shown) return null
@@ -857,7 +851,7 @@ function PerceptionStream({
           enabled={config.enable}
           // Before the sensor runs a stream is only selected; its Start says what blocks it
           disabled={!!status?.pendingOp || (streaming && (!!blocker || !addsStreams(deviceState)))}
-          onClick={() => onToggle(!config.enable)}
+          onClick={() => setPerceptionStream(deviceId, config, !config.enable)}
           title={(streaming && blocker) || (config.enable ? 'Stop' : 'Start')}
           data-testid={`toggle-stream-${stream}`}
         />
@@ -881,7 +875,7 @@ function PerceptionStream({
             key={option.option_id}
             option={option}
             label={labelInStream(option, stream)}
-            onSet={onSet}
+            onSet={(optionId, value) => setControl(deviceId, controls, optionId, value)}
           />
         ))}
       </div>

@@ -6,13 +6,13 @@ import { DepthLegend } from './DepthLegend'
 import { rulerGradient, sampleDistances, updateRuler } from '../utils/depthRuler'
 import { appendIMUPoint, type IMUChartPoint } from '../utils/imuChart'
 import { FrameRenderer } from '../utils/frameRenderer'
-import { streamKey, type DeviceState, type StreamConfig, type SupportedStreamProfile } from '../api/types'
+import { runningProfiles, streamKey, type DeviceInfo, type DeviceState, type SupportedStreamProfile } from '../api/types'
 
 import IMUOrientation from './IMUOrientation'
 import IMUChart from './IMUChart'
 import { DetectionBoxes, LabelLegend } from './PerceptionOverlays'
 import { CLOUD_STREAMS, streamTitle } from '../utils/perception'
-import { asPicture, gridIsForwardFirst } from '../utils/perceptionFrames'
+import { asPicture, pictureAspect } from '../utils/perceptionFrames'
 import { bestColumns } from '../utils/streamLayout'
 
 // As rs2_stream, whose order the legacy viewer's tiles have
@@ -21,12 +21,8 @@ const TILE_ORDER = ['depth', 'color', 'infrared', 'fisheye', 'gyro', 'accel', 'p
 
 // A stream with its device context
 interface DeviceStream {
-  deviceId: string
-  deviceName: string
-  serialNumber: string
-  config: StreamConfig
+  device: DeviceInfo
   profile: SupportedStreamProfile // the SDK profile the stream runs with
-  productId?: string
   detections?: SupportedStreamProfile // on a color stream: the device's object detection, if it runs
 }
 
@@ -46,14 +42,10 @@ ds.streamConfigs.filter(c => c.enable).forEach(config => {
         if (!profile || profile.stream_type === 'object_detection') return
 
         streams.push({
-          deviceId: ds.device.device_id,
-          deviceName: ds.device.info.name,
-          serialNumber: ds.device.info.serial_number ?? 'Unknown',
-          config,
+          device: ds.device,
           profile,
-          productId: ds.device.info.product_id,
           detections: profile.stream_type !== 'color' ? undefined
-            : Object.values(ds.sensorStreamingStatus).flatMap(s => (s.is_streaming && s.profiles) || []).find(p => p.stream_type === 'object_detection'),
+            : runningProfiles(ds).find(p => p.stream_type === 'object_detection'),
         })
       })
     })
@@ -78,8 +70,7 @@ ds.streamConfigs.filter(c => c.enable).forEach(config => {
     observer.observe(areaRef.current!)
     return () => observer.disconnect()
   }, [])
-  const aspects = activeStreams.map(({ profile: { width, height, stream_type }, productId }) =>
-    !width || !height ? 4 / 3 : stream_type === 'occupancy' && gridIsForwardFirst(productId) ? height / width : width / height)
+  const aspects = activeStreams.map(({ profile, device }) => pictureAspect(profile, device.info.product_id))
   const cols = bestColumns(aspects, area.width, area.height)
 
   return (
@@ -110,35 +101,8 @@ ds.streamConfigs.filter(c => c.enable).forEach(config => {
           style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gridAutoRows: 'minmax(0, 1fr)' }}
         >
           {activeStreams.map((stream) => {
-            const isMotionStream = ['gyro', 'accel'].includes(stream.config.stream_type.toLowerCase())
-            
-            if (isMotionStream) {
-              return (
-                <IMUStreamTile
-                  key={`${stream.deviceId}-${stream.config.sensor_index}-${stream.config.stream_type}`}
-                  deviceId={stream.deviceId}
-                  streamType={stream.config.stream_type}
-                  profile={stream.profile}
-                  showDeviceName={activeDeviceCount > 1}
-                  deviceName={stream.deviceName}
-                  serialNumber={stream.serialNumber}
-                />
-              )
-            }
-            
-            return (
-              <StreamTile
-                key={`${stream.deviceId}-${stream.config.sensor_index}-${stream.config.stream_type}`}
-                deviceId={stream.deviceId}
-                deviceName={stream.deviceName}
-                serialNumber={stream.serialNumber}
-                streamType={stream.config.stream_type}
-                profile={stream.profile}
-                productId={stream.productId}
-                detections={stream.detections}
-                showDeviceName={activeDeviceCount > 1}
-              />
-            )
+            const Tile = ['gyro', 'accel'].includes(stream.profile.stream_type) ? IMUStreamTile : StreamTile
+            return <Tile key={stream.profile.unique_id} {...stream} showDeviceName={activeDeviceCount > 1} />
           })}
         </div>
       )}
@@ -146,18 +110,11 @@ ds.streamConfigs.filter(c => c.enable).forEach(config => {
   )
 }
 
-interface StreamTileProps {
-  deviceId: string
-  deviceName: string
-  serialNumber: string
-  streamType: string
-  profile: SupportedStreamProfile
-  productId?: string
-  detections?: SupportedStreamProfile
-  showDeviceName?: boolean
-}
+type StreamTileProps = DeviceStream & { showDeviceName: boolean }
 
-function StreamTile({ deviceId, deviceName, serialNumber, streamType, profile, productId, detections, showDeviceName }: StreamTileProps) {
+function StreamTile({ device, profile, detections, showDeviceName }: StreamTileProps) {
+  const { device_id: deviceId, info } = device
+  const streamType = streamTitle(streamKey(profile))
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const renderer = useRef<FrameRenderer | null>(null)
@@ -176,10 +133,10 @@ function StreamTile({ deviceId, deviceName, serialNumber, streamType, profile, p
   const rulerTaken = useRef(0)
   const [legend, setLegend] = useState<{ min: number; max: number; gradient: string } | null>(null)
 
-  const isDepthStream = streamType.toLowerCase() === 'depth'
+  const isDepthStream = profile.stream_type === 'depth'
 
   const { state: connectionState, fps, hardwareFps, header } = useFrameStream(deviceId, profile, showMetadata, (frame) => {
-    const picture = asPicture(frame, profile, productId)
+    const picture = asPicture(frame, profile, info.product_id)
     if (!picture) return
     renderer.current ??= new FrameRenderer(canvasRef.current!)
     setUnsupportedFormat(renderer.current.draw(picture) ? null : frame.header.format)
@@ -251,7 +208,7 @@ function StreamTile({ deviceId, deviceName, serialNumber, streamType, profile, p
       {showDeviceName && (
         <div className="absolute top-0 left-0 right-0 bg-gradient-to-b from-black/80 to-transparent px-2 py-1">
           <div className="text-xs text-white font-medium truncate">
-            {deviceName} <span className="text-white/60 nums">({serialNumber})</span>
+            {info.name} <span className="text-white/60 nums">({info.serial_number ?? 'Unknown'})</span>
           </div>
         </div>
       )}
@@ -261,7 +218,7 @@ function StreamTile({ deviceId, deviceName, serialNumber, streamType, profile, p
         className={`absolute ${showDeviceName ? 'top-7' : 'top-2'} left-2 px-2 py-0.5 rounded-md
                     bg-black/55 backdrop-blur-sm text-[11px] font-semibold text-white/90`}
       >
-        {streamTitle(streamType).toUpperCase()}
+        {streamType.toUpperCase()}
       </div>
 
       {/* Connection Status */}
@@ -306,16 +263,9 @@ function StreamTile({ deviceId, deviceName, serialNumber, streamType, profile, p
 }
 
 // IMU Stream Tile - specialized visualization for gyro/accel streams
-interface IMUStreamTileProps {
-  deviceId: string
-  streamType: string
-  profile: SupportedStreamProfile
-  showDeviceName?: boolean
-  deviceName: string
-  serialNumber: string
-}
-
-function IMUStreamTile({ deviceId, streamType, profile, showDeviceName, deviceName, serialNumber }: IMUStreamTileProps) {
+function IMUStreamTile({ device, profile, showDeviceName }: StreamTileProps) {
+  const { device_id: deviceId, info } = device
+  const streamType = streamKey(profile)
   // The tile unmounts when its stream stops, so a restart starts a fresh window.
   const [points, setPoints] = useState<IMUChartPoint[]>([])
   const [showGraph, setShowGraph] = useState(false)
@@ -325,7 +275,7 @@ function IMUStreamTile({ deviceId, streamType, profile, showDeviceName, deviceNa
     setPoints((prev) => appendIMUPoint(prev, { x, y, z }, Date.now()))
   })
   
-  const isGyro = streamType.toLowerCase() === 'gyro'
+  const isGyro = streamType === 'gyro'
   const latest = points[points.length - 1]
 
   const unit = isGyro ? 'rad/s' : 'm/s²'
@@ -369,7 +319,7 @@ function IMUStreamTile({ deviceId, streamType, profile, showDeviceName, deviceNa
       
       {showDeviceName && (
         <div className="px-3 py-1 text-xs text-rs-muted bg-rs-darker/40 nums">
-          {deviceName} ({serialNumber})
+          {info.name} ({info.serial_number ?? 'Unknown'})
         </div>
       )}
       

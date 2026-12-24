@@ -173,6 +173,10 @@ export interface DeviceState {
 export const isStreaming = (ds: DeviceState) =>
   Object.values(ds.sensorStreamingStatus).some(s => s.is_streaming)
 
+/** What its sensors stream now */
+export const runningProfiles = (ds: DeviceState) =>
+  Object.values(ds.sensorStreamingStatus).flatMap(s => (s.is_streaming && s.profiles) || [])
+
 /** As rs2_intrinsics; model is an rs2_distortion name such as "brown_conrady" */
 export interface Intrinsics {
   width: number

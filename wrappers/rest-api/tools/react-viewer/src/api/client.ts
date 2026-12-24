@@ -26,6 +26,12 @@ class ApiClient {
         'Content-Type': 'application/json',
       },
     })
+    // A refused request's message is the server's reason: the SDK's own
+    this.client.interceptors.response.use(undefined, (error) => {
+      const detail = error.response?.data?.detail
+      if (typeof detail === 'string') error.message = detail
+      return Promise.reject(error)
+    })
   }
 
   // ============ Health ============

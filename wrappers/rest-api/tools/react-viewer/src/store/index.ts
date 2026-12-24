@@ -34,6 +34,11 @@ function patchDevice(state: States, deviceId: string, patch: (ds: DeviceState) =
   return ds ? { deviceStates: { ...state.deviceStates, [deviceId]: { ...ds, ...patch(ds) } } } : state
 }
 
+/** Same, for one sensor's streaming status */
+const patchSensor = (state: States, deviceId: string, index: number, patch: Partial<SensorStreamStatus>) =>
+  patchDevice(state, deviceId, (ds) => ({ sensorStreamingStatus: { ...ds.sensorStreamingStatus,
+    [index]: { ...ds.sensorStreamingStatus[index], sensor_index: index, ...patch } } }))
+
 /** Same, for one control group; a group that is not loaded is a no-op. */
 function patchGroup(state: States, deviceId: string, key: string, patch: (g: ControlGroup) => ControlGroup) {
   return patchDevice(state, deviceId, (ds) =>
@@ -121,12 +126,6 @@ import { recommendedFirmware } from '../api/firmware'
 import { isStreaming, optionLabel, profileOf, streamKey } from '../api/types'
 import { addsStreams, EXCLUSIVE_STREAMS, isPerception, isStreamActive } from '../utils/perception'
 import { applyResolution, sharedFps } from '../utils/streamSelection'
-
-/** The server's reason for refusing a request (the SDK's own message), else the error's */
-const refusal = (error: unknown) => {
-  const e = error as { response?: { data?: { detail?: string } }; message?: string } | undefined
-  return e?.response?.data?.detail ?? e?.message
-}
 
 const CAMERA_STREAMS_WATCH_MS = 3000
 const CAMERA_STREAMS_PERIOD_MS = 250
@@ -584,33 +583,15 @@ const profile = profileOf(sensor, c)
         return started
       }), error: null }))
     } catch (error) {
-      const errorMessage = refusal(error) ?? 'Failed to start sensor'
-
-      // Store error in sensor status
-      set((s) => ({
-        deviceStates: {
-          ...s.deviceStates,
-          [deviceId]: {
-            ...s.deviceStates[deviceId],
-            sensorStreamingStatus: {
-              ...s.deviceStates[deviceId].sensorStreamingStatus,
-              [sensorIndex]: {
-                sensor_index: sensorIndex,
-                is_streaming: false,
-                error: errorMessage,
-              },
-            },
-          },
-        },
-      }))
+      set((s) => patchDevice(s, deviceId, (ds) => ({ sensorStreamingStatus: { ...ds.sensorStreamingStatus,
+        [sensorIndex]: { sensor_index: sensorIndex, is_streaming: false,
+          error: error instanceof Error ? error.message : 'Failed to start sensor' } } })))
     }
   },
 
   stopSensorStreaming: async (deviceId, sensorIndex) => {
     // Shown stopped from the click on; the switch stays off until the stop is done
-    set((s) => patchDevice(s, deviceId, (ds) => ({ sensorStreamingStatus: { ...ds.sensorStreamingStatus,
-      [sensorIndex]: { ...ds.sensorStreamingStatus[sensorIndex], sensor_index: sensorIndex,
-        is_streaming: false, pendingOp: 'stopping' } } })))
+    set((s) => patchSensor(s, deviceId, sensorIndex, { is_streaming: false, pendingOp: 'stopping' }))
     try {
       await apiClient.stopSensor(deviceId, sensorIndex)
       get().applyStreaming(deviceId, { [sensorIndex]: [] })
@@ -625,8 +606,7 @@ const profile = profileOf(sensor, c)
       set({ error: `Failed to stop sensor: ${error instanceof Error ? error.message : 'Unknown error'}` })
       // Still held, or the device is gone: show what the server has
       const sensors = await apiClient.getSensors(deviceId).catch(() => [])
-      set((s) => patchDevice(s, deviceId, (ds) => ({ sensorStreamingStatus: { ...ds.sensorStreamingStatus,
-        [sensorIndex]: { ...ds.sensorStreamingStatus[sensorIndex], pendingOp: null } } })))
+      set((s) => patchSensor(s, deviceId, sensorIndex, { pendingOp: null }))
       get().applyStreaming(deviceId, { [sensorIndex]: sensors.find(s => s.sensor_index === sensorIndex)?.active_streams ?? [] })
     }
   },
@@ -653,8 +633,7 @@ const profile = profileOf(sensor, c)
         streamConfigs: ds.streamConfigs.map(c => c.sensor_index === index && c.stream_type === stream ? { ...c, enable: false } : c) })))
       return
     }
-    const patchStatus = (patch: Partial<SensorStreamStatus>) => set((s) => patchDevice(s, deviceId, (ds) => ({
-      sensorStreamingStatus: { ...ds.sensorStreamingStatus, [index]: { ...ds.sensorStreamingStatus[index], ...patch } } })))
+    const patchStatus = (patch: Partial<SensorStreamStatus>) => set((s) => patchSensor(s, deviceId, index, patch))
     patchStatus({ error: null, pendingOp: 'changing' }) // its switches stay off until this is done
     const opening = enable ? [profileOf(sensor, config)!] : []
     try {
@@ -665,7 +644,7 @@ const profile = profileOf(sensor, c)
     } catch (error) {
       const sensors = await apiClient.getSensors(deviceId).catch(() => [])
       get().applyStreaming(deviceId, { [index]: sensors.find(s => s.sensor_index === index)?.active_streams ?? [] })
-      patchStatus({ error: refusal(error) ?? `Failed to ${enable ? 'start' : 'stop'} the stream` })
+      patchStatus({ error: error instanceof Error ? error.message : `Failed to ${enable ? 'start' : 'stop'} the stream` })
     } finally {
       patchStatus({ pendingOp: null })
     }
