@@ -24,6 +24,7 @@ pytestmark = [
 nn_upload_cameras = pytest.mark.device_each( "D585" )   # LibCI has no D555 on USB: its D555s run over DDS, excluded above
 
 NN_UPLOAD_MIN_FW = rsutils.version( 7, 61, 0, 0 )   # as in d500-nn-loader.cpp
+NN_INFO_MIN_FW = rsutils.version( 7, 63, 0, 0 )     # the model description table; every 7.63 build has it
 MAX_FILE_SIZE = ( 1 << 16 ) * 1000 - 16
 GARBAGE = bytes( range( 256 ) ) * 16                 # not a package: no package magic
 
@@ -116,13 +117,8 @@ def test_is_upload_supported( loader ):
 
 @nn_upload_cameras
 def test_model_info( loader ):
-    # TODO: gate with require_min_fw_version once the first FW with NN_INFO is known; until then, skip on FW without it
-    try:
-        info = json.loads( loader.get_model_info( 2 ) )
-    except RuntimeError as e:
-        if "doesn't describe" not in str( e ):
-            raise
-        pytest.skip( str( e ) )
+    require_min_fw_version( loader, NN_INFO_MIN_FW, "NN_INFO" )
+    info = json.loads( loader.get_model_info( 2 ) )
     log.debug( f"model info: {info}" )
     assert { 'present', 'generation', 'frame_size', 'frame_height' } <= info.keys()
     assert ( 'metadata' in info ) == info['present']
