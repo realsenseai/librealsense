@@ -148,7 +148,7 @@ void throw_error( int32_t code, int slot, bool model_unchanged )
                    << ( code == -1 && slot == CUSTOM_SLOT ? "Custom NN upload is not supported by this camera's firmware"
                                                           : "NN upload failed: " + error_message( code, slot ) )
                    << " (" << code << ")" << ( model_unchanged ? ". The model on the camera is unchanged" : "" );
-    if( code == -1 || code == -4 || code == -12 || code == -19 || code == -34 )
+    if( is_unsupported_firmware( code ) || code == -4 || code == -34 )
         throw not_implemented_exception( msg );
     throw invalid_value_exception( msg );
 }

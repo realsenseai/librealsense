@@ -126,6 +126,13 @@ inline uint32_t chunk_param( size_t n_chunks, size_t i ) { return static_cast< u
 // Slot 2 has its own wording for -5, -10 and -15
 std::string error_message( int32_t code, int slot );
 
+// The codes of FW built without the NN tables: invalid command, table id not valid, command not supported
+constexpr int32_t INVALID_COMMAND = -1, TABLE_ID_NOT_VALID = -12, COMMAND_NOT_SUPPORTED = -19;
+inline bool is_unsupported_firmware( int32_t code )
+{
+    return code == INVALID_COMMAND || code == TABLE_ID_NOT_VALID || code == COMMAND_NOT_SUPPORTED;
+}
+
 // A table's size with its header, from the header that starts its first chunk; 0 when the chunk is shorter than a header
 size_t table_size( const std::vector< uint8_t > & first_chunk );
 

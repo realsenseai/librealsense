@@ -116,6 +116,9 @@ static std::string thrown_message( int32_t code, int slot = 0 )
 
 TEST_CASE( "error mapping" )
 {
+    for( int32_t code : { -1, -12, -19 } )
+        CHECK( nn::is_unsupported_firmware( code ) );
+    CHECK_FALSE( nn::is_unsupported_firmware( -4 ) );
     CHECK_THROWS_AS( nn::throw_error( -1, 0, false ), not_implemented_exception );
     CHECK_THROWS_AS( nn::throw_error( -4, 0, false ), not_implemented_exception );
     CHECK_THAT( thrown_message( -4 ), ContainsSubstring( "locked" ) );
