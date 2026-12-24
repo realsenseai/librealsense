@@ -125,6 +125,8 @@ class FirmwareErrorMonitor:
             }
 
 
+@pytest.mark.known_issue("RSDEV-18153", device="D585S", fw="8.63.58956",
+                          reason="APM COMMUNICATION FAILURE every 1-2 s while streaming")
 def test_firmware_error_monitoring(test_device):
     device, ctx = test_device
 
