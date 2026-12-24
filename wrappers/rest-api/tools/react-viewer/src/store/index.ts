@@ -59,8 +59,8 @@ function startupProfiles(sensor: SensorInfo): SupportedStreamProfile[] {
   const profiles = sensor.stream_profiles
   // Each Perception stream has its own profile, so none follows another's
   const anchor = profiles.find(p => p.default) ?? (isPerception(sensor) ? undefined : profiles[0])
-  return [...new Set(profiles.map(streamKey))].map(key => {
-    const ofType = profiles.filter(p => streamKey(p) === key)
+  return [...new Set(profiles.map(p => p.stream_name))].map(name => {
+    const ofType = profiles.filter(p => p.stream_name === name)
     return ofType.find(p => p.default)
       ?? ofType.find(p => p.width === anchor?.width && p.height === anchor.height && p.fps === anchor.fps)
       ?? ofType.find(p => !anchor && p.fps === 30) // the legacy viewer's default rate
@@ -73,12 +73,13 @@ function buildStreamConfigs(sensors: SensorInfo[]): StreamConfig[] {
     const streamTypeLower = profile.stream_type.toLowerCase()
     const enableByDefault = isPerception(sensor)
       // As the legacy viewer: the first listed stream where the SDK has no default
-      ? profile.default || (!sensor.stream_profiles.some(p => p.default) && streamKey(profile) === streamKey(sensor.stream_profiles[0])) :
+      ? profile.default || (!sensor.stream_profiles.some(p => p.default) && profile.stream_name === sensor.stream_profiles[0].stream_name) :
       streamTypeLower === 'depth' || streamTypeLower === 'color' ||
       streamTypeLower === 'gyro' || streamTypeLower === 'accel'
     return {
       sensor_index: sensor.sensor_index,
-      stream_type: streamKey(profile),
+      stream_type: profile.stream_type,
+      stream_name: profile.stream_name,
       format: profile.format,
       resolution: resolutionOf(profile),
       framerate: profile.fps,
@@ -89,7 +90,7 @@ function buildStreamConfigs(sensors: SensorInfo[]): StreamConfig[] {
 
 // The viewer hides infrared index 0
 function visibleProfiles(profiles: SupportedStreamProfile[]) {
-  return profiles.filter(p => streamKey(p) !== 'infrared-0')
+  return profiles.filter(p => p.stream_type !== 'infrared' || p.stream_index !== 0)
 }
 
 /**
@@ -115,7 +116,7 @@ for (const [key, listed] of Object.entries(active)) {
     if (!streaming) continue
     streamConfigs = streamConfigs.map(c => {
       if (c.sensor_index !== sensorIndex) return c
-      const p = profiles.find(p => streamKey(p) === c.stream_type)
+      const p = profiles.find(p => p.stream_name === c.stream_name)
       return p ? { ...c, format: p.format, resolution: resolutionOf(p), framerate: p.fps, enable: true } : { ...c, enable: false }
     })
   }
@@ -123,7 +124,7 @@ for (const [key, listed] of Object.entries(active)) {
 }
 import { apiClient } from '../api/client'
 import { recommendedFirmware } from '../api/firmware'
-import { isStreaming, optionLabel, profileOf, streamKey } from '../api/types'
+import { isStreaming, optionLabel, profileOf } from '../api/types'
 import { addsStreams, EXCLUSIVE_STREAMS, isPerception, isStreamActive } from '../utils/perception'
 import { applyResolution, sharedFps } from '../utils/streamSelection'
 
@@ -144,7 +145,7 @@ function withCameraStreams(ds: DeviceState, sensor: SensorInfo, running: Support
       // A shared resolution moves the other streams' formats too, as picking it in the panel does, but ticks none
       const moved = sharedFps(sensor.stream_profiles)
         ? applyResolution(sensor.stream_profiles, { ...mode, streams: mine }, mode.resolution).streams.map((c, i) => ({ ...c, ...mode, enable: mine[i].enable && c.enable }))
-        : mine.map(c => c.stream_type === streamKey(p) ? { ...c, ...mode } : c)
+        : mine.map(c => c.stream_name === p.stream_name ? { ...c, ...mode } : c)
       streamConfigs = streamConfigs.map(c => moved[mine.indexOf(c)] ?? c)
     }
   }
@@ -538,7 +539,7 @@ export const useAppStore = create<AppState>()((set, get, api) => ({
           [deviceId]: {
             ...deviceState,
             streamConfigs: deviceState.streamConfigs.map((c) =>
-              c.sensor_index === config.sensor_index && c.stream_type === config.stream_type ? config : c
+              c.sensor_index === config.sensor_index && c.stream_name === config.stream_name ? config : c
             ),
           },
         },
@@ -568,7 +569,7 @@ const state = get()
       const { resolution, framerate } = c
 const profile = profileOf(sensor, c)
       if (!profile) {
-        set({ error: `${c.stream_type} has no ${c.format} profile at ${resolution.width}x${resolution.height} ${framerate}fps` })
+        set({ error: `${c.stream_name} has no ${c.format} profile at ${resolution.width}x${resolution.height} ${framerate}fps` })
         return
       }
       profiles.push(profile)
@@ -613,24 +614,25 @@ const profile = profileOf(sensor, c)
 
   setPerceptionStream: async (deviceId, config, enable) => {
     const ds = get().deviceStates[deviceId]
-    const { sensor_index: index, stream_type: stream } = config
+    const { sensor_index: index, stream_name: name } = config
     const sensor = ds?.sensors.find(s => s.sensor_index === index)
     if (!sensor) return
-    const turnsOff = (key: string) => (key === stream ? !enable : enable && [key, stream].every(k => EXCLUSIVE_STREAMS.includes(k)))
+    const turnsOff = (s: { stream_name: string, stream_type: string }) =>
+      s.stream_name === name ? !enable : enable && [s, config].every(x => EXCLUSIVE_STREAMS.includes(x.stream_type))
     const status = ds.sensorStreamingStatus[index]
     if (!status?.is_streaming) {
       set((s) => patchDevice(s, deviceId, (ds) => ({ streamConfigs: ds.streamConfigs.map(c =>
-        c.sensor_index !== index ? c : { ...c, enable: (c.stream_type === stream || c.enable) && !turnsOff(c.stream_type) }) })))
+        c.sensor_index !== index ? c : { ...c, enable: (c.stream_name === name || c.enable) && !turnsOff(c) }) })))
       return
     }
     const running = status.profiles ?? []
-    const closing = running.filter(p => turnsOff(streamKey(p)))
+    const closing = running.filter(p => turnsOff(p))
     const staying = running.filter(p => !closing.includes(p))
     if (!enable && !staying.length) {
       await get().stopSensorStreaming(deviceId, index)
       // Stopping keeps the selection; this stream was turned off
       set((s) => patchDevice(s, deviceId, (ds) => (ds.sensorStreamingStatus[index]?.is_streaming ? {} : {
-        streamConfigs: ds.streamConfigs.map(c => c.sensor_index === index && c.stream_type === stream ? { ...c, enable: false } : c) })))
+        streamConfigs: ds.streamConfigs.map(c => c.sensor_index === index && c.stream_name === name ? { ...c, enable: false } : c) })))
       return
     }
     const patchStatus = (patch: Partial<SensorStreamStatus>) => set((s) => patchSensor(s, deviceId, index, patch))
@@ -794,7 +796,7 @@ const profile = profileOf(sensor, c)
           // It names the option as the user sees it ("Laser Power"); the API takes its ID
           const named = change.optionId.toLowerCase()
           const option = deviceState.controls[key]?.options.find(o =>
-            [o.option_id, optionLabel(o.option_id)].some(n => n.toLowerCase() === named))
+            [o.option_id, o.name].some(n => n.toLowerCase() === named))
           await get().setControl(deviceId, key, option?.option_id ?? change.optionId, change.value)
         }
       }

@@ -312,7 +312,7 @@ describe('DevicePanel', () => {
 
   describe('Resolution and FPS', () => {
     const row = (width: number, height: number, fps: number) =>
-      ({ stream_type: 'depth', stream_index: 0, format: 'z16', width, height, fps, default: false })
+      ({ stream_type: 'depth', stream_index: 0, format: 'z16', width, height, fps, default: false, unique_id: 0, stream_name: 'Depth' })
 
     async function renderSensor(framerate: number, updateStreamConfig = vi.fn()) {
       const device = createMockDevice()
@@ -322,7 +322,7 @@ describe('DevicePanel', () => {
       })
       const deviceState = createMockDeviceState(device, {
         sensors: [sensor],
-streamConfigs: [{ sensor_index: 0, stream_type: 'depth', format: 'z16',
+streamConfigs: [{ sensor_index: 0, stream_type: 'depth', stream_name: 'Depth', format: 'z16',
           resolution: { width: 848, height: 480 }, framerate, enable: true }],
       })
       render(<DevicePanel />, {

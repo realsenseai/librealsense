@@ -2,6 +2,7 @@ import { ReactElement, ReactNode } from 'react'
 import { render, RenderOptions } from '@testing-library/react'
 import { useAppStore } from '@/store'
 import type { DeviceInfo, SensorInfo, OptionInfo, StreamConfig, DeviceState, SupportedStreamProfile } from '@/api/types'
+import { optionLabel } from '@/api/types'
 
 /**
  * Reset the store to initial state before each test
@@ -55,6 +56,10 @@ export function createMockDeviceState(device: DeviceInfo, overrides: Partial<Dev
   }
 }
 
+/** The SDK's stream_name for a stream without its own: its type, then its index if not 0 ("Infrared 1") */
+export const streamName = (type: string, index = 0) =>
+  type.split('_').map(w => w[0].toUpperCase() + w.slice(1)).join(' ') + (index ? ` ${index}` : '')
+
 /**
  * Create a mock SensorInfo object
  */
@@ -63,18 +68,19 @@ export function createMockSensor(overrides: Partial<SensorInfo> = {}): SensorInf
     sensor_index: 0,
     name: 'Stereo Module',
     stream_profiles: [
-      { stream_type: 'depth', stream_index: 0, format: 'z16', width: 640, height: 480, fps: 30, default: true },
+      { stream_type: 'depth', stream_index: 0, format: 'z16', width: 640, height: 480, fps: 30, default: true, unique_id: 0, stream_name: 'Depth' },
     ],
     active_streams: [],
     ...overrides,
   }
 }
 
-/** The profiles a sensor status reports started, by streamKey ("depth", "infrared-1"). */
+/** The profiles a sensor status reports started, by type and index ("depth", "infrared-1"). */
 export function startedProfiles(...keys: string[]): SupportedStreamProfile[] {
   return keys.map((key) => {
     const [stream_type, index] = key.split('-')
-    return { stream_type, stream_index: Number(index ?? 0), format: 'z16', width: 640, height: 480, fps: 30, default: true }
+    return { stream_type, stream_index: Number(index ?? 0), format: 'z16', width: 640, height: 480, fps: 30, default: true,
+      unique_id: 0, stream_name: streamName(stream_type, Number(index ?? 0)) }
   })
 }
 
@@ -84,6 +90,7 @@ export function startedProfiles(...keys: string[]): SupportedStreamProfile[] {
 export function createMockOption(overrides: Partial<OptionInfo> = {}): OptionInfo {
   return {
     option_id: 'exposure',
+    name: optionLabel(overrides.option_id ?? 'exposure'),
     description: 'Depth Exposure (usec)',
     current_value: 8500,
     default_value: 8500,
@@ -102,6 +109,7 @@ export function createMockStreamConfig(overrides: Partial<StreamConfig> = {}): S
   return {
     sensor_index: 0,
     stream_type: 'depth',
+    stream_name: streamName(overrides.stream_type ?? 'depth'),
     format: 'Z16',
     enable: true,
     resolution: { width: 640, height: 480 },

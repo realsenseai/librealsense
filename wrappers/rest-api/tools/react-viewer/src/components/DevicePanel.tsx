@@ -600,12 +600,12 @@ function SensorPanel({
   const deviceState = deviceStates[deviceId]
   const postProcessing = deviceState?.postProcessing?.[sensor.sensor_index] !== false
   // What the camera runs for this sensor: also without it streaming, for a Perception stream
-  const running = [...new Set((deviceState?.cameraStreams?.[sensor.sensor_index] ?? []).map(p => p.stream_type))]
+  const running = [...new Set((deviceState?.cameraStreams?.[sensor.sensor_index] ?? []).map(p => p.stream_name))]
   // The search covers this sensor's controls, so it lives with them, as in the C++ viewer.
   const [searchQuery, setSearchQuery] = useState('')
   const searching = searchQuery.trim().length > 0
   const nothingMatches = searching && !groups.some(([, g]) => searchGroup(g, searchQuery))
-    && !(isPerception(sensor) && streams.some(c => searchGroup({ name: streamTitle(c.stream_type), options: [] }, searchQuery)))
+    && !(isPerception(sensor) && streams.some(c => searchGroup({ name: streamTitle(c.stream_name), options: [] }, searchQuery)))
 
   /** Put every control of these groups back to the value the device reports as default. */
   const restore = async (gs: [string, ControlGroup][]) => {
@@ -714,13 +714,13 @@ function SensorPanel({
             <div className="space-y-1">
               {sel && !perception && streams.map((config) => (
                 <StreamConfigItem
-                  key={`${config.sensor_index}-${config.stream_type}`}
+                  key={`${config.sensor_index}-${config.stream_name}`}
                   config={config}
-                  formats={formatOptions(profiles, config.stream_type)}
-                  fpsChoices={fpsOptions(profiles, config.stream_type)}
-                  onToggle={(enable) => commit(applyToggle(profiles, sel, config.stream_type, enable))}
-                  onFormat={(format) => commit(applyFormat(profiles, sel, config.stream_type, format))}
-                  onFps={(framerate) => commit(withStream(sel, config.stream_type, { framerate }))}
+                  formats={formatOptions(profiles, config.stream_name)}
+                  fpsChoices={fpsOptions(profiles, config.stream_name)}
+                  onToggle={(enable) => commit(applyToggle(profiles, sel, config.stream_name, enable))}
+                  onFormat={(format) => commit(applyFormat(profiles, sel, config.stream_name, format))}
+                  onFps={(framerate) => commit(withStream(sel, config.stream_name, { framerate }))}
                   disabled={isSensorStreaming}
                   perStreamFps={!shared}
                 />
@@ -741,7 +741,7 @@ function SensorPanel({
 
         {perception && streams.map((config) => (
           <PerceptionStream
-            key={config.stream_type}
+            key={config.stream_name}
             deviceState={deviceState}
             sensor={sensor}
             config={config}
@@ -802,16 +802,16 @@ function PerceptionStream({ deviceState, sensor, config, searchQuery }: Percepti
   const stream = config.stream_type
   const controls = `sensors/${sensor.sensor_index}/options`
   const options = (deviceState.controls[controls]?.options ?? []).filter(o => o.stream === stream)
-  const running = deviceState.cameraStreams?.[sensor.sensor_index]?.some(p => p.stream_type === stream)
+  const running = deviceState.cameraStreams?.[sensor.sensor_index]?.some(p => p.stream_name === config.stream_name)
   const onChange = (change: StreamConfig) => updateStreamConfig(deviceId, change)
   const searching = searchQuery.trim().length > 0
-  const shown = searchGroup({ name: streamTitle(stream), options }, searchQuery)
+  const shown = searchGroup({ name: streamTitle(config.stream_name), options }, searchQuery)
   if (!shown) return null
 
   const status = deviceState.sensorStreamingStatus[sensor.sensor_index]
   const streaming = !!status?.is_streaming
   const blocker = config.enable ? undefined : streamBlocker(deviceState, stream)
-  const profiles = sensor.stream_profiles.filter(p => p.stream_type === stream)
+  const profiles = sensor.stream_profiles.filter(p => p.stream_name === config.stream_name)
   const select = (label: string, value: string | number, choices: (string | number)[], onPick: (value: string) => void) => (
     <label className="flex items-center justify-between gap-2 text-xs text-rs-muted">
       {label}
@@ -834,7 +834,7 @@ function PerceptionStream({ deviceState, sensor, config, searchQuery }: Percepti
       forcedOpen={searching}
       label={
         <>
-          <span className="text-xs font-medium text-rs-text truncate">{streamTitle(stream)}</span>
+          <span className="text-xs font-medium text-rs-text truncate">{streamTitle(config.stream_name)}</span>
           {BETA_STREAMS.includes(stream) && (
             <span
               className="px-1 bg-rs-warn/10 border border-rs-warn/60 text-rs-warn rounded text-[10px] shrink-0"
@@ -866,7 +866,7 @@ function PerceptionStream({ deviceState, sensor, config, searchQuery }: Percepti
             const [width, height] = value.split(' x ').map(Number)
             onChange(applyToStream(profiles, config, { resolution: { width, height } }))
           })}
-        {select('Format', config.format, formatOptions(profiles, stream),
+        {select('Format', config.format, formatOptions(profiles, config.stream_name),
           (format) => onChange(applyToStream(profiles, config, { format })))}
         {select('Frame Rate (FPS)', config.framerate, fpsOptions(profiles),
           (value) => onChange(applyToStream(profiles, config, { framerate: Number(value) })))}
@@ -874,7 +874,7 @@ function PerceptionStream({ deviceState, sensor, config, searchQuery }: Percepti
           <OptionControl
             key={option.option_id}
             option={option}
-            label={labelInStream(option, stream)}
+            label={labelInStream(option, config)}
             onSet={(optionId, value) => setControl(deviceId, controls, optionId, value)}
           />
         ))}
@@ -904,11 +904,11 @@ function StreamConfigItem({ config, formats, fpsChoices, onToggle, onFormat, onF
           onChange={(e) => onToggle(e.target.checked)}
           disabled={disabled}
           className="control-checkbox w-3 h-3 flex-shrink-0"
-          data-testid={`toggle-stream-${config.stream_type.toLowerCase()}`}
+          data-testid={`toggle-stream-${config.stream_name.toLowerCase()}`}
         />
         {/* Same color whether or not the stream is selected; the checkbox carries that state. */}
         <span className="text-xs font-semibold min-w-[50px] text-rs-muted">
-          {config.stream_type.toUpperCase()}
+          {config.stream_name.toUpperCase()}
         </span>
       </label>
       {/* Format selector - only shown when enabled */}
@@ -1122,7 +1122,7 @@ function OptionControl({ option, label, onSet }: OptionControlProps) {
     <div className="bg-rs-inset/50 border border-rs-border/50 rounded p-1.5 text-xs" data-testid={`option-${option.option_id}`}>
       <div className="flex items-center justify-between mb-0.5">
         <label className="font-medium truncate text-rs-text flex-1" title={option.description}>
-          {label ?? optionLabel(option.option_id)}
+          {label ?? option.name}
         </label>
         <div className="flex items-center gap-1">
           {!option.read_only && isModified && (

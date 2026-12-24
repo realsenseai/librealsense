@@ -1,6 +1,6 @@
 // System prompt builder and response parser for AI camera configuration chat
 
-import { isStreaming, optionLabel, streamKey } from '../api/types'
+import { isStreaming } from '../api/types'
 import type { ControlGroup, DeviceState, SensorInfo, StreamConfig } from '../api/types'
 
 /**
@@ -132,11 +132,11 @@ function formatSensors(sensors: SensorInfo[]): string {
   
   return sensors.map(s => {
     const profiles = s.stream_profiles || []
-    const streamTypes = [...new Set(profiles.map(streamKey))]
+    const streamTypes = [...new Set(profiles.map(p => p.stream_name))]
 
     // Build available resolutions and FPS for each stream type
     const streamDetails = streamTypes.map(type => {
-      const typeProfiles = profiles.filter(p => streamKey(p) === type)
+      const typeProfiles = profiles.filter(p => p.stream_name === type)
       const resolutions = [...new Set(typeProfiles.flatMap(p => p.width === 0 ? [] : [`${p.width}x${p.height}`]))]
         .slice(0, 5).join(', ') // Limit to 5 resolutions
       const fps = [...new Set(typeProfiles.map(p => p.fps))].sort((a, b) => a - b).join(', ')
@@ -152,7 +152,7 @@ function formatStreamConfigs(configs: StreamConfig[]): string {
   if (!enabled.length) return '  (no streams enabled)'
   
   return enabled.map(c => 
-    `  - ${c.stream_type}: ${c.resolution.width}x${c.resolution.height} @ ${c.framerate}fps (${c.format})`
+    `  - ${c.stream_name}: ${c.resolution.width}x${c.resolution.height} @ ${c.framerate}fps (${c.format})`
   ).join('\n')
 }
 
@@ -163,13 +163,13 @@ function formatOptions(controls: Record<string, ControlGroup>, sensors: SensorIn
   for (const group of Object.values(controls)) {
     if (group.section !== 'Controls') continue
     // Only show key options to keep context manageable
-    const keyOptions = group.options.filter(o => isKeyOption(optionLabel(o.option_id)))
+    const keyOptions = group.options.filter(o => isKeyOption(o.name))
     if (keyOptions.length) {
       const name = sensors.find(s => s.sensor_index === group.sensorIndex)?.name
       formatted.push(`  ${name ? `${name} (sensor ${group.sensorIndex})` : `sensor ${group.sensorIndex}`}:`)
       keyOptions.forEach(o => {
         formatted.push(
-          `    - ${optionLabel(o.option_id)}: ${o.current_value} [${o.min_value}-${o.max_value}]`
+          `    - ${o.name}: ${o.current_value} [${o.min_value}-${o.max_value}]`
         )
       })
     }

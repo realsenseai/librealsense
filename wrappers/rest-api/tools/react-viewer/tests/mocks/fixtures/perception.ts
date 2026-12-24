@@ -1,8 +1,8 @@
 import type { DeviceState, SensorInfo, SupportedStreamProfile } from '@/api/types'
-import { createMockDevice, createMockDeviceState, createMockOption, createMockSensor } from '../../utils/test-utils'
+import { createMockDevice, createMockDeviceState, createMockOption, createMockSensor, streamName } from '../../utils/test-utils'
 
 const row = (stream_type: string, format: string, width: number, height: number, fps: number, isDefault = false, unique_id = 0): SupportedStreamProfile =>
-  ({ stream_type, stream_index: 0, format, width, height, fps, default: isDefault, unique_id })
+  ({ stream_type, stream_index: 0, format, width, height, fps, default: isDefault, unique_id, stream_name: streamName(stream_type) })
 
 export const OD = row('object_detection', 'y8', 2347, 1, 30, false, 4)
 export const OG = row('occupancy', 'y8', 320, 256, 30, true, 1)
@@ -28,7 +28,7 @@ export function perceptionDevice(running: Record<number, SupportedStreamProfile[
     sensors,
     streamConfigs: sensors.flatMap(s => [...new Map(s.stream_profiles.map(p => [p.stream_type, p])).keys()].map((stream) => {
       const p = running[s.sensor_index]?.find(p => p.stream_type === stream) ?? s.stream_profiles.find(p => p.stream_type === stream)!
-      return { sensor_index: s.sensor_index, stream_type: stream, format: p.format, framerate: p.fps,
+      return { sensor_index: s.sensor_index, stream_type: stream, stream_name: p.stream_name, format: p.format, framerate: p.fps,
         resolution: { width: p.width, height: p.height }, enable: !!running[s.sensor_index]?.includes(p) }
     })),
     sensorStreamingStatus: Object.fromEntries(Object.entries(running).map(([i, profiles]) =>

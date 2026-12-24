@@ -1,6 +1,6 @@
 import axios, { AxiosInstance } from 'axios'
 import { BACKEND_ORIGIN } from './backend'
-import { visibleOptions } from './types'
+import { optionLabel, visibleOptions } from './types'
 import type {
   AdvancedControls,
   OptionMap,
@@ -68,7 +68,7 @@ class ApiClient {
     // Drawn as options: a whole-numbered step for an int field, nothing more the SDK doesn't say
     return Object.fromEntries(Object.entries(response.data).map(([group, fields]) => [group,
       Object.entries(fields).map(([field, { integer, ...c }]) =>
-        ({ option_id: field, ...c, step: integer ? 1 : undefined, read_only: false }))]))
+        ({ option_id: field, name: optionLabel(field), ...c, step: integer ? 1 : undefined, read_only: false }))]))
   }
 
   /**

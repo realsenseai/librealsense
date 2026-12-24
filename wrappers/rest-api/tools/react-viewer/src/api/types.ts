@@ -74,11 +74,8 @@ export interface SupportedStreamProfile {
   fps: number
   default: boolean
   unique_id: number // the stream's; the legacy viewer lists a sensor's streams by it
+  stream_name: string // the SDK's, e.g. "Infrared 1"
 }
-
-/** The viewer's key for a profile's stream ("depth", "infrared-1"), as stream configs and frame lookups use it. */
-export const streamKey = (p: SupportedStreamProfile) =>
-  p.stream_type === 'infrared' ? `infrared-${p.stream_index}` : p.stream_type
 
 // Wire shapes: the API keys each option by its ID
 // Null fields as the SDK reports them: current_value, one it can't read now (a temperature while not streaming);
@@ -98,6 +95,7 @@ export interface WireAdvancedControl {
 
 export interface OptionInfo {
   option_id: string  // the key it came under
+  name: string  // the SDK's ("Laser Power"); for an advanced-mode control, made from its field
   description?: string  // these four: none for advanced-mode controls
   default_value?: number | boolean | string
   step?: number
@@ -139,6 +137,7 @@ export interface ControlGroup {
 export interface StreamConfig {
   sensor_index: number
   stream_type: string
+  stream_name: string // its profiles' stream_name
   format: string
   resolution: { width: number; height: number }
   framerate: number
@@ -208,5 +207,5 @@ export interface SensorStreamStatus {
 
 /** The sensor's profile a stream config names */
 export const profileOf = (sensor: SensorInfo, c: StreamConfig) => sensor.stream_profiles.find(p =>
-  streamKey(p) === c.stream_type && p.format === c.format && p.fps === c.framerate
+  p.stream_name === c.stream_name && p.format === c.format && p.fps === c.framerate
   && p.width === c.resolution.width && p.height === c.resolution.height)

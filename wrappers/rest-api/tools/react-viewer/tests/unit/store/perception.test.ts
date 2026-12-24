@@ -121,16 +121,16 @@ describe('Perception streams', () => {
 
   it('moves the formats of a stopped module to ones it has at the resolution the camera runs', async () => {
     const ds = perceptionDevice({ 2: [OG] })
-    const ir = (format: string, width: number, height: number) => ({ ...DEPTH, stream_type: 'infrared', stream_index: 1, format, width, height })
+    const ir = (format: string, width: number, height: number) => ({ ...DEPTH, stream_type: 'infrared', stream_index: 1, stream_name: 'Infrared 1', format, width, height })
     ds.sensors[0].stream_profiles.push(ir('y16', 848, 480), ir('y8', 1280, 720))
     ds.streamConfigs[0].enable = true
-    ds.streamConfigs.push({ ...ds.streamConfigs[0], stream_type: 'infrared-1', format: 'y16' })
+    ds.streamConfigs.push({ ...ds.streamConfigs[0], stream_type: 'infrared', stream_name: 'Infrared 1', format: 'y16' })
     load(ds)
     server.use(http.get('/api/v1/devices/:deviceId/sensors/:sensorIndex/camera_active_streams', ({ params }) =>
       HttpResponse.json(params.sensorIndex === '0' ? [DEPTH] : [])))
     useAppStore.getState().watchCameraStreams(ID)
     await vi.waitFor(() => expect(device().cameraStreams?.[0]).toEqual([DEPTH]))
-    expect(device().streamConfigs.find(c => c.stream_type === 'infrared-1'))
+    expect(device().streamConfigs.find(c => c.stream_name === 'Infrared 1'))
       .toMatchObject({ format: 'y8', resolution: { width: 1280, height: 720 }, enable: true })
   })
 
@@ -147,7 +147,7 @@ describe('Perception streams', () => {
   })
 
   it('says what blocks a stream', () => {
-    const infrared = { ...DEPTH, stream_type: 'infrared' }
+    const infrared = { ...DEPTH, stream_type: 'infrared', stream_name: 'Infrared' }
     expect(streamBlocker(perceptionDevice(), 'object_detection')).toMatch(/needs a Color stream/)
     expect(streamBlocker(perceptionDevice({ 1: [COLOR] }), 'object_detection')).toBeUndefined()
     expect(streamBlocker(perceptionDevice({ 0: [infrared] }, { connection_type: 'GMSL' }), 'occupancy')).toMatch(/Stop the Infrared/)

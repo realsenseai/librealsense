@@ -358,27 +358,27 @@ describe('AppStore', () => {
 
     it('starts every stream on the SDK default, and infrared at the default depth resolution/fps', async () => {
       const state = await loadSensors()
-      const pick = (s: string) => state.streamConfigs.find(c => c.stream_type === s)!
-      expect(pick('depth')).toMatchObject({ resolution: { width: 848, height: 480 }, framerate: 30 })
-expect(pick('infrared-1')).toMatchObject({ format: 'y8', resolution: { width: 848, height: 480 }, framerate: 30 })
-      expect(pick('color')).toMatchObject({ format: 'rgb8', resolution: { width: 1280, height: 720 }, framerate: 30 })
-      expect([pick('accel').framerate, pick('gyro').framerate]).toEqual([100, 200])
+      const pick = (s: string) => state.streamConfigs.find(c => c.stream_name === s)!
+      expect(pick('Depth')).toMatchObject({ resolution: { width: 848, height: 480 }, framerate: 30 })
+expect(pick('Infrared 1')).toMatchObject({ format: 'y8', resolution: { width: 848, height: 480 }, framerate: 30 })
+      expect(pick('Color')).toMatchObject({ format: 'rgb8', resolution: { width: 1280, height: 720 }, framerate: 30 })
+      expect([pick('Accel').framerate, pick('Gyro').framerate]).toEqual([100, 200])
     })
 
     it('hides infrared index 0', async () => {
-      const ir0 = { ...rowOf('infrared', 'y8', 848, 30), stream_index: 0 }
+      const ir0 = { ...rowOf('infrared', 'y8', 848, 30), stream_index: 0, stream_name: 'Infrared' }
       server.use(http.get('/api/v1/devices/:deviceId/sensors/', () =>
         HttpResponse.json([{ ...mockSensors[0], stream_profiles: [...mockDepthSensorProfiles, ir0] }])))
 
       const state = await loadSensors()
 
-      expect(state.streamConfigs.map(c => c.stream_type)).not.toContain('infrared-0')
+      expect(state.streamConfigs.map(c => c.stream_name)).not.toContain('Infrared')
       expect(state.sensors[0].stream_profiles).not.toContainEqual(ir0)
     })
 
     it('starts the sensor with the listed profile of each enabled stream', async () => {
       const state = await loadSensors()
-      const ir = state.streamConfigs.find(c => c.stream_type === 'infrared-1')!
+      const ir = state.streamConfigs.find(c => c.stream_name === 'Infrared 1')!
       useAppStore.getState().updateStreamConfig(mockDevice.device_id, { ...ir, enable: true })
       const bodies = captureStart()
 
@@ -391,14 +391,14 @@ expect(pick('infrared-1')).toMatchObject({ format: 'y8', resolution: { width: 84
 
     it('does not start a format the selected resolution lacks', async () => {
       const state = await loadSensors()
-      const ir = state.streamConfigs.find(c => c.stream_type === 'infrared-1')!
+      const ir = state.streamConfigs.find(c => c.stream_name === 'Infrared 1')!
       useAppStore.getState().updateStreamConfig(mockDevice.device_id, { ...ir, format: 'y16', enable: true })
       const bodies = captureStart()
 
       await useAppStore.getState().startSensorStreaming(mockDevice.device_id, depthId)
 
       expect(bodies).toEqual([])
-      expect(useAppStore.getState().error).toBe('infrared-1 has no y16 profile at 848x480 30fps')
+      expect(useAppStore.getState().error).toBe('Infrared 1 has no y16 profile at 848x480 30fps')
     })
 
     // A sensor some client already streams, as the server lists it
@@ -415,8 +415,8 @@ expect(pick('infrared-1')).toMatchObject({ format: 'y8', resolution: { width: 84
       const state = await loadSensors()
 
       expect(state.sensorStreamingStatus[depthId]).toMatchObject({ is_streaming: true, profiles: running })
-expect(state.streamConfigs.filter(c => c.sensor_index === depthId).map(c => [c.stream_type, c.enable]))
-        .toEqual([['depth', true], ['infrared-1', true]])
+expect(state.streamConfigs.filter(c => c.sensor_index === depthId).map(c => [c.stream_name, c.enable]))
+        .toEqual([['Depth', true], ['Infrared 1', true]])
       expect(state.streamConfigs.filter(c => c.sensor_index === depthId).map(c => [c.resolution.width, c.framerate]))
         .toEqual([[1280, 15], [1280, 15]])
       expect(isStreaming(state)).toBe(true)
