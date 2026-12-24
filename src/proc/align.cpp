@@ -25,13 +25,18 @@ namespace librealsense
 {
     template<int N> struct bytes { uint8_t b[N]; };
 
-    void move_depth_to_other( const rs2_intrinsics & depth_intrin, const uint16_t * z_pixels, float depth_scale,
+    // Keeps the nearest depth, where 0 means no depth yet
+    static inline void keep_nearest( uint16_t & dest, uint16_t z )
+    {
+        dest = dest ? std::min( dest, z ) : z;
+    }
+
+    void move_depth_to_other( int count, const uint16_t * z_pixels, float depth_scale,
         uint16_t * dest, const rs2_intrinsics & to, const rs2_extrinsics & from_to_other,
         const depth_pixel_corners & top_left, const depth_pixel_corners & bottom_right )
     {
         const float * r = from_to_other.rotation;
-        const int depth_size = depth_intrin.width * depth_intrin.height;
-        for( int i = 0; i < depth_size; ++i )
+        for( int i = 0; i < count; ++i )
         {
             const uint16_t z = z_pixels[i];
             // Skip over depth pixels with the value of zero, we have no depth data so we will not write anything into our aligned images
@@ -47,18 +52,30 @@ namespace librealsense
             if( is_behind( top_left ) || is_behind( bottom_right ) )
                 continue;
 
-            // A roll between the sensors can swap the order of the corners, so sort them, then clip to the image
             const int2 a = top_left.other_pixels[i], b = bottom_right.other_pixels[i];
+
+            // At similar pixel densities, most footprints are up to 2x2 pixels inside the image: write the 4 corners, even if
+            // some are the same pixel.
+            // Bitwise operators make it one well-predicted branch, and unsigned also rejects negative values
+            const unsigned width = to.width, height = to.height;
+            if( ( unsigned( a.x ) < width ) & ( unsigned( b.x ) < width ) & ( unsigned( a.y ) < height ) & ( unsigned( b.y ) < height )
+                & ( unsigned( b.x ) - unsigned( a.x ) + 1u <= 2u ) & ( unsigned( b.y ) - unsigned( a.y ) + 1u <= 2u ) )
+            {
+                uint16_t * row_a = dest + a.y * to.width;
+                uint16_t * row_b = dest + b.y * to.width;
+                keep_nearest( row_a[a.x], z );
+                keep_nearest( row_a[b.x], z );
+                keep_nearest( row_b[a.x], z );
+                keep_nearest( row_b[b.x], z );
+                continue;
+            }
+
+            // A roll between the sensors can swap the order of the corners, so sort them, then clip to the image
             const int first_x = std::max( std::min( a.x, b.x ), 0 ), last_x = std::min( std::max( a.x, b.x ), to.width - 1 );
             const int first_y = std::max( std::min( a.y, b.y ), 0 ), last_y = std::min( std::max( a.y, b.y ), to.height - 1 );
             for( int other_y = first_y; other_y <= last_y; ++other_y )
-            {
                 for( int other_x = first_x; other_x <= last_x; ++other_x )
-                {
-                    const int other_ind = other_y * to.width + other_x;
-                    dest[other_ind] = dest[other_ind] ? std::min( dest[other_ind], z ) : z;
-                }
-            }
+                    keep_nearest( dest[other_y * to.width + other_x], z );
         }
     }
 

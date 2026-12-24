@@ -245,22 +245,25 @@ namespace librealsense
         const uint16_t *z_pixels, float depth_scale, uint16_t *dest,
         const rs2_intrinsics &to, const rs2_extrinsics &from_to_other)
     {
-        // Map the top-left corner of the depth pixel onto the other image
-        get_texture_map_neon<dist>(
-            z_pixels, depth_scale, _depth.height * _depth.width,
-            _pre_compute_map_x_top_left.data(), _pre_compute_map_y_top_left.data(),
-            (uint8_t *)_pixel_top_left_int.data(), to, from_to_other);
+        const int size = _depth.height * _depth.width;
+        for (int start = 0; start < size; start += ALIGN_BLOCK_SIZE)
+        {
+            const int count = std::min(ALIGN_BLOCK_SIZE, size - start);
+            const float *top_left_x = _pre_compute_map_x_top_left.data() + start;
+            const float *top_left_y = _pre_compute_map_y_top_left.data() + start;
+            const float *bottom_right_x = _pre_compute_map_x_bottom_right.data() + start;
+            const float *bottom_right_y = _pre_compute_map_y_bottom_right.data() + start;
 
-        // Map the bottom-right corner of the depth pixel onto the other image
-        get_texture_map_neon<dist>(
-            z_pixels, depth_scale, _depth.height * _depth.width,
-            _pre_compute_map_x_bottom_right.data(), _pre_compute_map_y_bottom_right.data(),
-            (uint8_t *)_pixel_bottom_right_int.data(), to, from_to_other);
+            // Every block reuses the start of the pixel buffers
+            get_texture_map_neon<dist>(z_pixels + start, depth_scale, count, top_left_x, top_left_y,
+                (uint8_t *)_pixel_top_left_int.data(), to, from_to_other);
+            get_texture_map_neon<dist>(z_pixels + start, depth_scale, count, bottom_right_x, bottom_right_y,
+                (uint8_t *)_pixel_bottom_right_int.data(), to, from_to_other);
 
-        // Fill the whole footprint of each depth pixel: at any pixel density, neighbors may land more than one pixel apart
-        move_depth_to_other(_depth, z_pixels, depth_scale, dest, to, from_to_other,
-            { _pre_compute_map_x_top_left, _pre_compute_map_y_top_left, _pixel_top_left_int },
-            { _pre_compute_map_x_bottom_right, _pre_compute_map_y_bottom_right, _pixel_bottom_right_int });
+            move_depth_to_other(count, z_pixels + start, depth_scale, dest, to, from_to_other,
+                { top_left_x, top_left_y, _pixel_top_left_int.data() },
+                { bottom_right_x, bottom_right_y, _pixel_bottom_right_int.data() });
+        }
     }
 
     template <rs2_distortion dist>

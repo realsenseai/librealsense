@@ -9,7 +9,6 @@
 #include <src/float3.h>
 #include <map>
 #include <utility>
-#include <vector>
 
 
 namespace librealsense
@@ -24,16 +23,20 @@ namespace librealsense
         return bottom_right.y * width + bottom_right.x;
     }
 
-    // One corner of every depth pixel: its normalized coordinates on the depth camera, and its pixel on the other image
+    // Depth pixels to project and move at a time, so that the projected corners stay in the CPU cache.
+    // A multiple of 8, the number of pixels projected per SIMD iteration
+    constexpr int ALIGN_BLOCK_SIZE = 4096;
+
+    // One corner of each depth pixel in a block: its normalized coordinates on the depth camera, and its pixel on the other image
     struct depth_pixel_corners
     {
-        const std::vector< float > & x;
-        const std::vector< float > & y;
-        const std::vector< int2 > & other_pixels;
+        const float * x;
+        const float * y;
+        const int2 * other_pixels;
     };
 
-    // Writes each depth pixel over its whole footprint on the other image, keeping the nearest depth where they overlap
-    void move_depth_to_other( const rs2_intrinsics & depth_intrin, const uint16_t * z_pixels, float depth_scale,
+    // Writes each depth pixel of a block over its whole footprint on the other image, keeping the nearest depth where they overlap
+    void move_depth_to_other( int count, const uint16_t * z_pixels, float depth_scale,
         uint16_t * dest, const rs2_intrinsics & to, const rs2_extrinsics & from_to_other,
         const depth_pixel_corners & top_left, const depth_pixel_corners & bottom_right );
 
