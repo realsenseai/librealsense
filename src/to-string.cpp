@@ -422,7 +422,6 @@ const char * get_string( rs2_segmentation_output value )
     switch( value )
     {
         CASE( RGB_MASK )
-        CASE( DEPTH_MASK )
     default:
         assert( ! is_valid( value ) );
         return UNKNOWN_VALUE;

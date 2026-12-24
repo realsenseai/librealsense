@@ -104,7 +104,7 @@ namespace librealsense
 
     // Segmentation masks: Y8, each pixel rs2_segmentation_class + 1 or 0 for no class, no in-band header; checked with
     // check_pcl_frame() against the point-cloud metadata block they share with PCL and LPCL.
-    // The FW lists no mask profiles, so the SDK keeps them; the depth mask (0x04NN) is added once FW defines it
+    // The FW lists no mask profiles, so the SDK keeps them
     struct segmentation_profile { rs2_segmentation_output output; uint32_t width, height, fps; uint16_t profile_id; };
     const segmentation_profile segmentation_profiles[] = { { RS2_SEGMENTATION_OUTPUT_RGB_MASK, 640, 360, 30, 0x0301 },
                                                            { RS2_SEGMENTATION_OUTPUT_RGB_MASK, 640, 360, 15, 0x0302 } };
@@ -275,17 +275,6 @@ namespace librealsense
             return { 1.f, r.step, 1.f, r.def };
         }
     };
-
-    uint8_t segmentation_stream_select( int index )
-    {
-        return index == RS2_SEGMENTATION_OUTPUT_DEPTH_MASK ? ds::MAPPING_STREAM_DEPTH_MASK : ds::MAPPING_STREAM_RGB_MASK;
-    }
-
-    // The STREAM_SELECT maximum is the newest stream the FW can select
-    bool is_segmentation_output_supported( int index, int stream_select_max )
-    {
-        return stream_select_max >= segmentation_stream_select( index );
-    }
 
     }  // namespace
 
@@ -1035,8 +1024,7 @@ void d500_depth_mapping::register_processing_blocks( std::shared_ptr< d500_depth
                                                  { { RS2_FORMAT_XYZRGB32F, RS2_STREAM_POINT_CLOUD } },
                                                  []() { return std::make_shared< mapping_relabel_block >( RS2_FORMAT_XYZRGB32F ); } } );
         // The RGB mask shares the Labeled PCL transport; STREAM_SELECT tells them apart. GMSL has no mask member yet
-        bool const rgb_mask = ! _is_mipi_device
-                           && is_segmentation_output_supported( RS2_SEGMENTATION_OUTPUT_RGB_MASK, _stream_select_max );
+        bool const rgb_mask = ! _is_mipi_device && _stream_select_max >= ds::MAPPING_STREAM_RGB_MASK;
         LOG_DEBUG( "Segmentation RGB mask " << ( rgb_mask ? "offered" : "not offered" ) << ": STREAM_SELECT max "
                                             << _stream_select_max );
         if( rgb_mask )
@@ -1145,16 +1133,16 @@ void d500_depth_mapping::register_processing_blocks( std::shared_ptr< d500_depth
     {
         static const std::map< rs2_stream, uint8_t > stream_select = { { RS2_STREAM_POINT_CLOUD, ds::MAPPING_STREAM_PCL },
                                                                       { RS2_STREAM_LABELED_POINT_CLOUD, ds::MAPPING_STREAM_LPCL },
-                                                                      { RS2_STREAM_OCCUPANCY, ds::MAPPING_STREAM_OG } };
+                                                                      { RS2_STREAM_OCCUPANCY, ds::MAPPING_STREAM_OG },
+                                                                      { RS2_STREAM_SEGMENTATION, ds::MAPPING_STREAM_RGB_MASK } };
         if( ! _supports_stream_selection || requests.empty() )
             return;
         rs2_stream const type = requests.front()->get_stream_type();
         auto const it = stream_select.find( type );
-        bool const mask = type == RS2_STREAM_SEGMENTATION;
-        if( it == stream_select.end() && ! mask )
+        if( it == stream_select.end() )
             return;
         // Writable copies: on Windows the KS SET buffer is in/out, and a read-only one faults
-        uint8_t select = mask ? segmentation_stream_select( requests.front()->get_stream_index() ) : it->second;
+        uint8_t select = it->second;
         auto const pcl = _supports_pcl_format ? find_pcl_profile( *requests.front() ) : nullptr;
         LOG_DEBUG( "Mapping XU stream select " << int( select ) << " for " << rs2_stream_to_string( type )
                                                << ( pcl ? ", PCL format " + std::to_string( pcl_code( pcl->format ) ) : std::string() ) );

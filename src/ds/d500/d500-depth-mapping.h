@@ -64,7 +64,7 @@ namespace librealsense
         bool _supports_stream_selection = false;
         bool _supports_pcl_format = false;
         bool _xyzrgb_format_control = false;  // USB: the PCL format control offers XYZRGB, which then arrives as Y8
-        int _stream_select_max = 0;      // the newest stream the FW can select; masks need 4 (RGB) or 5 (depth)
+        int _stream_select_max = 0;      // the newest stream the FW can select
         std::vector< uint8_t > read_profiles_xu() const override;
 
     protected:
