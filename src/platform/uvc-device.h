@@ -480,24 +480,29 @@ public:
 
     std::vector< stream_profile > get_profiles() const override
     {
-        const uint32_t stride = pin_stride();
         std::vector< stream_profile > all_stream_profiles;
-        uint32_t dev_index = 0;
-        for( auto & elem : _dev )
+        std::vector< size_t > pin_starts;
+        pin_starts.reserve( _dev.size() + 1 );
+        uint32_t max_native = 0;
+        for( auto const & elem : _dev )
         {
+            pin_starts.push_back( all_stream_profiles.size() );
             auto pin_stream_profiles = elem->get_profiles();
-            // Several sub-devices (pins) are combined into one multi_pins_uvc_device, same {w,h,fps,format} can
-            // appear on more than one pin (e.g. the two M420 RGB endpoints). We override the native backend pin index
-            // (e.g. the Windows MF stream index) to supply SDK with a unique pin ID for each profile.
-            // Encode each profile's native index together with its sub-device index into a single reversible value:
-            // native + dev_index * stride, where stride = max native pin index + 1.
-            for( auto & p : pin_stream_profiles )
-                p.pin_index = p.pin_index + dev_index * stride;
+            if( _pin_stride == 0 )
+                for( auto const & p : pin_stream_profiles )
+                    max_native = std::max( max_native, p.pin_index );
             all_stream_profiles.insert( all_stream_profiles.end(),
                                         pin_stream_profiles.begin(),
                                         pin_stream_profiles.end() );
-            ++dev_index;
         }
+        pin_starts.push_back( all_stream_profiles.size() );
+        if( _pin_stride == 0 )
+            _pin_stride = max_native + 1;
+
+        // Preserve the native index while assigning each sub-device its own range of SDK pin IDs.
+        for( uint32_t dev_index = 1; dev_index < _dev.size(); ++dev_index )
+            for( auto i = pin_starts[dev_index]; i < pin_starts[dev_index + 1]; ++i )
+                all_stream_profiles[i].pin_index += dev_index * _pin_stride;
         return all_stream_profiles;
     }
 
@@ -563,9 +568,7 @@ private:
     }
 
     // Width of the pin_index range reserved per sub-device = (max native pin index across all sub-devices) + 1.
-    // Computed lazily (not at construction): get_profiles() requires the device to be powered to D0, which is not
-    // the case during enumeration. Cached because the sub-devices' profile sets are static; >= 1, so 0 is a safe
-    // "not computed" sentinel.
+    // Normally initialized by get_profiles() while the device is powered to D0. Also support decoding first.
     uint32_t pin_stride() const
     {
         if( _pin_stride == 0 )
