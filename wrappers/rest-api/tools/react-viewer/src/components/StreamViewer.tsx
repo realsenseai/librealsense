@@ -10,7 +10,14 @@ import { streamKey, type DeviceState, type StreamConfig, type SupportedStreamPro
 
 import IMUOrientation from './IMUOrientation'
 import IMUChart from './IMUChart'
+import { DetectionBoxes, LabelLegend } from './PerceptionOverlays'
+import { CLOUD_STREAMS, streamTitle } from '../utils/perception'
+import { asPicture, gridIsForwardFirst } from '../utils/perceptionFrames'
 import { bestColumns } from '../utils/streamLayout'
+
+// As rs2_stream, whose order the legacy viewer's tiles have
+const TILE_ORDER = ['depth', 'color', 'infrared', 'fisheye', 'gyro', 'accel', 'pose', 'confidence', 'motion', 'safety',
+  'occupancy', 'labeled_point_cloud', 'object_detection', 'point_cloud']
 
 // A stream with its device context
 interface DeviceStream {
@@ -19,10 +26,12 @@ interface DeviceStream {
   serialNumber: string
   config: StreamConfig
   profile: SupportedStreamProfile // the SDK profile the stream runs with
+  productId?: string
+  detections?: SupportedStreamProfile // on a color stream: the device's object detection, if it runs
 }
 
 export function StreamViewer() {
-  const { deviceStates } = useAppStore()
+  const { deviceStates, setViewMode } = useAppStore()
   
   // Collect all enabled streams from all active devices; hide tiles until they actually stream.
   const activeStreams = useMemo(() => {
@@ -42,12 +51,22 @@ ds.streamConfigs.filter(c => c.enable).forEach(config => {
           serialNumber: ds.device.info.serial_number ?? 'Unknown',
           config,
           profile,
+          productId: ds.device.info.product_id,
+          detections: profile.stream_type !== 'color' ? undefined
+            : Object.values(ds.sensorStreamingStatus).flatMap(s => (s.is_streaming && s.profiles) || []).find(p => p.stream_type === 'object_detection'),
         })
       })
     })
     
-    return streams
+    return streams.sort(({ profile: a }, { profile: b }) =>
+      TILE_ORDER.indexOf(a.stream_type) - TILE_ORDER.indexOf(b.stream_type) || a.stream_index - b.stream_index)
   }, [deviceStates])
+
+  // As the legacy viewer: a point cloud opens the 3D view when it starts, an occupancy grid the 2D view
+  const cloudRuns = activeStreams.some(s => CLOUD_STREAMS.includes(s.profile.stream_type))
+  const gridRuns = activeStreams.some(s => s.profile.stream_type === 'occupancy')
+  useEffect(() => { if (cloudRuns) setViewMode('3d') }, [cloudRuns, setViewMode])
+  useEffect(() => { if (gridRuns) setViewMode('2d') }, [gridRuns, setViewMode])
 
   const activeDeviceCount = Object.keys(deviceStates).length
 
@@ -59,7 +78,8 @@ ds.streamConfigs.filter(c => c.enable).forEach(config => {
     observer.observe(areaRef.current!)
     return () => observer.disconnect()
   }, [])
-  const aspects = activeStreams.map((s) => (s.profile.width && s.profile.height ? s.profile.width / s.profile.height : 4 / 3))
+  const aspects = activeStreams.map(({ profile: { width, height, stream_type }, productId }) =>
+    !width || !height ? 4 / 3 : stream_type === 'occupancy' && gridIsForwardFirst(productId) ? height / width : width / height)
   const cols = bestColumns(aspects, area.width, area.height)
 
   return (
@@ -114,6 +134,8 @@ ds.streamConfigs.filter(c => c.enable).forEach(config => {
                 serialNumber={stream.serialNumber}
                 streamType={stream.config.stream_type}
                 profile={stream.profile}
+                productId={stream.productId}
+                detections={stream.detections}
                 showDeviceName={activeDeviceCount > 1}
               />
             )
@@ -130,10 +152,12 @@ interface StreamTileProps {
   serialNumber: string
   streamType: string
   profile: SupportedStreamProfile
+  productId?: string
+  detections?: SupportedStreamProfile
   showDeviceName?: boolean
 }
 
-function StreamTile({ deviceId, deviceName, serialNumber, streamType, profile, showDeviceName }: StreamTileProps) {
+function StreamTile({ deviceId, deviceName, serialNumber, streamType, profile, productId, detections, showDeviceName }: StreamTileProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const renderer = useRef<FrameRenderer | null>(null)
@@ -155,8 +179,10 @@ function StreamTile({ deviceId, deviceName, serialNumber, streamType, profile, s
   const isDepthStream = streamType.toLowerCase() === 'depth'
 
   const { state: connectionState, fps, hardwareFps, header } = useFrameStream(deviceId, profile, showMetadata, (frame) => {
+    const picture = asPicture(frame, profile, productId)
+    if (!picture) return
     renderer.current ??= new FrameRenderer(canvasRef.current!)
-    setUnsupportedFormat(renderer.current.draw(frame) ? null : frame.header.format)
+    setUnsupportedFormat(renderer.current.draw(picture) ? null : frame.header.format)
     latestFrame.current = frame
     const { width = 0, height = 0, stride = 0, bpp = 1, units } = frame.header
     const now = performance.now()
@@ -212,6 +238,9 @@ function StreamTile({ deviceId, deviceName, serialNumber, streamType, profile, s
     >
       <canvas ref={canvasRef} className="w-full h-full object-contain stream-video" />
 
+      {detections && <DetectionBoxes deviceId={deviceId} profile={detections} color={profile} />}
+      {profile.stream_type === 'labeled_point_cloud' && !showMetadata && <LabelLegend className="top-16 right-2" />}
+
       {unsupportedFormat && (
         <div className="absolute inset-0 flex items-center justify-center text-rs-dim text-sm">
           {unsupportedFormat.toUpperCase()} frames can't be drawn yet
@@ -232,7 +261,7 @@ function StreamTile({ deviceId, deviceName, serialNumber, streamType, profile, s
         className={`absolute ${showDeviceName ? 'top-7' : 'top-2'} left-2 px-2 py-0.5 rounded-md
                     bg-black/55 backdrop-blur-sm text-[11px] font-semibold text-white/90`}
       >
-        {streamType.toUpperCase()}
+        {streamTitle(streamType).toUpperCase()}
       </div>
 
       {/* Connection Status */}

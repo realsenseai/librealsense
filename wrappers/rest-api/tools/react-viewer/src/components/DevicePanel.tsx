@@ -763,7 +763,7 @@ function SensorPanel({
           return (
             <ControlSection
               key={title}
-              title={title}
+              title={perception && title === 'Controls' ? 'Sensor Controls' : title}
               groups={mine}
               // Post-processing is the one section the viewer can bypass wholesale.
               sectionSwitch={title === 'Post-Processing' ? {
@@ -872,10 +872,10 @@ function PerceptionStream({
             const [width, height] = value.split(' x ').map(Number)
             onChange(applyToStream(profiles, config, { resolution: { width, height } }))
           })}
-        {select('Frame Rate (FPS)', config.framerate, fpsOptions(profiles),
-          (value) => onChange(applyToStream(profiles, config, { framerate: Number(value) })))}
         {select('Format', config.format, formatOptions(profiles, stream),
           (format) => onChange(applyToStream(profiles, config, { format })))}
+        {select('Frame Rate (FPS)', config.framerate, fpsOptions(profiles),
+          (value) => onChange(applyToStream(profiles, config, { framerate: Number(value) })))}
         {shown.map((option) => (
           <OptionControl
             key={option.option_id}

@@ -1,14 +1,14 @@
 import type { DeviceState, SensorInfo, SupportedStreamProfile } from '@/api/types'
 import { createMockDevice, createMockDeviceState, createMockOption, createMockSensor } from '../../utils/test-utils'
 
-const row = (stream_type: string, format: string, width: number, height: number, fps: number, isDefault = false): SupportedStreamProfile =>
-  ({ stream_type, stream_index: 0, format, width, height, fps, default: isDefault })
+const row = (stream_type: string, format: string, width: number, height: number, fps: number, isDefault = false, unique_id = 0): SupportedStreamProfile =>
+  ({ stream_type, stream_index: 0, format, width, height, fps, default: isDefault, unique_id })
 
-export const OD = row('object_detection', 'y8', 2347, 1, 30)
-export const OG = row('occupancy', 'y8', 320, 256, 30, true)
-export const LPCL = row('labeled_point_cloud', 'y8', 640, 360, 30)
-export const PCL = row('point_cloud', 'xyz32f', 640, 480, 30)
-export const PCL_15 = row('point_cloud', 'xyzrgb32f', 1280, 720, 15)
+export const OD = row('object_detection', 'y8', 2347, 1, 30, false, 4)
+export const OG = row('occupancy', 'y8', 320, 256, 30, true, 1)
+export const LPCL = row('labeled_point_cloud', 'y8', 640, 360, 30, false, 2)
+export const PCL = row('point_cloud', 'xyz32f', 640, 480, 30, false, 3)
+export const PCL_15 = row('point_cloud', 'xyzrgb32f', 1280, 720, 15, false, 3)
 export const COLOR = row('color', 'yuyv', 1280, 720, 30, true)
 export const DEPTH = row('depth', 'z16', 1280, 720, 30)
 

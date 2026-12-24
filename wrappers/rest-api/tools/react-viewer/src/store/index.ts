@@ -60,7 +60,7 @@ function startupProfiles(sensor: SensorInfo): SupportedStreamProfile[] {
       ?? ofType.find(p => p.width === anchor?.width && p.height === anchor.height && p.fps === anchor.fps)
       ?? ofType.find(p => !anchor && p.fps === 30) // the legacy viewer's default rate
       ?? ofType[0]
-  })
+  }).sort((a, b) => a.unique_id - b.unique_id) // the legacy viewer's order
 }
 
 function buildStreamConfigs(sensors: SensorInfo[]): StreamConfig[] {

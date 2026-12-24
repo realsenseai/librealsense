@@ -511,7 +511,7 @@ describe('Perception panel', () => {
     await userEvent.click(screen.getByText('Object Detection'))
     expect(section('object_detection').getByText('Distance')).toBeInTheDocument()
     expect(section('object_detection').queryByLabelText('Resolution')).not.toBeInTheDocument()
-    await userEvent.click(screen.getByText('Controls'))
+    await userEvent.click(screen.getByText('Sensor Controls'))
     expect(screen.getByText('Global Time Enabled')).toBeInTheDocument()
     expect(screen.queryByText('Occupancy Grid Segmentation')).not.toBeInTheDocument()
   })

@@ -73,6 +73,7 @@ export interface SupportedStreamProfile {
   height: number
   fps: number
   default: boolean
+  unique_id: number // the stream's; the legacy viewer lists a sensor's streams by it
 }
 
 /** The viewer's key for a profile's stream ("depth", "infrared-1"), as stream configs and frame lookups use it. */
