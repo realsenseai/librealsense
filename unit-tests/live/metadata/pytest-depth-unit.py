@@ -62,6 +62,32 @@ def restore_depth_table(test_device_wrapped):
     am.set_depth_table(original)
 
 
+def test_d585_gmsl_rgb_depth_units_on_reopen(test_device_wrapped, request):
+    dev, ctx = test_device_wrapped
+    if (dev.get_info(rs.camera_info.product_id) != "0C08"
+            or dev.get_info(rs.camera_info.connection_type) != "GMSL"):
+        pytest.skip("requires D585 3C GMSL")
+
+    request.getfixturevalue("restore_depth_table")
+    advanced = rs.rs400_advanced_mode(dev)
+    config = rs.config()
+    config.enable_device(dev.get_info(rs.camera_info.serial_number))
+    config.enable_stream(rs.stream.color, 424, 240, rs.format.nv12, 30)
+    config.enable_stream(rs.stream.depth, 1280, 720, rs.format.z16, 60)
+    pipeline = rs.pipeline(ctx)
+    pipeline.set_device(dev)
+    for units in (2000, 500):
+        table = advanced.get_depth_table()
+        table.depthUnits = units
+        advanced.set_depth_table(table)
+        pipeline.start(config)
+        try:
+            depth = pipeline.wait_for_frames().get_depth_frame()
+            assert depth.get_units() == pytest.approx(units * 1e-6)
+        finally:
+            pipeline.stop()
+
+
 def test_depth_units_from_advanced_mode(test_device_wrapped, restore_depth_table):
     """Depth units changed through the advanced depth table while streaming must reach the frames and the depth sensor"""
     dev, ctx = test_device_wrapped
