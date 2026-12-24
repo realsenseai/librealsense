@@ -30,12 +30,24 @@ int32_t nn_transport_hwm::send_chunk( uint16_t table_id, uint32_t param1, uint32
 
 int32_t nn_transport_hwm::read_status( nn::status & status )
 {
-    command cmd( ds::GET_HKR_CONFIG_TABLE, nn::STATUS_REGION, nn::STATUS_TABLE_ID );
+    std::vector< uint8_t > reply;
+    if( auto err = read_chunk( nn::STATUS_TABLE_ID, nn::RAM_REGION, 0, 0, reply ) )
+        return err;
+    status = nn::parse_status( reply );
+    return 0;
+}
+
+
+int32_t nn_transport_hwm::read_chunk( uint16_t table_id, uint32_t param1, uint32_t param3, uint32_t param4,
+                                      std::vector< uint8_t > & table )
+{
+    // The base send: the extended-buffers override would chunk again, without checking each chunk's response
+    command cmd( ds::GET_HKR_CONFIG_TABLE, param1, table_id, param3, param4 );
     hwmon_response_type response;
     auto reply = _hwm->hw_monitor::send( cmd, &response );
     if( response != ds::d500_hwmon_response::SUCCESS )
         return response;
-    status = nn::parse_status( reply );
+    table.insert( table.end(), reply.begin(), reply.end() );
     return 0;
 }
 

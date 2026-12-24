@@ -54,6 +54,27 @@ void nn_transport::send_table( uint16_t table_id, uint32_t param1, int slot, boo
 }
 
 
+nn::stored_model nn_transport::read_info( int slot )
+{
+    // The first chunk's header gives the table size, which says how many chunks follow
+    std::vector< uint8_t > table;
+    int32_t err = read_chunk( nn::INFO_TABLE_ID, nn::RAM_REGION, uint32_t( slot ), 0, table );
+    if( ! err )
+    {
+        size_t const total = nn::table_size( table );
+        size_t const n_chunks = nn::chunk_count( total );
+        for( size_t i = 1; ! err && table.size() < total && i < n_chunks; ++i )
+            err = read_chunk( nn::INFO_TABLE_ID, nn::RAM_REGION, uint32_t( slot ), nn::chunk_param( n_chunks, i ), table );
+    }
+    if( nn::is_unsupported_firmware( err ) )
+        throw not_implemented_exception( "This camera's firmware doesn't describe Custom NN models" );
+    if( err )
+        throw invalid_value_exception( rsutils::string::from() << "Reading the NN model description failed: "
+                                                               << nn::error_message( err, slot ) << " (" << err << ")" );
+    return nn::parse_info( table );
+}
+
+
 nn::status nn_transport::get_status( int slot )
 {
     nn::status status;
