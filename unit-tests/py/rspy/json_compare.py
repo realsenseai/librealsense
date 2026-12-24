@@ -8,6 +8,17 @@ pulling in the legacy rspy.test framework.
 """
 
 
+def _sort_key(value):
+    """Order array elements by content, independent of JSON field order."""
+    if isinstance(value, dict):
+        return "object", sorted((key, _sort_key(item)) for key, item in value.items())
+    if isinstance(value, list):
+        return "array", sorted(_sort_key(item) for item in value)
+    if isinstance(value, (int, float)):
+        return "number", value
+    return type(value).__name__, value
+
+
 def check_equal_jsons(json1, json2, epsilon=1e-6, path="root"):
     """Compare two JSON-like objects with float tolerance and ignoring field order.
 
@@ -36,8 +47,8 @@ def check_equal_jsons(json1, json2, epsilon=1e-6, path="root"):
         if len(json1) != len(json2):
             log_difference(path, json1, json2)
             return False
-        sorted_json1 = sorted(json1, key=lambda x: str(x) if isinstance(x, (dict, list)) else x)
-        sorted_json2 = sorted(json2, key=lambda x: str(x) if isinstance(x, (dict, list)) else x)
+        sorted_json1 = sorted(json1, key=_sort_key)
+        sorted_json2 = sorted(json2, key=_sort_key)
         for i, (item1, item2) in enumerate(zip(sorted_json1, sorted_json2)):
             if not check_equal_jsons(item1, item2, epsilon, path=f"{path}[{i}]"):
                 return False
