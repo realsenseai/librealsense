@@ -70,34 +70,55 @@ def stream( sensor, profiles, duration=DURATION_S ):
     """Stream `profiles` for `duration` seconds.
 
     Returns ({key: [frame numbers in arrival order]}, {key: data size of the first frame}).
+    Logs every requested stream's frame count and when its first frame came, and how long each step took, before
+    any check runs: a failing check stops at the first bad stream, so the others' counts would be lost.
     """
     numbers = {}
     sizes = {}
+    first = {}
+    steps = []   # (step, seconds)
     def on_frame( f ):
         p = f.get_profile()
         key = (p.stream_type(), p.stream_index())
         numbers.setdefault( key, [] ).append( f.get_frame_number() )
         sizes.setdefault( key, f.get_data_size() )
-    sensor.open( profiles )
-    try:
-        sensor.start( on_frame )
+        first.setdefault( key, time.monotonic() )
+    def timed( step, call ):
+        t = time.monotonic()
         try:
-            time.sleep( duration )
+            call()
         finally:
-            # Always stop: a stream left open (on GMSL especially) can wedge the camera until a power cycle. Log a stop
-            # error instead of raising it, so it can't replace a test failure already propagating.
+            steps.append( (step, time.monotonic() - t) )
+    started = None   # when start() was called
+    try:
+        timed( "open", lambda: sensor.open( profiles ) )
+        try:
+            started = time.monotonic()
+            timed( "start", lambda: sensor.start( on_frame ) )
             try:
-                sensor.stop()
-            except RuntimeError as e:
-                log.error( "sensor.stop() failed: %s", e )
+                time.sleep( duration )
+            finally:
+                # Always stop: a stream left open (on GMSL especially) can wedge the camera until a power cycle. Log a
+                # stop error instead of raising it, so it can't replace a test failure already propagating.
+                try:
+                    timed( "stop", sensor.stop )
+                except RuntimeError as e:
+                    log.error( "sensor.stop() failed: %s", e )
+        finally:
+            timed( "close", sensor.close )
     finally:
-        sensor.close()
+        log.debug( "steps: %s", ", ".join( f"{step} {s:.2f}s" for step, s in steps ) )
+        for p in profiles:
+            key = (p.stream_type(), p.stream_index())
+            vp = p.as_video_stream_profile()
+            when = f", first {first[key] - started:.2f}s after start" if key in first and started else ""
+            log.debug( "%s %d %s %dx%d: %d frames%s", key[0], key[1], str( p.format() ).split( '.' )[-1],
+                       vp.width(), vp.height(), len( numbers.get( key, [] ) ), when )
     return numbers, sizes
 
 
 def check_rate( numbers, key, fps=FPS, duration=DURATION_S ):
     """Assert the stream delivered at least MIN_RATIO of its expected frames; return the count."""
     got = numbers.get( key, [] )
-    log.debug( "%s %d: %d frames", key[0], key[1], len( got ) )
     assert len( got ) >= fps * duration * MIN_RATIO, f"{key[0]} {key[1]} delivered {len( got )} frames"
     return len( got )
