@@ -19,6 +19,12 @@ pytestmark = [
 W, H = 848, 480
 
 
+@pytest.fixture( scope="module", autouse=True )
+def drain_fw_log( test_device ):
+    dev, _ = test_device
+    helper.read_fw_log( dev )   # drop the boot records: a full log drops new ones
+
+
 @pytest.fixture
 def depth_sensor( test_device ):
     dev, _ = test_device
@@ -58,7 +64,7 @@ def test_isp_color_with_depth_and_infrared( test_device, depth_sensor ):
                 helper.need_profile( depth_sensor, IR1, rs.format.y8, W, H ),
                 helper.need_profile( depth_sensor, IR2, rs.format.y8, W, H ),
                 helper.need_profile( depth_sensor, COLOR0, rs.format.rgb8, W, H )]
-    numbers, sizes = helper.stream( depth_sensor, profiles )
+    numbers, sizes = helper.stream( dev, depth_sensor, profiles )
     for key in (DEPTH, IR1, IR2, COLOR0):
         helper.check_rate( numbers, key )
     assert sizes[COLOR0] == W * H * 3, f"Color 0 frame is {sizes[COLOR0]} bytes, expected {W * H * 3}"

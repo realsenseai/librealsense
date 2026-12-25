@@ -69,9 +69,7 @@ def skip_without_color2( dev ):
 
 def read_fw_log( dev ):
     """Empty the camera's FW log and return its raw records, oldest first.
-
-    When the log is full the camera drops new records, so it has to be emptied before the part of interest.
-    An error is logged, not raised: the log is only for diagnosis and must not fail a test."""
+    Errors are logged, not raised: the log is only for diagnosis and must not fail a test."""
     records = []
     try:
         logger = dev.as_firmware_logger()
@@ -87,14 +85,12 @@ def enough_frames( count, fps, duration ):
     return count >= fps * duration * MIN_RATIO
 
 
-def stream( sensor, profiles, duration=DURATION_S, dev=None ):
+def stream( dev, sensor, profiles, duration=DURATION_S ):
     """Stream `profiles` for `duration` seconds.
 
     Returns ({key: [frame numbers in arrival order]}, {key: data size of the first frame}).
-    Logs every requested stream's frame count and when its first frame came, and how long each step took, before
-    any check runs: a failing check stops at the first bad stream, so the others' counts would be lost.
-    With `dev`, the camera's FW log is logged too if a stream delivered too few frames. It is read only then: a read
-    before or between sessions would change the timing of the next start.
+    Every stream's count is logged here, since a failing check stops at the first bad stream.
+    The FW log is read only after a short stream: reading it between sessions would change the start timing.
     """
     numbers = {}
     sizes = {}
@@ -112,7 +108,7 @@ def stream( sensor, profiles, duration=DURATION_S, dev=None ):
             call()
         finally:
             steps[step] = time.monotonic() - t
-    started = None   # when start() was called
+    started = None
     try:
         timed( "open", lambda: sensor.open( profiles ) )
         try:
@@ -138,7 +134,7 @@ def stream( sensor, profiles, duration=DURATION_S, dev=None ):
             short = short or not enough_frames( count, p.fps(), duration )
             when = f", first {first[key] - started:.2f}s after start" if key in first and started else ""
             log.debug( "%s: %d frames%s", p, count, when )
-        if short and dev:
+        if short:
             records = read_fw_log( dev )
             log.debug( "FW log, %d raw records (decode with this FW version's HWLoggerEventsDS5.xml):", len( records ) )
             for record in records:
