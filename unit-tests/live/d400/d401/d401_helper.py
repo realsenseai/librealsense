@@ -14,6 +14,7 @@ log = logging.getLogger(__name__)
 FPS = 30
 DURATION_S = 4
 MIN_RATIO = 0.75   # frames received / frames expected
+MAX_FW_LOG_RECORDS = 500   # the camera holds ~200; the limit is there because reading adds records too
 
 COLOR0 = (rs.stream.color, 0)   # ISP color
 COLOR1 = (rs.stream.color, 1)   # raw dual-RGB, left imager
@@ -66,17 +67,35 @@ def skip_without_color2( dev ):
                  f"(GMSL: 5.17.4.13+ and a MIPI driver with the raw format)" )
 
 
-def stream( sensor, profiles, duration=DURATION_S ):
+def read_fw_log( dev ):
+    """Empty the camera's FW log and return its raw records, oldest first.
+
+    When the log is full the camera drops new records, so it has to be emptied before the part of interest.
+    An error is logged, not raised: the log is only for diagnosis and must not fail a test."""
+    records = []
+    try:
+        logger = dev.as_firmware_logger()
+        message = logger.create_message()
+        while len( records ) < MAX_FW_LOG_RECORDS and logger.get_firmware_log( message ):
+            records.append( bytes( message.get_data() ) )
+    except RuntimeError as e:
+        log.error( "reading the FW log failed: %s", e )
+    return records
+
+
+def stream( sensor, profiles, duration=DURATION_S, dev=None ):
     """Stream `profiles` for `duration` seconds.
 
     Returns ({key: [frame numbers in arrival order]}, {key: data size of the first frame}).
     Logs every requested stream's frame count and when its first frame came, and how long each step took, before
     any check runs: a failing check stops at the first bad stream, so the others' counts would be lost.
+    With `dev`, the camera's FW log is logged too if a stream delivered too few frames. It is read only then: a read
+    before or between sessions would change the timing of the next start.
     """
     numbers = {}
     sizes = {}
     first = {}
-    steps = []   # (step, seconds)
+    steps = {}
     def on_frame( f ):
         p = f.get_profile()
         key = (p.stream_type(), p.stream_index())
@@ -88,7 +107,7 @@ def stream( sensor, profiles, duration=DURATION_S ):
         try:
             call()
         finally:
-            steps.append( (step, time.monotonic() - t) )
+            steps[step] = time.monotonic() - t
     started = None   # when start() was called
     try:
         timed( "open", lambda: sensor.open( profiles ) )
@@ -107,13 +126,19 @@ def stream( sensor, profiles, duration=DURATION_S ):
         finally:
             timed( "close", sensor.close )
     finally:
-        log.debug( "steps: %s", ", ".join( f"{step} {s:.2f}s" for step, s in steps ) )
+        log.debug( "steps: %s", ", ".join( f"{step} {t:.2f}s" for step, t in steps.items() ) )
+        short = False
         for p in profiles:
             key = (p.stream_type(), p.stream_index())
-            vp = p.as_video_stream_profile()
+            count = len( numbers.get( key, [] ) )
+            short = short or count < p.fps() * duration * MIN_RATIO
             when = f", first {first[key] - started:.2f}s after start" if key in first and started else ""
-            log.debug( "%s %d %s %dx%d: %d frames%s", key[0], key[1], str( p.format() ).split( '.' )[-1],
-                       vp.width(), vp.height(), len( numbers.get( key, [] ) ), when )
+            log.debug( "%s: %d frames%s", p, count, when )
+        if short and dev:
+            records = read_fw_log( dev )
+            log.debug( "FW log, %d raw records (decode with this FW version's HWLoggerEventsDS5.xml):", len( records ) )
+            for record in records:
+                log.debug( "FW %s", record.hex() )
     return numbers, sizes
 
 
