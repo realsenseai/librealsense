@@ -456,8 +456,7 @@ namespace librealsense
 
     void d400_depth_sensor::set_depth_scale( float val )
     {
-        _depth_units = val;
-        set_frame_metadata_modifier([&](frame_additional_data& data) {data.depth_units = _depth_units.load(); });
+        _depth_units = val;  // open() installed the modifier that reads it; re-setting it would race the frame thread
     }
 
     void d400_depth_sensor::init_hdr_config( const option_range & exposure_range, const option_range & gain_range,

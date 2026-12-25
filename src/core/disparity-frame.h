@@ -23,6 +23,11 @@ public:
     {
     }
 
+    // Disparity pixels are in 1/32 pixel steps (5 fractional bits)
+    static constexpr float SUBPIXEL_STEPS = 32;
+
+    float get_distance( int x, int y ) const;
+
     // TODO Refactor to framemetadata
     float get_stereo_baseline( void ) const { return query_stereo_baseline( this->get_sensor() ); }
 

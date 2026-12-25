@@ -254,16 +254,22 @@ void init_device(py::module &m) {
         "Device that takes a Global Intent: the streams and bound-control values it will be used with" );
     intent_device.def( py::init< rs2::device >(), "device"_a )
         .def( "set_intent", &rs2::intent_device::set_intent, "Declare the Intent JSON: streams not listed are disabled, "
-              "bound controls not listed keep their current values. Only while no stream of the device runs.", "json"_a )
+              "bound controls not listed keep their current values. Only while no stream of the device runs. E.g.:\n"
+              "{ \"sensors\": [ { \"sensor\": \"Stereo Module\",\n"
+              "    \"streams\": [ { \"stream\": \"Depth\", \"index\": 0, \"output_format\": \"Z16\", \"width\": 640, \"height\": 480, \"fps\": 30 } ],\n"
+              "    \"controls\": [ { \"option\": \"Emitter On Off\", \"value\": false } ] } ] }\n"
+              "See doc/intent.md for every field, including the optional \"state\" and \"wire_format\" of a stream.", "json"_a )
         .def( "validate_intent", &rs2::intent_device::validate_intent,
-              "Check the Intent JSON, device side included, without storing it. The error may name the entry as "
-              "\"Intent streams[N]\" or \"Intent controls[N]\", N being its index in the input JSON.", "json"_a )
+              "Check the Intent JSON (see set_intent), device side included, without storing it. The error may name the "
+              "entry as \"Intent sensors[S].streams[N]\" or \"Intent sensors[S].controls[N]\", S and N being its indexes in "
+              "the input JSON.", "json"_a )
         .def( "clear_intent", &rs2::intent_device::clear_intent, "Clear the Intent. Only while no stream of the device runs." )
         .def( "is_intent_set", &rs2::intent_device::is_intent_set, "Whether an Intent is set, by any application" )
         .def( "is_streaming", &rs2::intent_device::is_streaming,
               "Whether any stream of the device runs, by any application; the Intent is set or cleared only when none does" )
         .def( "get_intent", &rs2::intent_device::get_intent,
-              "The Intent set on the device as JSON; with none, no streams and the bound controls' current values" );
+              "The Intent set on the device, in the JSON form of set_intent: the enabled streams, each with its \"wire_format\", "
+              "and every bound control. With no Intent set, no streams and the controls' current values." );
 
     py::class_<rs2::calibration_change_device, rs2::device, py_holder<rs2::calibration_change_device>> calibration_change_device(m, "calibration_change_device");
     calibration_change_device.def(py::init<rs2::device>(), "device"_a)

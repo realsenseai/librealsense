@@ -2,6 +2,8 @@
 // Copyright(c) 2021 RealSense, Inc. All Rights Reserved.
 
 #include "core/depth-frame.h"
+#include "core/disparity-frame.h"
+#include "core/video.h"
 #include "composite-frame.h"
 #include "core/stream-profile-interface.h"
 
@@ -13,6 +15,7 @@
 
 #include <rsutils/string/from.h>
 #include <cstring>
+#include <cmath>
 
 
 namespace librealsense {
@@ -217,6 +220,10 @@ static T read_depth_pixel( const uint8_t * row, int x )
 
 float depth_frame::get_distance( int x, int y ) const
 {
+    if( get_stream()->get_format() == RS2_FORMAT_DISPARITY32 )
+        if( auto df = dynamic_cast< const disparity_frame * >( this ) )
+            return df->get_distance( x, y );
+
     // If this frame does not itself contain Z16 depth data,
     // fall back to the original frame it was created from
     if( _original && get_stream()->get_format() != RS2_FORMAT_Z16 )
@@ -245,6 +252,14 @@ float depth_frame::get_distance( int x, int y ) const
     }
 
     return pixel * get_units();
+}
+
+float disparity_frame::get_distance( int x, int y ) const
+{
+    // Pixels hold SUBPIXEL_STEPS * baseline * fx / Z (see disparity_transform), so invert that
+    float d = read_depth_pixel< float >( get_frame_data() + static_cast< size_t >( y ) * get_stride(), x );
+    auto fx = As< video_stream_profile_interface >( get_stream() )->get_intrinsics().fx;
+    return std::isnormal( d ) ? SUBPIXEL_STEPS * get_stereo_baseline() * 0.001f * fx / d : 0;
 }
 
 

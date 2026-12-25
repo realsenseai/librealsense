@@ -34,5 +34,6 @@
   * [D400 cameras on **rooted** Android devices](./android.md) - Instructions of how to build the RealSense SDK for Android OS.
   * [D435i depth camera with IMU](./d435i.md) - An introduction to the D435i depth camera and it's IMU
   * [Perception on D5x5 cameras](./perception.md) - Depth mapping streams and params, and object detection
+  * [Global Intent](./intent.md) - Declaring the streams and control values an application will use on an intent capable device (D585, D535): the JSON, field by field, with examples
 * [Record and Playback](./record-and-playback.md) - SDK Record and Playback functionality using `.db3` (ROS2 rosbag2) file format
 * [Record and Playback (Legacy ROS1)](./record-and-playback-legacy-ros1.md) - Legacy documentation for the ROS1 `.bag` file format

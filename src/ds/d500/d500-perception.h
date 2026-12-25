@@ -10,6 +10,8 @@
 
 namespace librealsense
 {
+    class custom_nn_description;
+
     // Object Detection, the Mapping streams and the pose on one sensor; a stream the device lacks is left out
     // (D585 legacy: OD only)
     class d500_perception : public d500_depth_mapping, public d500_pose
@@ -29,6 +31,7 @@ namespace librealsense
 
     protected:
         std::shared_ptr< stream_interface > _object_detection_stream;
+        std::shared_ptr< stream_interface > _custom_nn_stream;
         uint8_t _object_detection_device_idx = 0;
     };
 
@@ -38,7 +41,9 @@ namespace librealsense
     public:
         explicit d500_perception_sensor( d500_perception * owner, std::shared_ptr< raw_sensor_base > raw_sensor,
                                          std::shared_ptr< stream_interface > object_detection_stream,
-                                         std::shared_ptr< stream_interface > pose_stream );
+                                         std::shared_ptr< stream_interface > pose_stream,
+                                         std::shared_ptr< stream_interface > custom_nn_stream,
+                                         std::shared_ptr< custom_nn_description > custom_nn_description );
 
         stream_profiles init_stream_profiles() override;
         void open( const stream_profiles & requests ) override;
@@ -48,7 +53,9 @@ namespace librealsense
         void set_depth_mapping_params( const std::string & params_json_str ) const override;
 
     protected:
+        std::shared_ptr< custom_nn_description > _custom_nn_description;
         std::shared_ptr< stream_interface > _object_detection_stream;
         std::shared_ptr< stream_interface > _pose_stream;
+        std::shared_ptr< stream_interface > _custom_nn_stream;
     };
 }
