@@ -23,7 +23,7 @@ W, H = 848, 480
 def require_dual_rgb( test_device ):
     dev, _ = test_device
     helper.skip_without_color2( dev )
-    helper.read_fw_log( dev )   # drop the boot records, so the log has room for the first sessions (RSDEV-18205)
+    helper.read_fw_log( dev )   # drop the boot records, so the log has room for the first sessions
 
 
 @pytest.fixture

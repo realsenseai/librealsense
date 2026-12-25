@@ -83,6 +83,10 @@ def read_fw_log( dev ):
     return records
 
 
+def enough_frames( count, fps, duration ):
+    return count >= fps * duration * MIN_RATIO
+
+
 def stream( sensor, profiles, duration=DURATION_S, dev=None ):
     """Stream `profiles` for `duration` seconds.
 
@@ -131,7 +135,7 @@ def stream( sensor, profiles, duration=DURATION_S, dev=None ):
         for p in profiles:
             key = (p.stream_type(), p.stream_index())
             count = len( numbers.get( key, [] ) )
-            short = short or count < p.fps() * duration * MIN_RATIO
+            short = short or not enough_frames( count, p.fps(), duration )
             when = f", first {first[key] - started:.2f}s after start" if key in first and started else ""
             log.debug( "%s: %d frames%s", p, count, when )
         if short and dev:
@@ -145,5 +149,5 @@ def stream( sensor, profiles, duration=DURATION_S, dev=None ):
 def check_rate( numbers, key, fps=FPS, duration=DURATION_S ):
     """Assert the stream delivered at least MIN_RATIO of its expected frames; return the count."""
     got = numbers.get( key, [] )
-    assert len( got ) >= fps * duration * MIN_RATIO, f"{key[0]} {key[1]} delivered {len( got )} frames"
+    assert enough_frames( len( got ), fps, duration ), f"{key[0]} {key[1]} delivered {len( got )} frames"
     return len( got )
