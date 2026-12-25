@@ -147,9 +147,9 @@ namespace librealsense
 
             register_dpp_embedded_filters();
 
-            // Dual-RGB rectification toggle. Depth and both color streams share the depth sensor here,
-            // so its streaming state gates the option.
-            if( ( get_pid() == ds::D585_2C_PID || get_pid() == ds::D585_2C_PROTO_PID )
+            // Keep the legacy HWM option only when Depth did not register the XU.
+            if( ! get_depth_sensor().supports_option( RS2_OPTION_DUAL_RGB_RECTIFICATION )
+                && ( get_pid() == ds::D585_2C_PID || get_pid() == ds::D585_2C_PROTO_PID )
                 && d500_device::_fw_version >= firmware_version( _is_mipi_device ? "7.59.46610.16541" : "7.58.46064.14668" ) )
             {
                 auto rectification = std::make_shared< dual_rgb_rectification_option >( d500_device::_hw_monitor,

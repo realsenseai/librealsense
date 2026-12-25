@@ -78,6 +78,7 @@ namespace librealsense
             static constexpr uint32_t RS_CAMERA_CID_DEPTH_MAPPING_PARAMS    = ( RS_CAMERA_CID_BASE + 79 );
             static constexpr uint32_t RS_CAMERA_CID_PASSIVE_DEPTH           = ( RS_CAMERA_CID_BASE + 17 ); // D500 reuses D400's manual-exposure offset
             static constexpr uint32_t RS_CAMERA_CID_BOOT_PRIORITY           = ( RS_CAMERA_CID_BASE + 76 );
+            static constexpr uint32_t RS_CAMERA_CID_DUAL_RGB_RECTIFICATION = ( RS_CAMERA_CID_BASE + 81 );
             static constexpr uint32_t RS_CAMERA_CID_INTENT                  = ( RS_CAMERA_CID_BASE + RS_INTENT_GMSL_INTENT_CID_OFFSET );
             static constexpr uint32_t RS_CAMERA_CID_INTENT_STATUS           = ( RS_CAMERA_CID_BASE + RS_INTENT_GMSL_STATUS_CID_OFFSET );
             static constexpr uint32_t RS_CAMERA_CID_OCCG_SEGMENTATION       = ( RS_CAMERA_CID_BASE + 58 );
@@ -112,6 +113,7 @@ namespace librealsense
             static constexpr uint8_t RS_EXTERNAL_SYNC_D500              = 0x1A; // d500_xu_id::EXTERNAL_SYNC_MODE
             static constexpr uint8_t RS_PASSIVE_DEPTH                   = 0x1B; // d500_xu_id::PASSIVE_DEPTH
             static constexpr uint8_t RS_BOOT_PRIORITY                   = 0x1F; // d500_xu_id::BOOT_PRIORITY
+            static constexpr uint8_t RS_DUAL_RGB_RECTIFICATION          = 0x0E; // d500_xu_id::DUAL_RGB_RECTIFICATION
 
             // D500-only selectors that collide with a different D400 control at the same number.
             static constexpr uint8_t RS_ALIGN_DEPTH           = 0x10; // vs RS_EMITTER_FREQUENCY
@@ -389,6 +391,7 @@ namespace librealsense
                     case RS_ALIGN_DEPTH:           return RS_CAMERA_CID_ALIGNED_DEPTH;
                     case RS_PASSIVE_DEPTH:         return RS_CAMERA_CID_PASSIVE_DEPTH;
                     case RS_BOOT_PRIORITY:          return RS_CAMERA_CID_BOOT_PRIORITY;
+                    case RS_DUAL_RGB_RECTIFICATION: return RS_CAMERA_CID_DUAL_RGB_RECTIFICATION;
                     case RS_INTENT_XU_INTENT:       return RS_CAMERA_CID_INTENT;
                     case RS_INTENT_XU_STATUS:       return RS_CAMERA_CID_INTENT_STATUS;
                     default: break;  // the rest are common to both families

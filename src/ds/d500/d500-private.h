@@ -25,6 +25,7 @@ namespace librealsense
         const uint16_t D500_RECOVERY_PID      = 0x0CFD; // Shared across the D500 family
         const uint16_t D500_USB2_RECOVERY_PID = 0x0CFE; // Fallback for USB2 hosts
         const uint16_t D500_MIPI_RECOVERY_PID = 0xBBDD; // D500 MIPI/GMSL DFU recovery (synthetic; no USB enumeration)
+        const uint16_t D585_3RGB_PROTO_PID    = 0x0C09;
         const uint16_t D535_2C_PID            = 0x0C01;
         const uint16_t D535_3C_PID            = 0x0C02;
         const uint16_t D535F_PID              = 0x0C03; // 3C with IR only L/R cover
@@ -38,6 +39,7 @@ namespace librealsense
         enum d500_xu_id : uint8_t // Note: some values may differ from the D400-family depth_xu selectors in ds-private.h.
         {
             DETECTION_DISTANCE    = 0x01,  // Enable FW depth-derived distance for detections
+            DUAL_RGB_RECTIFICATION = 0x0E,  // Stereo RGB only. D400 uses this for LED power.
             ALIGN_DEPTH           = 0x10,  // Enable depth-to-RGB alignment for OD distance; must be sent before depth streaming starts
             DUAL_RGB_MODE         = 0x12,  // FW spec: csEU_CONTROL_ADVANCED_DEVICE_MODE. 1-byte GET/SET: 0 = dedicated color sensor (3C), 1 = dual RGB (2C). SET triggers PID change on next enumeration.
             PVT_TEMPERATURE       = 0x15,

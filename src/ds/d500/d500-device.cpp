@@ -434,6 +434,28 @@ namespace librealsense
         return false;
     }
 
+    static int32_t range_field( const std::vector< uint8_t > & raw );
+
+    class dual_rgb_rectification_xu : public uvc_xu_option< uint8_t >
+    {
+    public:
+        explicit dual_rgb_rectification_xu( std::shared_ptr< uvc_sensor > const & sensor )
+            : uvc_xu_option< uint8_t >( sensor,
+                                        ds::depth_xu,
+                                        ds::d500_xu_id::DUAL_RGB_RECTIFICATION,
+                                        "Request stereo rectification for dual RGB before streaming",
+                                        false )
+        {
+        }
+
+        void set( float value ) override
+        {
+            if( value != 0.f && value != 1.f )
+                throw invalid_value_exception( "Dual RGB rectification requires 0 or 1" );
+            uvc_xu_option< uint8_t >::set( value );
+        }
+    };
+
     void d500_device::init(std::shared_ptr<context> ctx,
         const platform::backend_device_group& group)
     {
@@ -593,6 +615,18 @@ namespace librealsense
 
             depth_sensor.register_option(RS2_OPTION_STEREO_BASELINE, std::make_shared<const_value_option>("Distance in mm between the stereo imagers",
                     rsutils::lazy< float >( [this]() { return get_stereo_baseline_mm(); } ) ) );
+
+            // Depth XU controls the stereo pair, including on Triple RGB.
+            // Discovery must preserve the current setting across SDK reconnects.
+            platform::control_range rectification;
+            if( ( ds::is_dual_rgb_pid( _pid ) || _pid == ds::D585_3RGB_PROTO_PID )
+                && is_xu_published( raw_depth_sensor, depth_xu, d500_xu_id::DUAL_RGB_RECTIFICATION,
+                                    sizeof( uint8_t ), RS2_OPTION_DUAL_RGB_RECTIFICATION, &rectification )
+                && range_field( rectification.min ) == 0 && range_field( rectification.max ) == 1
+                && range_field( rectification.step ) == 1 && ! rectification.def.empty()
+                && ( range_field( rectification.def ) == 0 || range_field( rectification.def ) == 1 ) )
+                depth_sensor.register_option( RS2_OPTION_DUAL_RGB_RECTIFICATION,
+                                              std::make_shared< dual_rgb_rectification_xu >( raw_depth_sensor ) );
 
             // Proto HW does not support boot priority
             if( ds::d5x5_family_pids.count( _pid ) && _pid != ds::D585_2C_PROTO_PID && _pid != ds::D585_3C_PROTO_PID

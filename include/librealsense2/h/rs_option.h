@@ -142,7 +142,7 @@ extern "C" {
         RS2_OPTION_READOUT_SHAPING, /**< IR/depth sensor readout shaping [0-100%]; higher slows readout to avoid dropped frames */
         RS2_OPTION_OBJECT_DETECTION_DISTANCE, /**< Enable firmware calculation of per-detection distance (meters) on the object-detection stream */
         RS2_OPTION_SENSORS_CONFIG_MODE, /**< D5x5: 0 = dedicated color sensor (3C), 1 = dual RGB (2C). Requires a hardware_reset after setting; the device then re-enumerates under the new PID. */
-        RS2_OPTION_DUAL_RGB_RECTIFICATION, /**< D585 2C: enable/disable firmware rectification of the dual-RGB pair (pre-stream only) */
+        RS2_OPTION_DUAL_RGB_RECTIFICATION, /**< Rectify left and right RGB on 2C, 2C Passive and Triple RGB before streaming. Middle RGB is unchanged. */
         RS2_OPTION_EMITTER_MODE, /**< Emitter mode, mutually exclusive values: Off, On, Always On (constant laser), On Off (alternating per frame) */
         RS2_OPTION_ENABLE_ALIGNED_DEPTH, /**< Device-side depth-to-color alignment: the depth stream returns Z16 aligned to the color viewport. */
         RS2_OPTION_PASSIVE_DEPTH_MODE, /**< D585 2C: which depth frames are delivered, active (laser on) and / or passive (laser off), see rs2_passive_depth_mode for values (set with the streams stopped) */
