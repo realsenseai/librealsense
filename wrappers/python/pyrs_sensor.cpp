@@ -26,7 +26,7 @@ void init_sensor(py::module &m) {
              "Retrieve the notification's severity.")
         .def_property_readonly("severity", &rs2::notification::get_severity,
              "The notification's severity. Identical to calling get_severity.")
-        .def("get_serialized_data", &rs2::notification::get_severity,
+        .def("get_serialized_data", &rs2::notification::get_serialized_data,
              "Retrieve the notification's serialized data.")
         .def_property_readonly("serialized_data", &rs2::notification::get_serialized_data,
              "The notification's serialized data. Identical to calling get_serialized_data.")
