@@ -59,6 +59,20 @@ def test_disparity_transform(send_frames):
         assert back.as_depth_frame().get_units() == units
 
 
+def test_colorized_disparity(send_frames):
+    to_disparity = rs.disparity_transform(True)
+    colorizer = rs.colorizer()
+    colorizer.set_option(rs.option.visual_preset, 2)  # Near: a fixed 0.3-1.5 m range, no histogram equalization
+    first = None
+    for index, units in enumerate(UNITS, 1):
+        depth, _ = send_frames(index, units)
+        colors = np.asanyarray(colorizer.process(to_disparity.process(depth)).get_data()).copy()
+        if first is None:
+            first = colors
+            assert not np.array_equal(colors[0, 0], colors[-1, 0]), "near and far have the same color"
+        assert np.array_equal(colors, first), f"frame {index} in units {units}: the colors changed with the units"
+
+
 def test_pointcloud(send_frames):
     pc = rs.pointcloud()
     first = None
