@@ -13,6 +13,11 @@
 
 namespace librealsense
 {
+    // Workaround for D457: a fixed depth-to-disparity factor instead of the camera's. It is for these depth units,
+    // whatever the frame's units are: disparity does not depend on them.
+    static const float D457_D2D_CONVERT_FACTOR = 681678.625f;
+    static const float D457_D2D_DEPTH_UNITS = 0.001f;
+
     static color_map hue{ {
         { 255, 0, 0 },
         { 255, 255, 0 },
@@ -318,11 +323,8 @@ namespace librealsense
                 // note: max min value is inverted in disparity domain
                 auto __min = _min;
                 if (__min < 1e-6f) { __min = 1e-6f; } // Min value set to prevent zero division. only when _min is zero. 
-                // workaround for D457: a fixed depth-to-disparity factor instead of the camera's. It is for 1 mm depth
-                // units, whatever the frame's units are: disparity does not depend on them
-                const float d2d_convert_factor = 681678.625f, factor_units = 0.001f;
-                auto max = (d2d_convert_factor / (__min)) * factor_units + .5f;
-                auto min = (d2d_convert_factor / (_max)) * factor_units + .5f;
+                auto max = ( D457_D2D_CONVERT_FACTOR / __min ) * D457_D2D_DEPTH_UNITS + .5f;
+                auto min = ( D457_D2D_CONVERT_FACTOR / _max ) * D457_D2D_DEPTH_UNITS + .5f;
                 auto coloring_function = [&, this](float data) {
                     return (data - min) / (max - min);
                 };
