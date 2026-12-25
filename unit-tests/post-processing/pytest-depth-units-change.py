@@ -43,6 +43,14 @@ def send_frames():
         yield send
 
 
+def test_units_transform(send_frames):
+    ut = rs.units_transform()
+    for index, units in enumerate(UNITS, 1):
+        depth, _ = send_frames(index, units)
+        meters = np.asanyarray(ut.process(depth).get_data()).view(np.float32)
+        assert np.array_equal(meters, scene(units) * np.float32(units)), f"frame {index} in units {units}"
+
+
 def test_disparity_transform(send_frames):
     to_disparity = rs.disparity_transform(True)
     to_depth = rs.disparity_transform(False)

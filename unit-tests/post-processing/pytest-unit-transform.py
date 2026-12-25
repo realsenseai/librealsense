@@ -1,11 +1,8 @@
 # License: Apache 2.0. See LICENSE file in root directory.
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
-import numpy as np
-import pytest
 import pyrealsense2 as rs
-
-import sw_depth_color as sw
+import numpy as np
 
 ################################################################################################
 def test_unit_transform():
@@ -78,29 +75,3 @@ def test_unit_transform():
 
         expected_units_frame = (origin_frame * depth_unit).astype(np.float32)
         assert np.array_equal(ut_frame, expected_units_frame)
-
-
-################################################################################################
-@pytest.fixture
-def send_depth():
-    """Yields send(index, pixels, units) -> depth frame from a software depth sensor"""
-    d = sw.depth_and_color((640, 480), (640, 480), (0, 0, 0),
-                           {rs.option.depth_units: 0.001})  # differs from every frame's units
-    queue = rs.frame_queue(10, True)
-
-    def send(index, pixels, units):
-        d.depth_sensor.on_video_frame(sw.make_frame(d.depth_profile, pixels, 2, 640, index, units))
-        return queue.wait_for_frame(5000)
-
-    with sw.streaming(d, queue, lambda color: None):
-        yield send
-
-
-# Depth units are per-frame data and can change while streaming: the transform must use each frame's units
-def test_unit_transform_follows_frame_units(send_depth):
-    pixels = (np.arange(640 * 480) % 4096).astype(np.uint16).reshape(480, 640)
-    ut = rs.units_transform()
-    # Powers of two, so that the expected meters are exact
-    for index, units in enumerate((2.0 ** -10, 2.0 ** -11, 2.0 ** -10), 1):
-        meters = np.asanyarray(ut.process(send_depth(index, pixels, units)).get_data()).view(np.float32)
-        assert np.array_equal(meters, pixels * np.float32(units)), f"frame {index} in units {units}"
