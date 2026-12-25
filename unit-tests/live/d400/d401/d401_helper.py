@@ -85,13 +85,14 @@ def enough_frames( count, fps, duration ):
     return count >= fps * duration * MIN_RATIO
 
 
-def stream( dev, sensor, profiles, duration=DURATION_S ):
-    """Stream `profiles` for `duration` seconds.
+def stream( dev, profiles, duration=DURATION_S ):
+    """Stream the depth sensor's `profiles` for `duration` seconds.
 
     Returns ({key: [frame numbers in arrival order]}, {key: data size of the first frame}).
     Every stream's count is logged here, since a failing check stops at the first bad stream.
     The FW log is read only after a short stream: reading it between sessions would change the start timing.
     """
+    sensor = dev.first_depth_sensor()
     numbers = {}
     sizes = {}
     first = {}

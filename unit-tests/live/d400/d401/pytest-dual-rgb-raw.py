@@ -52,7 +52,7 @@ def test_color1_and_color2_profiles_match( depth_sensor ):
 def test_both_colors_stream( test_device, depth_sensor ):
     """Color 1 + Color 2 stream together at the full rate, as full RGB8 frames, each with its own counter."""
     dev, _ = test_device
-    numbers, sizes = helper.stream( dev, depth_sensor, [color( depth_sensor, COLOR1 ), color( depth_sensor, COLOR2 )] )
+    numbers, sizes = helper.stream( dev, [color( depth_sensor, COLOR1 ), color( depth_sensor, COLOR2 )] )
     assert set( numbers ) == { COLOR1, COLOR2 }, f"unexpected streams delivered: {sorted( numbers )}"
     n0 = helper.check_rate( numbers, COLOR1 )
     n1 = helper.check_rate( numbers, COLOR2 )
@@ -73,7 +73,7 @@ def test_depth_with_one_raw_color( test_device, depth_sensor, raw, w, h ):
     unless two color streams were open, and the copy read past the frame."""
     depth = helper.require_profile( depth_sensor, DEPTH, rs.format.z16, w, h )
     dev, _ = test_device
-    numbers, _ = helper.stream( dev, depth_sensor, [depth, color( depth_sensor, raw, w, h )] )
+    numbers, _ = helper.stream( dev, [depth, color( depth_sensor, raw, w, h )] )
     helper.check_rate( numbers, DEPTH )
     helper.check_rate( numbers, raw )
 
