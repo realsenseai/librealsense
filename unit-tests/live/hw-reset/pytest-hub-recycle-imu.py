@@ -33,6 +33,8 @@ pytestmark = [
     pytest.mark.requires(sensor="Motion Module"),
     # enable_only(recycle=True) without a hub falls back to an in-band hw_reset, which defeats the purpose
     pytest.mark.skipif(devices.hub is None, reason="no hub configured - hub-recycle requires a real port power-cycle"),
+    pytest.mark.known_issue("RSDEV-18204", device="D500*", run=False,
+                            reason="a power cut right after enumeration can leave a D500 stuck in recovery"),
 ]
 
 
