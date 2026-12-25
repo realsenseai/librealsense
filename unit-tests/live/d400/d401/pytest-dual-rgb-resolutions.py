@@ -23,12 +23,6 @@ def require_dual_rgb( test_device ):
     helper.skip_without_color2( dev )
 
 
-@pytest.fixture( scope="module", autouse=True )
-def drain_fw_log( test_device ):
-    dev, _ = test_device
-    helper.read_fw_log( dev )   # drop the boot records: a full log drops new ones
-
-
 @pytest.fixture
 def depth_sensor( test_device ):
     dev, _ = test_device
