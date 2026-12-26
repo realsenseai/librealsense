@@ -30,8 +30,9 @@ class callback_gate
 public:
     static callback_gate & instance()  // one per extension module: pybind11 modules hide their symbols
     {
-        static callback_gate gate;
-        return gate;
+        // Intentionally leaked: callback threads can still access it during Python shutdown.
+        static callback_gate * gate = new callback_gate;
+        return *gate;
     }
 
     bool enter()
@@ -45,10 +46,8 @@ public:
 
     void leave()
     {
-        {
-            std::lock_guard< std::mutex > lock( _m );
-            --_in_flight;
-        }
+        std::lock_guard< std::mutex > lock( _m );
+        --_in_flight;
         _cv.notify_all();
     }
 
