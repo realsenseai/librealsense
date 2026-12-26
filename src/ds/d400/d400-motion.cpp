@@ -160,7 +160,9 @@ namespace librealsense
 
     }
 
-    d400_motion::d400_motion( std::shared_ptr< const d400_info > const & dev_info, bool supports_gyro_sensitivity )
+    d400_motion::d400_motion( std::shared_ptr< const d400_info > const & dev_info,
+                              bool supports_gyro_sensitivity,
+                              bool supports_accel_sensitivity )
         : device(dev_info), 
         d400_device(dev_info),
         d400_motion_base(dev_info)
@@ -190,6 +192,8 @@ namespace librealsense
                 hid_ep->get_raw_sensor()->register_metadata(RS2_FRAME_METADATA_FRAME_TIMESTAMP, make_hid_header_parser(&hid_header::timestamp));
                 if( supports_gyro_sensitivity )
                     register_gyro_sensitivity();
+                if( supports_accel_sensitivity )
+                    register_accel_sensitivity();
             }
             //for FW >=5.16 the scale factor changes to 1000.0 since FW sends 32bit
             if (_fw_version >= firmware_version( 5, 16, 0, 0))
@@ -319,6 +323,20 @@ namespace librealsense
         if( _fw_version >= firmware_version( 5, 16, 0, 0 ) && !_has_motion_module_failed)
                 register_feature(
                     std::make_shared< gyro_sensitivity_feature >( get_raw_motion_sensor(), get_motion_sensor() ) );
+    }
+
+    void d400_motion::register_accel_sensitivity()
+    {
+        // TODO placeholder that no FW reaches, until the first FW with the accel sensitivity control is known.
+        // Older FW does not have the control.
+        static const firmware_version min_fw( 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF );
+        if( _fw_version < min_fw )
+            return;
+
+        bool const is_bmi_088 = ( _device_capabilities & ds::ds_caps::CAP_BMI_088 ) == ds::ds_caps::CAP_BMI_088;
+        get_motion_sensor().register_option(
+            RS2_OPTION_ACCEL_SENSITIVITY,
+            std::make_shared< d400_accel_sensitivity_option >( get_raw_depth_sensor(), get_raw_motion_sensor(), is_bmi_088 ) );
     }
 
     void d400_motion::register_fisheye_options()

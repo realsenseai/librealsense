@@ -489,5 +489,37 @@ namespace librealsense
         return false;
     }
 
+    d400_accel_sensitivity_option::d400_accel_sensitivity_option( const std::weak_ptr< uvc_sensor > & depth_ep,
+                                                                  const std::weak_ptr< hid_sensor > & motion_ep,
+                                                                  bool is_bmi_088 )
+        : ensure_set_xu_option< uint8_t >( depth_ep, ds::depth_xu, ds::DS5_ACCEL_SENSITIVITY,
+                                           "accel sensitivity (dynamic range), selects the saturation point without changing the unit scale" )
+        , _motion_ep( motion_ep )
+        , _is_bmi_088( is_bmi_088 )
+    {
+    }
 
+    void d400_accel_sensitivity_option::set( float value )
+    {
+        auto sensor = _motion_ep.lock();
+        if( ! sensor )
+            throw invalid_value_exception( "Hid sensor is not alive for setting" );
+        if( sensor->is_opened() )
+            throw invalid_value_exception( "setting this option while the sensor is open is not allowed!" );
+        (void)get_value_description( value );  // throws on an invalid level
+
+        ensure_set_xu_option< uint8_t >::set( value );
+    }
+
+    bool d400_accel_sensitivity_option::is_read_only() const
+    {
+        if( auto sensor = _motion_ep.lock() )
+            return sensor->is_opened();
+        return false;
+    }
+
+    const char * d400_accel_sensitivity_option::get_value_description( float value ) const
+    {
+        return get_accel_sensitivity_value_description( value, _is_bmi_088 );
+    }
  }

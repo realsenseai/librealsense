@@ -11,7 +11,7 @@ log = logging.getLogger(__name__)
 
 pytestmark = [
     pytest.mark.extras_type_exclude("GMSL"),   # the USB dual RGB and GMSL dedicated sensor runs cover it
-    pytest.mark.device_each("D500*"),
+    pytest.mark.device_each("D435I", "D436", "D455", "D430I", "D500*"),
     pytest.mark.device_exclude("D585S"),  # no accel range control on the safety SKU
     pytest.mark.device_type_exclude("DDS"),  # USB/GMSL-focused: DDS advertises the option through a separate transport
     pytest.mark.requires(option=rs.option.accel_sensitivity),
@@ -21,6 +21,8 @@ GRAVITY = 9.80665  # m/s^2, ~1000 mg
 GRAVITY_TOLERANCE = 0.5
 FRAMES_TO_CHECK = 20
 
+LABELS = ["+/-3g", "+/-6g", "+/-12g", "+/-24g"]
+D400_BMI_055_085_LABELS = ["+/-2g", "+/-4g", "+/-8g", "+/-16g"]
 
 
 @pytest.fixture(autouse=True)
@@ -30,6 +32,31 @@ def restore_fw_sensitivity(test_device):
     original = {rs.option.accel_sensitivity: ms.get_option(rs.option.accel_sensitivity)}
     yield
     restore_sensitivity(dev, ctx, original)
+
+
+def test_accel_sensitivity_labels_match_imu(test_device):
+    dev, _ = test_device
+    ms = dev.first_motion_sensor()
+    imu_type = dev.get_info(rs.camera_info.imu_type)
+    is_d400 = dev.get_info(rs.camera_info.product_line) == "D400"
+    expected = D400_BMI_055_085_LABELS if is_d400 and imu_type in ("BMI055", "BMI085") else LABELS
+
+    labels = [ms.get_option_value_description(rs.option.accel_sensitivity, float(v)) for v in range(len(expected))]
+    assert labels == expected, f"IMU type {imu_type}"
+
+
+def test_accel_sensitivity_range(test_device):
+    dev, _ = test_device
+    ms = dev.first_motion_sensor()
+    r = ms.get_option_range(rs.option.accel_sensitivity)
+    assert (r.min, r.max, r.step) == (0, len(LABELS) - 1, 1)
+    if dev.get_info(rs.camera_info.product_line) == "D400":
+        assert r.default == 1
+
+    before = ms.get_option(rs.option.accel_sensitivity)
+    with pytest.raises(RuntimeError):
+        ms.set_option(rs.option.accel_sensitivity, r.max + 1)
+    assert ms.get_option(rs.option.accel_sensitivity) == before
 
 
 def test_accel_sensitivity_all_levels(test_device):
@@ -53,6 +80,8 @@ def test_accel_sensitivity_all_levels(test_device):
             started = True
             sensor = profile.get_device().first_motion_sensor()
             assert sensor.get_option(rs.option.accel_sensitivity) == expected, f"level {value}: readback while streaming"
+            with pytest.raises(RuntimeError, match="is open"):  # the range can't change while the sensor is open
+                sensor.set_option(rs.option.accel_sensitivity, expected)
 
             # The level selects the saturation point only: a unit at rest reads ~1g at every level
             checked = 0
