@@ -6,7 +6,6 @@ Copyright(c) 2017 RealSense, Inc. All Rights Reserved. */
 
 void init_record_playback(py::module &m) {
     /** rs_record_playback.hpp **/
-// Not binding status_changed_callback, templated
 
     py::class_<rs2::playback, rs2::device, py_holder<rs2::playback>> playback(m, "playback"); // No docstring in C++
     playback.def(py::init<rs2::device>(), "device"_a)
@@ -28,7 +27,7 @@ void init_record_playback(py::module &m) {
              py::call_guard<py::gil_scoped_release>())
         // set_playback_speed?
         .def("set_status_changed_callback", [](rs2::playback& self, std::function<void(rs2_playback_status)> callback) {
-            self.set_status_changed_callback(std::move(callback));
+            self.set_status_changed_callback(rsutils::py::gated(std::move(callback)));
         }, "Register to receive callback from playback device upon its status changes. Callbacks are invoked from the reading thread, "
            "and as such any heavy processing in the callback handler will affect the reading thread and may cause frame drops/high latency.", "callback"_a,
            py::call_guard<py::gil_scoped_release>())
