@@ -53,6 +53,8 @@ namespace librealsense
 
             void probe_and_commit(stream_profile profile, frame_callback callback, int buffers) override;
 
+            bool is_vendor_metadata_unavailable(stream_profile) const override { return true; }
+
             void stream_on(std::function<void(const notification& n)> error_handler) override;
 
             void start_callbacks() override;

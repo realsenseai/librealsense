@@ -194,7 +194,7 @@ namespace librealsense
         // network's output shares its pin. Custom NN is offered on the D585 only; elsewhere it stays untyped.
         auto const custom_nn = ds::custom_nn_pids.count( get_pid() ) ? RS2_STREAM_CUSTOM_NN : RS2_STREAM_ANY;
         raw_od_ep->set_stream_id_resolver( [with_object_detection, custom_nn, pins = od_device.get()](
-            const std::vector< platform::stream_profile > &, const platform::stream_profile & p, rs2_stream & type, std::vector< int > & )
+            const std::vector< platform::stream_profile > &, const platform::stream_profile & p, rs2_stream & type, std::vector< int > &, uint32_t & )
         {
             auto pin = p.pin_index;
             if( with_object_detection && pins->decode_pin( pin ) == 0 )

@@ -163,6 +163,8 @@ public:
     virtual void
     probe_and_commit( stream_profile profile, frame_callback callback, int buffers = DEFAULT_V4L2_FRAME_BUFFERS )
         = 0;
+    // Called after commit. Backends without a reliable capability check leave validation to each frame.
+    virtual bool is_vendor_metadata_unavailable( stream_profile ) const { return false; }
     virtual void stream_on( std::function< void( const notification & n ) > error_handler
                             = []( const notification & n ) {} )
         = 0;
@@ -233,6 +235,11 @@ public:
     void probe_and_commit( stream_profile profile, frame_callback callback, int buffers ) override
     {
         _dev->probe_and_commit( profile, callback, buffers );
+    }
+
+    bool is_vendor_metadata_unavailable( stream_profile profile ) const override
+    {
+        return _dev->is_vendor_metadata_unavailable( profile );
     }
 
     void stream_on( std::function< void( const notification & n ) > error_handler
@@ -377,6 +384,12 @@ public:
         auto dev_index = decode_pin( profile.pin_index );
         _dev[dev_index]->probe_and_commit( profile, callback, buffers );  // may throw
         _configured_indexes.insert( dev_index );  // record only after a successful commit
+    }
+
+    bool is_vendor_metadata_unavailable( stream_profile profile ) const override
+    {
+        auto dev_index = decode_pin( profile.pin_index );
+        return _dev[dev_index]->is_vendor_metadata_unavailable( profile );
     }
 
 

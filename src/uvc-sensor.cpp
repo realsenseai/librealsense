@@ -558,6 +558,11 @@ void uvc_sensor::open( const stream_profiles & requests )
                         log_callback_end( fps, callback_start_time, time_service::get_time(), stream_type, frame_number );
                     }
                 } );
+            auto const & backend_profile = pin_profile->get_backend_profile();
+            commited.push_back( backend_profile );
+            if( resolver && _require_muxed_metadata && _device->is_vendor_metadata_unavailable( backend_profile ) )
+                throw invalid_value_exception( "This multiplexed RGB capture requires vendor frame metadata, "
+                                               "which is unavailable on the selected capture pin" );
         }
         catch( ... )
         {
@@ -565,7 +570,6 @@ void uvc_sensor::open( const stream_profiles & requests )
             undo_commits();
             throw;
         }
-        commited.push_back( pin_profile->get_backend_profile() );
     }
 
     if( adding )
@@ -903,10 +907,15 @@ stream_profiles uvc_sensor::init_stream_profiles()
         {
             rs2_stream stream_type = fourcc_to_rs2_stream( p.format );
             std::vector< int > stream_indexes = { 0 };
+            uint32_t logical_fps = p.fps;
             // Allow the device to remap type/index per pin (e.g. two identical M420 pins -> Color 1/2). Without this,
             // pins sharing {w,h,fps,format} would collapse to a single SDK profile in the set below.
             if( _stream_id_resolver )
-                _stream_id_resolver( uvc_profiles, p, stream_type, stream_indexes );
+            {
+                _stream_id_resolver( uvc_profiles, p, stream_type, stream_indexes, logical_fps );
+                if( ! logical_fps && p.fps )  // The device cannot attribute this pin to a valid logical rate.
+                    continue;
+            }
             if( stream_indexes.empty() )
             {
                 // A resolver bug; keep the pin visible rather than drop all its profiles
@@ -928,7 +937,7 @@ stream_profiles uvc_sensor::init_stream_profiles()
                 profile->set_stream_type( stream_type );
                 profile->set_stream_index( stream_index );
                 profile->set_format( rs2_fmt );
-                profile->set_framerate( p.fps );
+                profile->set_framerate( logical_fps );
                 video_profiles.insert( profile );
             }
         }
