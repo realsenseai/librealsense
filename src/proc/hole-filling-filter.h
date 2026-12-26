@@ -132,22 +132,23 @@ namespace librealsense
                 {
                     if (empty(p))
                     {
+                        // Nearest valid neighbor; the hole stays empty if none is valid
                         tmp = *(p - width);
 
                         q = p - width - 1;
-                        if (!empty(q) && (*q < tmp))
+                        if (!empty(q) && (empty(&tmp) || *q < tmp))
                             tmp = *q;
 
                         q = p - 1;
-                        if (!empty(q) && (*q < tmp))
+                        if (!empty(q) && (empty(&tmp) || *q < tmp))
                             tmp = *q;
 
                         q = p + width - 1;
-                        if (!empty(q) && (*q < tmp))
+                        if (!empty(q) && (empty(&tmp) || *q < tmp))
                             tmp = *q;
 
                         q = p + width;
-                        if (!empty(q) && (*q < tmp))
+                        if (!empty(q) && (empty(&tmp) || *q < tmp))
                             tmp = *q;
 
                         *p = tmp;
