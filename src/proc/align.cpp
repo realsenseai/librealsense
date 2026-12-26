@@ -25,6 +25,60 @@ namespace librealsense
 {
     template<int N> struct bytes { uint8_t b[N]; };
 
+    // Keeps the nearest depth, where 0 means no depth yet
+    static inline void keep_nearest( uint16_t & dest, uint16_t z )
+    {
+        dest = dest ? std::min( dest, z ) : z;
+    }
+
+    void move_depth_to_other( int count, const uint16_t * z_pixels, float depth_scale,
+        uint16_t * dest, const rs2_intrinsics & to, const rs2_extrinsics & from_to_other,
+        const depth_pixel_corners & top_left, const depth_pixel_corners & bottom_right )
+    {
+        const float * r = from_to_other.rotation;
+        for( int i = 0; i < count; ++i )
+        {
+            const uint16_t z = z_pixels[i];
+            // Skip over depth pixels with the value of zero, we have no depth data so we will not write anything into our aligned images
+            if( ! z )
+                continue;
+
+            // Skip a depth pixel with a corner behind the other camera: its projection is meaningless
+            const float depth = z * depth_scale;
+            auto is_behind = [&]( const depth_pixel_corners & corner )
+            {
+                return depth * ( r[2] * corner.x[i] + r[5] * corner.y[i] + r[8] ) + from_to_other.translation[2] <= 0;
+            };
+            if( is_behind( top_left ) || is_behind( bottom_right ) )
+                continue;
+
+            const int2 a = top_left.other_pixels[i], b = bottom_right.other_pixels[i];
+
+            // At similar pixel densities, most footprints are up to 2x2 pixels inside the image: write the 4 corners, even if
+            // some are the same pixel.
+            // Bitwise operators make it one well-predicted branch, and unsigned also rejects negative values
+            const unsigned width = to.width, height = to.height;
+            if( ( unsigned( a.x ) < width ) & ( unsigned( b.x ) < width ) & ( unsigned( a.y ) < height ) & ( unsigned( b.y ) < height )
+                & ( unsigned( b.x ) - unsigned( a.x ) + 1u <= 2u ) & ( unsigned( b.y ) - unsigned( a.y ) + 1u <= 2u ) )
+            {
+                uint16_t * row_a = dest + a.y * to.width;
+                uint16_t * row_b = dest + b.y * to.width;
+                keep_nearest( row_a[a.x], z );
+                keep_nearest( row_a[b.x], z );
+                keep_nearest( row_b[a.x], z );
+                keep_nearest( row_b[b.x], z );
+                continue;
+            }
+
+            // A roll between the sensors can swap the order of the corners, so sort them, then clip to the image
+            const int first_x = std::max( std::min( a.x, b.x ), 0 ), last_x = std::min( std::max( a.x, b.x ), to.width - 1 );
+            const int first_y = std::max( std::min( a.y, b.y ), 0 ), last_y = std::min( std::max( a.y, b.y ), to.height - 1 );
+            for( int other_y = first_y; other_y <= last_y; ++other_y )
+                for( int other_x = first_x; other_x <= last_x; ++other_x )
+                    keep_nearest( dest[other_y * to.width + other_x], z );
+        }
+    }
+
     std::shared_ptr<align> align::create_align(rs2_stream align_to)
     {
         #if defined(RS2_USE_CUDA)
