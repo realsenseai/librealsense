@@ -77,7 +77,6 @@ namespace librealsense
                 RS2_STREAM_DEPTH, depth.get_profile().stream_index(), RS2_FORMAT_XYZ32F);
             _depth_stream = depth;
             _depth_intrinsics = optional_value<rs2_intrinsics>();
-            _depth_units = ((depth_frame*)depth.get())->get_units();
             _extrinsics = optional_value<rs2_extrinsics>();
         }
 
@@ -216,7 +215,7 @@ namespace librealsense
                 if (_occlusion_filter->find_scanning_direction(extr) == vertical)
                 {
                     _occlusion_filter->set_scanning(static_cast<uint8_t>(vertical));
-                    _occlusion_filter->_depth_units = _depth_units;
+                    _occlusion_filter->_depth_units = depth.get_units();  // can change while streaming
                 }
                 _occlusion_filter->process(pframe->get_vertices(), pframe->get_texture_coordinates(), _pixels_map, depth);
             }

@@ -25,22 +25,6 @@ namespace librealsense
             _source_stream_profile = f.get_profile();
             _target_stream_profile = f.get_profile().clone(RS2_STREAM_DEPTH, f.get_profile().stream_index(), RS2_FORMAT_DISTANCE);
 
-            if (!_depth_units)
-            {
-                try 
-                {
-                    auto sensor = ((frame_interface*)f.get())->get_sensor().get();
-                    _depth_units = sensor->get_option(RS2_OPTION_DEPTH_UNITS).query();
-                }
-                catch (...)
-                {
-                    // reset stream profile in case of failure.
-                    _source_stream_profile = rs2::stream_profile();
-                    _depth_units = optional_value<float>();
-                    LOG_ERROR("Failed obtaining depth units option");
-                }
-            }
-
             auto vf = f.as<rs2::depth_frame>();
             _width = vf.get_width();
             _height = vf.get_height();
@@ -51,6 +35,26 @@ namespace librealsense
 
     rs2::frame units_transform::process_frame(const rs2::frame_source& source, const rs2::frame& f)
     {
+        // Each frame carries its own depth units: they can change while streaming, without a new profile. Frames
+        // without units (e.g. from recordings that did not save them) fall back to the sensor's option.
+        float depth_units = f.as< rs2::depth_frame >().get_units();
+        if( depth_units <= 0.f )
+        {
+            try
+            {
+                if( auto sensor = ( (frame_interface *)f.get() )->get_sensor() )
+                    depth_units = sensor->get_option( RS2_OPTION_DEPTH_UNITS ).query();
+            }
+            catch( ... )
+            {
+            }
+            if( depth_units <= 0.f )
+            {
+                LOG_ERROR( "Failed obtaining depth units option" );
+                return f;
+            }
+        }
+
         update_configuration(f);
 
         auto new_f = source.allocate_video_frame( _target_stream_profile,
@@ -61,7 +65,7 @@ namespace librealsense
                                                   (int)_stride,
                                                   RS2_EXTENSION_DEPTH_FRAME );
 
-        if (new_f && _depth_units)
+        if (new_f)
         {
             auto ptr = reinterpret_cast< librealsense::frame_interface * >( new_f.get() );
             auto orig = reinterpret_cast< librealsense::frame_interface * >( f.get() );
@@ -73,10 +77,7 @@ namespace librealsense
 
             memset(new_data, 0, _width * _height * sizeof(float));
             for (int i = 0; i < _width * _height; i++)
-            {
-                float dist = *_depth_units * depth_data[i];
-                new_data[i] = dist;
-            }
+                new_data[i] = depth_units * depth_data[i];
 
             return new_f;
         }

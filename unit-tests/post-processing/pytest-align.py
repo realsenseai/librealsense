@@ -1,11 +1,11 @@
 # License: Apache 2.0. See LICENSE file in root directory.
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
-from contextlib import ExitStack
-
 import numpy as np
 import pytest
 import pyrealsense2 as rs
+
+import sw_depth_color as sw
 
 WIDTH, HEIGHT = 640, 480
 COLOR_WIDTH, COLOR_HEIGHT = 320, 240
@@ -13,62 +13,19 @@ SHIFT_PX = 20
 SMALL_COLOR_SHIFT_PX = -3   # moves the footprint of depth column 0 one pixel left of the half-size color image
 
 
-def make_intrinsics(width, height):
-    i = rs.intrinsics()
-    i.width, i.height = width, height
-    i.ppx, i.ppy = width / 2.0, height / 2.0
-    i.fx = i.fy = float(width)
-    i.model = rs.distortion.brown_conrady
-    i.coeffs = [0, 0, 0, 0, 0]
-    return i
-
-
-def add_stream(sensor, stream_type, uid, fmt, bpp, width, height):
-    vs = rs.video_stream()
-    vs.type, vs.index, vs.uid, vs.fmt, vs.bpp = stream_type, 0, uid, fmt, bpp
-    vs.width, vs.height, vs.fps = width, height, 30
-    vs.intrinsics = make_intrinsics(width, height)
-    return sensor.add_video_stream(vs)
-
-
-def make_frame(profile, pixels, bpp, width, index, depth_units=0.001):
-    f = rs.software_video_frame()
-    f.pixels = pixels.tobytes()
-    f.bpp, f.stride = bpp, width * bpp
-    f.timestamp, f.frame_number = index * 33, index
-    f.domain = rs.timestamp_domain.system_time
-    f.profile = profile.as_video_stream_profile()
-    f.depth_units = depth_units
-    return f
-
-
 @pytest.fixture
 def send_frames(request):
     color_width, color_height, shift_px = request.param
-    sw_dev = rs.software_device()
-    depth_sensor = sw_dev.add_sensor("Depth")
-    color_sensor = sw_dev.add_sensor("Color")
-    depth_profile = add_stream(depth_sensor, rs.stream.depth, 0, rs.format.z16, 2, WIDTH, HEIGHT)
-    color_profile = add_stream(color_sensor, rs.stream.color, 1, rs.format.rgb8, 3, color_width, color_height)
-    extrinsics = rs.extrinsics()
-    extrinsics.rotation = [1, 0, 0, 0, 1, 0, 0, 0, 1]
     # At 1 m, the shift in pixels equals the translation in meters times fx (WIDTH).
-    extrinsics.translation = [shift_px / WIDTH, 0, 0]
-    depth_profile.register_extrinsics_to(color_profile, extrinsics)
+    d = sw.depth_and_color((WIDTH, HEIGHT), (color_width, color_height), (shift_px / WIDTH, 0, 0))
     sync = rs.syncer()
 
     def send(depth, color, index, depth_units=0.001):
-        depth_sensor.on_video_frame(make_frame(depth_profile, depth, 2, WIDTH, index, depth_units))
-        color_sensor.on_video_frame(make_frame(color_profile, color, 3, color_width, index))
+        d.depth_sensor.on_video_frame(sw.make_frame(d.depth_profile, depth, 2, WIDTH, index, depth_units))
+        d.color_sensor.on_video_frame(sw.make_frame(d.color_profile, color, 3, color_width, index))
         return sync.wait_for_frames()
 
-    with ExitStack() as cleanup:
-        for sensor, profile in ((depth_sensor, depth_profile), (color_sensor, color_profile)):
-            sensor.open(profile)
-            cleanup.callback(sensor.close)
-        for sensor in (depth_sensor, color_sensor):
-            sensor.start(sync)
-            cleanup.callback(sensor.stop)
+    with sw.streaming(d, sync, sync):
         yield send
 
 

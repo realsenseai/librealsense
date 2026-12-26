@@ -43,6 +43,9 @@ namespace librealsense
             int _enabled = 0;
 
             int _width, _height;
+            float _depth_units = 0.f;
+            float _d2d_convert_factor = 0.f;
+            float _d2d_units = 0.f;  // the depth units _d2d_convert_factor was computed for
 
             uint32_t _cm_texture;
             int _last_selected_cm = -1;
