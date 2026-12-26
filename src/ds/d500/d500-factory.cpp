@@ -178,16 +178,23 @@ namespace librealsense
                                                                            _object_detection_stream, _custom_nn_stream };
             d500_depth_mapping::add_streams_if_active( streams );
             add_motion_streams( _ds_motion_common, streams );
+            // Without the pose stream here a pose frame finds no matcher, and dispatch recurses until the stack overflows
+            add_pose_stream_if_present( streams );
             return create_default_matcher( streams );
         }
 
         // Color may run at a resolution of its own, shared by both color streams; every stream shares the frame rate.
+        // The pose has a rate of its own.
         bool contradicts( const stream_profile_interface * a, const std::vector< stream_profile > & others ) const override
         {
+            if( a->get_stream_type() == RS2_STREAM_POSE )
+                return false;
             bool const a_is_color = a->get_stream_type() == RS2_STREAM_COLOR;
             std::vector< stream_profile > same_group;
             for( auto & sp : others )
             {
+                if( sp.stream == RS2_STREAM_POSE )
+                    continue;
                 if( ( sp.stream == RS2_STREAM_COLOR ) == a_is_color )
                     same_group.push_back( sp );
                 else if( a->get_framerate() != 0 && sp.fps != 0 && a->get_framerate() != sp.fps )

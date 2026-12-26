@@ -172,12 +172,11 @@ namespace librealsense
             return pid == D535_2C_PID || pid == D535_2C_PASSIVE_PID || pid == D585_2C_PID || pid == D585_2C_PROTO_PID;
         }
 
-        // The devices whose FW can run the pose tracker: the D5x5 with a dedicated color sensor (3C). Dual RGB has no
-        // tracker mode yet, but its FW serves the pose HID collection and accepts the pose report; take dual RGB out of
-        // this check once only a FW that serves the collection where tracker mode works is supported.
+        // The devices whose FW can run the pose tracker: the D5x5, with a dedicated color sensor (3C, mono + depth) or
+        // dual RGB (2C, stereo on the raw color pair)
         inline bool is_tracker_pid( uint16_t pid )
         {
-            return d5x5_family_pids.count( pid ) && ! is_dual_rgb_pid( pid );
+            return d5x5_family_pids.count( pid ) > 0;
         }
 
         static const std::map< std::uint16_t, std::string > rs500_sku_names = {

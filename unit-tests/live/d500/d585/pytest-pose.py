@@ -30,7 +30,7 @@ def sensor_named(dev, name):
     return next((s for s in dev.query_sensors() if s.get_info(rs.camera_info.name) == name), None)
 
 
-# The D5x5 with a dedicated color sensor (3C), the devices with tracker mode: ds::is_tracker_pid() in librealsense
+# The D5x5 with a dedicated color sensor (3C): these tests run depth beside the pose, and 2C tracker mode has no depth
 TRACKER_PIDS = {"0C02", "0C03", "0C05", "0C06", "0C08"}
 
 
