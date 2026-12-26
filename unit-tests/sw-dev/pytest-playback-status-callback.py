@@ -2,13 +2,11 @@
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
 import os
-import subprocess
-import sys
 import threading
 
 import pyrealsense2 as rs
+import sw_exit
 
-RUNS = 5
 BAG = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "resources", "single_depth_color_640x480.bag"))
 
 
@@ -45,19 +43,7 @@ def test_playback_status_callback_receives_statuses():
 def test_exit_with_playback_status_callback():
     # Python exiting while playback status callbacks arrive used to abort the process
     # ("FATAL: exception not rethrown"). Each run exits with the callback registered.
-    env = dict(
-        os.environ,
-        PYTHONPATH=os.pathsep.join([os.path.dirname(rs.__file__)] + [p for p in sys.path if p]),
-    )
-    for i in range(RUNS):
-        child = subprocess.run(
-            [sys.executable, os.path.abspath(__file__), "--exit-child"],
-            env=env,
-            timeout=20,
-            capture_output=True,
-            text=True,
-        )
-        assert child.returncode == 0, f"run {i}: exit code {child.returncode}\n{child.stdout}{child.stderr}"
+    sw_exit.run_exit_child(__file__)
 
 
 def _run_exit_child():

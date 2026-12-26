@@ -6,7 +6,6 @@ Copyright(c) 2017 RealSense, Inc. All Rights Reserved. */
 
 void init_record_playback(py::module &m) {
     /** rs_record_playback.hpp **/
-// Not binding status_changed_callback, templated
 
     py::class_<rs2::playback, rs2::device, py_holder<rs2::playback>> playback(m, "playback"); // No docstring in C++
     playback.def(py::init<rs2::device>(), "device"_a)
