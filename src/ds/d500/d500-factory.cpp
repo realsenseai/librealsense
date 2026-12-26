@@ -204,9 +204,10 @@ namespace librealsense
         {
             std::vector<tagged_profile> tags;
 
-            // The shared-imager default is 25 fps on USB; MIPI publishes no 25 fps profiles, so 30 there.
+            // USB uses 25 to keep laser light out of color in alternating exposure. MIPI has no 25 fps profiles,
+            // and a camera without a projector has no leak, so both use 30.
             // MIPI also requires accel and gyro at equal fps, USB uses 100 for accel.
-            int video_fps = _is_mipi_device ? 30 : 25;
+            int video_fps = _is_mipi_device || ! has_projector() ? 30 : 25;
             int accel_fps = _is_mipi_device ? static_cast< int >( odr::IMU_FPS_200 ) : static_cast< int >( odr::IMU_FPS_100 );
 
             tags.push_back({ RS2_STREAM_DEPTH, -1, 1280, 720, RS2_FORMAT_Z16, video_fps, profile_tag::PROFILE_TAG_SUPERSET | profile_tag::PROFILE_TAG_DEFAULT });
