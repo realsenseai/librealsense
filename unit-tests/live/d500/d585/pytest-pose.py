@@ -264,18 +264,20 @@ def test_pipeline_pose_only(test_device, pose_sensor):
 
 
 @pytest.mark.priority(800)
-def test_pose_fails_while_depth_streams(test_device, pose_sensor):
-    """The pose doesn't start while depth streams: the FW takes tracker mode but sends no pose."""
+def test_pose_while_depth_streams(test_device, pose_sensor):
+    """The pose starts while depth streams on the tracker profile, and depth keeps streaming."""
     dev, ctx = test_device
     depth = sensor_named(dev, "Stereo Module")
+    depth_frames = []
     depth.open(video_profile(depth, rs.stream.depth, 848, 480, 30, rs.format.z16))
-    depth.start(lambda f: None)
+    depth.start(lambda f: depth_frames.append(f.get_frame_number()))
     try:
-        with pytest.raises(RuntimeError):
-            pose_sensor.open(pose_profile(pose_sensor))
+        poses = collect_poses(pose_sensor, 2)
     finally:
         depth.stop()
         depth.close()
+    check.greater(len(poses), POSE_FPS, "poses in 2 s while depth streams")
+    check.greater(len(depth_frames), 30)
 
 
 @pytest.mark.priority(900)
