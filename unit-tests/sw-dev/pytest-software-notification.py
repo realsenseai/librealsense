@@ -11,7 +11,7 @@ import pyrealsense2 as rs
 RUNS = 5
 
 
-def _open_channel():
+def _software_sensor_with_notifications_callback():
     device = rs.software_device()
     sensor = device.add_sensor("SoftwareSensor")
     received = []
@@ -36,7 +36,7 @@ def _software_notification(description, serialized_data):
 
 
 def test_software_notification_preserves_strings():
-    device, sensor, received, received_event = _open_channel()
+    device, sensor, received, received_event = _software_sensor_with_notifications_callback()
 
     description = "software notification description"
     serialized_data = '{"event":"software_test","value":42}'
@@ -75,7 +75,7 @@ def test_exit_with_notifications_callback():
 def _run_exit_child():
     import atexit
 
-    device, sensor, received, _ = _open_channel()
+    device, sensor, received, _ = _software_sensor_with_notifications_callback()
     notification = _software_notification("notification", "{}")
 
     def raise_notifications():
