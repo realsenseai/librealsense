@@ -272,12 +272,15 @@ def test_pose_while_depth_streams(test_device, pose_sensor):
     depth.open(video_profile(depth, rs.stream.depth, 848, 480, 30, rs.format.z16))
     depth.start(lambda f: depth_frames.append(f.get_frame_number()))
     try:
+        time.sleep(1)
+        before = len(depth_frames)
         poses = collect_poses(pose_sensor, 2)
+        during = len(depth_frames) - before
     finally:
         depth.stop()
         depth.close()
     check.greater(len(poses), POSE_FPS, "poses in 2 s while depth streams")
-    check.greater(len(depth_frames), 30)
+    check.greater(during, 30, "depth frames while the pose streams")
 
 
 @pytest.mark.priority(900)
