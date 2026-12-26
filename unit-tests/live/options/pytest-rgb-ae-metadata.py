@@ -30,6 +30,8 @@ def ae_metadata_after(pipe, skip=5, tries=10):
     return None
 
 
+@pytest.mark.known_issue("RSDEV-17766", device="D555", device_type="DDS",
+                          reason="color frames sometimes get no metadata for a whole session")
 def test_rgb_ae_metadata(test_device):
     dev, ctx = test_device
     sensor = next(s for s in dev.sensors
