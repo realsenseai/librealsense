@@ -479,20 +479,15 @@ DEPTH_SOURCES = [( 640, 360, 30 ), ( 1280, 720, 30 ), ( 848, 480, 30 ),
                  ( 640, 480, 30 ), ( 1280, 960, 30 ), ( 480, 270, 30 ), ( 424, 240, 30 )]
 
 
-def xfail_fw_starvation(request, device, stream, segmented):
+def xfail_fw_starvation(request, device, segmented):
     """Known FW starvation over USB: xfail before the test runs, as a starved session can leave the camera stuck for later tests."""
     params = request.node.callspec.params
     size = tuple( params.get( 'source', ( 640, 360 ) )[:2] )
     if is_gmsl( device ):
         return
     if segmented and is_2c( device ) and size != ( 640, 360 ):
-        reason = "RSDEV-16467: 2C segmentation starves Occupancy/LPCL unless Depth is 640x360"
-    elif segmented and stream == 'labeled_point_cloud' \
-            and rsutils.version( device.get_info( rs.camera_info.firmware_version ) ) < rsutils.version( "7.62.47495" ):
-        reason = "RSDEV-16828: LPCL with segmentation on delivers no frames before FW 7.62.47495"
-    else:
-        return
-    pytest.xfail( reason )   # an applied run=False mark loses to an earlier known_issue xfail (pytest uses the first)
+        # an applied run=False mark loses to an earlier known_issue xfail (pytest uses the first)
+        pytest.xfail( "RSDEV-16467: 2C segmentation starves Occupancy/LPCL unless Depth is 640x360" )
 
 
 MAPPINGS = { 'occupancy-seg-off': ( 'occupancy', 0 ), 'occupancy-seg-on': ( 'occupancy', 1 ),
@@ -508,7 +503,7 @@ def mapping(device, request):
     original = sensor.get_option( option ) if sensor.supports( option ) else None
     if original is None and (stream == 'labeled_point_cloud' or segmented):
         pytest.skip( "No Mapping segmentation control" )
-    xfail_fw_starvation( request, device, stream, segmented )
+    xfail_fw_starvation( request, device, segmented )
     try:
         if original is not None:
             sensor.set_option( option, segmented )

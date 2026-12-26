@@ -175,12 +175,7 @@ FILTERS_WITH_KNOWN_ISSUES_WHILE_OPEN = with_decimation_marks( decimation_set_rej
 # Remove once the golden FW is 7.63 or later.
 decimation_restore_rejected = pytest.mark.known_issue( "RSDEV-16969", device="Dual RGB", fw_below="7.63", run=False,
                                                        reason="the FW rejects the decimation DPP SET right after perception closes" )
-
-# Golden FW only: before 7.62 (MS7) the decimation control read right after a camera reset intermittently gets no I2C
-# answer over GMSL (EREMOTEIO). Remove once the golden FW is 7.62 or later.
-decimation_read_no_i2c_answer = pytest.mark.known_issue( "RSDEV-15757", device="D585", device_type="GMSL", fw_below="7.62",
-                                                         reason="no I2C answer to the decimation control read (EREMOTEIO)" )
-FILTERS_WITH_KNOWN_ISSUES_AT_START = with_decimation_marks( [decimation_restore_rejected, decimation_read_no_i2c_answer] )
+FILTERS_WITH_KNOWN_ISSUES_AT_START = with_decimation_marks( decimation_restore_rejected )
 
 
 @pytest.mark.parametrize( "filter_type", FILTERS_WITH_KNOWN_ISSUES_AT_START, ids=lambda t: t.name )
