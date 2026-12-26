@@ -22,6 +22,15 @@ class TestContextGatingE2E:
         rc, out, *_ = run_e2e("pytest-context.py", "-k", "test_nightly_only", "--context", "nightly")
         assert_outcomes(out, passed=1)
 
+    def test_changed_file_runs_as_nightly(self):
+        """The changed file's nightly tests run, and its test_context_var includes 'nightly'."""
+        rc, out, *_ = run_e2e("pytest-context-changed.py", "--context", "github changed:pytest-context-changed.py")
+        assert_outcomes(out, passed=2, skipped=1)
+
+    def test_other_changed_file_changes_nothing(self):
+        rc, out, *_ = run_e2e("pytest-context-changed.py", "--context", "github changed:pytest-other.py")
+        assert_outcomes(out, failed=1, skipped=2)
+
     def test_mixed_context_and_normal(self):
         rc, out, *_ = run_e2e("pytest-context.py")
         assert_outcomes(out, passed=1, skipped=1)

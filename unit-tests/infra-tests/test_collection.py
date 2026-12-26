@@ -5,7 +5,8 @@
 Tests for rspy/pytest/collection.py (filter_and_sort_items).
 
 Verifies the collection-phase logic that runs after pytest discovers tests:
-- Context gating: @pytest.mark.context("nightly") skips unless --context matches
+- Context gating: @pytest.mark.context("nightly") skips unless --context matches, or
+  names the test file as "changed:<path>"
 - --live filtering: skips tests without device/device_each markers
 - Priority sorting: @pytest.mark.priority(N) controls execution order
 - Device grouping: tests on the same device run together to minimize hub recycling
@@ -51,6 +52,26 @@ class TestContextGating:
         item = make_mock_item(markers=[pytest.mark.context("nightly")])
         filter_and_sort_items(make_mock_config(context="weekly"), [item])
 
+        item.add_marker.assert_called_once()
+
+    @pytest.mark.parametrize("path, context, runs", [
+        ("live/options/pytest-a.py", "github changed:live/options/pytest-a.py", True),
+        ("live/options/pytest-a.py", "changed:live/hdr/pytest-b.py changed:live/options/pytest-a.py", True),
+        ("live/options/pytest-b.py", "changed:live/options/pytest-a.py", False),
+        ("live/d400/pytest-a.py", "changed:live/options/pytest-a.py", False),
+        ("live/options/my-pytest-a.py", "changed:pytest-a.py", False),  # whole path parts only
+    ])
+    def test_changed_file_runs_as_nightly(self, path, context, runs):
+        """'changed:<path>' should satisfy @context('nightly') in that file only."""
+        item = make_mock_item(markers=[pytest.mark.context("nightly")], path=f"/repo/unit-tests/{path}")
+        filter_and_sort_items(make_mock_config(context=context), [item])
+        assert item.add_marker.called != runs
+
+    @pytest.mark.parametrize("other", ["weekly", "calibration"])
+    def test_changed_file_still_needs_its_other_contexts(self, other):
+        item = make_mock_item(markers=[pytest.mark.context("nightly"), pytest.mark.context(other)],
+                              path="/repo/unit-tests/live/pytest-a.py")
+        filter_and_sort_items(make_mock_config(context="changed:live/pytest-a.py"), [item])
         item.add_marker.assert_called_once()
 
     def test_no_context_marker_never_skipped(self):

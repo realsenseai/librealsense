@@ -9,6 +9,7 @@ import re
 import subprocess
 import sys
 import types
+from pathlib import Path
 from unittest.mock import MagicMock
 import pytest
 
@@ -84,7 +85,7 @@ def fake_get(sn):
 # =============================================================================
 
 def make_mock_item(name="test_example", markers=None, module_name="fake_module",
-                   device_serial=None):
+                   device_serial=None, path="unit-tests/live/pytest-fake.py"):
     """Build a fake pytest Item for unit-testing collection/filter logic.
 
     Uses SimpleNamespace so that `hasattr(item, 'callspec')` is genuinely False
@@ -94,6 +95,7 @@ def make_mock_item(name="test_example", markers=None, module_name="fake_module",
 
     item = types.SimpleNamespace()
     item.name = name
+    item.path = Path(path)
     item.module = types.ModuleType(module_name)
     item.add_marker = MagicMock()
 
