@@ -61,7 +61,7 @@ export function gridIndex(width: number, height: number): Uint32Array {
 
 // A pixel is no mesh corner when a neighbour's depth differs by more than this fraction of its own,
 // as the legacy viewer's pc-shader (minDeltaZ): the mesh is not stretched over the edges of objects
-const MESH_MAX_DELTA = 0.05
+export const MESH_MAX_DELTA = 0.05
 
 /** What each pixel is in `valid`: no point, a point only, or a point and a mesh corner */
 export const NO_POINT = 0

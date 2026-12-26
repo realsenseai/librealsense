@@ -54,7 +54,7 @@ def test_sensor_reports_the_profiles_it_streams(setup_mock_managers):
     profile = next(p for p in sensor["stream_profiles"] if p["stream_type"] == "depth")
     url = f"/api/v1/devices/device1/sensors/{sensor['sensor_index']}"
     opened = {k: v for k, v in profile.items() if k != "default"}  # the SDK's to list, not the client's to send
-    assert client.post(f"{url}/open", json={"profiles": [opened]}).status_code == 200
+    assert client.post(f"{url}/open", json=[opened]).status_code == 200
     assert client.post(f"{url}/start").status_code == 200
     assert depth_sensor()["active_streams"] == [profile]
     assert client.post(f"{url}/stop").status_code == 200
@@ -96,17 +96,48 @@ def test_stopping_a_sensor_the_pipeline_runs_stops_it(setup_mock_managers):
     assert not sensor.get_active_streams()
 
 
-def test_every_start_and_close_tells_the_clients(setup_mock_managers):
+def test_every_open_and_close_tells_the_clients(setup_mock_managers):
     sensor = next(s for s in client.get("/api/v1/devices/device1/sensors/").json()
                   if any(p["stream_type"] == "depth" for p in s["stream_profiles"]))
     profile = next(p for p in sensor["stream_profiles"] if p["stream_type"] == "depth")
     url = f"/api/v1/devices/device1/sensors/{sensor['sensor_index']}"
     with client.websocket_connect("/api/v1/events") as events:
         for step in ("open", "start", "stop", "close"):
-            client.post(f"{url}/{step}", json={"profiles": [profile]} if step == "open" else None)
+            client.post(f"{url}/{step}", json=[profile] if step == "open" else None)
         changes = [events.receive_json() for _ in range(2)]
     assert [(m["event"], m["device_id"], m["sensors"][sensor["sensor_index"]]) for m in changes] == [
         ("streaming_changed", "device1", [profile]), ("streaming_changed", "device1", [])]
+
+
+def test_streams_join_and_leave_a_running_sensor(setup_mock_managers, monkeypatch):
+    sensor = setup_mock_managers["rs_manager"].cameras["device1"].dev.sensors[0]
+    url = "/api/v1/devices/device1/sensors/0"
+    first, second = client.get(url).json()["stream_profiles"][:2]
+    monkeypatch.setattr(sensor, "_active", sensor.get_stream_profiles()[:1], raising=False)
+    # As the Perception sensor's adds them
+    monkeypatch.setattr(sensor, "open", lambda profiles: sensor._active.extend(profiles))
+    with client.websocket_connect("/api/v1/events") as events:
+        assert client.post(f"{url}/open", json=[second]).status_code == 200
+        assert client.post(f"{url}/close", json=[first]).status_code == 200
+        assert [events.receive_json()["sensors"][0] for _ in range(2)] == [[first, second], [second]]
+
+
+def test_the_old_profiles_object_still_opens_but_is_deprecated(setup_mock_managers):
+    url = "/api/v1/devices/device1/sensors/0"
+    profile = client.get(url).json()["stream_profiles"][0]
+    old = client.post(f"{url}/open", json={"profiles": [profile]})
+    assert old.status_code == 200 and old.headers["Deprecation"] == "@1797724800"
+    client.post(f"{url}/close")
+    assert "Deprecation" not in client.post(f"{url}/open", json=[profile]).headers
+
+
+def test_camera_active_streams_lists_what_the_camera_started_itself(setup_mock_managers, monkeypatch):
+    sensor = setup_mock_managers["rs_manager"].cameras["device1"].dev.sensors[0]
+    monkeypatch.setattr(sensor, "_active", [], raising=False)
+    monkeypatch.setattr(sensor, "get_camera_active_streams", lambda: sensor.get_stream_profiles()[:1])
+    url = "/api/v1/devices/device1/sensors/0"
+    assert client.get(url).json()["active_streams"] == []
+    assert client.get(f"{url}/camera_active_streams").json() == client.get(url).json()["stream_profiles"][:1]
 
 
 def test_a_refused_open_leaves_the_other_owner_streaming(setup_mock_managers):
@@ -118,7 +149,7 @@ def test_a_refused_open_leaves_the_other_owner_streaming(setup_mock_managers):
         raise RuntimeError("open() failed. UVC device is already opened!")
     sensor.open = refuse
     row = client.get("/api/v1/devices/device1/sensors/").json()[0]["stream_profiles"][0]
-    response = client.post("/api/v1/devices/device1/sensors/0/open", json={"profiles": [row]})
+    response = client.post("/api/v1/devices/device1/sensors/0/open", json=[row])
     assert response.status_code == 400  # the SDK's error
     assert sensor.get_active_streams() == running
 

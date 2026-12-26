@@ -34,6 +34,7 @@ def _value_descriptions(obj, opt, rng):
 def _info(obj, opt, value, rng) -> OptionInfo:
     """rng None: the SDK could not read the option's range, so its fields are null, as the SDK reports it"""
     return OptionInfo(
+        name=str(opt),
         description=obj.get_option_description(opt),
         current_value=value,
         default_value=rng and rng.default,
@@ -41,6 +42,7 @@ def _info(obj, opt, value, rng) -> OptionInfo:
         max_value=rng and rng.max,
         step=rng and rng.step,
         read_only=obj.is_option_read_only(opt),
+        stream=obj.get_option_stream(opt).name,
         value_descriptions=_value_descriptions(obj, opt, rng),
     )
 

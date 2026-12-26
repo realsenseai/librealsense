@@ -12,8 +12,10 @@ class StreamProfile(BaseModel):
     height: int
     fps: int
     default: bool = False  # the SDK's is_default
+    unique_id: int = 0  # the SDK's, of its stream
+    stream_name: str = ""  # the SDK's, e.g. "Infrared 1"
 
-class SensorOpenRequest(BaseModel):
+class SensorOpenRequest(BaseModel):  # deprecated: send the list of profiles itself
     profiles: List[StreamProfile]  # from the sensor's stream_profiles, e.g. depth + IR
 
 class SensorInfo(BaseModel):

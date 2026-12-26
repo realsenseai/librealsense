@@ -26,8 +26,8 @@ Frames are sent raw (720p depth + color is about 1 Gbit/s), so a slower link dro
     *   Start/Stop streams with specific configurations (resolution, format, FPS), through the pipeline.
     *   Open, start, stop and close each sensor on its own, as the SDK's sensor.
 *   **Frame Streaming:**
-    *   Open a WebSocket to `/api/v1/devices/{device_id}/frames/{stream_type}/{stream_index}` at any time: it gets the stream's frames whenever the stream runs, started by any client, and only the client closes it. `streaming_changed` on the events socket says when frames start and stop.
-    *   Each binary message is one frame: a JSON header (number, timestamp, metadata, profile, size, intrinsics) and the frame's bytes, unchanged; see `app/services/frame_sender.py`.
+    *   Open a WebSocket to `/api/v1/devices/{device_id}/frames/{stream_type}/{stream_index}` at any time: it gets the stream's frames whenever the stream runs, started by any client, and only the client closes it. `streaming_changed` on the events socket says when a stream is opened and closed.
+    *   Each binary message is one frame: a JSON header (number, timestamp, metadata, profile, size, intrinsics) and the frame's bytes, unchanged; where the SDK reads them (a labeled point cloud, object detections), its reading instead; see `app/services/frame_sender.py`.
 *   **Events:**
     *   Open a plain WebSocket to `/api/v1/events`; each message is JSON, `{"event": name, ...fields}`.
     *   `devices_changed`, `streaming_changed`, `firmware_progress`, `options_changed`; see `app/services/events.py`.
@@ -38,17 +38,19 @@ The API now mirrors the SDK's own objects and calls. Breaking changes:
 *   **Streaming and events:**
     *   WebRTC is gone (`/webrtc/offer`, `answer`, `ice-candidates`, `sessions`): each stream's frames come raw over its own WebSocket, `/api/v1/devices/{device_id}/frames/{stream_type}/{stream_index}`.
     *   Socket.IO (`/socket`) is gone: events come over a plain WebSocket, `/api/v1/events`; there is no metadata broadcast, a frame's metadata is in its header.
-    *   `GET .../stream/status` is gone: `streaming_changed` says when streams start and stop, and a sensor's `active_streams` what runs now.
+    *   `GET .../stream/status` is gone: `streaming_changed` says when a sensor's streams are opened and closed (a pipeline's, started and stopped), and a sensor's `active_streams` what runs now.
     *   `POST .../stream/start` takes a list of `rs.config.enable_stream` arguments (`stream`, `index`, `width`, `height`, `format`, `fps`) instead of `StreamStart` (`configs`, `align_to`, `apply_filters`); start and stop answer nothing instead of `StreamStatus`.
     *   The point cloud routes (`.../point_cloud/activate`, `deactivate`, `status`) and `.../stream/depth-range` and `depth-at-pixel` are gone: a client computes them from the depth frames.
 *   **Sensors:**
     *   A sensor is addressed by `sensor_index` (int) instead of `sensor_id`, and driven by `POST .../sensors/{index}/open`, `/start`, `/stop`, `/close`, as `rs2::sensor`, instead of the combined `start` and `stop`.
     *   `SensorInfo` loses `sensor_id`, `type` and `options`; `supported_stream_profiles` is `stream_profiles`, `active_profiles` is `active_streams`.
+    *   `POST .../open` takes the list of profiles itself; `{"profiles": [...]}` still works but is deprecated, answered with a `Deprecation` header. `POST .../close` takes an optional list, to close only those streams of a running Perception sensor, as `sensor.close(profiles)`, and `POST .../open` on it adds streams; `GET .../camera_active_streams` is `sensor.get_camera_active_streams()`.
     *   The `streaming_changed` event's `sensors` is a list by sensor index instead of a dict by `sensor_id`.
     *   `/health` no longer returns `status` and `service`.
 *   **Options:**
     *   Sensor, colorizer and filter options are a map by option ID instead of a list; `OptionInfo` loses `option_id` (it is the key) and `units`.
     *   An option the camera supports but can't read now is listed with a null `current_value`; one whose range the SDK can't read has null `min_value`, `max_value`, `step` and `default_value`.
+    *   `OptionInfo` has `stream`, the stream the option belongs to, as `get_option_stream`.
     *   A write (option, filter, advanced-mode control or toggle) answers nothing: read the value back with its GET; sensor option changes reach every client as `options_changed`.
     *   A route to one option has no trailing slash: `.../options/{option_id}`, `.../filters/{name}/{field}`, `.../advanced_mode/controls/{group}/{field}`.
     *   Advanced-mode controls are `AdvancedControl` (`current_value`, `min_value`, `max_value`, `integer`) by group, instead of `OptionInfo` lists.

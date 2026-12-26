@@ -29,6 +29,11 @@ describe('API Client', () => {
     apiClient = module.apiClient
   })
 
+  it("fails with the server's reason", async () => {
+    server.use(http.get('/api/v1/devices/', () => HttpResponse.json({ detail: 'Device or resource busy' }, { status: 400 })))
+    await expect(apiClient.getDevices()).rejects.toThrow('Device or resource busy')
+  })
+
   describe('getDevices', () => {
     it('fetches devices from the API', async () => {
       const devices = await apiClient.getDevices()
@@ -106,7 +111,7 @@ describe('API Client', () => {
 
       await apiClient.startSensor(mockDevice.device_id, 0, [profile])
 
-      expect(body).toEqual({ profiles: [profile] })
+      expect(body).toEqual([profile])
     })
 
     it('closes a sensor that opened but would not start', async () => {

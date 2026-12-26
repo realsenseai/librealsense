@@ -73,18 +73,8 @@ export interface SupportedStreamProfile {
   height: number
   fps: number
   default: boolean
-}
-
-/** The viewer's key for a profile's stream ("depth", "infrared-1"), as stream configs and frame lookups use it. */
-export const streamKey = (p: SupportedStreamProfile) =>
-  p.stream_type === 'infrared' ? `infrared-${p.stream_index}` : p.stream_type
-
-/** A sensor's profiles of one stream at a resolution/fps. */
-export function profilesAt(
-  sensor: SensorInfo, stream: string, resolution: { width: number; height: number }, fps: number
-): SupportedStreamProfile[] {
-  return sensor.stream_profiles.filter(p => streamKey(p) === stream && p.fps === fps &&
-    p.width === resolution.width && p.height === resolution.height)
+  unique_id: number // the stream's; the legacy viewer lists a sensor's streams by it
+  stream_name: string // the SDK's, e.g. "Infrared 1"
 }
 
 // Wire shapes: the API keys each option by its ID
@@ -105,6 +95,7 @@ export interface WireAdvancedControl {
 
 export interface OptionInfo {
   option_id: string  // the key it came under
+  name: string  // the SDK's ("Laser Power"); for an advanced-mode control, made from its field
   description?: string  // these four: none for advanced-mode controls
   default_value?: number | boolean | string
   step?: number
@@ -113,6 +104,7 @@ export interface OptionInfo {
   min_value: number
   max_value: number
   read_only: boolean
+  stream?: string  // the stream it belongs to, "any" for the whole sensor; none for advanced-mode controls
 }
 
 // A sensor's post-processing filters, keyed by name. Filters share option names
@@ -145,6 +137,7 @@ export interface ControlGroup {
 export interface StreamConfig {
   sensor_index: number
   stream_type: string
+  stream_name: string // its profiles' stream_name
   format: string
   resolution: { width: number; height: number }
   framerate: number
@@ -171,11 +164,17 @@ export interface DeviceState {
   isLoading: boolean // loading sensors/options
   // Per-sensor streaming state (sensor API)
   sensorStreamingStatus: Record<number, SensorStreamStatus> // keyed by sensor_index
+  // What the camera runs for each sensor, by sensor_index: also streams it started for a Perception stream
+  cameraStreams?: Record<number, SupportedStreamProfile[]>
 }
 
 /** Whether any of its sensors streams */
 export const isStreaming = (ds: DeviceState) =>
   Object.values(ds.sensorStreamingStatus).some(s => s.is_streaming)
+
+/** What its sensors stream now */
+export const runningProfiles = (ds: DeviceState) =>
+  Object.values(ds.sensorStreamingStatus).flatMap(s => (s.is_streaming && s.profiles) || [])
 
 /** As rs2_intrinsics; model is an rs2_distortion name such as "brown_conrady" */
 export interface Intrinsics {
@@ -202,6 +201,11 @@ export interface SensorStreamStatus {
   profiles?: SupportedStreamProfile[]  // what it streams now, started by any client
   error?: string | null
   // UI-only: pending operation state for optimistic updates
-  pendingOp?: 'stopping' | null
+  pendingOp?: 'stopping' | 'changing' | null
   startedHere?: boolean // this page started it, so this page stops it when the device is hidden
 }
+
+/** The sensor's profile a stream config names */
+export const profileOf = (sensor: SensorInfo, c: StreamConfig) => sensor.stream_profiles.find(p =>
+  p.stream_name === c.stream_name && p.format === c.format && p.fps === c.framerate
+  && p.width === c.resolution.width && p.height === c.resolution.height)

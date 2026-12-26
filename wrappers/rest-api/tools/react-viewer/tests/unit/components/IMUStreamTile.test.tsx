@@ -28,6 +28,7 @@ function motionConfig(streamType: 'accel' | 'gyro'): StreamConfig {
   return {
     sensor_index: 2,
     stream_type: streamType,
+    stream_name: streamType === 'gyro' ? 'Gyro' : 'Accel',
     format: 'motion_xyz32f',
     resolution: { width: 0, height: 0 },
     framerate: 200,

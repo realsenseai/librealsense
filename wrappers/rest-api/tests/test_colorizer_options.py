@@ -13,6 +13,9 @@ class _Opt:
     def __init__(self, name):
         self.name = name
 
+    def __str__(self):
+        return self.name
+
 
 class _FakeColorizer:
     def __init__(self):
@@ -41,6 +44,9 @@ class _FakeColorizer:
 
     def is_option_read_only(self, opt):
         return False
+
+    def get_option_stream(self, opt):
+        return _Opt("any")
 
     def set_option(self, opt, v):
         rng = self.get_option_range(opt)

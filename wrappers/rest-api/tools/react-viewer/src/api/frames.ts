@@ -1,8 +1,20 @@
 import { WS_ORIGIN } from './backend'
 import type { Intrinsics, SupportedStreamProfile } from './types'
 
+/** One detected object, as rs2_object_detection: its box in color pixels; the fields the viewer reads */
+export interface Detection {
+  class_id: number
+  score: number // percent
+  top_left_x: number
+  top_left_y: number
+  bottom_right_x: number
+  bottom_right_y: number
+  depth: number // in meters, 0 while the camera calculates none
+}
+
 /** The header fields the viewer reads; the backend's app/services/frame_sender.py sends more. */
 export interface FrameHeader {
+  stream_type: string
   frame_number: number
   timestamp: number
   timestamp_domain: string
@@ -15,11 +27,12 @@ export interface FrameHeader {
   intrinsics?: Intrinsics // absent for uncalibrated streams
   units?: number // meters per depth value
   color_table_size?: number
+  detections?: Detection[] // an object detection frame's, as the SDK reads them
 }
 
 export interface Frame {
   header: FrameHeader
-  pixels: ArrayBuffer // the frame's bytes, unchanged; a motion frame's start with float32 x, y, z
+  pixels: ArrayBuffer // the frame's bytes, unchanged; a motion frame's start with float32 x, y, z; a labeled cloud's are its points, then their labels
   colorTable?: Uint8Array // depth only: the RGB of every depth value
 }
 

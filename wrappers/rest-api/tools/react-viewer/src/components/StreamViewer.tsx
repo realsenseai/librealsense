@@ -6,23 +6,28 @@ import { DepthLegend } from './DepthLegend'
 import { rulerGradient, sampleDistances, updateRuler } from '../utils/depthRuler'
 import { appendIMUPoint, type IMUChartPoint } from '../utils/imuChart'
 import { FrameRenderer } from '../utils/frameRenderer'
-import { streamKey, type DeviceState, type StreamConfig, type SupportedStreamProfile } from '../api/types'
+import { runningProfiles, type DeviceInfo, type DeviceState, type SupportedStreamProfile } from '../api/types'
 
 import IMUOrientation from './IMUOrientation'
 import IMUChart from './IMUChart'
+import { DetectionBoxes, LabelLegend } from './PerceptionOverlays'
+import { CLOUD_STREAMS, streamTitle } from '../utils/perception'
+import { asPicture, pictureAspect } from '../utils/perceptionFrames'
 import { bestColumns } from '../utils/streamLayout'
+
+// As rs2_stream, whose order the legacy viewer's tiles have
+const TILE_ORDER = ['depth', 'color', 'infrared', 'fisheye', 'gyro', 'accel', 'pose', 'confidence', 'motion', 'safety',
+  'occupancy', 'labeled_point_cloud', 'object_detection', 'point_cloud']
 
 // A stream with its device context
 interface DeviceStream {
-  deviceId: string
-  deviceName: string
-  serialNumber: string
-  config: StreamConfig
+  device: DeviceInfo
   profile: SupportedStreamProfile // the SDK profile the stream runs with
+  detections?: SupportedStreamProfile // on a color stream: the device's object detection, if it runs
 }
 
 export function StreamViewer() {
-  const { deviceStates } = useAppStore()
+  const { deviceStates, setViewMode } = useAppStore()
   
   // Collect all enabled streams from all active devices; hide tiles until they actually stream.
   const activeStreams = useMemo(() => {
@@ -32,21 +37,28 @@ export function StreamViewer() {
 ds.streamConfigs.filter(c => c.enable).forEach(config => {
         // The profile this stream runs with on its sensor, if it runs
         const sensorStatus = ds.sensorStreamingStatus?.[config.sensor_index]
-        const profile = sensorStatus?.is_streaming ? sensorStatus.profiles?.find(p => streamKey(p) === config.stream_type) : undefined
-        if (!profile) return
+        const profile = sensorStatus?.is_streaming ? sensorStatus.profiles?.find(p => p.stream_name === config.stream_name) : undefined
+        // Detections are no picture: as in the legacy viewer, they get no tile
+        if (!profile || profile.stream_type === 'object_detection') return
 
         streams.push({
-          deviceId: ds.device.device_id,
-          deviceName: ds.device.info.name,
-          serialNumber: ds.device.info.serial_number ?? 'Unknown',
-          config,
+          device: ds.device,
           profile,
+          detections: profile.stream_type !== 'color' ? undefined
+            : runningProfiles(ds).find(p => p.stream_type === 'object_detection'),
         })
       })
     })
     
-    return streams
+    return streams.sort(({ profile: a }, { profile: b }) =>
+      TILE_ORDER.indexOf(a.stream_type) - TILE_ORDER.indexOf(b.stream_type) || a.stream_index - b.stream_index)
   }, [deviceStates])
+
+  // As the legacy viewer: a point cloud opens the 3D view when it starts, an occupancy grid the 2D view
+  const cloudRuns = activeStreams.some(s => CLOUD_STREAMS.includes(s.profile.stream_type))
+  const gridRuns = activeStreams.some(s => s.profile.stream_type === 'occupancy')
+  useEffect(() => { if (cloudRuns) setViewMode('3d') }, [cloudRuns, setViewMode])
+  useEffect(() => { if (gridRuns) setViewMode('2d') }, [gridRuns, setViewMode])
 
   const activeDeviceCount = Object.keys(deviceStates).length
 
@@ -58,7 +70,7 @@ ds.streamConfigs.filter(c => c.enable).forEach(config => {
     observer.observe(areaRef.current!)
     return () => observer.disconnect()
   }, [])
-  const aspects = activeStreams.map((s) => (s.profile.width && s.profile.height ? s.profile.width / s.profile.height : 4 / 3))
+  const aspects = activeStreams.map(({ profile, device }) => pictureAspect(profile, device.info.product_id))
   const cols = bestColumns(aspects, area.width, area.height)
 
   return (
@@ -89,33 +101,8 @@ ds.streamConfigs.filter(c => c.enable).forEach(config => {
           style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gridAutoRows: 'minmax(0, 1fr)' }}
         >
           {activeStreams.map((stream) => {
-            const isMotionStream = ['gyro', 'accel'].includes(stream.config.stream_type.toLowerCase())
-            
-            if (isMotionStream) {
-              return (
-                <IMUStreamTile
-                  key={`${stream.deviceId}-${stream.config.sensor_index}-${stream.config.stream_type}`}
-                  deviceId={stream.deviceId}
-                  streamType={stream.config.stream_type}
-                  profile={stream.profile}
-                  showDeviceName={activeDeviceCount > 1}
-                  deviceName={stream.deviceName}
-                  serialNumber={stream.serialNumber}
-                />
-              )
-            }
-            
-            return (
-              <StreamTile
-                key={`${stream.deviceId}-${stream.config.sensor_index}-${stream.config.stream_type}`}
-                deviceId={stream.deviceId}
-                deviceName={stream.deviceName}
-                serialNumber={stream.serialNumber}
-                streamType={stream.config.stream_type}
-                profile={stream.profile}
-                showDeviceName={activeDeviceCount > 1}
-              />
-            )
+            const Tile = ['gyro', 'accel'].includes(stream.profile.stream_type) ? IMUStreamTile : StreamTile
+            return <Tile key={stream.profile.unique_id} {...stream} showDeviceName={activeDeviceCount > 1} />
           })}
         </div>
       )}
@@ -123,16 +110,11 @@ ds.streamConfigs.filter(c => c.enable).forEach(config => {
   )
 }
 
-interface StreamTileProps {
-  deviceId: string
-  deviceName: string
-  serialNumber: string
-  streamType: string
-  profile: SupportedStreamProfile
-  showDeviceName?: boolean
-}
+type StreamTileProps = DeviceStream & { showDeviceName: boolean }
 
-function StreamTile({ deviceId, deviceName, serialNumber, streamType, profile, showDeviceName }: StreamTileProps) {
+function StreamTile({ device, profile, detections, showDeviceName }: StreamTileProps) {
+  const { device_id: deviceId, info } = device
+  const streamType = streamTitle(profile.stream_name)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const renderer = useRef<FrameRenderer | null>(null)
@@ -151,11 +133,13 @@ function StreamTile({ deviceId, deviceName, serialNumber, streamType, profile, s
   const rulerTaken = useRef(0)
   const [legend, setLegend] = useState<{ min: number; max: number; gradient: string } | null>(null)
 
-  const isDepthStream = streamType.toLowerCase() === 'depth'
+  const isDepthStream = profile.stream_type === 'depth'
 
   const { state: connectionState, fps, hardwareFps, header } = useFrameStream(deviceId, profile, showMetadata, (frame) => {
+    const picture = asPicture(frame, profile, info.product_id)
+    if (!picture) return
     renderer.current ??= new FrameRenderer(canvasRef.current!)
-    setUnsupportedFormat(renderer.current.draw(frame) ? null : frame.header.format)
+    setUnsupportedFormat(renderer.current.draw(picture) ? null : frame.header.format)
     latestFrame.current = frame
     const { width = 0, height = 0, stride = 0, bpp = 1, units } = frame.header
     const now = performance.now()
@@ -211,6 +195,9 @@ function StreamTile({ deviceId, deviceName, serialNumber, streamType, profile, s
     >
       <canvas ref={canvasRef} className="w-full h-full object-contain stream-video" />
 
+      {detections && <DetectionBoxes deviceId={deviceId} profile={detections} color={profile} />}
+      {profile.stream_type === 'labeled_point_cloud' && !showMetadata && <LabelLegend className="top-16 right-2" />}
+
       {unsupportedFormat && (
         <div className="absolute inset-0 flex items-center justify-center text-rs-dim text-sm">
           {unsupportedFormat.toUpperCase()} frames can't be drawn yet
@@ -221,7 +208,7 @@ function StreamTile({ deviceId, deviceName, serialNumber, streamType, profile, s
       {showDeviceName && (
         <div className="absolute top-0 left-0 right-0 bg-gradient-to-b from-black/80 to-transparent px-2 py-1">
           <div className="text-xs text-white font-medium truncate">
-            {deviceName} <span className="text-white/60 nums">({serialNumber})</span>
+            {info.name} <span className="text-white/60 nums">({info.serial_number ?? 'Unknown'})</span>
           </div>
         </div>
       )}
@@ -276,16 +263,9 @@ function StreamTile({ deviceId, deviceName, serialNumber, streamType, profile, s
 }
 
 // IMU Stream Tile - specialized visualization for gyro/accel streams
-interface IMUStreamTileProps {
-  deviceId: string
-  streamType: string
-  profile: SupportedStreamProfile
-  showDeviceName?: boolean
-  deviceName: string
-  serialNumber: string
-}
-
-function IMUStreamTile({ deviceId, streamType, profile, showDeviceName, deviceName, serialNumber }: IMUStreamTileProps) {
+function IMUStreamTile({ device, profile, showDeviceName }: StreamTileProps) {
+  const { device_id: deviceId, info } = device
+  const streamType = profile.stream_name
   // The tile unmounts when its stream stops, so a restart starts a fresh window.
   const [points, setPoints] = useState<IMUChartPoint[]>([])
   const [showGraph, setShowGraph] = useState(false)
@@ -295,7 +275,7 @@ function IMUStreamTile({ deviceId, streamType, profile, showDeviceName, deviceNa
     setPoints((prev) => appendIMUPoint(prev, { x, y, z }, Date.now()))
   })
   
-  const isGyro = streamType.toLowerCase() === 'gyro'
+  const isGyro = profile.stream_type === 'gyro'
   const latest = points[points.length - 1]
 
   const unit = isGyro ? 'rad/s' : 'm/s²'
@@ -339,7 +319,7 @@ function IMUStreamTile({ deviceId, streamType, profile, showDeviceName, deviceNa
       
       {showDeviceName && (
         <div className="px-3 py-1 text-xs text-rs-muted bg-rs-darker/40 nums">
-          {deviceName} ({serialNumber})
+          {info.name} ({info.serial_number ?? 'Unknown'})
         </div>
       )}
       

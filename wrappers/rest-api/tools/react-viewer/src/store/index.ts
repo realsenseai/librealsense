@@ -34,6 +34,11 @@ function patchDevice(state: States, deviceId: string, patch: (ds: DeviceState) =
   return ds ? { deviceStates: { ...state.deviceStates, [deviceId]: { ...ds, ...patch(ds) } } } : state
 }
 
+/** Same, for one sensor's streaming status */
+const patchSensor = (state: States, deviceId: string, index: number, patch: Partial<SensorStreamStatus>) =>
+  patchDevice(state, deviceId, (ds) => ({ sensorStreamingStatus: { ...ds.sensorStreamingStatus,
+    [index]: { ...ds.sensorStreamingStatus[index], sensor_index: index, ...patch } } }))
+
 /** Same, for one control group; a group that is not loaded is a no-op. */
 function patchGroup(state: States, deviceId: string, key: string, patch: (g: ControlGroup) => ControlGroup) {
   return patchDevice(state, deviceId, (ds) =>
@@ -52,24 +57,29 @@ const resolutionOf = (p: SupportedStreamProfile) => ({ width: p.width, height: p
  */
 function startupProfiles(sensor: SensorInfo): SupportedStreamProfile[] {
   const profiles = sensor.stream_profiles
-  const anchor = profiles.find(p => p.default) ?? profiles[0]
-  return [...new Set(profiles.map(streamKey))].map(key => {
-    const ofType = profiles.filter(p => streamKey(p) === key)
+  // Each Perception stream has its own profile, so none follows another's
+  const anchor = profiles.find(p => p.default) ?? (isPerception(sensor) ? undefined : profiles[0])
+  return [...new Set(profiles.map(p => p.stream_name))].map(name => {
+    const ofType = profiles.filter(p => p.stream_name === name)
     return ofType.find(p => p.default)
-      ?? ofType.find(p => p.width === anchor.width && p.height === anchor.height && p.fps === anchor.fps)
+      ?? ofType.find(p => p.width === anchor?.width && p.height === anchor.height && p.fps === anchor.fps)
+      ?? ofType.find(p => !anchor && p.fps === 30) // the legacy viewer's default rate
       ?? ofType[0]
-  })
+  }).sort((a, b) => a.unique_id - b.unique_id) // the legacy viewer's order
 }
 
 function buildStreamConfigs(sensors: SensorInfo[]): StreamConfig[] {
   return sensors.flatMap(sensor => startupProfiles(sensor).map(profile => {
     const streamTypeLower = profile.stream_type.toLowerCase()
-    const enableByDefault =
+    const enableByDefault = isPerception(sensor)
+      // As the legacy viewer: the first listed stream where the SDK has no default
+      ? profile.default || (!sensor.stream_profiles.some(p => p.default) && profile.stream_name === sensor.stream_profiles[0].stream_name) :
       streamTypeLower === 'depth' || streamTypeLower === 'color' ||
       streamTypeLower === 'gyro' || streamTypeLower === 'accel'
     return {
       sensor_index: sensor.sensor_index,
-      stream_type: streamKey(profile),
+      stream_type: profile.stream_type,
+      stream_name: profile.stream_name,
       format: profile.format,
       resolution: resolutionOf(profile),
       framerate: profile.fps,
@@ -80,7 +90,7 @@ function buildStreamConfigs(sensors: SensorInfo[]): StreamConfig[] {
 
 // The viewer hides infrared index 0
 function visibleProfiles(profiles: SupportedStreamProfile[]) {
-  return profiles.filter(p => streamKey(p) !== 'infrared-0')
+  return profiles.filter(p => p.stream_type !== 'infrared' || p.stream_index !== 0)
 }
 
 /**
@@ -101,12 +111,12 @@ for (const [key, listed] of Object.entries(active)) {
     sensorStreamingStatus[sensorIndex] = {
       ...was, sensor_index: sensorIndex, profiles,
       is_streaming: streaming && was?.pendingOp !== 'stopping', // shown stopped from the click on
-      startedHere: streaming && !!was?.startedHere, pendingOp: streaming ? was?.pendingOp : null,
+      startedHere: streaming && !!was?.startedHere, pendingOp: streaming || was?.pendingOp === 'changing' ? was?.pendingOp : null,
     }
     if (!streaming) continue
     streamConfigs = streamConfigs.map(c => {
       if (c.sensor_index !== sensorIndex) return c
-      const p = profiles.find(p => streamKey(p) === c.stream_type)
+      const p = profiles.find(p => p.stream_name === c.stream_name)
       return p ? { ...c, format: p.format, resolution: resolutionOf(p), framerate: p.fps, enable: true } : { ...c, enable: false }
     })
   }
@@ -114,7 +124,34 @@ for (const [key, listed] of Object.entries(active)) {
 }
 import { apiClient } from '../api/client'
 import { recommendedFirmware } from '../api/firmware'
-import { isStreaming, optionLabel, profilesAt, streamKey } from '../api/types'
+import { isStreaming, optionLabel, profileOf } from '../api/types'
+import { addsStreams, EXCLUSIVE_STREAMS, isPerception, isStreamActive } from '../utils/perception'
+import { applyResolution, sharedFps } from '../utils/streamSelection'
+
+const CAMERA_STREAMS_WATCH_MS = 3000
+const CAMERA_STREAMS_PERIOD_MS = 250
+// Until when each device's camera streams are read
+const watchedUntil = new Map<string, number>()
+
+/** The sensor's selection moved to what the camera runs for it where that is new: Start then opens it */
+function withCameraStreams(ds: DeviceState, sensor: SensorInfo, running: SupportedStreamProfile[]): Partial<DeviceState> {
+  const was = ds.cameraStreams?.[sensor.sensor_index]
+  if (JSON.stringify(was) === JSON.stringify(running)) return {}
+  let { streamConfigs } = ds
+  if (!isPerception(sensor) && !ds.sensorStreamingStatus[sensor.sensor_index]?.is_streaming) {
+    for (const p of running.filter(p => p.width && !was?.some(w => JSON.stringify(w) === JSON.stringify(p)))) {
+      const mine = streamConfigs.filter(c => c.sensor_index === sensor.sensor_index)
+      const mode = { resolution: resolutionOf(p), framerate: p.fps }
+      // A shared resolution moves the other streams' formats too, as picking it in the panel does, but ticks none
+      const moved = sharedFps(sensor.stream_profiles)
+        ? applyResolution(sensor.stream_profiles, { ...mode, streams: mine }, mode.resolution).streams.map((c, i) => ({ ...c, ...mode, enable: mine[i].enable && c.enable }))
+        : mine.map(c => c.stream_name === p.stream_name ? { ...c, ...mode } : c)
+      streamConfigs = streamConfigs.map(c => moved[mine.indexOf(c)] ?? c)
+    }
+  }
+  return { streamConfigs, cameraStreams: { ...ds.cameraStreams, [sensor.sensor_index]: running } }
+}
+
 import {
   checkChatAvailability,
   sendChatMessage as sendChatMessageApi,
@@ -158,7 +195,7 @@ interface AppState {
 
   // Per-device sensors fetch
   fetchSensors: (deviceId: string) => Promise<void>
-  /** What each sensor of the device streams now, by sensor_index, as the server pushes it on any client's start or stop */
+  /** What each sensor of the device streams now, by sensor_index, as the server pushes it on any client's open or close */
   applyStreaming: (deviceId: string, active: Record<number, SupportedStreamProfile[]>) => void
 
   // Per-device stream configuration
@@ -167,6 +204,10 @@ interface AppState {
   // Per-sensor streaming (sensor API)
   startSensorStreaming: (deviceId: string, sensorIndex: number) => Promise<void>
   stopSensorStreaming: (deviceId: string, sensorIndex: number) => Promise<void>
+  /** Turn one Perception stream on or off: on a running sensor it joins or leaves, the others keep streaming */
+  setPerceptionStream: (deviceId: string, config: StreamConfig, enable: boolean) => Promise<void>
+  /** Read what the camera runs for each sensor, for 3 s as the legacy viewer: it follows an open or close a bit later */
+  watchCameraStreams: (deviceId: string) => Promise<void>
 
   // UI state
   viewMode: ViewMode
@@ -456,6 +497,7 @@ export const useAppStore = create<AppState>()((set, get, api) => ({
       const active = Object.fromEntries(sensors.map(s => [s.sensor_index, s.active_streams]))
 
       set((state) => patchDevice(state, deviceId, (ds) => ({ ...fresh, ...withStreaming({ ...ds, ...fresh }, active) })))
+      get().watchCameraStreams(deviceId)
     } catch (error) {
       // Drop the state, so the next device list opens the camera again
       set((state) => ({
@@ -465,7 +507,26 @@ export const useAppStore = create<AppState>()((set, get, api) => ({
     }
   },
 
-  applyStreaming: (deviceId, active) => set((state) => patchDevice(state, deviceId, (ds) => withStreaming(ds, active))),
+  applyStreaming: (deviceId, active) => {
+    set((state) => patchDevice(state, deviceId, (ds) => withStreaming(ds, active)))
+    get().watchCameraStreams(deviceId)
+  },
+
+  watchCameraStreams: async (deviceId) => {
+    const sensors = () => get().deviceStates[deviceId]?.sensors ?? []
+    if (!sensors().some(isPerception)) return
+    const watching = watchedUntil.has(deviceId)
+    watchedUntil.set(deviceId, Date.now() + CAMERA_STREAMS_WATCH_MS)
+    if (watching) return
+    while (get().deviceStates[deviceId] && Date.now() < watchedUntil.get(deviceId)!) {
+      for (const sensor of sensors()) {
+        const running = await apiClient.getCameraActiveStreams(deviceId, sensor.sensor_index).catch(() => null)
+        if (running) set((state) => patchDevice(state, deviceId, (ds) => withCameraStreams(ds, sensor, visibleProfiles(running))))
+      }
+      await new Promise(resolve => setTimeout(resolve, CAMERA_STREAMS_PERIOD_MS))
+    }
+    watchedUntil.delete(deviceId)
+  },
 
   updateStreamConfig: (deviceId: string, config: StreamConfig) => {
     set((state) => {
@@ -478,7 +539,7 @@ export const useAppStore = create<AppState>()((set, get, api) => ({
           [deviceId]: {
             ...deviceState,
             streamConfigs: deviceState.streamConfigs.map((c) =>
-              c.sensor_index === config.sensor_index && c.stream_type === config.stream_type ? config : c
+              c.sensor_index === config.sensor_index && c.stream_name === config.stream_name ? config : c
             ),
           },
         },
@@ -506,9 +567,9 @@ const state = get()
     const profiles: SupportedStreamProfile[] = []
     for (const c of enabledStreamConfigs) {
       const { resolution, framerate } = c
-const profile = profilesAt(sensor, c.stream_type, resolution, framerate).find(p => p.format === c.format)
+const profile = profileOf(sensor, c)
       if (!profile) {
-        set({ error: `${c.stream_type} has no ${c.format} profile at ${resolution.width}x${resolution.height} ${framerate}fps` })
+        set({ error: `${c.stream_name} has no ${c.format} profile at ${resolution.width}x${resolution.height} ${framerate}fps` })
         return
       }
       profiles.push(profile)
@@ -519,56 +580,75 @@ const profile = profilesAt(sensor, c.stream_type, resolution, framerate).find(p 
       // As the server's push, which may have come first: the same merge keeps the tiles' profile objects
       set((s) => ({ ...patchDevice(s, deviceId, (ds) => {
         const started = withStreaming(ds, { [sensorIndex]: profiles })
-        started.sensorStreamingStatus![sensorIndex].startedHere = true
+        Object.assign(started.sensorStreamingStatus![sensorIndex], { startedHere: true, error: null })
         return started
       }), error: null }))
     } catch (error) {
-      // Extract error message - axios errors have response.data.detail
-      let errorMessage = 'Failed to start sensor'
-      if (error && typeof error === 'object') {
-        const axiosError = error as { response?: { data?: { detail?: string } }; message?: string }
-        if (axiosError.response?.data?.detail) {
-          errorMessage = axiosError.response.data.detail
-        } else if (axiosError.message) {
-          errorMessage = axiosError.message
-        }
-      }
-      
-      // Store error in sensor status
-      set((s) => ({
-        deviceStates: {
-          ...s.deviceStates,
-          [deviceId]: {
-            ...s.deviceStates[deviceId],
-            sensorStreamingStatus: {
-              ...s.deviceStates[deviceId].sensorStreamingStatus,
-              [sensorIndex]: {
-                sensor_index: sensorIndex,
-                is_streaming: false,
-                error: errorMessage,
-              },
-            },
-          },
-        },
-      }))
+      set((s) => patchDevice(s, deviceId, (ds) => ({ sensorStreamingStatus: { ...ds.sensorStreamingStatus,
+        [sensorIndex]: { sensor_index: sensorIndex, is_streaming: false,
+          error: error instanceof Error ? error.message : 'Failed to start sensor' } } })))
     }
   },
 
   stopSensorStreaming: async (deviceId, sensorIndex) => {
     // Shown stopped from the click on; the switch stays off until the stop is done
-    set((s) => patchDevice(s, deviceId, (ds) => ({ sensorStreamingStatus: { ...ds.sensorStreamingStatus,
-      [sensorIndex]: { ...ds.sensorStreamingStatus[sensorIndex], sensor_index: sensorIndex,
-        is_streaming: false, pendingOp: 'stopping' } } })))
+    set((s) => patchSensor(s, deviceId, sensorIndex, { is_streaming: false, pendingOp: 'stopping' }))
     try {
       await apiClient.stopSensor(deviceId, sensorIndex)
       get().applyStreaming(deviceId, { [sensorIndex]: [] })
+      // Object detection needs Color, so it stops with it
+      const ds = get().deviceStates[deviceId]
+      const detection = ds?.streamConfigs.find(c => c.stream_type === 'object_detection')
+      if (detection && isStreamActive(ds, 'object_detection') && !isStreamActive(ds, 'color')) {
+        await (addsStreams(ds) ? get().setPerceptionStream(deviceId, detection, false)
+          : get().stopSensorStreaming(deviceId, detection.sensor_index))
+      }
     } catch (error) {
       set({ error: `Failed to stop sensor: ${error instanceof Error ? error.message : 'Unknown error'}` })
       // Still held, or the device is gone: show what the server has
       const sensors = await apiClient.getSensors(deviceId).catch(() => [])
-      set((s) => patchDevice(s, deviceId, (ds) => ({ sensorStreamingStatus: { ...ds.sensorStreamingStatus,
-        [sensorIndex]: { ...ds.sensorStreamingStatus[sensorIndex], pendingOp: null } } })))
+      set((s) => patchSensor(s, deviceId, sensorIndex, { pendingOp: null }))
       get().applyStreaming(deviceId, { [sensorIndex]: sensors.find(s => s.sensor_index === sensorIndex)?.active_streams ?? [] })
+    }
+  },
+
+  setPerceptionStream: async (deviceId, config, enable) => {
+    const ds = get().deviceStates[deviceId]
+    const { sensor_index: index, stream_name: name } = config
+    const sensor = ds?.sensors.find(s => s.sensor_index === index)
+    if (!sensor) return
+    const turnsOff = (s: { stream_name: string, stream_type: string }) =>
+      s.stream_name === name ? !enable : enable && [s, config].every(x => EXCLUSIVE_STREAMS.includes(x.stream_type))
+    const status = ds.sensorStreamingStatus[index]
+    if (!status?.is_streaming) {
+      set((s) => patchDevice(s, deviceId, (ds) => ({ streamConfigs: ds.streamConfigs.map(c =>
+        c.sensor_index !== index ? c : { ...c, enable: (c.stream_name === name || c.enable) && !turnsOff(c) }) })))
+      return
+    }
+    const running = status.profiles ?? []
+    const closing = running.filter(p => turnsOff(p))
+    const staying = running.filter(p => !closing.includes(p))
+    if (!enable && !staying.length) {
+      await get().stopSensorStreaming(deviceId, index)
+      // Stopping keeps the selection; this stream was turned off
+      set((s) => patchDevice(s, deviceId, (ds) => (ds.sensorStreamingStatus[index]?.is_streaming ? {} : {
+        streamConfigs: ds.streamConfigs.map(c => c.sensor_index === index && c.stream_name === name ? { ...c, enable: false } : c) })))
+      return
+    }
+    const patchStatus = (patch: Partial<SensorStreamStatus>) => set((s) => patchSensor(s, deviceId, index, patch))
+    patchStatus({ error: null, pendingOp: 'changing' }) // its switches stay off until this is done
+    const opening = enable ? [profileOf(sensor, config)!] : []
+    try {
+      if (closing.length) await apiClient.closeStreams(deviceId, index, closing)
+      // Closing a sensor's last stream closes the sensor, so the new one starts it again
+      if (enable) await (staying.length ? apiClient.openStreams(deviceId, index, opening) : apiClient.startSensor(deviceId, index, opening))
+      get().applyStreaming(deviceId, { [index]: [...staying, ...opening] })
+    } catch (error) {
+      const sensors = await apiClient.getSensors(deviceId).catch(() => [])
+      get().applyStreaming(deviceId, { [index]: sensors.find(s => s.sensor_index === index)?.active_streams ?? [] })
+      patchStatus({ error: error instanceof Error ? error.message : `Failed to ${enable ? 'start' : 'stop'} the stream` })
+    } finally {
+      patchStatus({ pendingOp: null })
     }
   },
 
@@ -716,7 +796,7 @@ const profile = profilesAt(sensor, c.stream_type, resolution, framerate).find(p 
           // It names the option as the user sees it ("Laser Power"); the API takes its ID
           const named = change.optionId.toLowerCase()
           const option = deviceState.controls[key]?.options.find(o =>
-            [o.option_id, optionLabel(o.option_id)].some(n => n.toLowerCase() === named))
+            [o.option_id, o.name].some(n => n.toLowerCase() === named))
           await get().setControl(deviceId, key, option?.option_id ?? change.optionId, change.value)
         }
       }
