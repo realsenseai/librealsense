@@ -8,6 +8,7 @@
 #include <imgui_internal.h>
 #include "device-model.h"
 #include "subdevice-model.h"
+#include "labeled-point-cloud-utilities.h"
 #include <os.h>
 
 #include <rsutils/easylogging/easyloggingpp.h>
@@ -91,7 +92,11 @@ bool option_model::draw( std::string & error_message,
         if( ! new_line )
             ImGui::SameLine();
 
-        if( is_enum() )
+        if( opt == RS2_OPTION_SEGMENTATION_CLASS )
+        {
+            res = draw_class_checkboxes( model, error_message, desc );
+        }
+        else if( is_enum() )
         {
             res = draw_combobox( model, error_message, desc, new_line );
         }
@@ -698,6 +703,40 @@ bool option_model::draw_checkbox( notifications_model & model,
         RsImGui::CustomTooltip( "%s", description );
     }
     return checkbox_was_clicked;
+}
+
+// One checkbox per flag in the range maximum, named by its value description
+bool option_model::draw_class_checkboxes( notifications_model & model,
+                                          std::string & error_message,
+                                          const char * description )
+{
+    int const supported = int( range.max );
+    int const current = int( value_as_float() );
+    bool clicked = false;
+    ImGui::Text( "%s", shown_name.c_str() );
+    if( description && ImGui::IsItemHovered() )
+        RsImGui::CustomTooltip( "%s", description );
+    if( read_only )
+        ImGui::BeginDisabled();
+    for( auto c : labeled_point_cloud_utilities::get_segmentation_classes( supported ) )
+    {
+        int const flag = 1 << c;
+        auto const name = endpoint->get_option_value_description( opt, float( flag ) );
+        if( ! name )
+            continue;
+        bool checked = ( current & flag ) != 0;
+        ImGui::SameLine();
+        if( ImGui::Checkbox( ( std::string( name ) + "##" + id ).c_str(), &checked ) )
+        {
+            clicked = true;
+            int const classes = checked ? ( current | flag ) : ( current & ~flag );
+            model.add_log( rsutils::string::from() << "Setting " << opt << " to " << classes );
+            write_value( float( classes ), error_message );
+        }
+    }
+    if( read_only )
+        ImGui::EndDisabled();
+    return clicked;
 }
 
 bool option_model::slider_selected( rs2_option opt,

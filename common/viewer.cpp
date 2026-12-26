@@ -2416,6 +2416,16 @@ namespace rs2
                 stream_mv.show_frame(stream_rect, active_mouse, error_message);
             }
 
+            // The color stream object detection runs on: its boxes, and the RGB mask that lines up with it, go over it
+            bool const od_color_tile = stream_mv.profile.stream_type() == RS2_STREAM_COLOR && stream_mv.dev
+                && stream_mv.profile.stream_index() == od_color_stream_index(stream_mv.dev->dev_model);
+            if (od_color_tile)
+                for (auto&& s : streams)
+                    if (s.second.profile.stream_type() == RS2_STREAM_SEGMENTATION && s.second.overlay_on_color
+                        && s.second.dev && s.second.dev->streaming && s.second.dev->dev_model == stream_mv.dev->dev_model
+                        && s.second.texture->get_last_frame())
+                        s.second.texture->show_over(stream_rect, stream_model::overlay_alpha, stream_mv._normalized_zoom);
+
             auto p = stream_mv.dev->dev.as<playback>();
             float posX = stream_rect.x + 9;
             float posY = stream_rect.y - 26;
@@ -2537,9 +2547,8 @@ namespace rs2
                 }
             }
 
-            // Detection overlays only make sense on the color stream object detection runs on; bbox coords are in that stream's frame space.
-            if( stream_mv.profile.stream_type() == RS2_STREAM_COLOR && stream_mv.dev
-                && stream_mv.profile.stream_index() == od_color_stream_index( stream_mv.dev->dev_model ) )
+            // bbox coords are in that stream's frame space
+            if( od_color_tile )
             {
                 static std::vector< std::pair< ImColor, bool > > colors =
                 {
@@ -2695,12 +2704,19 @@ namespace rs2
                                  rgb_per_distance_vec, bounds, depth_units);
             }
 
-            if (stream_mv.profile.stream_type() == RS2_STREAM_LABELED_POINT_CLOUD)
+            if (stream_mv.profile.stream_type() == RS2_STREAM_LABELED_POINT_CLOUD
+                || stream_mv.profile.stream_type() == RS2_STREAM_SEGMENTATION)
             {
                 float top = stream_rect.y + 50;
                 if (streams[stream].show_stream_details)
                     top = streams[stream].curr_info_rect.y + streams[stream].curr_info_rect.h + 10;
-                draw_label_legend(stream_rect.x + stream_rect.w - 10, top, true, false);
+                // The mask legend lists only the classes its Class option enables
+                int classes = -1;
+                auto cls = stream_mv.dev->options_metadata.find( RS2_OPTION_SEGMENTATION_CLASS );
+                if( cls != stream_mv.dev->options_metadata.end() )
+                    classes = int( cls->second.value_as_float() );
+                draw_label_legend(stream_rect.x + stream_rect.w - 10, top, true, false,
+                                  stream_mv.profile.stream_type() == RS2_STREAM_SEGMENTATION ? mask_legend( classes ) : lpcl_legend());
             }
         }
 
@@ -3094,7 +3110,7 @@ namespace rs2
             if (_lpcl_tex_uid < 0)  // drawn in label colors; viewer_rect is in framebuffer pixels, the legend in window pixels
             {
                 const float sx = float(win.width()) / win.framebuf_width(), sy = float(win.height()) / win.framebuf_height();
-                draw_label_legend((viewer_rect.x + 10) * sx, (viewer_rect.y + viewer_rect.h - 10) * sy, false, true);
+                draw_label_legend((viewer_rect.x + 10) * sx, (viewer_rect.y + viewer_rect.h - 10) * sy, false, true, lpcl_legend());
             }
         }
 
@@ -4965,24 +4981,39 @@ namespace rs2
         glLineWidth(1.0f);
     }
 
-    void viewer_model::draw_label_legend(float x, float y, bool right, bool bottom)
+    viewer_model::label_legend const & viewer_model::lpcl_legend()
     {
-        struct entry { const char * name; rs2_point_cloud_label label; };
-        static const entry entries[] = {
-            { "Ground", RS2_POINT_CLOUD_LABEL_GROUND },
-            { "Obstacle", RS2_POINT_CLOUD_LABEL_OBSTACLE },
-            { "Overhead", RS2_POINT_CLOUD_LABEL_OVERHEAD },
-            { "Unknown / invalid", RS2_POINT_CLOUD_LABEL_UNKNOWN },
-        };
-        static const auto colors = labeled_point_cloud_utilities::get_label_to_color3f();
+        static const label_legend entries = []()
+        {
+            auto colors = labeled_point_cloud_utilities::get_label_to_color3f();
+            return label_legend{ { "Ground", colors[RS2_POINT_CLOUD_LABEL_GROUND] },
+                                 { "Obstacle", colors[RS2_POINT_CLOUD_LABEL_OBSTACLE] },
+                                 { "Overhead", colors[RS2_POINT_CLOUD_LABEL_OVERHEAD] },
+                                 { "Unknown / invalid", colors[RS2_POINT_CLOUD_LABEL_UNKNOWN] } };
+        }();
+        return entries;
+    }
+
+    viewer_model::label_legend viewer_model::mask_legend( int classes )
+    {
+        label_legend res;
+        for( auto c : labeled_point_cloud_utilities::get_segmentation_classes( classes ) )
+            res.emplace_back( rs2_segmentation_class_to_string( c ), labeled_point_cloud_utilities::get_segmentation_class_color3f( c ) );
+        return res;
+    }
+
+    void viewer_model::draw_label_legend(float x, float y, bool right, bool bottom, label_legend const & entries)
+    {
+        if( entries.empty() )
+            return;
 
         const float font = ImGui::GetFontSize();
         const float pad = 6.f, swatch = font * 0.8f, gap = 6.f, line = font + 3.f;
         float text_w = 0.f;
         for (auto& e : entries)
-            text_w = std::max(text_w, ImGui::CalcTextSize(e.name).x);
+            text_w = std::max(text_w, ImGui::CalcTextSize(e.first.c_str()).x);
         const float w = pad * 2 + swatch + gap + text_w;
-        const float h = pad * 2 + line * (sizeof(entries) / sizeof(entries[0])) - 3.f;
+        const float h = pad * 2 + line * entries.size() - 3.f;
         const float x0 = right ? x - w : x;
         const float y0 = bottom ? y - h : y;
 
@@ -4991,11 +5022,10 @@ namespace rs2
         float ly = y0 + pad;
         for (auto& e : entries)
         {
-            auto c = colors.find(e.label);
-            const float3 col = c != colors.end() ? c->second : float3{ 1.f, 1.f, 1.f };
+            const float3 & col = e.second;
             const float sy = ly + (font - swatch) / 2;
             dl->AddRectFilled({ x0 + pad, sy }, { x0 + pad + swatch, sy + swatch }, ImColor(col.x, col.y, col.z));
-            dl->AddText({ x0 + pad + swatch + gap, ly }, ImColor(1.f, 1.f, 1.f), e.name);
+            dl->AddText({ x0 + pad + swatch + gap, ly }, ImColor(1.f, 1.f, 1.f), e.first.c_str());
             ly += line;
         }
     }

@@ -64,12 +64,14 @@ namespace librealsense
         bool _supports_stream_selection = false;
         bool _supports_pcl_format = false;
         bool _xyzrgb_format_control = false;  // USB: the PCL format control offers XYZRGB, which then arrives as Y8
+        int _stream_select_max = 0;      // the newest stream the FW can select
         std::vector< uint8_t > read_profiles_xu() const override;
 
     protected:
         std::shared_ptr<stream_interface> _occupancy_stream;
         std::shared_ptr<stream_interface> _point_cloud_stream;
         std::shared_ptr<stream_interface> _pcl_stream;  // device point cloud (RS2_STREAM_POINT_CLOUD)
+        std::shared_ptr<stream_interface> _segmentation_stream;
         std::shared_ptr<uvc_sensor> _raw_depth_mapping_ep;
         // Serves the depth mapping params (see xu_host in register_options); null when FW or driver does not publish them over GMSL
         std::shared_ptr<uvc_sensor> _params_xu_host;
@@ -102,7 +104,7 @@ namespace librealsense
 
         rs2_intrinsics get_intrinsics(const stream_profile& profile) const override;
         stream_profiles init_stream_profiles() override;
-        // EP12 carries one Mapping stream at a time (PCL, LPCL, or OG)
+        // EP12 carries one Mapping stream at a time (PCL, LPCL, OG, or a segmentation mask)
         void open(const stream_profiles& requests) override;
 
     protected:

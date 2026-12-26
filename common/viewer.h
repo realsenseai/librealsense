@@ -331,8 +331,12 @@ namespace rs2
         size_t init_depth_uid();
         void init_labeled_points_uid();
         void draw_3d_labeled_points(const rect& viewer_rect, rs2::labeled_points labeled_points);
-        // Label color legend of the labeled point cloud; (x, y) is the corner given by right / bottom
-        static void draw_label_legend(float x, float y, bool right, bool bottom);
+        typedef std::vector< std::pair< std::string, float3 > > label_legend;
+        static label_legend const & lpcl_legend();
+        // The classes set in a RS2_OPTION_SEGMENTATION_CLASS mask
+        static label_legend mask_legend( int classes );
+        // Label color legend of the labeled point cloud or segmentation mask; (x, y) is the corner given by right / bottom
+        static void draw_label_legend(float x, float y, bool right, bool bottom, label_legend const & entries);
         // HKR clouds (device point cloud, labeled point cloud) are drawn by the host point-cloud renderer:
         // converted to host-style points (vertices + texture coordinates) over a color texture.
         rs2::points make_host_points(rs2::frame source);

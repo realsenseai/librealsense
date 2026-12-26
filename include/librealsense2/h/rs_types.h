@@ -334,6 +334,14 @@ typedef enum rs2_point_cloud_label
 } rs2_point_cloud_label;
 const char* rs2_point_cloud_label_to_string(rs2_point_cloud_label label);
 
+/** \brief The mask a RS2_STREAM_SEGMENTATION profile carries; used as its stream index */
+typedef enum rs2_segmentation_output
+{
+    RS2_SEGMENTATION_OUTPUT_RGB_MASK,     /**< Labels on the color image of the source RGB camera */
+    RS2_SEGMENTATION_OUTPUT_COUNT
+} rs2_segmentation_output;
+const char* rs2_segmentation_output_to_string(rs2_segmentation_output output);
+
 /** \brief State of an on-device pose tracker, see RS2_FRAME_METADATA_TRACKER_STATE */
 typedef enum rs2_tracker_state
 {

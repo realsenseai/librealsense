@@ -518,6 +518,7 @@ namespace rs2
         if (RS2_STREAM_DEPTH == profile.stream_type()) ++num_of_buttons; // Color map ruler button
         if (RS2_FORMAT_MOTION_XYZ32F == profile.format()) ++num_of_buttons; // Motion graph button
         if (show_safety_zones_button) ++num_of_buttons;
+        if (RS2_STREAM_SEGMENTATION == profile.stream_type()) ++num_of_buttons; // Overlay on color button
         if (show_distance_grid_button)
         {
             ++num_of_buttons; // Distance grid button
@@ -839,6 +840,18 @@ namespace rs2
                     RsImGui::CustomTooltip("Show safety polygons");
                 }
             }
+            ImGui::SameLine();
+        }
+
+        if (RS2_STREAM_SEGMENTATION == profile.stream_type())
+        {
+            label = rsutils::string::from() << textual_icons::adjust << "##Overlay on color " << ui_key;
+            ImGui::PushStyleColor(ImGuiCol_Text, overlay_on_color ? light_blue : light_grey);
+            if (ImGui::Button(label.c_str(), { 24, top_bar_height }))
+                overlay_on_color = ! overlay_on_color;
+            if (ImGui::IsItemHovered())
+                RsImGui::CustomTooltip(overlay_on_color ? "Hide the mask on the color stream" : "Show the mask on the color stream");
+            ImGui::PopStyleColor();
             ImGui::SameLine();
         }
 
@@ -1743,6 +1756,10 @@ namespace rs2
                 if (profile.stream_type() == RS2_STREAM_OCCUPANCY)
                 {
                     ss << " " << static_cast< int >( round( val ) );
+                }
+                else if (profile.stream_type() == RS2_STREAM_SEGMENTATION)
+                {
+                    ss << " " << ( val ? rs2_segmentation_class_to_string( rs2_segmentation_class( int( val ) - 1 ) ) : "None" );
                 }
                 else
                 {
