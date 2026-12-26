@@ -4,3 +4,5 @@
 SUBSYSTEM=="d4xx-class", KERNEL=="d4xx-dfu*", GROUP="video", MODE="0660"
 # video links for SDK, binding for ipu6
 SUBSYSTEM=="video4linux", ATTR{name}=="DS5 mux *", RUN+="/bin/bash -c 'rs_ipu6_d457_bind.sh > /dev/kmsg; rs-enum.sh -q > /dev/kmsg'"
+# video links for SDK on Qualcomm CAMSS: the camera's paths are set before its media device appears
+SUBSYSTEM=="media", KERNEL=="media*", ACTION=="add", ATTR{model}=="Qualcomm Camera Subsystem", RUN+="/bin/bash -c 'rs-enum.sh -q > /dev/kmsg'"

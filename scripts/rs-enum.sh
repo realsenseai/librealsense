@@ -1,6 +1,6 @@
 #!/bin/bash
 # Create symbolic links for video nodes and for metadata nodes - /dev/video-rs-[<sensor>|<sensor>-md]-[camera-index]
-# This script intended for mipi devices on Jetson and IPU6.
+# This script intended for mipi devices on Jetson, IPU6 and Qualcomm CAMSS (RB3 Gen 2).
 # After running this script in enumeration mode, it will create links as follow for example:
 # Example of the output:
 #
@@ -32,6 +32,18 @@
 # ipu6	2	color 	Streaming	/dev/video38	  /dev/video-rs-color-2
 # ipu6	2	color 	Metadata	/dev/video39	  /dev/video-rs-color-md-2
 # i2c 	2	d4xx   	Firmware 	/dev/d4xx-dfu-c	/dev/d4xx-dfu-2
+#
+# Qualcomm RB3 Gen 2 (CAMSS):
+# $ ./rs-enum.sh
+# Bus	Camera	Sensor	Node Type	Video Node	RS Link
+# mipi	0	depth	Streaming	/dev/video0	/dev/video-rs-depth-0
+# mipi	0	color	Streaming	/dev/video1	/dev/video-rs-color-0
+# mipi	0	ir	Streaming	/dev/video2	/dev/video-rs-ir-0
+# mipi	0	imu	Streaming	/dev/video18	/dev/video-rs-imu-0
+# mipi	0	depth	Metadata	/dev/video23	/dev/video-rs-depth-md-0
+# mipi	0	color	Metadata	/dev/video24	/dev/video-rs-color-md-0
+# mipi	0	ir	Metadata	/dev/video25	/dev/video-rs-ir-md-0
+#  i2c 	0	d4xx   	Firmware 	/dev/d4xx-dfu-17-0012	/dev/d4xx-dfu-0
 
 # Dependency: v4l-utils
 v4l2_util=$(which v4l2-ctl)
@@ -383,6 +395,82 @@ process_single_rs_device() {
   process_rs_video_devices "$vid_devices" "$i2c_addr"
 }
 
+# Qualcomm CAMSS (QCS6490 / RB3 Gen 2) media device model; the udev rule and setup_udev_rules.sh match it too
+camss_model="Qualcomm Camera Subsystem"
+
+# Helper function: the CAMSS media device, if any (e.g. /dev/media0)
+camss_media_device() {
+  local m
+  for m in /dev/media*; do
+    [[ -c "${m}" && "$(cat "/sys/bus/media/devices/${m##*/}/model" 2>/dev/null)" == "${camss_model}" ]] && echo "${m}" && return
+  done
+}
+
+# Helper functions on process_camss_device()'s ${topo}: an entity's device node; the entity feeding entity $1, pad $2
+camss_node() { echo "${topo}" | awk -F'\t' -v e="$1" '$1 == "NODE" && $2 == e { print $3 }'; }
+camss_src() { echo "${topo}" | awk -F'\t' -v e="$1" -v p="$2" '$1 == "LINK" && $4 == e && $5 == p { print $2; exit }'; }
+
+# Helper function: link each enabled path, from its video node back to its camera; cameras are numbered by I2C address
+# Input: CAMSS media device (e.g. /dev/media0)
+process_camss_device() {
+  local mdev=$1 topo line node rdi csid csid_node i2c stream cam path vid name
+  local -a sensor_names paths cams
+  local md_first md_end
+  if [ -z "${media_util}" ]; then
+    echo "Error: media-ctl not found, install with: sudo apt install v4l-utils" >&2
+    return 1
+  fi
+  [[ $quiet -eq 0 ]] && printf "Bus\tCamera\tSensor\tNode Type\tVideo Node\tRS Link\n"
+  # One line per device node ("NODE entity node") and enabled link ("LINK src pad sink pad")
+  topo=$(${media_util} -d "${mdev}" -p | awk '
+    /^- entity [0-9]+: / { e = $0; sub(/^- entity [0-9]+: /, "", e); sub(/ \([0-9]+ pads?,.*$/, "", e) }
+    /device node name/ { print "NODE\t" e "\t" $NF }
+    /^[[:space:]]+pad[0-9]+:/ { p = $1; gsub(/[^0-9]/, "", p) }
+    /^[[:space:]]+-> "/ && /ENABLED/ {
+      l = $0; sub(/^[[:space:]]+-> "/, "", l)
+      s = l; sub(/".*$/, "", s)
+      sp = l; sub(/^[^"]*":/, "", sp); sub(/[^0-9].*$/, "", sp)
+      print "LINK\t" e "\t" p "\t" s "\t" sp
+    }')
+
+  # The CSID control rdiN_stream names the d4xx stream its RDI captures: the image
+  # streams in this order (0..3), then the embedded data of every sensor but the IMU
+  sensor_names=(depth color ir imu)
+  md_first=${#sensor_names[@]}
+  md_end=$((2 * md_first - 1))
+  paths=()
+  while IFS=$'\t' read -r line node; do
+    [[ -z "${node}" ]] && continue
+    rdi=${line##*_rdi}
+    csid=$(camss_src "${line}" 0)
+    [[ "${csid}" =~ ^msm_csid[0-9]+$ ]] || continue
+    csid_node=$(camss_node "${csid}")
+    # The CSID's Sensor control (two cameras may share a CSIPHY), else the CSIPHY's one sensor
+    i2c=$(extract_i2c_address "$(${v4l2_util} -d "${csid_node}" -C sensor 2>/dev/null)")
+    if [[ -z "${i2c}" ]]; then
+      i2c=$(extract_i2c_address "$(camss_src "$(camss_src "${csid}" 0)" 0)")
+    fi
+    stream=$(${v4l2_util} -d "${csid_node}" -C "rdi${rdi}_stream" 2>/dev/null | awk '{ print $2 }')
+    [[ -z "${i2c}" || -z "${stream}" ]] && continue
+    paths+=("${i2c}"$'\t'"${stream}"$'\t'"$(camss_node "${node}")"$'\t'"${node}")
+  done <<< "$(echo "${topo}" | awk -F'\t' '$1 == "LINK" && $4 ~ /^msm_vfe[0-9]+_(video|meta)[0-9]+$/ { print $2 "\t" $4 }')"
+
+  cams=($(printf '%s\n' "${paths[@]}" | cut -f1 | sort -u))
+  for ((cam = 0; cam < ${#cams[@]}; cam++)); do
+    for path in "${paths[@]}"; do
+      IFS=$'\t' read -r i2c stream vid node <<< "${path}"
+      [[ "${i2c}" != "${cams[$cam]}" ]] && continue
+      if [[ ${stream} -lt ${md_first} && "${node}" == *_video* ]]; then
+        create_video_link "${vid}" "/dev/video-rs-${sensor_names[$stream]}-${cam}" "mipi" "${cam}" "${sensor_names[$stream]}" "Streaming"
+      elif [[ ${stream} -ge ${md_first} && ${stream} -lt ${md_end} && "${node}" == *_meta* && ${metadata_enabled} -eq 1 ]]; then
+        name=${sensor_names[$((stream - md_first))]}
+        create_video_link "${vid}" "/dev/video-rs-${name}-md-${cam}" "mipi" "${cam}" "${name}" "Metadata"
+      fi
+    done
+    create_dfu_link "${cam}" "${cams[$cam]}"
+  done
+}
+
 # Check for Tegra devices by looking for RS mux in v4l2-ctl output
 rs_devices=$(detect_rs_devices)
 
@@ -410,6 +498,13 @@ if [ -n "${rs_devices}" ]; then
   echo "DEBUG: Processed ${depth_dev_counter} Tegra cameras"
   exit 0 # exit for Tegra
 fi # done for Jetson
+
+# Qualcomm CAMSS (QCS6490 / RB3 Gen 2)
+mdev=$(camss_media_device)
+if [ -n "${mdev}" ]; then
+  process_camss_device "${mdev}"
+  exit 0 # exit for CAMSS
+fi
 
 #ADL-P IPU6
 mdev=$(${v4l2_util} --list-devices | grep -A1 ipu6 | grep media)
