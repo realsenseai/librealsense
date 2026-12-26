@@ -820,7 +820,9 @@ namespace librealsense
                 ); // L+R
             }
 
-            if ( !_is_mipi_device )
+            // Qualcomm CAMSS delivers Y12I as sent, 3 bytes per pixel as over USB; Jetson and IPU6 pad each pixel to 4
+            bool const is_camss = group.uvc_devices.front().unique_id.find( "camss" ) != std::string::npos;
+            if ( !_is_mipi_device || is_camss )
             {
                 depth_sensor.register_processing_block(
                     { RS2_FORMAT_Y12I },

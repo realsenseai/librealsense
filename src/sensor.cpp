@@ -286,19 +286,20 @@ void log_callback_end( uint32_t fps,
     }
 
     // TODO - make this method more efficient, using parralel computation, with SSE or CUDA, when available
-    std::vector<uint8_t> sensor_base::align_width_to_64(int width, int height, int bpp, rs2_format format, uint8_t * pix) const
+    std::vector<uint8_t> sensor_base::remove_line_padding(int width, int height, int bpp, rs2_format format, uint8_t const * pix, size_t frame_size) const
     {
         // Semi-planar 4:2:0 rows are `width` bytes and the image holds height*3/2 of them (Y plane
         // plus the interleaved chroma plane), unlike packed formats' single plane of width*bpp/8.
         bool const semi_planar_420 = ( format == RS2_FORMAT_NV12 || format == RS2_FORMAT_M420 );
         int const bytes_in_width = semi_planar_420 ? width : width * bpp >> 3;
         int const rows = semi_planar_420 ? height * 3 / 2 : height;
-        int const padded_bytes_in_width = ( bytes_in_width + 63 ) & ~63;
+        // The capture driver chooses the padding: Tegra pads a line to 64 bytes, Qualcomm CAMSS to 16
+        size_t const padded_bytes_in_width = frame_size % rows ? size_t( bytes_in_width + 63 ) & ~size_t( 63 ) : frame_size / rows;
         std::vector<uint8_t> pixels;
         pixels.reserve( size_t( rows ) * bytes_in_width );  // one allocation instead of the insert loop's growth
         for (int j = 0; j < rows; ++j)
         {
-            int start_index = j * padded_bytes_in_width;
+            size_t const start_index = j * padded_bytes_in_width;
             pixels.insert(pixels.end(), pix + start_index, pix + start_index + bytes_in_width);
         }
         return pixels;

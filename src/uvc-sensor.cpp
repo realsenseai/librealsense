@@ -489,12 +489,12 @@ void uvc_sensor::open( const stream_profiles & requests )
                             }
                         }
                         // method should be limited to use of MIPI - not for USB
-                        // the aim is to grab the data from a bigger buffer, which is aligned to 64 bytes,
-                        // when the resolution's width is not aligned to 64
+                        // the aim is to grab the data from a bigger buffer, whose lines the capture driver padded
+                        // because the resolution's width is not aligned to 64
                         else if( align64 )
                         {
-                            std::vector< uint8_t > pixels = align_width_to_64(
-                                width, height, bpp, req_profile_base->get_format(), (uint8_t *)f.pixels );
+                            std::vector< uint8_t > pixels = remove_line_padding(
+                                width, height, bpp, req_profile_base->get_format(), (const uint8_t *)f.pixels, f.frame_size );
                             // Clamp rather than trust the layout: a short repack would otherwise read past the buffer
                             if( pixels.size() < expected_size )
                                 LOG_ERROR( "Realigned frame is " << pixels.size() << " bytes, expected " << expected_size );
@@ -510,9 +510,22 @@ void uvc_sensor::open( const stream_profiles & requests )
                                 if( ( ( expected_size >> 2 ) * 3 ) == sizeof( uint8_t ) * f.frame_size )
                                     expected_size = sizeof( uint8_t ) * f.frame_size;
 
-                            assert( is_perception || msp
-                                    || expected_size == sizeof( uint8_t ) * f.frame_size );
-                            memcpy( (void *)fh->get_frame_data(), f.pixels, expected_size );
+                            // Qualcomm CAMSS also pads each line of 24 bit Y12I to 16 bytes: copy the pixels alone
+                            size_t const y12i_line = size_t( width ) * 3;
+                            if( req_profile_base->get_format() == RS2_FORMAT_Y12I && f.frame_size < expected_size
+                                && f.frame_size > y12i_line * height )
+                            {
+                                size_t const stride = f.frame_size % height ? y12i_line : f.frame_size / height;
+                                for( int y = 0; y < height; ++y )
+                                    memcpy( (uint8_t *)fh->get_frame_data() + y * y12i_line,
+                                            (const uint8_t *)f.pixels + y * stride, y12i_line );
+                            }
+                            else
+                            {
+                                assert( is_perception || msp
+                                        || expected_size == sizeof( uint8_t ) * f.frame_size );
+                                memcpy( (void *)fh->get_frame_data(), f.pixels, expected_size );
+                            }
                         }
 
                         auto && video = dynamic_cast< video_frame * >( fh.frame );
