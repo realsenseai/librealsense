@@ -60,8 +60,7 @@ namespace librealsense
 
         enum d500_mapping_xu_id : uint8_t
         {
-            STREAM_SELECT               = 0x01,  // Phase 2: 0 auto, 1 PCL, 2 LPCL, 3 OG, 4 Segmentation (SDK-internal)
-            SEGMENTATION_MODE           = 0x02,  // 1 = high speed (RGB), 2 = high accuracy (RGBD)
+            STREAM_SELECT               = 0x01,  // Phase 2: 0 auto, 1 PCL, 2 LPCL, 3 OG, 4 RGB mask (SDK-internal)
             SEGMENTATION_CLASS          = 0x03,  // bitmask of segmentation classes
             PCL_FORMAT                  = 0x04,  // Phase 2: 0 = XYZ, 1 = XYZRGB (SDK-internal)
             OCCUPANCY_GRID_SEGMENTATION = 0x05,  // OccupancyGrid_Segmentation: 0 = off, 1 = on
@@ -70,7 +69,14 @@ namespace librealsense
             GET_PROFILES                = 0x08,  // read-only: the profiles the camera runs
             DEPTH_MAPPING_PARAMS        = 0x0A   // OG/LPCL params as JSON (D5x5 family only)
         };
-        enum d500_mapping_stream_select : uint8_t { MAPPING_STREAM_PCL = 1, MAPPING_STREAM_LPCL = 2, MAPPING_STREAM_OG = 3 };
+        // Several streams share a UVC tuple (GREY 640x360 is LPCL or the RGB mask); this selects one before the commit
+        enum d500_mapping_stream_select : uint8_t
+        {
+            MAPPING_STREAM_PCL = 1,
+            MAPPING_STREAM_LPCL = 2,
+            MAPPING_STREAM_OG = 3,
+            MAPPING_STREAM_RGB_MASK = 4
+        };
         const int DEPTH_MAPPING_PARAMS_LEN = 1024;  // fixed control length; caps the JSON
         const uint16_t DEPTH_MAPPING_PARAMS_VERSION = 1;
 
@@ -228,6 +234,7 @@ namespace librealsense
         const uint32_t MUX_POINT_CLOUD_STREAM = RS_INTENT_GMSL_MEMBER_PCL;  // starts only with its profile; a plain enable picks the camera's default
         const uint32_t MUX_DEPTH_STREAM = 10;  // Depth and Color run on the camera as dependencies of the streams above
         const uint32_t MUX_COLOR_STREAM = 11;
+        const uint32_t MUX_RGB_MASK_STREAM = 14;  // segmentation RGB mask; starts only with its profile, and GET_PROFILES for all streams leaves it out
         // One entry per camera stream id: the SDK stream and the native format of each of the camera's format codes
         // (PCL: XYZ = 0, XYZRGB = 1, the same in the action 6 profile and the Mapping XU; Depth 10 and Color 11 run for the others)
         const size_t FORMATS_PER_STREAM = 2;
@@ -638,6 +645,9 @@ namespace librealsense
             EHU_IDX_THERMAL_SENSOR_FAILURE     = 146U,
             EHU_IDX_THERMAL_ACTUATOR_FAILURE   = 147U,
             EHU_IDX_CRITICAL_THERMAL_KILL      = 148U,
+            EHU_IDX_SEGMENTATION_ACTIVATION    = 149U,
+            EHU_IDX_SEGMENTATION_INFERENCE     = 150U,
+            EHU_IDX_SEGMENTATION_MASK_TIMEOUT  = 151U,
         };
 
         const std::map< int, std::string > d500_fw_error_report = { // Received from HKR team [RSDEV-643]
@@ -791,6 +801,9 @@ namespace librealsense
             { EHU_IDX_THERMAL_SENSOR_FAILURE, "THERMAL TEMPERATURE SENSOR FAILURE" },
             { EHU_IDX_THERMAL_ACTUATOR_FAILURE, "THERMAL LASER CONTROL FAILURE" },
             { EHU_IDX_CRITICAL_THERMAL_KILL, "CRITICAL THERMAL SHUTDOWN" },
+            { EHU_IDX_SEGMENTATION_ACTIVATION, "SEGMENTATION ACTIVATION FAILURE" },
+            { EHU_IDX_SEGMENTATION_INFERENCE, "SEGMENTATION INFERENCE FAILURE" },
+            { EHU_IDX_SEGMENTATION_MASK_TIMEOUT, "SEGMENTATION MASK TIMEOUT" },
         };
 
         class d500_hwmon_response : public hwmon_response_interface

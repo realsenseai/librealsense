@@ -93,6 +93,7 @@ namespace rs2
         // Route a user-initiated write to the synchronous or async path per write_synchronously.
         void write_value( float new_value, std::string & error_message );
         bool draw_checkbox( notifications_model& model, std::string& error_message, const char* description );
+        bool draw_class_checkboxes( notifications_model& model, std::string& error_message, const char* description );
         bool draw_combobox( notifications_model& model, std::string& error_message, const char* description, bool new_line );
         bool draw_slider( notifications_model& model, std::string& error_message, const char* description, bool use_cm_units );
         bool slider_selected( rs2_option opt,

@@ -65,6 +65,7 @@ const char * get_string( rs2_stream value )
     CASE( OBJECT_DETECTION )
     CASE( POINT_CLOUD )
     case RS2_STREAM_CUSTOM_NN: return "Custom NN";  // not "Custom Nn"
+    CASE( SEGMENTATION )
     default:
         assert( ! is_valid( value ) );
         return UNKNOWN_VALUE;
@@ -93,6 +94,7 @@ char const * get_abbr_string( rs2_stream value)
     case RS2_STREAM_OBJECT_DETECTION: return "OD";
     case RS2_STREAM_POINT_CLOUD: return "PC";
     case RS2_STREAM_CUSTOM_NN: return "CNN";
+    case RS2_STREAM_SEGMENTATION: return "Seg";
     default:
         assert( !is_valid( value ) );
         return "?";
@@ -414,6 +416,34 @@ const char * get_string( rs2_accel_sensitivity value )
 #undef CASE
 }
 
+const char * get_string( rs2_segmentation_output value )
+{
+#define CASE( X ) STRCASE( SEGMENTATION_OUTPUT, X )
+    switch( value )
+    {
+        CASE( RGB_MASK )
+    default:
+        assert( ! is_valid( value ) );
+        return UNKNOWN_VALUE;
+    }
+#undef CASE
+}
+
+const char * get_string( rs2_segmentation_class value )
+{
+#define CASE( X ) STRCASE( SEGMENTATION_CLASS, X )
+    switch( value )
+    {
+        CASE( FLOOR )
+        CASE( PERSON )
+        CASE( FORKLIFT )
+    default:
+        assert( ! is_valid( value ) );
+        return UNKNOWN_VALUE;
+    }
+#undef CASE
+}
+
 const char * get_string( rs2_tracker_state value )
 {
 #define CASE( X ) STRCASE( TRACKER_STATE, X )
@@ -715,6 +745,7 @@ std::string const & get_string_( rs2_option value )
         CASE( POINT_CLOUD_OCCLUSION_REMOVAL )
         CASE( BOOT_PRIORITY )
         CASE( TRACKER_FEATURE_OVERLAY )
+        CASE( SEGMENTATION_CLASS )
 #undef CASE
         return arr;
     }();
@@ -1268,6 +1299,8 @@ const char * rs2_calib_location_to_string(rs2_calib_location calib_location) { r
 const char * rs2_embedded_filter_type_to_string(rs2_embedded_filter_type embedded_filter_type) { return librealsense::get_string(embedded_filter_type); }
 const char * rs2_gyro_sensitivity_to_string( rs2_gyro_sensitivity mode ){return librealsense::get_string( mode );}
 const char * rs2_accel_sensitivity_to_string( rs2_accel_sensitivity mode ){return librealsense::get_string( mode );}
+const char * rs2_segmentation_output_to_string( rs2_segmentation_output output ) { return librealsense::get_string( output ); }
+const char * rs2_segmentation_class_to_string( rs2_segmentation_class segmentation_class ) { return librealsense::get_string( segmentation_class ); }
 const char * rs2_tracker_state_to_string( rs2_tracker_state state ) { return librealsense::get_string( state ); }
 const char * rs2_tracker_error_to_string( rs2_tracker_error error ) { return librealsense::get_string( error ); }
 const char * rs2_tracker_confidence_to_string( rs2_tracker_confidence confidence ) { return librealsense::get_string( confidence ); }

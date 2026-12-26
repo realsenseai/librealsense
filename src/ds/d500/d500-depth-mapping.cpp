@@ -70,6 +70,8 @@ namespace librealsense
     // SDK-internal tag for GMSL MUX XYZRGB profiles, never sent to the driver or FW (the FW gets a format byte).
     // It tells XYZRGB from XYZ (GREY) at their shared 1280x720@15; over USB both arrive as GREY
     const uint32_t pcl_xyzrgb_mux_fourcc = rs_fourcc( 'X', 'Y', 'Z', 'C' );
+    // The same for the GMSL MUX RGB mask, which shares 640x360 with Labeled PCL
+    const uint32_t rgb_mask_mux_fourcc = rs_fourcc( 'M', 'A', 'S', 'K' );
 
     const std::map<uint32_t, rs2_format> mapping_fourcc_to_rs2_format = {
         {rs_fourcc('G','R','E','Y'), RS2_FORMAT_Y8},
@@ -77,7 +79,8 @@ namespace librealsense
         // and labeled point cloud streams - PAL8 instead of GREY 
         // because both are received as GREY 
         {rs_fourcc('P','A','L','8'), RS2_FORMAT_Y8},
-        {pcl_xyzrgb_mux_fourcc, RS2_FORMAT_XYZRGB32F}
+        {pcl_xyzrgb_mux_fourcc, RS2_FORMAT_XYZRGB32F},
+        {rgb_mask_mux_fourcc, RS2_FORMAT_Y8}
     };
     // Device point-cloud profiles: formats may share a resolution, so format + resolution pick one.
     // pcl_code( format ) is both the requested PCL format and the metadata point_format.
@@ -100,6 +103,22 @@ namespace librealsense
             return p.format == sp.format && p.width == sp.width && p.height == sp.height && p.fps == sp.fps;
         } );
         return it == std::end( pcl_profiles ) ? nullptr : it;
+    }
+
+    // Segmentation masks: Y8, each pixel rs2_segmentation_class + 1 or 0 for no class, no in-band header; checked with
+    // check_pcl_frame() against the point-cloud metadata block they share with PCL and LPCL.
+    // The FW lists no mask profiles, so the SDK keeps them
+    struct segmentation_profile { rs2_segmentation_output output; uint32_t width, height, fps; uint16_t profile_id; };
+    const segmentation_profile segmentation_profiles[] = { { RS2_SEGMENTATION_OUTPUT_RGB_MASK, 640, 360, 30, 0x0301 },
+                                                           { RS2_SEGMENTATION_OUTPUT_RGB_MASK, 640, 360, 15, 0x0302 } };
+
+    const segmentation_profile * find_segmentation_profile( int index, uint32_t width, uint32_t height, uint32_t fps )
+    {
+        auto const it = std::find_if( std::begin( segmentation_profiles ), std::end( segmentation_profiles ),
+                                      [&]( const segmentation_profile & p ) {
+            return int( p.output ) == index && p.width == width && p.height == height && p.fps == fps;
+        } );
+        return it == std::end( segmentation_profiles ) ? nullptr : it;
     }
 
     }  // namespace
@@ -126,12 +145,14 @@ namespace librealsense
 
     namespace {
 
-    // The transport profile is GREY (Y8); the payload is the requested point format. Validate the frame against
-    // the committed profile, then relabel it to the requested profile without copying, so the metadata and the
-    // buffer are kept. Invalid frames are dropped.
-    class pcl_relabel_block : public stream_filter_processing_block
+    // The transport profile is GREY (Y8); the payload is the requested point format or a segmentation mask. Validate
+    // the frame against the committed profile, then relabel it to the requested profile without copying, so the
+    // metadata and the buffer are kept. Invalid frames are dropped.
+    class mapping_relabel_block : public stream_filter_processing_block
     {
         rs2_format _format;
+        rs2_stream _stream;
+        int _index;  // the target stream index; -1 keeps the source's
         std::shared_ptr< stream_profile_interface > _source;
         std::shared_ptr< stream_profile_interface > _target;
         pcl_expected _expected;
@@ -142,9 +163,11 @@ namespace librealsense
         bool _warned_unknown_layout = false;
 
     public:
-        explicit pcl_relabel_block( rs2_format format )
-            : stream_filter_processing_block( "PCL passthrough" )
+        mapping_relabel_block( rs2_format format, rs2_stream stream = RS2_STREAM_POINT_CLOUD, int index = -1 )
+            : stream_filter_processing_block( stream == RS2_STREAM_SEGMENTATION ? "Segmentation passthrough" : "PCL passthrough" )
             , _format( format )
+            , _stream( stream )
+            , _index( index )
         {
         }
 
@@ -158,15 +181,23 @@ namespace librealsense
                 _source = source;
                 _target = source->clone();
                 _target->set_format( _format );
-                _target->set_stream_type( RS2_STREAM_POINT_CLOUD );
-                _target->set_stream_index( source->get_stream_index() );  // clone() does not copy the index
+                _target->set_stream_type( _stream );
+                _target->set_stream_index( _index < 0 ? source->get_stream_index() : _index );  // clone() does not copy the index
 
                 _expected = pcl_expected();
                 if( auto vsp = dynamic_cast< video_stream_profile_interface * >( source.get() ) )
                 {
                     _expected.width = vsp->get_width();
                     _expected.height = vsp->get_height();
-                    if( auto p = find_pcl_profile( *_target ) )
+                    if( _stream == RS2_STREAM_SEGMENTATION )
+                    {
+                        _expected.points = false;
+                        _expected.point_stride = 1;
+                        if( auto p = find_segmentation_profile( _target->get_stream_index(), _expected.width,
+                                                                _expected.height, source->get_framerate() ) )
+                            _expected.profile_id = p->profile_id;
+                    }
+                    else if( auto p = find_pcl_profile( *_target ) )
                     {
                         _expected.profile_id = p->profile_id;
                         _expected.point_stride = p->point_stride;
@@ -179,6 +210,7 @@ namespace librealsense
             if( ! lf )
                 return {};
 
+            auto const name = rs2_stream_to_string( _stream );
             const uint8_t * md = nullptr;
             size_t md_size = 0;
             auto const & ad = lf->additional_data;
@@ -190,7 +222,7 @@ namespace librealsense
             else if( ! _warned_no_metadata )
             {
                 _warned_no_metadata = true;
-                LOG_WARNING( "Point cloud frames carry no UVC metadata: only the payload size is validated" );
+                LOG_WARNING( name << " frames carry no UVC metadata: only the payload size is validated" );
             }
 
             auto result = check_pcl_frame( reinterpret_cast< const uint8_t * >( lf->get_frame_data() ),
@@ -202,24 +234,23 @@ namespace librealsense
             if( _session.restarts != _restarts_logged )
             {
                 _restarts_logged = _session.restarts;
-                LOG_WARNING( "Point cloud stream restarted by the device (stream generation " << _session.generation
-                                                                                             << ") at frame "
-                                                                                             << lf->get_frame_number() );
+                LOG_WARNING( name << " stream restarted by the device (stream generation " << _session.generation
+                                  << ") at frame " << lf->get_frame_number() );
             }
             if( result != pcl_frame_check::ok )
             {
                 if( _dropped++ % 100 == 0 )
-                    LOG_WARNING( "Point cloud frame " << lf->get_frame_number() << " dropped: " << to_string( result )
-                                                      << " (payload " << lf->get_frame_data_size() << " B, expected "
-                                                      << size_t( _expected.width ) * _expected.height * _expected.point_stride
-                                                      << " B; " << _dropped << " dropped so far)" );
+                    LOG_WARNING( name << " frame " << lf->get_frame_number() << " dropped: " << to_string( result )
+                                      << " (payload " << lf->get_frame_data_size() << " B, expected "
+                                      << size_t( _expected.width ) * _expected.height * _expected.point_stride
+                                      << " B; " << _dropped << " dropped so far)" );
                 return {};
             }
 
             if( _session.unknown_metadata_layout && ! _warned_unknown_layout )
             {
                 _warned_unknown_layout = true;
-                LOG_WARNING( "Point cloud metadata has an unknown layout: only the payload size is validated" );
+                LOG_WARNING( name << " metadata has an unknown layout: only the payload size is validated" );
             }
 
             fi->set_stream( _target );
@@ -235,12 +266,27 @@ namespace librealsense
         }
     };
 
+    // Classes are flags: the range spans 1 to every class the FW supports, combined. 0 is no value, though the GMSL
+    // control, a V4L2 menu, starts there
+    class segmentation_class_option : public uvc_xu_option< uint8_t >
+    {
+    public:
+        using uvc_xu_option< uint8_t >::uvc_xu_option;
+
+        option_range get_range() const override
+        {
+            auto const r = uvc_xu_option< uint8_t >::get_range();
+            return { 1.f, r.max, 1.f, r.def };
+        }
+    };
+
     }  // namespace
 
     const std::map<uint32_t, rs2_stream> mapping_fourcc_to_rs2_stream = {
         {rs_fourcc('G','R','E','Y'), RS2_STREAM_OCCUPANCY},
         {rs_fourcc('P','A','L','8'), RS2_STREAM_LABELED_POINT_CLOUD},
-        {pcl_xyzrgb_mux_fourcc, RS2_STREAM_POINT_CLOUD}
+        {pcl_xyzrgb_mux_fourcc, RS2_STREAM_POINT_CLOUD},
+        {rgb_mask_mux_fourcc, RS2_STREAM_SEGMENTATION}
     };
 
     // Occupancy as the GMSL IR node multiplexes it: MUX stream id, metadata id (routing, and its own required
@@ -259,6 +305,14 @@ namespace librealsense
             { 0x80000043, uint32_t( md_type::META_DATA_INTEL_POINT_CLOUD_ID ), sizeof( md_point_cloud ), true },
             { 640, 360, rs_fourcc( 'P', 'A', 'L', '8' ), 640 * 360 * ( 3 * sizeof( float ) + 1 ), false } };
 
+    // RGB segmentation mask, routed by its own Capture Timing id and carrying the point cloud metadata block. Only FW with the
+    // mask has its record. Not reserved: the camera refuses the mask beside any other muxed stream, and its record without the mask
+    const platform::muxed_stream rgb_mask_muxed_stream
+        = { "Segmentation RGB mask",
+            ds::MUX_RGB_MASK_STREAM,
+            { 0x80000041, uint32_t( md_type::META_DATA_INTEL_POINT_CLOUD_ID ), sizeof( md_point_cloud ), true },
+            { 640, 360, rgb_mask_mux_fourcc, 640 * 360, false } };
+
     // Point cloud: one stream with a record per profile, so one registration per PCL table entry. XYZ is GREY as on USB
     platform::muxed_stream pcl_muxed_stream( const pcl_profile & t )
     {
@@ -273,7 +327,8 @@ namespace librealsense
         : device( dev_info ), d500_device( dev_info ),
         _occupancy_stream(new stream(RS2_STREAM_OCCUPANCY)),
         _point_cloud_stream(new stream(RS2_STREAM_LABELED_POINT_CLOUD)),
-        _pcl_stream(new stream(RS2_STREAM_POINT_CLOUD))
+        _pcl_stream(new stream(RS2_STREAM_POINT_CLOUD)),
+        _segmentation_stream(new stream(RS2_STREAM_SEGMENTATION))
     {
         using namespace ds;
 
@@ -295,8 +350,11 @@ namespace librealsense
         std::vector< std::shared_ptr< platform::uvc_device > > perception_devs;
         std::vector< platform::muxed_stream > descs = { occupancy_muxed_stream, labeled_point_cloud_muxed_stream };
         if( ! _is_safety_layout )
+        {
+            descs.push_back( rgb_mask_muxed_stream );
             for( auto const & t : pcl_profiles )
                 descs.push_back( pcl_muxed_stream( t ) );
+        }
         for( auto const & desc : descs )
             if( auto dev = depth_uvc->create_muxed_stream_device( desc, enable ) )
                 perception_devs.push_back( dev );
@@ -479,6 +537,7 @@ namespace librealsense
         {
             streams.push_back( _occupancy_stream );
             streams.push_back( _point_cloud_stream );
+            streams.push_back( _segmentation_stream );
             if( ! _is_safety_layout )
                 streams.push_back( _pcl_stream );
         }
@@ -512,8 +571,11 @@ namespace librealsense
                                 ds::DEPTH_MAPPING_PARAMS_LEN ) )
             _params_xu_host = xu_host;
 
+        platform::control_range stream_select;
         _supports_stream_selection = is_xu_published( raw_mapping_sensor, ds::mapping_xu, ds::d500_mapping_xu_id::STREAM_SELECT,
-                                                      sizeof( uint8_t ) );
+                                                      sizeof( uint8_t ), RS2_OPTION_COUNT, &stream_select );
+        if( _supports_stream_selection && ! stream_select.max.empty() )
+            _stream_select_max = stream_select.max[0];
         try  // GMSL: a "not supported" answer clears it later. USB: the read-only control has no range, so read it once
         {
             _profiles_supported = _is_mipi_device || ! read_profiles_xu().empty();
@@ -536,15 +598,29 @@ namespace librealsense
             return std::any_of( active.begin(), active.end(),
                                 []( auto & p ) { return p->get_stream_type() != RS2_STREAM_OBJECT_DETECTION; } );
         };
-        std::string const mapping_open_reason = "Not settable while a Mapping stream (Occupancy Grid, Labeled PCL or Point Cloud) is open";
+        std::string const mapping_open_reason
+            = "Not settable while a Mapping stream (Occupancy Grid, Labeled PCL, Point Cloud or Segmentation) is open";
 
+        auto register_locked = [&]( rs2_option option, std::shared_ptr< librealsense::option > xu_option )
+        {
+            occupancy_ep->register_option( option, std::make_shared< locked_option >( xu_option, mapping_open, mapping_open_reason ) );
+        };
         auto register_mapping_option = [&]( ds::d500_mapping_xu_id control, rs2_option option, const char * description )
         {
             if( is_xu_published( xu_host, ds::mapping_xu, control, sizeof( uint8_t ), option ) )
-                occupancy_ep->register_option( option, std::make_shared< locked_option >(
-                    std::make_shared< uvc_xu_option< uint8_t > >( xu_host, ds::mapping_xu, control, description ),
-                    mapping_open, mapping_open_reason ) );
+                register_locked( option, std::make_shared< uvc_xu_option< uint8_t > >( xu_host, ds::mapping_xu, control, description ) );
         };
+
+        if( is_xu_published( xu_host, ds::mapping_xu, ds::d500_mapping_xu_id::SEGMENTATION_CLASS, sizeof( uint8_t ),
+                             RS2_OPTION_SEGMENTATION_CLASS ) )
+            register_locked( RS2_OPTION_SEGMENTATION_CLASS,
+                             std::make_shared< segmentation_class_option >(
+                                 xu_host, ds::mapping_xu, ds::d500_mapping_xu_id::SEGMENTATION_CLASS,
+                                 "Classes to segment: Floor (1), Person (2), Forklift (4), combined with |",
+                                 std::map< float, std::string >{
+                                     { float( 1 << RS2_SEGMENTATION_CLASS_FLOOR ), get_string( RS2_SEGMENTATION_CLASS_FLOOR ) },
+                                     { float( 1 << RS2_SEGMENTATION_CLASS_PERSON ), get_string( RS2_SEGMENTATION_CLASS_PERSON ) },
+                                     { float( 1 << RS2_SEGMENTATION_CLASS_FORKLIFT ), get_string( RS2_SEGMENTATION_CLASS_FORKLIFT ) } } ) );
 
         // Over USB only firmware with XYZRGB exposes occlusion removal.
         if( _is_mipi_device || _xyzrgb_format_control )
@@ -956,13 +1032,25 @@ void d500_depth_mapping::register_processing_blocks( std::shared_ptr< d500_depth
             = { { { RS2_FORMAT_Y8, RS2_STREAM_POINT_CLOUD } },
                 { { RS2_FORMAT_XYZ32F, RS2_STREAM_POINT_CLOUD } },
                 []() {
-                    return std::make_shared< pcl_relabel_block >( RS2_FORMAT_XYZ32F );
+                    return std::make_shared< mapping_relabel_block >( RS2_FORMAT_XYZ32F );
                 } };
         mapping_ep->register_processing_block( pcl_pbf );
         // Source: Y8 when the USB format control offers XYZRGB, else the GMSL tag's XYZRGB32F, which no USB profile has
         mapping_ep->register_processing_block( { { { _xyzrgb_format_control ? RS2_FORMAT_Y8 : RS2_FORMAT_XYZRGB32F, RS2_STREAM_POINT_CLOUD } },
                                                  { { RS2_FORMAT_XYZRGB32F, RS2_STREAM_POINT_CLOUD } },
-                                                 []() { return std::make_shared< pcl_relabel_block >( RS2_FORMAT_XYZRGB32F ); } } );
+                                                 []() { return std::make_shared< mapping_relabel_block >( RS2_FORMAT_XYZRGB32F ); } } );
+        // Over USB the RGB mask shares the Labeled PCL transport and STREAM_SELECT tells them apart; over GMSL it is a MUX
+        // stream of its own, with profiles only when the FW has its record
+        bool const rgb_mask = _is_mipi_device || _stream_select_max >= ds::MAPPING_STREAM_RGB_MASK;
+        if( ! _is_mipi_device )
+            LOG_DEBUG( "Segmentation RGB mask " << ( rgb_mask ? "offered" : "not offered" ) << ": STREAM_SELECT max "
+                                                << _stream_select_max );
+        if( rgb_mask )
+            mapping_ep->register_processing_block(
+                { { { RS2_FORMAT_Y8, _is_mipi_device ? RS2_STREAM_SEGMENTATION : RS2_STREAM_LABELED_POINT_CLOUD } },
+                  { { RS2_FORMAT_Y8, RS2_STREAM_SEGMENTATION, RS2_SEGMENTATION_OUTPUT_RGB_MASK } },
+                  []() { return std::make_shared< mapping_relabel_block >( RS2_FORMAT_Y8, RS2_STREAM_SEGMENTATION,
+                                                                           RS2_SEGMENTATION_OUTPUT_RGB_MASK ); } } );
     }
 
     stream_profiles d500_depth_mapping_sensor::init_stream_profiles()
@@ -997,6 +1085,13 @@ void d500_depth_mapping::register_processing_blocks( std::shared_ptr< d500_depth
                     continue;
                 relevant_results.push_back(std::move(p));
             }
+            else if (p->get_stream_type() == RS2_STREAM_SEGMENTATION)
+            {
+                const auto&& profile = to_profile(p.get());
+                if (! find_segmentation_profile(profile.index, profile.width, profile.height, profile.fps))
+                    continue;
+                relevant_results.push_back(std::move(p));
+            }
             else
                 relevant_results.push_back(std::move(p));  // the Perception sensor's Object Detection
         }
@@ -1014,6 +1109,8 @@ void d500_depth_mapping::register_processing_blocks( std::shared_ptr< d500_depth
                 assign_stream(_owner->_point_cloud_stream, p);
             else if (p->get_stream_type() == RS2_STREAM_POINT_CLOUD)
                 assign_stream(_owner->_pcl_stream, p);
+            else if (p->get_stream_type() == RS2_STREAM_SEGMENTATION)
+                assign_stream(_owner->_segmentation_stream, p);
 
             auto&& video = dynamic_cast<video_stream_profile_interface*>(p.get());
             if( ! video )  // the Perception sensor's Object Detection: a perception profile, no image
@@ -1040,7 +1137,7 @@ void d500_depth_mapping::register_processing_blocks( std::shared_ptr< d500_depth
         // D585S keeps its own Mapping stream rules
         if( ! _owner->_is_safety_layout && requests.size() > 1 )
             throw invalid_value_exception(rsutils::string::from()
-                << "The Depth Mapping Camera streams one of Point Cloud, Labeled Point Cloud, or Occupancy at a time; "
+                << "The Depth Mapping Camera streams one of Point Cloud, Labeled Point Cloud, Occupancy, or Segmentation at a time; "
                 << requests.size() << " profiles were requested");
 
         // The selection and the commit inside open() are one transaction; an open sensor reports its own error
@@ -1054,18 +1151,20 @@ void d500_depth_mapping::register_processing_blocks( std::shared_ptr< d500_depth
     {
         static const std::map< rs2_stream, uint8_t > stream_select = { { RS2_STREAM_POINT_CLOUD, ds::MAPPING_STREAM_PCL },
                                                                       { RS2_STREAM_LABELED_POINT_CLOUD, ds::MAPPING_STREAM_LPCL },
-                                                                      { RS2_STREAM_OCCUPANCY, ds::MAPPING_STREAM_OG } };
+                                                                      { RS2_STREAM_OCCUPANCY, ds::MAPPING_STREAM_OG },
+                                                                      { RS2_STREAM_SEGMENTATION, ds::MAPPING_STREAM_RGB_MASK } };
         if( ! _supports_stream_selection || requests.empty() )
             return;
         rs2_stream const type = requests.front()->get_stream_type();
         auto const it = stream_select.find( type );
         if( it == stream_select.end() )
             return;
-        auto const pcl = _supports_pcl_format ? find_pcl_profile( *requests.front() ) : nullptr;
-        LOG_DEBUG( "Mapping XU stream select " << int( it->second ) << " for " << rs2_stream_to_string( type )
-                                               << ( pcl ? ", PCL format " + std::to_string( pcl_code( pcl->format ) ) : std::string() ) );
         // Writable copies: on Windows the KS SET buffer is in/out, and a read-only one faults
-        uint8_t select = it->second, format = pcl ? pcl_code( pcl->format ) : 0;
+        uint8_t select = it->second;
+        auto const pcl = _supports_pcl_format ? find_pcl_profile( *requests.front() ) : nullptr;
+        LOG_DEBUG( "Mapping XU stream select " << int( select ) << " for " << rs2_stream_to_string( type )
+                                               << ( pcl ? ", PCL format " + std::to_string( pcl_code( pcl->format ) ) : std::string() ) );
+        uint8_t format = pcl ? pcl_code( pcl->format ) : 0;
         _raw_depth_mapping_ep->invoke_powered( [&]( platform::uvc_device & dev )
         {
             if( ! dev.set_xu( ds::mapping_xu, ds::STREAM_SELECT, &select, sizeof( select ) )

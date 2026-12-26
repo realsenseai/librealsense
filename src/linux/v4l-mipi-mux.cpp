@@ -12,7 +12,6 @@
 #include <cstring>
 #include <map>
 #include <mutex>
-#include <set>
 
 namespace librealsense
 {
@@ -189,7 +188,7 @@ namespace librealsense
                                 _carrier->probe_and_commit( carrier_profile( *s ),
                                                             [this]( stream_profile, frame_object f, std::function< void() > release )
                                                             { dispatch( f, std::move( release ) ); },
-                                                            buffers + registered_streams() - 1 );
+                                                            buffers + int( offered_streams().size() ) - 1 );
                             else
                             {
                                 auto record = record_of( *s );
@@ -285,13 +284,16 @@ namespace librealsense
                     }
 
                 private:
-                    // Distinct stream ids, however many profiles or device objects registered them
-                    int registered_streams() const
+                    // Id and name of each registered stream the camera has a record for, however many profiles or device
+                    // objects registered it: a stream the FW lacks changes neither the ring nor the commands sent
+                    std::map< uint32_t, std::string > offered_streams() const
                     {
-                        std::set< uint32_t > ids;
+                        std::map< uint32_t, std::string > streams;
+                        auto const profiles = _carrier->get_profiles();
                         for( auto const & s : _slots )
-                            ids.insert( s->desc.stream_id );
-                        return int( ids.size() );
+                            if( ! exact_record( profiles, s->desc.frame.payload_size ).empty() )
+                                streams.emplace( s->desc.stream_id, s->desc.name );
+                        return streams;
                     }
 
                     bool is_committed( uint32_t stream_id ) const
@@ -343,18 +345,15 @@ namespace librealsense
                     // stream, is cleared through the starting device's channel. One that stays only costs dropped frames.
                     void clear_stale_requests( const slot & by )
                     {
-                        std::set< uint32_t > ids;
-                        for( auto const & s : _slots )
+                        for( auto const & stream : offered_streams() )
                         {
-                            if( ! ids.insert( s->desc.stream_id ).second )
-                                continue;
                             try
                             {
-                                by.enable( s->desc.stream_id, false, {} );
+                                by.enable( stream.first, false, {} );
                             }
                             catch( const std::exception & e )
                             {
-                                LOG_WARNING( s->desc.name << " stale request not cleared: " << e.what() );
+                                LOG_WARNING( stream.second << " stale request not cleared: " << e.what() );
                             }
                         }
                     }

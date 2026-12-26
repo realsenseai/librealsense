@@ -202,7 +202,8 @@ namespace rs2
         bool perception = s->is< perception_sensor >();
         bool incremental_streams = perception && ! dev.is< playback >();
         std::set< rs2_stream > exclusive_streams = perception
-            ? std::set< rs2_stream >{ RS2_STREAM_OCCUPANCY, RS2_STREAM_LABELED_POINT_CLOUD, RS2_STREAM_POINT_CLOUD }
+            ? std::set< rs2_stream >{ RS2_STREAM_OCCUPANCY, RS2_STREAM_LABELED_POINT_CLOUD, RS2_STREAM_POINT_CLOUD,
+                                      RS2_STREAM_SEGMENTATION }
             : std::set< rs2_stream >{};
 
         subdevice_ui_selection ui;
