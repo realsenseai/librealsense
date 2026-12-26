@@ -61,6 +61,7 @@ add_subdirectory(object-detection)
 add_subdirectory(intent)
 add_subdirectory(pose-tracking)
 add_subdirectory(nn-load)
+add_subdirectory(segmentation)
 add_subdirectory(composite-option-mock)
 add_subdirectory(composite-option)
 

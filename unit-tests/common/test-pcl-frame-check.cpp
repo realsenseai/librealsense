@@ -171,6 +171,40 @@ TEST_CASE( "pcl frame check: extended fields" )
     CHECK( check( payload, &bad, s ) == pcl_frame_check::ok );
 }
 
+TEST_CASE( "pcl frame check: segmentation mask" )
+{
+    // A mask shares the point-cloud metadata block, but has one byte per pixel and no point fields
+    pcl_expected e;
+    e.width = W;
+    e.height = H;
+    e.profile_id = 0x0301;
+    e.point_stride = 1;
+    e.points = false;
+
+    pcl_session s;
+    std::vector< uint8_t > payload( W * H, 1 );
+    auto m = make_md( payload, true );  // its point count, stride and format are of a point cloud: not checked
+    m.number_of_3d_vertices = 1;
+    m.point_format = 1;
+    m.profile_id = 0x0301;
+    auto check_mask = [&]( std::vector< uint8_t > const & p, md_point_cloud const & md )
+    {
+        return check_pcl_frame( p.data(), p.size(), reinterpret_cast< const uint8_t * >( &md ), sizeof( md ), e, s );
+    };
+    CHECK( check_mask( payload, m ) == pcl_frame_check::ok );
+
+    auto bad = m;
+    bad.profile_id = 0x0201;  // Labeled PCL at the same resolution and rate
+    CHECK( check_mask( payload, bad ) == pcl_frame_check::profile_mismatch );
+
+    bad = m;
+    bad.payload_crc32 ^= 1;
+    CHECK( check_mask( payload, bad ) == pcl_frame_check::crc_mismatch );
+
+    payload.push_back( 0 );
+    CHECK( check_mask( payload, m ) == pcl_frame_check::size_mismatch );
+}
+
 TEST_CASE( "pcl frame check: stream generation" )
 {
     pcl_session s;

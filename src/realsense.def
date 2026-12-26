@@ -308,6 +308,8 @@ EXPORTS
     rs2_passive_depth_mode_to_string
     rs2_gyro_sensitivity_to_string
     rs2_accel_sensitivity_to_string
+    rs2_segmentation_output_to_string
+    rs2_segmentation_class_to_string
     rs2_tracker_state_to_string
     rs2_tracker_error_to_string
     rs2_tracker_confidence_to_string
