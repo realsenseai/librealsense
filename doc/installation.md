@@ -91,6 +91,8 @@ if not the SDK will use a timer polling approach which is less sensitive for dev
     Most RealSense cameras are fully supported by the stock kernel and **do not require patching** — support for them, including per-frame metadata, is already part of the mainline _uvcvideo_ driver. \
     Patching is only required for newly released camera models that are not yet recognized by the distribution kernel's _uvcvideo_ driver (without it, streaming works but per-frame metadata is not available).
 
+    It is also needed for the D585 pose over USB on kernels 5.4 to 6.5 (`hid-sensor-hub` hidraw); only `patch-realsense-ubuntu-lts-hwe.sh` includes it.
+
     * Ubuntu 20/22/24 (focal/jammy/noble) with LTS kernel 5.15, 5.19, 6.5, 6.8, 6.11, 6.14, 7.0 \
       `./scripts/patch-realsense-ubuntu-lts-hwe.sh`
     * Ubuntu 20 with LTS kernel (< 5.13) \
