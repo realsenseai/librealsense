@@ -83,6 +83,7 @@ namespace librealsense
             static constexpr uint32_t RS_CAMERA_CID_OCCG_SEGMENTATION       = ( RS_CAMERA_CID_BASE + 58 );
             static constexpr uint32_t RS_CAMERA_CID_LPCL_SEGMENTATION       = ( RS_CAMERA_CID_BASE + 59 );
             static constexpr uint32_t RS_CAMERA_CID_PCL_OCCLUSION_REMOVAL   = ( RS_CAMERA_CID_BASE + 60 );
+            static constexpr uint32_t RS_CAMERA_CID_PCL_SEGMENTATION        = ( RS_CAMERA_CID_BASE + 80 );
 
             static constexpr uint8_t GVD_VALID_OPCODE = 0x10;
 
@@ -130,6 +131,7 @@ namespace librealsense
             static constexpr uint8_t RS_LPCL_SEGMENTATION     = 0x06;
             static constexpr uint8_t RS_PCL_OCCLUSION_REMOVAL = 0x07;
             static constexpr uint8_t RS_MAPPING_PARAMS        = 0x0A;
+            static constexpr uint8_t RS_PCL_SEGMENTATION      = 0x0C;
 
             bool is_auto_exposure_control( uint8_t control )
             {
@@ -439,6 +441,7 @@ namespace librealsense
                 case RS_LPCL_SEGMENTATION: return RS_CAMERA_CID_LPCL_SEGMENTATION;
                 case RS_PCL_OCCLUSION_REMOVAL: return RS_CAMERA_CID_PCL_OCCLUSION_REMOVAL;
                 case RS_MAPPING_PARAMS: return RS_CAMERA_CID_DEPTH_MAPPING_PARAMS;
+                case RS_PCL_SEGMENTATION: return RS_CAMERA_CID_PCL_SEGMENTATION;
                 default: throw not_implemented_exception( rsutils::string::from() << "no v4l2 mipi cid for D500 mapping XU control " << std::dec << int( control ) );
                 }
             }

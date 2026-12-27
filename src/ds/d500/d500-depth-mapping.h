@@ -8,6 +8,7 @@
 #include "core/video.h"
 #include <src/core/tagged-profile.h>
 #include <rsutils/lazy.h>
+#include <atomic>
 #include <map>
 #include <mutex>
 
@@ -57,7 +58,8 @@ namespace librealsense
         void register_point_cloud_metadata(std::shared_ptr<uvc_sensor> raw_mapping_ep);
 
         // Selects mapping stream e.g. PCL XYZ vs XYZRGB; FW reads selection at the UVC commit that follows
-        void select_mapping_stream( const stream_profiles & requests ) const;
+        void select_mapping_stream( const stream_profiles & requests );
+        std::atomic< rs2_stream > _selected_mapping_stream{ RS2_STREAM_LABELED_POINT_CLOUD };
 
         int _depth_mapping_idx = -1;
         // FW that supports it takes the requested stream and format from the host; other FW picks it by the profile alone
