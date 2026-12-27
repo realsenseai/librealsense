@@ -1317,32 +1317,22 @@ def get_depth_color_combinations(device, max_combinations=None):
 # Known open defect: on D455, depth throughput degrades while colour also runs at 90 fps.
 DUAL_90FPS_DEPTH_DEGRADATION_MIN_RATIO = 0.65
 
-# Known open defect: on D435 family cameras (D435/i/f/if), depth can pause after color starts at the same rate.
-# Set just under the worst run seen (0.24 of the rate), so a nearly stopped stream still fails.
-D435_SAME_FPS_DEPTH_MIN_RATIO = 0.2
-
 
 def is_dual_90fps_on_d455(device_name, depth_fps, color_fps):
-    """The configuration the known D455 depth degradation is tied to."""
+    """The configuration the known depth degradation is tied to."""
     return 'D455' in device_name and depth_fps == 90 and color_fps == 90
 
 
-def known_depth_shortfall(device_name, depth_fps, color_fps, stats, tolerance):
-    """The known open defect behind a run where depth alone falls short of its rate, or None."""
-    if is_dual_90fps_on_d455(device_name, depth_fps, color_fps):
-        issue, min_ratio = "RSDSO-21810", DUAL_90FPS_DEPTH_DEGRADATION_MIN_RATIO
-    elif 'D435' in device_name and depth_fps == color_fps:
-        issue, min_ratio = "RSDEV-18251", D435_SAME_FPS_DEPTH_MIN_RATIO
-    else:
-        return None
-    if 'error' in stats:
-        return None
+def is_depth_degraded_at_dual_90fps(device_name, depth_fps, color_fps, stats, tolerance):
+    """Depth alone falls short of target while colour holds 90 fps, on D455."""
+    if not is_dual_90fps_on_d455(device_name, depth_fps, color_fps) or 'error' in stats:
+        return False
     try:
         ratio = stats['depth']['actual_fps'] / depth_fps
         color_deviation = stats['color']['deviation']
     except (KeyError, TypeError):
-        return None
-    return issue if min_ratio <= ratio < (1 - tolerance) and color_deviation <= tolerance else None
+        return False
+    return DUAL_90FPS_DEPTH_DEGRADATION_MIN_RATIO <= ratio < (1 - tolerance) and color_deviation <= tolerance
 
 
 def is_stream_start_failure(stats):
@@ -1350,13 +1340,14 @@ def is_stream_start_failure(stats):
     return stats.get('no_frames', False)
 
 
-def check_multistream_configurations_comprehensive(device, max_combinations=None):
+def check_multistream_configurations_comprehensive(device, same_rate, max_combinations=None):
     """
     Test all depth + color multi-stream configurations.
     Tests all possible combinations of depth and color configurations.
 
     Args:
         device: RealSense device
+        same_rate: Which part of the coverage to run: equal depth/color FPS, or different FPS
         max_combinations: Coverage cap on the number of combinations (None = all)
 
     Returns:
@@ -1372,6 +1363,11 @@ def check_multistream_configurations_comprehensive(device, max_combinations=None
     if not combinations:
         log.warning("No depth + color combinations available for testing")
         return False, []
+
+    # Split after the coverage cap, so the two cases together run the same combinations
+    combinations = [(d, c) for d, c in combinations if (d[2] == c[2]) == same_rate]
+    if not combinations:
+        pytest.skip(f"no {'same' if same_rate else 'different'}-rate combination in this coverage tier")
 
     log.info(f"Testing {len(combinations)} depth + color combinations:")
 
@@ -1394,7 +1390,7 @@ def check_multistream_configurations_comprehensive(device, max_combinations=None
                 device, depth_config, color_config, test_duration, tolerance
             )
 
-            known_issue = None if passed else known_depth_shortfall(
+            known_issue = (not passed) and is_depth_degraded_at_dual_90fps(
                 device_name, depth_fps, color_fps, stats, tolerance)
             never_started = (not passed) and is_stream_start_failure(stats)
 
@@ -1415,7 +1411,7 @@ def check_multistream_configurations_comprehensive(device, max_combinations=None
                 if not excused:
                     all_passed = False
                 log_fn = log.warning if excused else log.error
-                tag = (f" (known issue {known_issue}, not counted as a CI failure)" if known_issue
+                tag = (" (known issue RSDSO-21810, not counted as a CI failure)" if known_issue
                        else " (stream never started, RSDSO-21811 - test will be skipped)" if never_started
                        else "")
                 if 'error' in stats:
@@ -1715,13 +1711,18 @@ def describe_multistream_failures(all_results):
 
 
 @pytest.mark.timeout(14400)
-def test_multistream_configurations(settled_device, coverage_tier):
+@pytest.mark.parametrize("same_rate", [
+    pytest.param(False, id="different-rate"),
+    pytest.param(True, id="same-rate", marks=pytest.mark.known_issue(
+        "RSDEV-18251", device="D435", reason="depth can pause after color starts at the same rate")),
+])
+def test_multistream_configurations(settled_device, coverage_tier, same_rate):
     """Test depth + color multi-stream FPS accuracy for all supported configurations"""
     dev, ctx = settled_device
     product_line = dev.get_info(rs.camera_info.product_line)
 
     multistream_tests_passed, multistream_results = check_multistream_configurations_comprehensive(
-        dev, max_combinations=TIER_MULTISTREAM_CAP[coverage_tier]
+        dev, same_rate, max_combinations=TIER_MULTISTREAM_CAP[coverage_tier]
     )
 
     if multistream_results:
