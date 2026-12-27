@@ -5,7 +5,7 @@
 
 #include "v4l-mipi-logic.h"
 #include "v4l-product-ids.h"
-#include <src/health/health-protocol.h>
+#include <src/platform/health-report-format.h>
 #include <src/platform/hid-data.h>
 #include <src/core/time-service.h>
 #include <src/core/notification.h>
@@ -528,7 +528,7 @@ namespace librealsense
                                                 // Frame size is 64 bytes on D400 but 256 on D500, which may bundle two reports: each is its own frame.
                                                 auto frame_start = buffer->get_frame_start();
                                                 bool const is_imu_node = md_size == 0 && _info.mi == 4;
-                                                if (is_imu_node && ! health::is_health_report(frame_start, frame_sz))
+                                                if (is_imu_node && ! is_health_report(frame_start, frame_sz))
                                                 {
                                                     auto const reports = v4l_mipi_logic::get_imu_reports(frame_start, frame_sz);
                                                     if (reports.empty())

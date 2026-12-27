@@ -56,7 +56,7 @@ public:
         control_report report;
         REQUIRE( data.size() == sizeof( report ) );
         std::memcpy( &report, data.data(), sizeof( report ) );
-        if( refuse )
+        if( refuse || report.report_id == refused_id )
             return false;
         controls[report.report_id] = report;
         ++writes;
@@ -99,6 +99,7 @@ public:
     std::mutex mutex;
     std::map< uint8_t, control_report > controls;
     std::atomic< bool > refuse{ false };
+    std::atomic< int > refused_id{ 0 };
     bool has_health = true;
     std::atomic< int > writes{ 0 };
 
@@ -210,6 +211,13 @@ TEST_CASE_METHOD( fixture, "Health channel start and stop", "[health]" )
         CHECK_FALSE( hid->is_open() );
         monitor->stop( ERRORS );  // nothing to do
     }
+    SECTION( "stop when the camera does not answer" )
+    {
+        hid->refuse = true;
+        monitor->stop( TEMPERATURES );
+        CHECK( monitor->get_state( TEMPERATURES ) == RS2_HEALTH_CHANNEL_STATE_OFF );
+        CHECK_FALSE( hid->is_open() );
+    }
     SECTION( "a channel that was not started" )
     {
         hid->send( report_builder( ERRORS ).error( 1, 1 ) );
@@ -294,6 +302,15 @@ TEST_CASE_METHOD( fixture, "Health after a USB reset", "[health]" )
         CHECK( hid->control( TEMPERATURES ).period_ms == 200 );
         CHECK( hid->control( ERRORS ).period_ms == 300 );
         CHECK( hid->control( LOGS ).enable == 0 );
+    }
+    SECTION( "a channel whose restore fails is tried again" )
+    {
+        hid->refused_id = report_id_of( TEMPERATURES );
+        hid->usb_reset();
+        CHECK( wait_for( [&] { return hid->control( ERRORS ).enable != 0; } ) );
+        CHECK( hid->control( TEMPERATURES ).enable == 0 );
+        hid->refused_id = 0;
+        CHECK( wait_for( [&] { return hid->control( TEMPERATURES ).enable != 0; } ) );
     }
     SECTION( "one channel that another application turned off stays off" )
     {

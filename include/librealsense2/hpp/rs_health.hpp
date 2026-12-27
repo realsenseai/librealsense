@@ -199,7 +199,7 @@ namespace rs2
         /**
          * Set the callback, void( rs2::health_report ), that receives each report that has data, of every channel.
          * It is called on an SDK thread, one report at a time. A callback that holds this device keeps it from being
-         * destroyed. With error polling also on, an error arrives both as a notification and here: count only one.
+         * destroyed, and it must not release the device's last handle. With error polling also on, an error arrives both as a notification and here: count only one.
          */
         template< class T >
         void set_callback( T on_report ) const

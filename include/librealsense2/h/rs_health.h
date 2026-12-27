@@ -56,7 +56,9 @@ typedef void ( *rs2_health_callback_ptr )( rs2_health_report * report, void * us
 * Set the callback that receives the reports of every channel, instead of the one set before.
 * It is called on an SDK thread, one report at a time, and does not delay the streams. Reports without data are not
 * passed to it. With error polling (RS2_OPTION_ERROR_POLLING_ENABLED) also on, an error arrives both as a notification
-* and in a report: count only one of them.
+* and in a report: count only one of them. The callback must not release the last handle of the device.
+* The call waits for a running callback to return, so that then the previous `user` can be freed. To stop receiving reports,
+* stop the channels: a null callback is an error.
 * \param[in] device     Device extendable to RS2_EXTENSION_HEALTH_MONITOR
 * \param[in] on_report  Called for each report
 * \param[in] user       Passed to the callback as is
@@ -84,7 +86,7 @@ void rs2_health_start( const rs2_device * device, rs2_health_channel channel, un
 
 /**
 * Stop a channel. Once it returns, the callback is not called for the channel, unless the call is made by the callback.
-* Stopping a channel that is not started does nothing.
+* Stopping a channel that is not started does nothing. If the camera does not answer, the channel is off here all the same.
 * \param[in] device     Device extendable to RS2_EXTENSION_HEALTH_MONITOR
 * \param[in] channel    Channel to stop
 * \param[out] error     If non-null, receives any error that occurs during this call, otherwise, errors are ignored
