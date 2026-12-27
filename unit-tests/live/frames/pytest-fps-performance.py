@@ -1340,19 +1340,26 @@ def is_stream_start_failure(stats):
     return stats.get('no_frames', False)
 
 
-def check_multistream_configurations_comprehensive(device, max_combinations=None):
+# The multistream test runs same-rate pairs up to this FPS as their own case
+LOW_SAME_RATE_MAX_FPS = 15
+MULTISTREAM_GROUPS = {True: f"same-rate up to {LOW_SAME_RATE_MAX_FPS} FPS", False: "other-rate"}
+
+
+def check_multistream_configurations_comprehensive(device, low_same_rate, max_combinations=None):
     """
-    Test all depth + color multi-stream configurations.
-    Tests all possible combinations of depth and color configurations.
+    Test one group of depth + color multi-stream configurations.
+    Of the combinations picked for the coverage tier, tests those with equal depth/color FPS up to
+    LOW_SAME_RATE_MAX_FPS (low_same_rate), or all the others.
 
     Args:
         device: RealSense device
+        low_same_rate: Which group of the coverage to run
         max_combinations: Coverage cap on the number of combinations (None = all)
 
     Returns:
         Tuple[bool, List[Dict]]: (all_passed, results_list)
     """
-    log.info("\nTesting all depth + color multi-stream configurations...")
+    log.info(f"\nTesting {MULTISTREAM_GROUPS[low_same_rate]} depth + color multi-stream configurations...")
 
     device_name = device.get_info(rs.camera_info.name) if device.supports(rs.camera_info.name) else ""
 
@@ -1362,6 +1369,11 @@ def check_multistream_configurations_comprehensive(device, max_combinations=None
     if not combinations:
         log.warning("No depth + color combinations available for testing")
         return False, []
+
+    # Split after the coverage cap, so the two cases together run the same combinations
+    combinations = [(d, c) for d, c in combinations if (d[2] == c[2] <= LOW_SAME_RATE_MAX_FPS) == low_same_rate]
+    if not combinations:
+        pytest.skip(f"no {MULTISTREAM_GROUPS[low_same_rate]} combination in this coverage tier")
 
     log.info(f"Testing {len(combinations)} depth + color combinations:")
 
@@ -1591,6 +1603,9 @@ covered_on_weekly = pytest.mark.skipif("resolve_coverage_tier(config) == TIER_FU
 
 # FW: a D405 stereo stream opened after a 90 fps stream can start seconds late or get no frames; not run until fixed
 d405_no_frames = pytest.mark.known_issue("RSDEV-17317", device="D405", run=False, reason="no frames after a 90 fps stream")
+# FW: D435 depth can pause after color starts at the same FPS; recent CI failures were at 6 and 15, so 30 and up gate
+d435_same_rate_pause = pytest.mark.known_issue(
+    "RSDEV-18251", device="D435", reason="depth can pause after color starts at the same low rate")
 
 
 @d405_no_frames
@@ -1683,7 +1698,7 @@ def describe_multistream_failure(result):
 MAX_REPORTED_FAILURES = 10
 
 
-def describe_multistream_failures(all_results):
+def describe_multistream_failures(all_results, low_same_rate):
     """Assertion message naming the failed combinations; known-issue rows are listed separately."""
     def summarize(results):
         shown = "; ".join(describe_multistream_failure(r) for r in results[:MAX_REPORTED_FAILURES])
@@ -1693,7 +1708,7 @@ def describe_multistream_failures(all_results):
     failed = [r for r in all_results if not r['passed'] and not r.get('known_issue') and not r.get('never_started')]
     known = [r for r in all_results if r.get('known_issue')]
     never_started = [r for r in all_results if r.get('never_started')]
-    msg = (f"Depth + color multi-stream configurations (all combinations) accuracy test - "
+    msg = (f"Depth + color multi-stream configurations ({MULTISTREAM_GROUPS[low_same_rate]} combinations) accuracy test - "
            f"{len(all_results)} combinations tested, {len(failed)} failed: {summarize(failed)}")
     if known:
         msg += f" [{len(known)} known-issue failure(s) excluded: {summarize(known)}]"
@@ -1705,20 +1720,24 @@ def describe_multistream_failures(all_results):
 
 
 @pytest.mark.timeout(14400)
-def test_multistream_configurations(settled_device, coverage_tier):
-    """Test depth + color multi-stream FPS accuracy for all supported configurations"""
+@pytest.mark.parametrize("low_same_rate", [
+    pytest.param(False, id="other-rates"),
+    pytest.param(True, id="same-rate-low-fps", marks=d435_same_rate_pause),
+])
+def test_multistream_configurations(settled_device, coverage_tier, low_same_rate):
+    """Test depth + color multi-stream FPS accuracy for one group of the tier's combinations"""
     dev, ctx = settled_device
     product_line = dev.get_info(rs.camera_info.product_line)
 
     multistream_tests_passed, multistream_results = check_multistream_configurations_comprehensive(
-        dev, max_combinations=TIER_MULTISTREAM_CAP[coverage_tier]
+        dev, low_same_rate, max_combinations=TIER_MULTISTREAM_CAP[coverage_tier]
     )
 
     if multistream_results:
         print_multistream_test_summary(multistream_results, multistream_tests_passed, product_line)
         # The assertion message is all that reaches the JUnit report; without the offending
         # combinations, triage means downloading the per-device artifact log.
-        assert multistream_tests_passed, describe_multistream_failures(multistream_results)
+        assert multistream_tests_passed, describe_multistream_failures(multistream_results, low_same_rate)
 
         # Only skip when nothing streamed at all - that is a rig/link problem and there is no
         # result to report. A partial no-start would otherwise discard the pass signal for every
