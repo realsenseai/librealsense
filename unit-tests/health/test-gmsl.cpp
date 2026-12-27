@@ -40,6 +40,7 @@ public:
     std::vector< stream_profile > profiles{ imu_profile( 38, 100 ), imu_profile( 256, 200 ), imu_profile( 256, 100 ) };
     std::map< uint8_t, int32_t > controls;
     int refused_control = -1;
+    int refused_fps = 0;
     bool fail_commit = false;
 
     platform::power_state power = platform::D3;
@@ -72,7 +73,7 @@ public:
     {
         CHECK( power == platform::D0 );
         CHECK_FALSE( is_streaming );
-        if( fail_commit )
+        if( fail_commit || p.fps == uint32_t( refused_fps ) )
             throw std::runtime_error( "commit failed" );
         ++commits;
         profile = p;
@@ -281,11 +282,22 @@ TEST_CASE_METHOD( fixture, "Health and the IMU sensor together", "[health]" )
 TEST_CASE_METHOD( fixture, "IMU sensor that fails to open keeps health running", "[health]" )
 {
     open_health();
-    // The device takes the health profile only
+    node->refused_fps = 200;
+    imu->set_power_state( platform::D0 );
+    CHECK_THROWS( imu->probe_and_commit( imu_profile( 256, 200 ), nullptr, 4 ) );
+    CHECK( node->is_streaming );
+    CHECK( node->profile.fps == 100 );
+    CHECK( link_restarts == 1 );
+    CHECK( node->send( report_builder( ERRORS ) ) );
+    CHECK( reports == 1 );
+    imu->close( imu_profile( 256, 200 ) );
+    imu->set_power_state( platform::D3 );
+
+    // Now no profile works
     node->fail_commit = true;
     imu->set_power_state( platform::D0 );
     CHECK_THROWS( imu->probe_and_commit( imu_profile( 256, 200 ), nullptr, 4 ) );
-    CHECK_FALSE( node->is_streaming );  // nothing works on this device now
+    CHECK_FALSE( node->is_streaming );
 
     node->fail_commit = false;
     imu->close( imu_profile( 256, 200 ) );

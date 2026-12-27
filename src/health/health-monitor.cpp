@@ -112,7 +112,9 @@ void health_monitor::start( rs2_health_channel channel, unsigned period_ms )
 
     std::lock_guard< std::recursive_mutex > lock( _mutex );
     bool const is_first = ! is_any_channel_on();
-    bool const was_on = _channels[channel].is_on;
+    // Before this channel is on, or the camera's reset is not recognized
+    restore_channels();
+    bool const was_on = _channels[channel].is_on && ! _channels[channel].needs_restore;
     if( is_first )
         open_transport();
     try
@@ -198,6 +200,7 @@ void health_monitor::set_log_severity( rs2_log_severity severity )
 {
     auto const fw_severity = to_fw_log_severity( severity );
     std::lock_guard< std::recursive_mutex > lock( _mutex );
+    restore_channels();
     auto const & logs = _channels[RS2_HEALTH_CHANNEL_LOGS];
     if( logs.is_on )
         _transport->enable( RS2_HEALTH_CHANNEL_LOGS, logs.period_ms, fw_severity );
@@ -313,39 +316,48 @@ void health_monitor::on_tick()
     if( now < _next_channels_check )
         return;
     _next_channels_check = now + _timing.check_channels;
+    restore_channels();
+}
+
+
+void health_monitor::restore_channels()
+{
+    // A reset turns off every channel. One that is off alone was turned off by another application.
+    bool is_reset = is_any_channel_on();
     try
     {
-        // A reset turns off every channel. One that is off alone was turned off by another application.
-        bool is_reset = is_any_channel_on();
         for( size_t i = 0; i < CHANNEL_COUNT && is_reset; ++i )
             if( _channels[i].is_on )
                 is_reset = _transport->was_turned_off( rs2_health_channel( i ) );
-        if( is_reset )
-        {
-            LOG_WARNING( "The camera turned its health channels off, probably in a USB reset; turning them on again" );
-            for( auto & c : _channels )
-                c.needs_restore = c.is_on;
-        }
-        turn_on_again();
     }
     catch( std::exception const & e )
     {
         LOG_DEBUG( "Health channels check failed: " << e.what() );
+        return;
     }
-}
+    if( is_reset )
+    {
+        if( std::none_of( std::begin( _channels ), std::end( _channels ), []( channel_state const & c ) { return c.needs_restore; } ) )
+            LOG_WARNING( "The camera turned its health channels off, probably in a USB reset; turning them on again" );
+        for( auto & c : _channels )
+            c.needs_restore = c.is_on;
+    }
 
-
-void health_monitor::turn_on_again()
-{
     for( size_t i = 0; i < CHANNEL_COUNT; ++i )
     {
         if( ! _channels[i].needs_restore )
             continue;
         auto const channel = rs2_health_channel( i );
-        // When it throws, this channel and the ones after it wait for the next check
-        _transport->enable( channel, _channels[i].period_ms, to_fw_log_severity( _log_severity ) );
-        _channels[i].needs_restore = false;
-        _reader.on_channel_started( channel );
+        try
+        {
+            _transport->enable( channel, _channels[i].period_ms, to_fw_log_severity( _log_severity ) );
+            _channels[i].needs_restore = false;
+            _reader.on_channel_started( channel );
+        }
+        catch( std::exception const & e )
+        {
+            LOG_DEBUG( "Health channel " << get_string( channel ) << " was not turned on again: " << e.what() );
+        }
     }
 }
 

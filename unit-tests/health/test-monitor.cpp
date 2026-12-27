@@ -305,12 +305,21 @@ TEST_CASE_METHOD( fixture, "Health after a USB reset", "[health]" )
     }
     SECTION( "a channel whose restore fails is tried again" )
     {
-        hid->refused_id = report_id_of( TEMPERATURES );
+        auto const refused = GENERATE( ERRORS, TEMPERATURES );
+        auto const other = refused == ERRORS ? TEMPERATURES : ERRORS;
+        hid->refused_id = report_id_of( refused );
         hid->usb_reset();
-        CHECK( wait_for( [&] { return hid->control( ERRORS ).enable != 0; } ) );
-        CHECK( hid->control( TEMPERATURES ).enable == 0 );
+        CHECK( wait_for( [&] { return hid->control( other ).enable != 0; } ) );
+        CHECK( hid->control( refused ).enable == 0 );
         hid->refused_id = 0;
-        CHECK( wait_for( [&] { return hid->control( TEMPERATURES ).enable != 0; } ) );
+        CHECK( wait_for( [&] { return hid->control( refused ).enable != 0; } ) );
+    }
+    SECTION( "a control call before the reset is noticed" )
+    {
+        hid->usb_reset();
+        monitor->start( LOGS, 1000 );
+        CHECK( wait_for( [&] { return hid->control( TEMPERATURES ).enable && hid->control( ERRORS ).enable; } ) );
+        CHECK( hid->control( LOGS ).enable == 1 );
     }
     SECTION( "one channel that another application turned off stays off" )
     {

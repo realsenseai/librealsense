@@ -49,7 +49,9 @@ namespace rs2
                 auto const points = _read();
                 for( auto const & point : points )
                     add_point( float( point.first - points.back().first ), point.second );  // seconds before the last one
+                float const top = ImGui::GetCursorPosY();
                 draw_dashboard( win, r );
+                ImGui::SetCursorPosY( top + r.h );  // for the next dashboard
             }
 
         private:
@@ -116,7 +118,7 @@ namespace rs2
                 {
                     std::string const line = rsutils::string::from() << "Health: Error " << error.code << ": " << error.description;
                     if( shown_errors->add( serial, error.description ) )  // a pop-up, and a line
-                        not_model->add_notification( { line, RS2_LOG_SEVERITY_ERROR, RS2_NOTIFICATION_CATEGORY_HARDWARE_ERROR } );
+                        not_model->add_notification( { line + '\n', RS2_LOG_SEVERITY_ERROR, RS2_NOTIFICATION_CATEGORY_HARDWARE_ERROR } );
                     else
                         not_model->add_log( line, RS2_LOG_SEVERITY_ERROR );
                 }
@@ -209,7 +211,7 @@ namespace rs2
             throw;
         }
         _on = true;
-        viewer.not_model->add_log( rsutils::string::from() << "Health: started " << count << " channels" );
+        viewer.not_model->add_log( rsutils::string::from() << "Health: Reports active on " << count << ( count == 1 ? " channel" : " channels" ) );
     }
 
     void health_model::switch_off()
