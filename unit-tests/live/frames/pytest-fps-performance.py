@@ -1342,8 +1342,8 @@ def is_stream_start_failure(stats):
 
 def check_multistream_configurations_comprehensive(device, same_rate, max_combinations=None):
     """
-    Test all depth + color multi-stream configurations.
-    Tests all possible combinations of depth and color configurations.
+    Test depth + color multi-stream configurations of one rate match.
+    Tests the combinations picked for the coverage tier whose depth/color FPS are equal (same_rate) or differ.
 
     Args:
         device: RealSense device
@@ -1717,7 +1717,7 @@ def describe_multistream_failures(all_results):
         "RSDEV-18251", device="D435", reason="depth can pause after color starts at the same rate")),
 ])
 def test_multistream_configurations(settled_device, coverage_tier, same_rate):
-    """Test depth + color multi-stream FPS accuracy for all supported configurations"""
+    """Test depth + color multi-stream FPS accuracy for the tier's same-rate or different-rate combinations"""
     dev, ctx = settled_device
     product_line = dev.get_info(rs.camera_info.product_line)
 
