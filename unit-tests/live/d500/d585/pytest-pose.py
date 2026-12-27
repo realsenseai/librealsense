@@ -6,6 +6,7 @@
 # Keep the camera still: the tracker reaches RUNNING only after its initialization.
 
 import math
+import threading
 import time
 import pytest
 import pyrealsense2 as rs
@@ -263,19 +264,43 @@ def test_pipeline_pose_only(test_device, pose_sensor):
         check.greater_equal(cov.pose[k], 0)
 
 
-@pytest.mark.priority(800)
-def test_pose_fails_while_depth_streams(test_device, pose_sensor):
-    """The pose doesn't start while depth streams: the FW takes tracker mode but sends no pose."""
+@pytest.mark.known_issue("RSDEV-17207", fw_below="7.63.59017",
+                         reason="FW before the fix refuses the pose while depth streams")
+def test_pose_while_depth_streams(test_device, pose_sensor):
+    """The pose starts while depth streams on the tracker profile, and depth keeps streaming."""
     dev, ctx = test_device
     depth = sensor_named(dev, "Stereo Module")
+    depth_frames, poses, depth_at_first_pose = [], [], []
+    depth_on, posed = threading.Event(), threading.Event()
+
+    def on_depth(f):
+        depth_frames.append(f.get_frame_number())
+        depth_on.set()
+
+    def on_pose(f):
+        if not poses:
+            depth_at_first_pose.append(len(depth_frames))
+        poses.append(f.get_frame_number())
+        if len(poses) >= POSE_FPS:
+            posed.set()
+
     depth.open(video_profile(depth, rs.stream.depth, 848, 480, 30, rs.format.z16))
-    depth.start(lambda f: None)
+    depth.start(on_depth)
     try:
-        with pytest.raises(RuntimeError):
-            pose_sensor.open(pose_profile(pose_sensor))
+        assert depth_on.wait(5), "no depth frames"
+        pose_sensor.open(pose_profile(pose_sensor))
+        pose_sensor.start(on_pose)
+        try:
+            assert posed.wait(5), f"{len(poses)} poses in 5 s while depth streams"
+            during = len(depth_frames) - depth_at_first_pose[0]
+        finally:
+            pose_sensor.stop()
+            pose_sensor.close()
     finally:
         depth.stop()
         depth.close()
+    # POSE_FPS poses take 1 s, about 30 depth frames
+    check.greater(during, 15, "depth frames while the pose streams")
 
 
 @pytest.mark.priority(900)

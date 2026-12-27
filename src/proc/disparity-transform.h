@@ -65,6 +65,7 @@ namespace librealsense
         bool                    _stereoscopic_depth;
         float                   _stereo_baseline_meter; // in meters
         float                   _d2d_convert_factor;
+        float                   _depth_units = 0.f;  // the units _d2d_convert_factor was computed for
         size_t                  _width, _height;
         size_t                  _bpp;
     };

@@ -153,8 +153,8 @@ namespace librealsense
         if( requests.size() != 1 || requests.front()->get_stream_type() != RS2_STREAM_POSE )
             throw invalid_value_exception( "The pose sensor streams one pose profile" );
 
-        // D0 here and not at start(): the firmware refuses color and depth opens made before tracker mode, and
-        // the pipeline opens every sensor before it starts any (the pose first)
+        // D0 here and not at start(): FW before 7.63.59017 refuses color and depth opens made before tracker mode,
+        // and the pipeline opens every sensor before it starts any (the pose first)
         _hid->open();
         try
         {
