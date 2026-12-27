@@ -267,8 +267,8 @@ namespace librealsense
         bool needs_packed_input() const override { return false; }
     };
 
-    // Classes are flags: the range spans 1 to every class the FW supports, combined. 0 is no value, though the GMSL
-    // control, a V4L2 menu, starts there
+    // Classes are flags: the range is the FW's, up to every supported class combined, in steps of 1 (GET_RES holds the class
+    // bits). Only a minimum of 0 is raised: the GMSL control is a V4L2 menu, whose entry 0 is unused
     class segmentation_class_option : public uvc_xu_option< uint8_t >
     {
     public:
@@ -277,7 +277,7 @@ namespace librealsense
         option_range get_range() const override
         {
             auto const r = uvc_xu_option< uint8_t >::get_range();
-            return { 1.f, r.max, 1.f, r.def };
+            return { std::max( r.min, 1.f ), r.max, 1.f, r.def };
         }
     };
 
@@ -306,13 +306,14 @@ namespace librealsense
             { 0x80000043, uint32_t( md_type::META_DATA_INTEL_POINT_CLOUD_ID ), sizeof( md_point_cloud ), true },
             { 640, 360, rs_fourcc( 'P', 'A', 'L', '8' ), 640 * 360 * ( 3 * sizeof( float ) + 1 ), false } };
 
-    // RGB segmentation mask, routed by its own Capture Timing id and carrying the point cloud metadata block. Only FW with the
-    // mask has its record. Not reserved: the camera refuses the mask beside any other muxed stream, and its record without the mask
+    // RGB segmentation mask, routed by its own Capture Timing id and carrying the point cloud metadata block. One record serves
+    // every rate, and only FW with the mask has it. Not reserved: the camera refuses the mask beside any other muxed stream
     const platform::muxed_stream rgb_mask_muxed_stream
         = { "Segmentation RGB mask",
             ds::MUX_RGB_MASK_STREAM,
             { 0x80000041, uint32_t( md_type::META_DATA_INTEL_POINT_CLOUD_ID ), sizeof( md_point_cloud ), true },
-            { 640, 360, rgb_mask_mux_fourcc, 640 * 360, false } };
+            { segmentation_profiles[0].width, segmentation_profiles[0].height, rgb_mask_mux_fourcc,
+              size_t( segmentation_profiles[0].width ) * segmentation_profiles[0].height, false } };
 
     // Point cloud: one stream with a record per profile, so one registration per PCL table entry. XYZ is GREY as on USB
     platform::muxed_stream pcl_muxed_stream( const pcl_profile & t )

@@ -1,7 +1,7 @@
 # License: Apache 2.0. See LICENSE file in root directory.
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
-# GMSL Perception MUX: Object Detection (PD), Occupancy (OCC), the Labeled Point Cloud (LPCL) and, from FW 7.63,
+# GMSL Perception MUX: Object Detection (PD), Occupancy (OCC), the Labeled Point Cloud (LPCL) and, on FW that has it,
 # the RGB segmentation mask time-share the GMSL IR channel and are told apart by their metadata. They are streams of the
 # one Perception sensor, each added with open(p) and removed with close([p]); the camera starts the shared capture with
 # the first and stops it with the last.
