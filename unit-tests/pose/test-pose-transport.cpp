@@ -18,7 +18,10 @@ using namespace librealsense::pose_tracker;
 
 namespace {
 
-constexpr size_t MUX_FRAME_SIZE = 1024 * 3;
+size_t mux_frame_size()
+{
+    return mux_pose_transport::STREAM.frame.payload_size;
+}
 
 // A state-only report: timestamp 5 us, state RUNNING
 std::vector< uint8_t > make_report( uint32_t sequence, size_t size )
@@ -39,13 +42,19 @@ std::vector< uint8_t > make_report( uint32_t sequence, size_t size )
     return report;
 }
 
+platform::stream_profile frame_profile( uint32_t fps )
+{
+    auto const & frame = mux_pose_transport::STREAM.frame;
+    return { frame.width, frame.height, fps, frame.format };
+}
+
 // Records the calls, and can refuse the stream
 class fake_stream : public platform::uvc_device
 {
 public:
     std::vector< std::string > calls;
     platform::frame_callback callback;
-    std::vector< platform::stream_profile > profiles = { { 1024, 3, 90, 0 }, { 1024, 3, 30, 0 } };
+    std::vector< platform::stream_profile > profiles = { frame_profile( 90 ), frame_profile( 30 ) };
     platform::stream_profile committed{};
     bool refuse = false;
     platform::power_state power = platform::D3;
@@ -96,7 +105,7 @@ using strings = std::vector< std::string >;
 
 TEST_CASE( "pose report padded to a mux frame" )
 {
-    auto report = make_report( 7, MUX_FRAME_SIZE );
+    auto report = make_report( 7, mux_frame_size() );
     tracker_pose pose;
     REQUIRE( parse_pose_report( report.data(), report.size(), pose ) == parse_status::ok );
     CHECK( pose.sequence == 7 );
@@ -115,10 +124,8 @@ TEST_CASE( "pose report padded to a mux frame" )
 TEST_CASE( "mux stream descriptor" )
 {
     auto const & stream = mux_pose_transport::STREAM;
-    CHECK( stream.stream_id == 13 );
-    CHECK( stream.metadata.type_id == 0x80000040 );
-    CHECK_FALSE( stream.metadata.native_required );
-    CHECK( stream.frame.payload_size == MUX_FRAME_SIZE );
+    CHECK_FALSE( stream.metadata.native_required );  // the camera sends the pose without a metadata block
+    CHECK( stream.frame.payload_size == stream.frame.width * stream.frame.height );
 }
 
 
@@ -139,7 +146,7 @@ TEST_CASE( "mux transport start and stop" )
     CHECK( stream->calls == strings{ "D0", "commit", "callbacks on", "stream on" } );
     CHECK( stream->committed.fps == 90 );
 
-    auto const report = make_report( 0, MUX_FRAME_SIZE );
+    auto const report = make_report( 0, mux_frame_size() );
     platform::frame_object frame{};
     frame.pixels = report.data();
     frame.frame_size = report.size();

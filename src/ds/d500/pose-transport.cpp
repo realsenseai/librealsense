@@ -7,6 +7,7 @@
 #include "tracker-pose-parser.h"
 #include <src/hid/hid-types.h>
 #include <src/librealsense-exception.h>
+#include <src/metadata.h>
 
 #include <rsutils/easylogging/easyloggingpp.h>
 #include <rsutils/type/fourcc.h>
@@ -21,7 +22,6 @@ namespace librealsense
         // The pose feature report (ID 8) has the power-state layout of the HID sensor reports; D0 starts tracker mode
         constexpr size_t POWER_STATE_OFFSET = offsetof( platform::REALSENSE_FEATURE_REPORT, power );
 
-        constexpr uint32_t MUX_POSE_METADATA_ID = 0x80000040;
         // The camera pads the report to the smallest frame of the multiplexing node
         constexpr uint32_t MUX_POSE_WIDTH = 1024;
         constexpr uint32_t MUX_POSE_HEIGHT = 3;
@@ -118,7 +118,7 @@ namespace librealsense
     const platform::muxed_stream mux_pose_transport::STREAM
         = { "Pose Tracking",
             ds::MUX_POSE_STREAM,
-            { MUX_POSE_METADATA_ID, MUX_POSE_METADATA_ID, 0, false },
+            { uint32_t( md_type::META_DATA_INTEL_POSE_ID ), uint32_t( md_type::META_DATA_INTEL_POSE_ID ), 0, false },
             { MUX_POSE_WIDTH, MUX_POSE_HEIGHT, rsutils::type::fourcc( 'G', 'R', 'E', 'Y' ), MUX_POSE_WIDTH * MUX_POSE_HEIGHT, true } };
 
 

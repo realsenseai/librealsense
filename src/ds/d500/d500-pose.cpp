@@ -91,15 +91,9 @@ namespace librealsense
             LOG_INFO( "Firmware has no pose tracker over GMSL - pose sensor not created" );
             return nullptr;
         }
-        // Sensors outlive the device's HW monitor, so a close at teardown skips the camera commands: the camera drops
-        // the request itself once the capture closes
         auto stream = get_raw_depth_sensor()->get_uvc_device()->create_muxed_stream_device(
             mux_pose_transport::STREAM,
-            [this, alive = _is_alive]( uint32_t stream_id, bool on, const platform::stream_profile & p )
-            {
-                if( *alive )
-                    enable_muxed_stream( stream_id, on, 0, 0, p.fps );
-            } );
+            muxed_stream_enabler() );
         auto const transport = stream ? std::make_shared< mux_pose_transport >( stream ) : nullptr;
         if( ! transport || ! transport->is_carried() )
         {

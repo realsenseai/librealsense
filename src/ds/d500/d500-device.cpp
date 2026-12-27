@@ -920,8 +920,10 @@ namespace librealsense
     {
         using namespace ds;
         hwmon_response_type response = d500_hwmon_response::SUCCESS;
-        // A Mapping switch may still be draining on the camera worker, so a not-ready camera is given some time
-        const auto deadline = std::chrono::steady_clock::now() + MUX_NOT_READY_TIMEOUT;
+        // A Mapping switch may still be draining on the camera worker, so a not-ready camera is given some time,
+        // and the stop of the pose lasts until its tracker has stopped
+        const bool pose_stop = ! on && stream_id == MUX_POSE_STREAM;
+        const auto deadline = std::chrono::steady_clock::now() + ( pose_stop ? MUX_POSE_STOP_TIMEOUT : MUX_NOT_READY_TIMEOUT );
         std::vector< uint8_t > reply;
         auto send = [&]( uint32_t action, uint32_t enable, std::vector< uint8_t > profile = {} )
         {
@@ -955,13 +957,13 @@ namespace librealsense
             {
                 state = send( MUX_SET_ENABLE, 0 );
                 // The end of the capture already stops the tracker; the camera is not ready until that is done
-                pose_stopping = stream_id == MUX_POSE_STREAM && response == d500_hwmon_response::SW_NOT_READY;
+                pose_stopping = pose_stop && response == d500_hwmon_response::SW_NOT_READY;
                 if( ! pose_stopping && ( state.requested || response != d500_hwmon_response::SUCCESS ) )
                     throw invalid_value_exception( rsutils::string::from() << "MUX stream " << stream_id
                                                                            << " disable rejected, error " << response );
             }
-            if( pose_stopping || ( stream_id == MUX_POSE_STREAM && state.applied ) )
-                wait_for_pose_stop();
+            if( pose_stopping || ( pose_stop && state.applied ) )
+                wait_for_pose_stop( deadline );
         }
         else if( stream_id == MUX_POSE_STREAM )
         {
@@ -1023,9 +1025,19 @@ namespace librealsense
         return true;
     }
 
-    void d500_device::wait_for_pose_stop() const
+    platform::muxed_stream_enable d500_device::muxed_stream_enabler()
     {
-        const auto deadline = std::chrono::steady_clock::now() + ds::MUX_POSE_STOP_TIMEOUT;
+        // Sensors outlive the device's HW monitor, so a close at teardown skips the camera command: the camera drops
+        // the request itself once the capture closes
+        return [this, alive = _is_alive]( uint32_t stream_id, bool on, const platform::stream_profile & p )
+        {
+            if( *alive )
+                enable_muxed_stream( stream_id, on, 0, 0, p.fps );
+        };
+    }
+
+    void d500_device::wait_for_pose_stop( std::chrono::steady_clock::time_point deadline ) const
+    {
         while( std::chrono::steady_clock::now() < deadline )
         {
             try

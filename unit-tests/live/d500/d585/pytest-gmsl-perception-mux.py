@@ -101,8 +101,10 @@ def lpcl_profile(dev):
 
 
 def pose_profile(dev):
+    require_min_fw_version( dev, rsutils.version( "7.63.59017.0" ), "pose over GMSL" )
     p = next( ( p for p in perception( dev ).get_stream_profiles() if p.stream_type() == rs.stream.pose ), None )
-    return p or pytest.skip( "No pose stream: the FW has no tracker" )
+    assert p, "no pose stream on FW with the tracker"
+    return p
 
 
 def mux_state(dev, stream_id):
@@ -338,6 +340,7 @@ def test_pose_offered_when_the_camera_has_it(device):
     assert offered == ( is_3c( device ) and mux_state( device, POSE_ID ) is not None )
 
 
+@pytest.mark.device_exclude( "Dual RGB" )   # the tracker sends no pose in dual RGB
 def test_pd_right_after_pose(device):
     """Closing the pose returns once the camera stopped its tracker, so another stream can open at once."""
     pose, pd = pose_profile( device ), pd_profile( device )
@@ -355,6 +358,7 @@ def test_pd_right_after_pose(device):
         stop( [s] )
 
 
+@pytest.mark.device_exclude( "Dual RGB" )   # the tracker sends no pose in dual RGB
 def test_ir_and_pose_exclude_each_other(device):
     pose = pose_profile( device )
     stereo, s = device.first_depth_sensor(), perception( device )
