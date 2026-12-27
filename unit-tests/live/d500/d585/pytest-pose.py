@@ -9,7 +9,9 @@ import math
 import time
 import pytest
 import pyrealsense2 as rs
+import pyrsutils as rsutils
 from pytest_check import check
+from rspy.pytest.device_helpers import require_min_fw_version
 import logging
 log = logging.getLogger(__name__)
 
@@ -276,10 +278,10 @@ def test_pipeline_pose_only(test_device, pose_sensor):
         check.greater_equal(cov.pose[k], 0)
 
 
-@pytest.mark.device_type("GMSL")
 def test_pose_joins_streaming_depth_and_color(test_device, pose_sensor):
-    """Over GMSL the pose joins running depth and color without a gap of its own, and leaves them running."""
+    """The pose joins running depth and color without a gap of its own, and leaves them running."""
     dev, ctx = test_device
+    require_min_fw_version(dev, rsutils.version("7.63.59017.0"), "the pose joining a running depth")
     counts = {rs.stream.depth: 0, rs.stream.color: 0}
 
     def on_frame(f):
@@ -308,22 +310,6 @@ def test_pose_joins_streaming_depth_and_color(test_device, pose_sensor):
         for s in started:
             s.stop()
             s.close()
-
-
-@pytest.mark.device_type_exclude("GMSL")
-@pytest.mark.priority(800)
-def test_pose_fails_while_depth_streams(test_device, pose_sensor):
-    """The pose doesn't start while depth streams: the FW takes tracker mode but sends no pose."""
-    dev, ctx = test_device
-    depth = sensor_named(dev, "Stereo Module")
-    depth.open(video_profile(depth, rs.stream.depth, 848, 480, 30, rs.format.z16))
-    depth.start(lambda f: None)
-    try:
-        with pytest.raises(RuntimeError):
-            pose_sensor.open(pose_profile(pose_sensor))
-    finally:
-        depth.stop()
-        depth.close()
 
 
 @pytest.mark.priority(900)
