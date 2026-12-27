@@ -177,8 +177,10 @@ namespace librealsense
         void enable_muxed_stream( uint32_t stream_id, bool on, uint32_t width, uint32_t height, uint32_t fps, uint8_t format = 0 );
         // The enable_muxed_stream() callback of a stream the camera takes by rate alone
         platform::muxed_stream_enable muxed_stream_enabler();
-        // The camera's state of a GMSL MUX stream; false when the camera does not know the stream, throws if the query fails
-        bool query_muxed_stream( uint32_t stream_id, ds::d500_mux_state & state ) const;
+        // The camera's state of a GMSL MUX stream; false when the camera does not know the stream, throws if the query fails.
+        // The deadline is how long a not-ready camera is retried
+        bool query_muxed_stream( uint32_t stream_id, ds::d500_mux_state & state, std::chrono::steady_clock::time_point deadline ) const;
+        std::vector< uint8_t > send_mux_command( const command & cmd, std::chrono::steady_clock::time_point deadline, hwmon_response_type & response ) const;
         // Until its tracker has stopped, the camera rejects the other MUX streams as if it did not know them
         void wait_for_pose_stop( std::chrono::steady_clock::time_point deadline ) const;
         // The USB GET_PROFILES XU reply; empty when the device has no such control, throws if the read fails

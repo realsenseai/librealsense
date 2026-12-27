@@ -86,7 +86,8 @@ namespace librealsense
     std::shared_ptr< pose_transport > d500_pose::create_mux_transport()
     {
         ds::d500_mux_state state;
-        if( ! query_muxed_stream( mux_pose_transport::STREAM.stream_id, state ) )
+        auto const deadline = std::chrono::steady_clock::now() + ds::MUX_NOT_READY_TIMEOUT;
+        if( ! query_muxed_stream( mux_pose_transport::STREAM.stream_id, state, deadline ) )
         {
             LOG_INFO( "Firmware has no pose tracker over GMSL - pose sensor not created" );
             return nullptr;
