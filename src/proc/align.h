@@ -6,12 +6,23 @@
 #include "calibration-change-tracker.h"
 
 #include <src/basics.h>
+#include <src/float3.h>
 #include <map>
 #include <utility>
 
 
 namespace librealsense
 {
+    // The index of the other-image pixel a depth pixel takes (its rectangle's bottom-right pixel), or -1 when the
+    // rectangle is not wholly inside the other image, so that depth pixels it only partly covers stay empty
+    inline int other_pixel_index( const int2 & top_left, const int2 & bottom_right, int width, int height )
+    {
+        if( top_left.x < 0 || top_left.y < 0 || bottom_right.x >= width || bottom_right.y >= height
+            || bottom_right.x < top_left.x || bottom_right.y < top_left.y )
+            return -1;
+        return bottom_right.y * width + bottom_right.x;
+    }
+
     class LRS_EXTENSION_API align : public generic_processing_block
     {
     public:

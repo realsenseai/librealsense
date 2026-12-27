@@ -20,7 +20,16 @@ custom_nn_frame & custom_nn_frame::operator=( custom_nn_frame && other )
     std::lock_guard< std::mutex > lock( _parse_mutex );
     _parse_done = false;
     _parsed.reset();
+    _description.reset();
     return *this;
+}
+
+void custom_nn_frame::set_description( std::shared_ptr< const nn::model_description > description )
+{
+    std::lock_guard< std::mutex > lock( _parse_mutex );
+    _description = std::move( description );
+    if( _parsed )
+        _parsed->tensors = nn::describe_tensors( _parsed->layout, _description.get() );
 }
 
 custom_nn_frame::parsed const * custom_nn_frame::layout() const
@@ -32,9 +41,8 @@ custom_nn_frame::parsed const * custom_nn_frame::layout() const
         try
         {
             // Not `data`: it is empty when the bytes live in an external (zero-copy) buffer
-            auto p = std::unique_ptr< parsed >( new parsed{ nn::parse_custom_nn_frame( get_frame_data(), get_frame_data_size() ), {} } );
-            for( auto const & t : p->layout.tensors )
-                p->shapes.push_back( { int( t.size / nn::dtype_size( t.dtype ) ) } );
+            auto p = std::unique_ptr< parsed >( new parsed{ nn::parse_custom_nn_frame( get_frame_data(), get_frame_data_size() ) } );
+            p->tensors = nn::describe_tensors( p->layout, _description.get() );
             _parsed = std::move( p );
         }
         catch( std::exception const & e )
@@ -59,8 +67,10 @@ rs2_nn_tensor custom_nn_frame::get_tensor( size_t index ) const
                                        << "Tensor index " << index << " is out of range (count=" << count << ")" );
     auto p = layout();
     auto const & t = p->layout.tensors[index];
-    auto const & shape = p->shapes[index];
-    return { "", t.dtype, t.output_index, int( shape.size() ), shape.data(), "", get_frame_data() + t.offset, t.size, 0.f };
+    auto const & shape = p->tensors.shapes[index];
+    auto const out = p->tensors.outputs[index];
+    return { out ? out->name.c_str() : "", t.dtype, t.output_index, int( shape.size() ), shape.data(),
+             out ? out->format.c_str() : "", get_frame_data() + t.offset, t.size, out ? out->dequant_scale : 0.f };
 }
 
 uint8_t custom_nn_frame::get_status() const

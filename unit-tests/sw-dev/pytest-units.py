@@ -99,3 +99,27 @@ def test_default_video_stride():
             f.stride = 0
             video = sensor.publish( f ).as_video_frame()
             check.equal( video.get_stride_in_bytes(), expected, str( fmt ) )
+
+
+def test_disparity_distance():
+    with sw.sensor( "Stereo Module" ) as sensor:
+        depth = sensor.video_stream( "Depth", rs.stream.depth, rs.format.z16 )
+        i = rs.intrinsics()
+        i.width, i.height, i.ppx, i.ppy, i.fx, i.fy = sw.w, sw.h, sw.w / 2, sw.h / 2, 600, 300
+        depth._handle.intrinsics = i
+        sensor.add_option( rs.option.depth_units, rs.option_range( 0, 1, 0.001, 0.001 ), True )
+        sensor.add_option( rs.option.stereo_baseline, rs.option_range( 0, 100, 1, 50 ), True )
+        sensor.set_option( rs.option.stereo_baseline, 50 )
+        sensor.start( depth )
+
+        f = depth.frame()
+        pixels = bytearray( depth._pixels )
+        struct.pack_into( "=H", pixels, ( sw.w + 1 ) * 2, 1500 )
+        struct.pack_into( "=H", pixels, ( sw.w * 2 + 2 ) * 2, 0 )  # a hole
+        f.pixels = pixels
+        df = rs.depth_frame( sensor.publish( f ) )
+
+        disparity = rs.disparity_transform( True ).process( df ).as_depth_frame()
+        check.equal( disparity.get_profile().format(), rs.format.disparity32 )
+        for x, y in ( ( 0, 0 ), ( 1, 1 ), ( 2, 2 ) ):
+            check.almost_equal( disparity.get_distance( x, y ), df.get_distance( x, y ), rel=0.0001 )

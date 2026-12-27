@@ -23,6 +23,13 @@ namespace librealsense
                                                { handle_frame( std::move( frame ), source ); } ) );
         }
 
+        void aggregator::set_output_callback(rs2_frame_callback_sptr callback)
+        {
+            std::lock_guard<std::mutex> lock(_mutex);
+            processing_block::set_output_callback(callback);
+            _has_output_callback = callback != nullptr;
+        }
+
         void aggregator::handle_frame(frame_holder frame, synthetic_source_interface* source)
         {
             if (!_accepting) {
@@ -50,38 +57,35 @@ namespace librealsense
                         return;
                 }
 
-                // prepare the output frame set for wait_for_frames/poll_frames calls
-                std::vector<frame_holder> sync_set;
-                // prepare the output frame set for the callbacks
-                std::vector<frame_holder> async_set;
+                std::vector<frame_holder> output;
+                output.reserve(_last_set.size());
                 for (auto&& s : _last_set)
                 {
-                    sync_set.push_back(s.second.clone());
-                    // send only the synchronized frames to the user callback
-                    if (std::find(_streams_to_sync_ids.begin(), _streams_to_sync_ids.end(),
-                        s.second->get_stream()->get_unique_id()) != _streams_to_sync_ids.end())
-                        async_set.push_back(s.second.clone());
+                    // Unsynchronized frames reach the callback individually.
+                    if (!_has_output_callback
+                        || std::find(_streams_to_sync_ids.begin(), _streams_to_sync_ids.end(), s.first)
+                            != _streams_to_sync_ids.end())
+                        output.push_back(s.second.clone());
                 }
 
-                frame_holder sync_fref = source->allocate_composite_frame(std::move(sync_set));
-                frame_holder async_fref = source->allocate_composite_frame(std::move(async_set));
-
-                if (!sync_fref || !async_fref)
+                frame_holder result = source->allocate_composite_frame(std::move(output));
+                if (!result)
                 {
                     LOG_ERROR("Failed to allocate composite frame");
                     return;
                 }
-                // for async pipeline usage - provide only the synchronized frames to the user via callback
-                source->frame_ready(async_fref.clone());
-
-                // for sync pipeline usage - push the aggregated to the output queue
-                _queue->enqueue(sync_fref.clone());
+                if (_has_output_callback)
+                    source->frame_ready(std::move(result));
+                else
+                    _queue->enqueue(std::move(result));
             }
             else
             {
-                source->frame_ready(frame.clone());
+                if (_has_output_callback)
+                    source->frame_ready(frame.clone());
                 _last_set[frame->get_stream()->get_unique_id()] = frame.clone();
-                if (_streams_to_sync_ids.empty() && _last_set.size() == _streams_to_aggregate_ids.size())
+                if (!_has_output_callback && _streams_to_sync_ids.empty()
+                    && _last_set.size() == _streams_to_aggregate_ids.size())
                 {
                     // prepare the output frame set for wait_for_frames/poll_frames calls
                     std::vector<frame_holder> sync_set;
