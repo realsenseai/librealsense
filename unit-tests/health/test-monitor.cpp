@@ -66,7 +66,7 @@ public:
     std::vector< uint8_t > get_feature_report( uint8_t id, size_t size ) override
     {
         std::lock_guard< std::mutex > lock( mutex );
-        if( ! has_health )
+        if( ! has_health || id == unreadable_id )
             throw backend_exception( "stall" );
         auto const bytes = reinterpret_cast< const uint8_t * >( &controls[id] );
         return { bytes, bytes + size };
@@ -100,6 +100,7 @@ public:
     std::map< uint8_t, control_report > controls;
     std::atomic< bool > refuse{ false };
     std::atomic< int > refused_id{ 0 };
+    std::atomic< int > unreadable_id{ 0 };
     bool has_health = true;
     std::atomic< int > writes{ 0 };
 
@@ -313,6 +314,12 @@ TEST_CASE_METHOD( fixture, "Health after a USB reset", "[health]" )
         CHECK( hid->control( refused ).enable == 0 );
         hid->refused_id = 0;
         CHECK( wait_for( [&] { return hid->control( refused ).enable != 0; } ) );
+    }
+    SECTION( "a channel that can't be read" )
+    {
+        hid->unreadable_id = report_id_of( ERRORS );
+        hid->usb_reset();
+        CHECK( wait_for( [&] { return hid->control( TEMPERATURES ).enable && hid->control( ERRORS ).enable; } ) );
     }
     SECTION( "a control call before the reset is noticed" )
     {
