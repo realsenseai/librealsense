@@ -12,7 +12,7 @@ import pyrealsense2 as rs
 
 pytestmark = [
     pytest.mark.device_each("D585S"),
-    pytest.mark.known_issue("RSDEV-8005", device="D585S", fw_below="8.58.40571", reason="FW sends no logs"),
+    pytest.mark.requires(fw={"D585S": "8.58.40571"}),  # older FW sends no logs
 ]
 
 
