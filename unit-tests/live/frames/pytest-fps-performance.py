@@ -1603,6 +1603,9 @@ covered_on_weekly = pytest.mark.skipif("resolve_coverage_tier(config) == TIER_FU
 
 # FW: a D405 stereo stream opened after a 90 fps stream can start seconds late or get no frames; not run until fixed
 d405_no_frames = pytest.mark.known_issue("RSDEV-17317", device="D405", run=False, reason="no frames after a 90 fps stream")
+# FW: D435 depth can pause after color starts at the same FPS; recent CI failures were at 6 and 15, so 30 and up gate
+d435_same_rate_pause = pytest.mark.known_issue(
+    "RSDEV-18251", device="D435", reason="depth can pause after color starts at the same low rate")
 
 
 @d405_no_frames
@@ -1719,8 +1722,7 @@ def describe_multistream_failures(all_results, low_same_rate):
 @pytest.mark.timeout(14400)
 @pytest.mark.parametrize("low_same_rate", [
     pytest.param(False, id="other-rates"),
-    pytest.param(True, id="same-rate-low-fps", marks=pytest.mark.known_issue(
-        "RSDEV-18251", device="D435", reason="depth can pause after color starts at the same low rate")),
+    pytest.param(True, id="same-rate-low-fps", marks=d435_same_rate_pause),
 ])
 def test_multistream_configurations(settled_device, coverage_tier, low_same_rate):
     """Test depth + color multi-stream FPS accuracy for one group of the tier's combinations"""
