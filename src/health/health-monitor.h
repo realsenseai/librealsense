@@ -74,7 +74,7 @@ private:
     void work();
     void deliver( queued_report const & );
     void on_tick();
-    void turn_on_again();
+    void restore_channels();
     bool is_any_channel_on() const;  // under _state_mutex
     void open_transport();
 

@@ -1180,6 +1180,7 @@ void stream_dashboard::draw_dashboard(ux_window& win, rect& r)
     }
 
     auto pos = ImGui::GetCursorScreenPos();
+    float const top = ImGui::GetCursorPosY();
 
     ImGui::PushStyleColor(ImGuiCol_Text, white);
 
@@ -1189,14 +1190,13 @@ void stream_dashboard::draw_dashboard(ux_window& win, rect& r)
                 { pos.x + r.w, pos.y + get_height() }, ImColor(dark_sensor_bg));
 
     auto size = ImGui::CalcTextSize(name.c_str());
-    float collapse_buton_h = 28.f + 3.f;  // Dashboard button size plus some spacing
-    ImGui::SetCursorPos(ImVec2( r.w / 2 - size.x / 2, 5 + collapse_buton_h));
+    ImGui::SetCursorPos(ImVec2( r.w / 2 - size.x / 2, 5 + top));
     ImGui::Text("%s", name.c_str());
     ImGui::SameLine();
 
     ImGui::PushStyleColor(ImGuiCol_Text, grey);
     ImGui::SetCursorPosX(r.w - 25);
-    ImGui::SetCursorPosY( 3.f + collapse_buton_h );
+    ImGui::SetCursorPosY( 3.f + top );
     std::string id = rsutils::string::from() << textual_icons::times << "##Close_" << name;
     if (ImGui::Button(id.c_str(),ImVec2(22,22)))
     {
@@ -1218,7 +1218,7 @@ void stream_dashboard::draw_dashboard(ux_window& win, rect& r)
         auto y = max_y - i * (gap_y / ticks_y);
         std::string y_label = rsutils::string::from() << std::fixed << std::setprecision(2) << y;
         auto y_pixel = ImGui::GetTextLineHeight() + i * (height_y / ticks_y);
-        ImGui::SetCursorPos(ImVec2( 10, y_pixel + collapse_buton_h));
+        ImGui::SetCursorPos(ImVec2( 10, y_pixel + top));
         ImGui::Text("%s", y_label.c_str());
 
         ImGui::GetWindowDrawList()->AddLine({ pos.x + max_y_label_width + 15.f, pos.y + y_pixel + 5.f },
@@ -1248,7 +1248,7 @@ void stream_dashboard::draw_dashboard(ux_window& win, rect& r)
     {
         auto x = min_x + i * (gap_x / ticks_x);
         std::string x_label = rsutils::string::from() << std::fixed << std::setprecision(2) << x;
-        ImGui::SetCursorPos(ImVec2( 15 + max_y_label_width+ i * (graph_width / ticks_x), r.h - ImGui::GetTextLineHeight() + collapse_buton_h));
+        ImGui::SetCursorPos(ImVec2( 15 + max_y_label_width+ i * (graph_width / ticks_x), r.h - ImGui::GetTextLineHeight() + top));
         ImGui::Text("%s", x_label.c_str());
 
         ImGui::GetWindowDrawList()->AddLine({ pos.x + 15 + max_y_label_width + i * (graph_width / ticks_x), pos.y + ImGui::GetTextLineHeight() + 5 },
