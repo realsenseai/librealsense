@@ -841,7 +841,8 @@ void output_model::draw(ux_window& win, rect view_rect, device_models_list & dev
         {
             ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 5);
             const auto new_dashboard_name = "new_dashboard";
-            ImGui::SameLine();
+            if( dashboards.empty() )
+                ImGui::SameLine();
             std::string add_dash_str = rsutils::string::from() << textual_icons::sort_asc << " Add Dashboard";
             if (ImGui::Button(add_dash_str.c_str(), ImVec2(-1, 25)))
             {
