@@ -1317,7 +1317,7 @@ def get_depth_color_combinations(device, max_combinations=None):
 # Known open defect: on D455, depth throughput degrades while colour also runs at 90 fps.
 DUAL_90FPS_DEPTH_DEGRADATION_MIN_RATIO = 0.65
 
-# Known open defect: on D435, depth can pause for seconds after color starts at the same rate.
+# Known open defect: on D435 family cameras (D435/i/f/if), depth can pause after color starts at the same rate.
 # Set just under the worst run seen (0.24 of the rate), so a nearly stopped stream still fails.
 D435_SAME_FPS_DEPTH_MIN_RATIO = 0.2
 
