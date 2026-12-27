@@ -1141,12 +1141,11 @@ void d500_depth_mapping::register_processing_blocks( std::shared_ptr< d500_depth
         auto const it = stream_select.find( type );
         if( it == stream_select.end() )
             return;
-        // Writable copies: on Windows the KS SET buffer is in/out, and a read-only one faults
-        uint8_t select = it->second;
         auto const pcl = _supports_pcl_format ? find_pcl_profile( *requests.front() ) : nullptr;
-        LOG_DEBUG( "Mapping XU stream select " << int( select ) << " for " << rs2_stream_to_string( type )
+        LOG_DEBUG( "Mapping XU stream select " << int( it->second ) << " for " << rs2_stream_to_string( type )
                                                << ( pcl ? ", PCL format " + std::to_string( pcl_code( pcl->format ) ) : std::string() ) );
-        uint8_t format = pcl ? pcl_code( pcl->format ) : 0;
+        // Writable copies: on Windows the KS SET buffer is in/out, and a read-only one faults
+        uint8_t select = it->second, format = pcl ? pcl_code( pcl->format ) : 0;
         _raw_depth_mapping_ep->invoke_powered( [&]( platform::uvc_device & dev )
         {
             if( ! dev.set_xu( ds::mapping_xu, ds::STREAM_SELECT, &select, sizeof( select ) )

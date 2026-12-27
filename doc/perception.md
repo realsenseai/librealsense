@@ -47,7 +47,7 @@ Over USB and GMSL, `open()` on the Perception sensor while it is open or streami
 
 ### Streams
 
-The camera builds the depth mapping streams from its depth, and the RGB segmentation mask from color and depth. One depth mapping stream, or one mask, runs at a time; object detection can run beside it.
+The camera builds the depth mapping streams from its depth, and the RGB segmentation mask from color and depth. One depth mapping stream, or one mask, runs at a time. Object detection can run beside a depth mapping stream, but not beside the mask: the camera refuses Object Detection and Custom NN while the mask is open, and the mask while either of them is open.
 
 | Stream | `rs2_stream` | Description |
 | --- | --- | --- |
