@@ -479,17 +479,6 @@ DEPTH_SOURCES = [( 640, 360, 30 ), ( 1280, 720, 30 ), ( 848, 480, 30 ),
                  ( 640, 480, 30 ), ( 1280, 960, 30 ), ( 480, 270, 30 ), ( 424, 240, 30 )]
 
 
-def xfail_fw_starvation(request, device, segmented):
-    """Known FW starvation over USB: xfail before the test runs, as a starved session can leave the camera stuck for later tests."""
-    params = request.node.callspec.params
-    size = tuple( params.get( 'source', ( 640, 360 ) )[:2] )
-    if is_gmsl( device ):
-        return
-    if segmented and is_2c( device ) and size != ( 640, 360 ):
-        # an applied run=False mark loses to an earlier known_issue xfail (pytest uses the first)
-        pytest.xfail( "RSDEV-16467: 2C segmentation starves Occupancy/LPCL unless Depth is 640x360" )
-
-
 MAPPINGS = { 'occupancy-seg-off': ( 'occupancy', 0 ), 'occupancy-seg-on': ( 'occupancy', 1 ),
              'lpcl-seg-off': ( 'labeled_point_cloud', 0 ), 'lpcl-seg-on': ( 'labeled_point_cloud', 1 ) }
 
@@ -503,7 +492,6 @@ def mapping(device, request):
     original = sensor.get_option( option ) if sensor.supports( option ) else None
     if original is None and (stream == 'labeled_point_cloud' or segmented):
         pytest.skip( "No Mapping segmentation control" )
-    xfail_fw_starvation( request, device, segmented )
     try:
         if original is not None:
             sensor.set_option( option, segmented )
@@ -516,12 +504,21 @@ def mapping(device, request):
             sensor.set_option( option, original )
 
 
-mapping_after_depth = pytest.mark.parametrize( 'mapping', [pytest.param( p, id=i, marks=pytest.mark.known_issue( "RSDEV-17887", device_type="GMSL",
-    fw_below="7.63.58822", reason="segmented Mapping stays not ready while Depth streams" ) if p[1] else () ) for i, p in MAPPINGS.items()], indirect=True )
+SEGMENTED_NOT_READY = pytest.mark.known_issue( "RSDEV-17887", device_type="GMSL", fw_below="7.63.58822",
+                                               reason="segmented Mapping stays not ready while Depth streams" )
+# Not run: a starved session can leave the camera stuck for later tests
+SEGMENTED_STARVES = pytest.mark.known_issue( "RSDEV-16467", device="Dual RGB", device_type="USB", run=False,
+                                             reason="segmentation starves Occupancy/LPCL unless Depth is 640x360" )
 
 
-@pytest.mark.parametrize( 'source', DEPTH_SOURCES, ids=[f"{w}x{h}" for w, h, _ in DEPTH_SOURCES] )
-@mapping_after_depth
+def mapping_with_depth(*segmented_marks):
+    """Every Mapping with every Depth source, with the given marks on the segmented ones"""
+    return pytest.mark.parametrize( 'mapping, source', [pytest.param( m, s, id=f"{name}-{s[0]}x{s[1]}",
+        marks=[*segmented_marks, *( [SEGMENTED_STARVES] if s[:2] != ( 640, 360 ) else [] )] if m[1] else () )
+        for ( name, m ), s in itertools.product( MAPPINGS.items(), DEPTH_SOURCES )], indirect=['mapping'] )
+
+
+@mapping_with_depth( SEGMENTED_NOT_READY )
 def test_occ_after_depth(device, mapping, source):
     """With Depth running, Occupancy/LPCL starts with any native size at its frame rate."""
     occ, occ_profile = mapping
@@ -537,7 +534,7 @@ def test_occ_after_depth(device, mapping, source):
     stop( stereo )
 
 
-@pytest.mark.parametrize( 'source', DEPTH_SOURCES, ids=[f"{w}x{h}" for w, h, _ in DEPTH_SOURCES] )
+@mapping_with_depth()
 def test_depth_joins_occ(device, mapping, source):
     """Native Depth can join either Mapping stream at the same rate."""
     occ, occ_profile = mapping
@@ -554,12 +551,14 @@ def test_depth_joins_occ(device, mapping, source):
 
 
 def ir_join_case(name, indices, source):
-    """Marks where a stream sometimes stops: LPCL at 1280x720, and in 2C also Occupancy with one IR."""
-    marks, reason = (), "a stream sometimes stops when Depth + IR join Mapping"
+    """Marks the starved cases, and where a stream sometimes stops: LPCL at 1280x720, and in 2C also Occupancy with one IR."""
+    marks, reason = [], "a stream sometimes stops when Depth + IR join Mapping"
+    if MAPPINGS[name][1] and source != ( 640, 360 ):
+        marks.append( SEGMENTED_STARVES )   # first: the first matching known_issue wins
     if name.startswith( 'lpcl' ) and source == ( 1280, 720 ):
-        marks = pytest.mark.known_issue( "RSDEV-17167", reason=reason )
+        marks.append( pytest.mark.known_issue( "RSDEV-17167", reason=reason ) )
     elif name == 'occupancy-seg-off' and len( indices ) == 1:
-        marks = pytest.mark.known_issue( "RSDEV-17167", device="Dual RGB", reason=reason )
+        marks.append( pytest.mark.known_issue( "RSDEV-17167", device="Dual RGB", reason=reason ) )
     irs = '+'.join( f"ir{i}" for i in indices )
     return pytest.param( MAPPINGS[name], indices, source, marks=marks, id=f"{name}-{irs}-{source[0]}x{source[1]}" )
 
@@ -607,7 +606,8 @@ def test_colors_and_occ_2c(device, mapping):
     stop( occ )
 
 
-@mapping_after_depth
+@pytest.mark.parametrize( 'mapping', [pytest.param( m, id=name, marks=SEGMENTED_NOT_READY if m[1] else () )
+                                      for name, m in MAPPINGS.items()], indirect=True )
 def test_depth_and_colors_then_occ_2c(device, mapping):
     """Check both color pins while Mapping runs, after it closes and after reopening Stereo."""
     if not is_2c( device ):
