@@ -7,11 +7,8 @@ Pure helper extracted from rspy.test so pytest tests can use it without
 pulling in the legacy rspy.test framework.
 """
 
-import contextlib
-import io
 
-
-def check_equal_jsons(json1, json2, epsilon=1e-6, path="root"):
+def check_equal_jsons(json1, json2, epsilon=1e-6, path="root", log=True):
     """Compare two JSON-like objects with float tolerance and ignoring field order.
 
     Returns True if equal within tolerance, False otherwise. Mismatches are
@@ -21,8 +18,11 @@ def check_equal_jsons(json1, json2, epsilon=1e-6, path="root"):
     :param json2: The expected JSON object.
     :param epsilon: The tolerance for float comparison.
     :param path: The current path in the JSON structure for logging mismatches.
+    :param log: Whether to print mismatches.
     """
     def log_difference(p, j1, j2):
+        if not log:
+            return
         print(f"Mismatch at {p}:")
         print(f"        left  : {j1}")
         print(f"        right : {j2}")
@@ -32,7 +32,7 @@ def check_equal_jsons(json1, json2, epsilon=1e-6, path="root"):
             log_difference(path, json1, json2)
             return False
         for key in json1:
-            if not check_equal_jsons(json1[key], json2[key], epsilon, path=f"{path}.{key}"):
+            if not check_equal_jsons(json1[key], json2[key], epsilon, path=f"{path}.{key}", log=log):
                 return False
 
     elif isinstance(json1, list) and isinstance(json2, list):
@@ -42,9 +42,7 @@ def check_equal_jsons(json1, json2, epsilon=1e-6, path="root"):
         unmatched = list(json2)
         for i, item1 in enumerate(json1):
             for j, item2 in enumerate(unmatched):
-                with contextlib.redirect_stdout(io.StringIO()):  # a failed candidate is not a mismatch
-                    found = check_equal_jsons(item1, item2, epsilon)
-                if found:
+                if check_equal_jsons(item1, item2, epsilon, log=False):  # a failed candidate is not a mismatch
                     del unmatched[j]
                     break
             else:
