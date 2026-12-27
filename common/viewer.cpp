@@ -22,6 +22,7 @@
 
 #include <rsutils/accelerators/gpu.h>
 #include <rsutils/os/special-folder.h>
+#include <rsutils/json-config.h>
 #include <rsutils/string/trim-newlines.h>
 #include <rsutils/string/split.h>
 #include <common/utilities/imgui/wrap.h>
@@ -3698,10 +3699,25 @@ namespace rs2
 
                     ImGui::Text("RealSense tools settings capture the state of UI, and not of the hardware:");
 
+                    // Where there is a machine-wide upload answer, dropping the user's own choice would make it apply
+                    auto replace_settings = [&](config_file const & settings)
+                    {
+                        auto const key = configurations::stats::rum_cloud_enabled;
+                        bool const user_chose = temp_cfg.contains(key);
+                        auto const choice = temp_cfg.get(key, "");
+                        auto const machine_answer = rsutils::json_config::machine_setting(key, "");
+                        temp_cfg = settings;
+                        if (machine_answer.empty())
+                            return;
+                        temp_cfg.set_default(key, machine_answer.c_str());
+                        if (user_chose && !temp_cfg.contains(key))
+                            temp_cfg.set(key, choice.c_str());
+                    };
+
                     if (ImGui::Button(" Restore Defaults "))
                     {
                         reload_required = true;
-                        temp_cfg = config_file();
+                        replace_settings(config_file());
                         {
                             namespace cfg = configurations::viewer::viewport_grid_overlay;
                             temp_cfg.set_nested_default( cfg::horizontal_lines, 1   );
@@ -3737,7 +3753,7 @@ namespace rs2
                             try
                             {
                                 config_file file(ret);
-                                temp_cfg = file;
+                                replace_settings(file);
                                 reload_required = true;
                             }
                             catch (...){}
@@ -3837,7 +3853,7 @@ namespace rs2
                     ImGui::Text("Real User Monitoring (RUM)");
                     ImGui::Text("Anonymous usage statistics are collected locally. Cloud upload happens only with your consent.");
 
-                    bool cloud_enabled = temp_cfg.get_or_default(configurations::stats::rum_cloud_enabled, false);
+                    bool cloud_enabled = temp_cfg.get(configurations::stats::rum_cloud_enabled, "") == "1";
                     if (ImGui::Checkbox("Enable anonymous cloud upload", &cloud_enabled))
                         temp_cfg.set(configurations::stats::rum_cloud_enabled, cloud_enabled);
 
@@ -3863,7 +3879,7 @@ namespace rs2
                     // the accumulated on-disk report on demand; boot upload is the product path. Drop it once RUM is fully merged.
                     // Gate on the saved consent, not the checkbox: upload() reads the persisted value,
                     // so the button must stay disabled until the choice is applied (OK/Apply).
-                    bool consent_saved = config_file::instance().get_or_default(configurations::stats::rum_cloud_enabled, false);
+                    bool consent_saved = config_file::instance().get(configurations::stats::rum_cloud_enabled, "") == "1";
                     RsImGui::RsImButton([&]() {
                         if (ImGui::Button("Upload now"))
                         {

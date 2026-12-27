@@ -9,7 +9,8 @@
 * the machine when the user explicitly opts in to cloud upload. These entry points are
 * always compiled and functional: rs2_rum_get_report_path returns the path of the on-disk
 * report file (SDK/system metadata plus whatever has been collected) and the consent get/set
-* always read and write the per-user config file. The ENABLE_STATS build option (default ON)
+* always read and write the per-user config file; on Linux, the answer given at package install
+* applies to users who have not made their own choice. The ENABLE_STATS build option (default ON)
 * gates only the instrumentation hooks that feed the collector; when it is off the report's
 * collected lists (devices, streams, filters, options, notifications, apps) stay empty, but
 * the API itself behaves identically.
@@ -42,7 +43,8 @@ const rs2_raw_data_buffer* rs2_rum_get_report_path(rs2_error** error);
 void rs2_rum_set_cloud_enabled(int enabled, rs2_error** error);
 
 /**
-* Query the resolved cloud-upload consent (RS2_RUM_CLOUD_ENABLED env var overrides the config file).
+* Query the resolved cloud-upload consent (RS2_RUM_CLOUD_ENABLED env var overrides the config files; the
+* user's own choice overrides the machine-wide one).
 * \param[out] error  If non-null, receives any error that occurs during this call, otherwise, errors are ignored
 * \return  Non-zero if cloud upload is enabled, zero otherwise
 */

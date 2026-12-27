@@ -279,7 +279,7 @@ void rum_uploader::upload_data( ux_window & window )
     static bool startup_done = false;
     if( ! startup_done )
     {
-        if( ! config_file::instance().contains( configurations::stats::rum_cloud_enabled ) )
+        if( config_file::instance().get( configurations::stats::rum_cloud_enabled, "" ).empty() )
             ImGui::OpenPopup( CONSENT_POPUP_ID );  // first run: ask; nothing saved yet, so no upload this session
         else
             start();  // background-upload the previous session's saved report

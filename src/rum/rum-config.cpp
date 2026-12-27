@@ -40,13 +40,14 @@ bool parse_bool( std::string const & s )
 
 rum_config & rum_config::instance()
 {
-    static rum_config inst( default_config_path() );
+    static rum_config inst( default_config_path(), rsutils::json_config::machine_config_filename() );
     return inst;
 }
 
 
-rum_config::rum_config( std::string filename )
+rum_config::rum_config( std::string filename, std::string machine_filename )
     : _filename( std::move( filename ) )
+    , _machine_filename( std::move( machine_filename ) )
 {
 }
 
@@ -78,10 +79,12 @@ bool rum_config::is_cloud_enabled() const
     {
         std::lock_guard< std::mutex > lk( _mutex );
         config_str = load_config().nested( "rum_cloud_enabled", &json::is_string ).string_ref_or_empty();
+        if( config_str.empty() )
+            config_str = rsutils::json_config::machine_setting( "rum_cloud_enabled", _filename, _machine_filename );
     }
     bool const config_consent = ! config_str.empty() && parse_bool( config_str );
 
-    // Env override: =0 always disables (kill switch); =1 enables only if the user hasn't opted out.
+    // Env override: =0 always disables (kill switch); =1 enables only if there is no saved opt-out.
     // The env var can never turn upload on against a saved opt-out.
     auto env = std::getenv( "RS2_RUM_CLOUD_ENABLED" );
     if( env && *env )

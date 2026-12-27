@@ -18,23 +18,26 @@ namespace rum {
 class rum_config
 {
 public:
-    // Process-wide instance backed by realsense-config.json under the app-data folder.
+    // Process-wide instance backed by realsense-config.json under the app-data folder, and by the
+    // machine-wide file the installer writes.
     static rum_config & instance();
 
-    // Explicit file path — used by tests to avoid touching the real user config.
-    explicit rum_config( std::string filename );
+    // Explicit file paths — used by tests to avoid touching the real configs.
+    explicit rum_config( std::string filename, std::string machine_filename = {} );
 
-    // Resolved consent: env var wins, then the config key, else false (no decision = no upload).
+    // Resolved consent: env var, then the user's config key, then the machine-wide one, else false
+    // (no decision = no upload).
     bool is_cloud_enabled() const;
 
     void set_cloud_enabled( bool enabled );
 
 private:
-    // Load/save the backing config file (owns _filename). Callers hold _mutex.
+    // Load/save the user's config file (owns _filename). Callers hold _mutex.
     rsutils::json load_config() const;
     bool save_config( rsutils::json const & j );
 
     std::string _filename;
+    std::string _machine_filename;  // read-only here
     mutable std::mutex _mutex;
 };
 
