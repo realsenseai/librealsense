@@ -133,7 +133,11 @@ void health_monitor::start( rs2_health_channel channel, unsigned period_ms )
         _next_channels_check = now + _timing.check_channels;
     {
         std::lock_guard< std::mutex > state_lock( _state_mutex );
-        _channels[channel] = { true, period_ms, now };
+        auto & state = _channels[channel];
+        state.is_on = true;
+        state.period_ms = period_ms;
+        state.last_report = now;
+        state.needs_restore = false;
     }
     if( ! _worker.joinable() )
         _worker = std::thread( [this] { work(); } );
@@ -146,11 +150,19 @@ void health_monitor::stop( rs2_health_channel channel )
     std::lock_guard< std::recursive_mutex > lock( _mutex );
     if( ! _channels[channel].is_on )
         return;
-    _transport->disable( channel );
+    try
+    {
+        _transport->disable( channel );
+    }
+    catch( std::exception const & e )
+    {
+        // Its reports, if any still come, are dropped
+        LOG_WARNING( "Health channel " << get_string( channel ) << " was not turned off in the camera: " << e.what() );
+    }
     bool is_last;
     {
         std::lock_guard< std::mutex > state_lock( _state_mutex );
-        _channels[channel].is_on = false;
+        _channels[channel] = {};
         // They would be taken for reports of the next start
         _queue.erase( std::remove_if( _queue.begin(),
                                       _queue.end(),
@@ -176,7 +188,7 @@ rs2_health_channel_state health_monitor::get_state( rs2_health_channel channel )
     if( now - state.last_report <= timeout )
         return RS2_HEALTH_CHANNEL_STATE_ACTIVE;
     // Reports are not due at once after a pause
-    if( is_paused || now - _last_pause <= timeout )
+    if( is_paused || ( _was_paused && now - _last_pause <= timeout ) )
         return RS2_HEALTH_CHANNEL_STATE_PAUSED;
     return RS2_HEALTH_CHANNEL_STATE_SILENT;
 }
@@ -293,6 +305,7 @@ void health_monitor::on_tick()
     {
         std::lock_guard< std::mutex > lock( _state_mutex );
         _last_pause = std::chrono::steady_clock::now();
+        _was_paused = true;
     }
 
     std::lock_guard< std::recursive_mutex > lock( _mutex );
@@ -308,7 +321,12 @@ void health_monitor::on_tick()
             if( _channels[i].is_on )
                 is_reset = _transport->was_turned_off( rs2_health_channel( i ) );
         if( is_reset )
-            turn_on_again();
+        {
+            LOG_WARNING( "The camera turned its health channels off, probably in a USB reset; turning them on again" );
+            for( auto & c : _channels )
+                c.needs_restore = c.is_on;
+        }
+        turn_on_again();
     }
     catch( std::exception const & e )
     {
@@ -319,13 +337,14 @@ void health_monitor::on_tick()
 
 void health_monitor::turn_on_again()
 {
-    LOG_WARNING( "The camera turned its health channels off, probably in a USB reset; turning them on again" );
     for( size_t i = 0; i < CHANNEL_COUNT; ++i )
     {
-        if( ! _channels[i].is_on )
+        if( ! _channels[i].needs_restore )
             continue;
         auto const channel = rs2_health_channel( i );
+        // When it throws, this channel and the ones after it wait for the next check
         _transport->enable( channel, _channels[i].period_ms, to_fw_log_severity( _log_severity ) );
+        _channels[i].needs_restore = false;
         _reader.on_channel_started( channel );
     }
 }

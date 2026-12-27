@@ -17,6 +17,9 @@ namespace health {
 namespace {
 
 
+const char * const TOO_SHORT = "health reports are not available over this GMSL link: its IMU lines are too short";
+
+
 bool carries_health( platform::stream_profile const & profile )
 {
     return size_t( profile.width ) * profile.height >= REPORT_SIZE;
@@ -100,9 +103,11 @@ void shared_imu_device::open_health( health_transport::callbacks callbacks )
                                                    []( platform::stream_profile const & a, platform::stream_profile const & b )
                                                    { return a.fps < b.fps; } );
             if( slowest == profiles.end() || ! carries_health( *slowest ) )
-                throw not_implemented_exception( "health reports are not available over this GMSL link: its IMU lines are too short" );
+                throw not_implemented_exception( TOO_SHORT );
             commit( *slowest, DEFAULT_V4L2_FRAME_BUFFERS );
         }
+        else if( ! carries_health( _profile ) )
+            throw not_implemented_exception( TOO_SHORT );
         {
             std::lock_guard< std::mutex > route_lock( _health_route_mutex );
             _health_callbacks = std::move( callbacks );
@@ -160,6 +165,12 @@ void shared_imu_device::probe_and_commit( platform::stream_profile profile, plat
     if( ! ( _is_committed && _profile == profile ) )
     {
         bool const restart = _is_running;
+        auto const signal_restart = [&]
+        {
+            std::lock_guard< std::mutex > route_lock( _health_route_mutex );
+            if( restart && _health_callbacks.on_link_restarted )
+                _health_callbacks.on_link_restarted();
+        };
         auto const previous = _profile;
         shut();
         try
@@ -172,15 +183,21 @@ void shared_imu_device::probe_and_commit( platform::stream_profile profile, plat
         {
             if( restart )
             {
-                shut();
-                commit( previous, DEFAULT_V4L2_FRAME_BUFFERS );
-                run();
+                try
+                {
+                    shut();
+                    commit( previous, DEFAULT_V4L2_FRAME_BUFFERS );
+                    run();
+                }
+                catch( std::exception const & e )
+                {
+                    LOG_ERROR( "Health reports stopped, the IMU node can't be opened again: " << e.what() );
+                }
+                signal_restart();
             }
             throw;
         }
-        std::lock_guard< std::mutex > route_lock( _health_route_mutex );
-        if( restart && _health_callbacks.on_link_restarted )
-            _health_callbacks.on_link_restarted();
+        signal_restart();
     }
     std::lock_guard< std::mutex > route_lock( _sensor_route_mutex );
     _sensor_callback = std::move( callback );

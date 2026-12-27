@@ -60,6 +60,7 @@ private:
         bool is_on = false;
         unsigned period_ms = 0;
         host_time last_report;  // or when it was turned on
+        bool needs_restore = false;  // the camera turned it off
     };
 
     struct queued_report
@@ -93,6 +94,7 @@ private:
     std::condition_variable _wake;
     bool _is_stopping = false;
     bool _link_restarted = false;
+    bool _was_paused = false;
     host_time _last_pause;
     rs2_log_severity _log_severity = RS2_LOG_SEVERITY_WARN;
     channel_state _channels[CHANNEL_COUNT];
