@@ -38,6 +38,7 @@ namespace librealsense
         enum d500_xu_id : uint8_t // Note: some values may differ from the D400-family depth_xu selectors in ds-private.h.
         {
             DETECTION_DISTANCE    = 0x01,  // Enable FW depth-derived distance for detections
+            DUAL_RGB_RECTIFICATION = 0x0E, // Reuses the LED power slot
             ALIGN_DEPTH           = 0x10,  // Enable depth-to-RGB alignment for OD distance; must be sent before depth streaming starts
             DUAL_RGB_MODE         = 0x12,  // FW spec: csEU_CONTROL_ADVANCED_DEVICE_MODE. 1-byte GET/SET: 0 = dedicated color sensor (3C), 1 = dual RGB (2C). SET triggers PID change on next enumeration.
             PVT_TEMPERATURE       = 0x15,
@@ -203,7 +204,6 @@ namespace librealsense
         // D500-only HWM opcodes. Shared opcodes are in ds::fw_cmd (ds/ds-private.h).
         enum d500_fw_cmd : uint8_t
         {
-            CUSTOM_CMD               = 0x80, // Custom FW command, sub-command given in param1
             HKR_THERMAL_COMPENSATION = 0x84, // Control HKR thermal compensation
             SAFETY_PRESET_READ       = 0x94, // Read safety preset from given index
             SAFETY_PRESET_WRITE      = 0x95, // Write safety preset to given index
@@ -301,7 +301,6 @@ namespace librealsense
         {
             switch (state)
             {
-                ENUM2STR(CUSTOM_CMD);
                 ENUM2STR(HKR_THERMAL_COMPENSATION);
                 ENUM2STR(SAFETY_PRESET_READ);
                 ENUM2STR(SAFETY_PRESET_WRITE);
