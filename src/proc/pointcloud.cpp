@@ -237,7 +237,7 @@ namespace librealsense
                 if (_occlusion_filter->find_scanning_direction(extr) == vertical)
                 {
                     _occlusion_filter->set_scanning(static_cast<uint8_t>(vertical));
-                    _occlusion_filter->_depth_units = depth_data.get_units();  // can change while streaming
+                    _occlusion_filter->_depth_units = depth.get_units();  // can change while streaming
                 }
                 _occlusion_filter->process(pframe->get_vertices(), pframe->get_texture_coordinates(), _pixels_map, depth_data);
             }

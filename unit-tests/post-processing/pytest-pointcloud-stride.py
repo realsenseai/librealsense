@@ -37,9 +37,12 @@ def depth_frame(profile, pixels, stride, index):
     return frame
 
 
-def vertices(pointcloud, depth):
-    points = pointcloud.calculate(depth)
+def vertices_from_points(points):
     return np.asanyarray(points.get_vertices()).view(np.float32).reshape(HEIGHT, WIDTH, 3).copy()
+
+
+def vertices(pointcloud, depth):
+    return vertices_from_points(pointcloud.calculate(depth))
 
 
 @pytest.fixture
@@ -104,7 +107,7 @@ def test_pointcloud_with_mapped_color_uses_padded_depth(send_frames):
         pointcloud = rs.pointcloud()
         pointcloud.map_to(color)
         points = pointcloud.calculate(depth)
-        got_vertices = np.asanyarray(points.get_vertices()).view(np.float32).reshape(HEIGHT, WIDTH, 3).copy()
+        got_vertices = vertices_from_points(points)
         got_uv = np.asanyarray(points.get_texture_coordinates()).view(np.float32).reshape(HEIGHT, WIDTH, 2).copy()
         return got_vertices, got_uv
 
