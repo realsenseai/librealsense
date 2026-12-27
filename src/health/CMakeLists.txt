@@ -12,4 +12,8 @@ target_sources(${LRS_TARGET}
         "${CMAKE_CURRENT_LIST_DIR}/health-monitor.cpp"
         "${CMAKE_CURRENT_LIST_DIR}/hid-health-transport.h"
         "${CMAKE_CURRENT_LIST_DIR}/hid-health-transport.cpp"
+        "${CMAKE_CURRENT_LIST_DIR}/shared-imu-device.h"
+        "${CMAKE_CURRENT_LIST_DIR}/shared-imu-device.cpp"
+        "${CMAKE_CURRENT_LIST_DIR}/gmsl-health-transport.h"
+        "${CMAKE_CURRENT_LIST_DIR}/gmsl-health-transport.cpp"
 )

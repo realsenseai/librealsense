@@ -6,6 +6,7 @@
 #include <unit-tests/catch.h>
 
 #ifdef RS2_USE_V4L2_BACKEND
+#include <src/health/gmsl-health-transport.h>
 #include <src/linux/v4l-mipi-logic.h>
 #include <src/platform/hid-data.h>
 #include <cstring>
@@ -96,5 +97,18 @@ TEST_CASE( "GMSL IMU buffer split", "[v4l2][imu]" )
         d457_frame[0] = accel;
         CHECK( split( d457_frame ).size() == 1 );
     }
+}
+
+TEST_CASE( "GMSL health controls", "[v4l2][health]" )
+{
+    using librealsense::health::GMSL_HEALTH_XU;
+    // Consecutive, from the camera's first health control
+    auto const first = xu_to_cid( GMSL_HEALTH_XU, health::GMSL_HEALTH_ENABLE, true );
+    CHECK( ( first & 0xff ) == 67 );
+    CHECK( xu_to_cid( GMSL_HEALTH_XU, health::GMSL_HEALTH_PERIOD, true ) == first + 4 );
+    CHECK( xu_to_cid( GMSL_HEALTH_XU, health::GMSL_HEALTH_LOG_SEVERITY, true ) == first + 8 );
+    CHECK_THROWS( xu_to_cid( GMSL_HEALTH_XU, 0, true ) );
+    CHECK_THROWS( xu_to_cid( GMSL_HEALTH_XU, 10, true ) );
+    CHECK_THROWS( xu_to_cid( GMSL_HEALTH_XU, 1, false ) );
 }
 #endif
