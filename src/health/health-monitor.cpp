@@ -323,19 +323,21 @@ void health_monitor::on_tick()
 void health_monitor::restore_channels()
 {
     // A reset turns off every channel. One that is off alone was turned off by another application.
-    bool is_reset = is_any_channel_on();
-    try
+    bool is_any_off = false, is_any_still_on = false;
+    for( size_t i = 0; i < CHANNEL_COUNT; ++i )
     {
-        for( size_t i = 0; i < CHANNEL_COUNT && is_reset; ++i )
-            if( _channels[i].is_on )
-                is_reset = _transport->was_turned_off( rs2_health_channel( i ) );
+        if( ! _channels[i].is_on )
+            continue;
+        try
+        {
+            ( _transport->was_turned_off( rs2_health_channel( i ) ) ? is_any_off : is_any_still_on ) = true;
+        }
+        catch( std::exception const & e )
+        {
+            LOG_DEBUG( "Health channel " << i << " check failed: " << e.what() );  // the other channels tell
+        }
     }
-    catch( std::exception const & e )
-    {
-        LOG_DEBUG( "Health channels check failed: " << e.what() );
-        return;
-    }
-    if( is_reset )
+    if( is_any_off && ! is_any_still_on )
     {
         if( std::none_of( std::begin( _channels ), std::end( _channels ), []( channel_state const & c ) { return c.needs_restore; } ) )
             LOG_WARNING( "The camera turned its health channels off, probably in a USB reset; turning them on again" );
