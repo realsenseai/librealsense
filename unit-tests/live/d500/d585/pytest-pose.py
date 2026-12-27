@@ -264,7 +264,8 @@ def test_pipeline_pose_only(test_device, pose_sensor):
         check.greater_equal(cov.pose[k], 0)
 
 
-@pytest.mark.priority(800)
+@pytest.mark.known_issue("RSDEV-17207", fw_below="7.63.59017",
+                         reason="FW before the fix refuses the pose while depth streams")
 def test_pose_while_depth_streams(test_device, pose_sensor):
     """The pose starts while depth streams on the tracker profile, and depth keeps streaming."""
     dev, ctx = test_device
