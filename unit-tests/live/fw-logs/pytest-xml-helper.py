@@ -11,7 +11,7 @@ import pytest
 import pyrealsense2 as rs
 
 pytestmark = [
-    pytest.mark.device("D585S"),
+    pytest.mark.device_each("D585S"),
 ]
 
 
