@@ -208,6 +208,7 @@ public:
     virtual usb_spec get_usb_specification() const = 0;
 
     virtual bool is_platform_jetson() const = 0;
+    virtual bool is_platform_camss() const { return false; }  // Qualcomm's camera subsystem
 
     // The device of a stream multiplexed on this node's capture, or nullptr when it carries none
     virtual std::shared_ptr< uvc_device > create_muxed_stream_device( const muxed_stream &, muxed_stream_enable )
@@ -348,6 +349,7 @@ public:
     void unlock() const override { _dev->unlock(); }
 
     bool is_platform_jetson() const override { return _dev->is_platform_jetson(); }
+    bool is_platform_camss() const override { return _dev->is_platform_camss(); }
 
     std::shared_ptr< uvc_device > create_muxed_stream_device( const muxed_stream & stream,
                                                               muxed_stream_enable enable ) override
@@ -547,6 +549,13 @@ public:
     {
         if(_dev.size() > 0 && _dev[0])
             return _dev[0]->is_platform_jetson();
+        return false;
+    }
+
+    bool is_platform_camss() const override
+    {
+        if( _dev.size() > 0 && _dev[0] )
+            return _dev[0]->is_platform_camss();
         return false;
     }
 
