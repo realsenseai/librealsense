@@ -21,3 +21,16 @@ def test_nested_arrays_and_mixed_types():
 
 def test_duplicate_counts_still_matter():
     assert not check_equal_jsons([[1], [1], [2]], [[2], [2], [1]])
+
+
+def test_float_noise_does_not_change_pairing():
+    left = [{"id": 1, "gain": 1.0}, {"id": 2, "gain": 1.0}]
+    right = [{"id": 1, "gain": 1.0000001}, {"id": 2, "gain": 1.0}]
+    assert check_equal_jsons(left, right)
+
+
+def test_mismatch_prints_only_the_unmatched_item(capsys):
+    assert not check_equal_jsons([[1, 2], [3, 4]], [[4, 3], [1, 5]])
+    out = capsys.readouterr().out
+    assert out.count("Mismatch at") == 1
+    assert "Mismatch at root[0]:" in out

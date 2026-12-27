@@ -7,16 +7,8 @@ Pure helper extracted from rspy.test so pytest tests can use it without
 pulling in the legacy rspy.test framework.
 """
 
-
-def _sort_key(value):
-    """Order array elements by content, independent of JSON field order."""
-    if isinstance(value, dict):
-        return "object", sorted((key, _sort_key(item)) for key, item in value.items())
-    if isinstance(value, list):
-        return "array", sorted(_sort_key(item) for item in value)
-    if isinstance(value, (int, float)):
-        return "number", value
-    return type(value).__name__, value
+import contextlib
+import io
 
 
 def check_equal_jsons(json1, json2, epsilon=1e-6, path="root"):
@@ -47,10 +39,16 @@ def check_equal_jsons(json1, json2, epsilon=1e-6, path="root"):
         if len(json1) != len(json2):
             log_difference(path, json1, json2)
             return False
-        sorted_json1 = sorted(json1, key=_sort_key)
-        sorted_json2 = sorted(json2, key=_sort_key)
-        for i, (item1, item2) in enumerate(zip(sorted_json1, sorted_json2)):
-            if not check_equal_jsons(item1, item2, epsilon, path=f"{path}[{i}]"):
+        unmatched = list(json2)
+        for i, item1 in enumerate(json1):
+            for j, item2 in enumerate(unmatched):
+                with contextlib.redirect_stdout(io.StringIO()):  # a failed candidate is not a mismatch
+                    found = check_equal_jsons(item1, item2, epsilon)
+                if found:
+                    del unmatched[j]
+                    break
+            else:
+                log_difference(f"{path}[{i}]", item1, unmatched)
                 return False
 
     elif isinstance(json1, float) and isinstance(json2, float):
