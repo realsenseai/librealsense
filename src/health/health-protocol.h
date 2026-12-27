@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <src/platform/health-report-format.h>
+
 #include <librealsense2/h/rs_health.h>
 
 #include <cstddef>
@@ -16,16 +18,18 @@ namespace health {
 constexpr size_t CHANNEL_COUNT = RS2_HEALTH_CHANNEL_COUNT;
 
 // A report ID is the first byte of a report, and also of the HID feature report that controls its channel
-constexpr uint8_t FIRST_REPORT_ID = 4;
-constexpr uint8_t LAST_REPORT_ID = FIRST_REPORT_ID + CHANNEL_COUNT - 1;
+constexpr uint8_t FIRST_REPORT_ID = platform::HEALTH_FIRST_REPORT_ID;
+constexpr uint8_t LAST_REPORT_ID = platform::HEALTH_LAST_REPORT_ID;
+static_assert( LAST_REPORT_ID == FIRST_REPORT_ID + CHANNEL_COUNT - 1, "a report ID for each health channel" );
 
 constexpr uint8_t report_id_of( rs2_health_channel channel )
 {
     return uint8_t( FIRST_REPORT_ID + channel );
 }
 
-constexpr size_t REPORT_SIZE = 256;
-constexpr uint16_t REPORT_SIGNATURE = 0xABCD;
+constexpr size_t REPORT_SIZE = platform::HEALTH_REPORT_SIZE;
+constexpr uint16_t REPORT_SIGNATURE = platform::HEALTH_REPORT_SIGNATURE;
+using platform::is_health_report;
 // Two numbers for the same layout: D500 sends 2, D400 sends 3 (on D400, 2 was another layout)
 constexpr uint8_t REPORT_VERSION_D500 = 2;
 constexpr uint8_t REPORT_VERSION = 3;
@@ -102,14 +106,6 @@ static_assert( sizeof( temperatures_payload ) == 28, "health temperatures payloa
 static_assert( sizeof( control_report ) == 8, "health control report size" );
 
 constexpr size_t PAYLOAD_SIZE = REPORT_SIZE - sizeof( report_header );
-
-
-// Tells a health report from the other data on the same link
-inline bool is_health_report( const uint8_t * data, size_t size )
-{
-    return size >= REPORT_SIZE && data[0] >= FIRST_REPORT_ID && data[0] <= LAST_REPORT_ID
-        && ( data[2] | data[3] << 8 ) == REPORT_SIGNATURE;
-}
 
 
 }  // namespace health

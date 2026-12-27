@@ -200,9 +200,17 @@ namespace librealsense
 
         // The node also carries the health reports, on a camera that has them
         std::shared_ptr< platform::uvc_device > imu_device = std::make_shared< platform::multi_pins_uvc_device >( imu_devices );
-        imu_device->set_power_state( platform::D0 );
-        bool const has_health = health::gmsl_health_transport::is_supported( *imu_device );
-        imu_device->set_power_state( platform::D3 );
+        bool has_health = false;
+        try
+        {
+            imu_device->set_power_state( platform::D0 );
+            has_health = health::gmsl_health_transport::is_supported( *imu_device );
+            imu_device->set_power_state( platform::D3 );
+        }
+        catch( std::exception const & e )
+        {
+            LOG_WARNING( "No health monitor, the IMU node can't be opened: " << e.what() );
+        }
         if( has_health )
         {
             auto shared_imu = std::make_shared< health::shared_imu_device >( imu_devices );
