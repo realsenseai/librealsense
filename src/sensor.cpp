@@ -293,8 +293,11 @@ void log_callback_end( uint32_t fps,
         bool const semi_planar_420 = ( format == RS2_FORMAT_NV12 || format == RS2_FORMAT_M420 );
         int const bytes_in_width = semi_planar_420 ? width : width * bpp >> 3;
         int const rows = semi_planar_420 ? height * 3 / 2 : height;
-        // The capture driver chooses the padding: Tegra pads a line to 64 bytes, Qualcomm CAMSS to 16
-        size_t const padded_bytes_in_width = frame_size % rows ? size_t( bytes_in_width + 63 ) & ~size_t( 63 ) : frame_size / rows;
+        // The capture driver chooses the padding: Tegra pads a line to 64 bytes, Qualcomm CAMSS to 16.
+        // A longer line means the buffer has trailing bytes, not wider padding.
+        size_t const aligned_to_64 = size_t( bytes_in_width + 63 ) & ~size_t( 63 );
+        size_t const line_in_frame = frame_size / rows;
+        size_t const padded_bytes_in_width = ( frame_size % rows || line_in_frame > aligned_to_64 ) ? aligned_to_64 : line_in_frame;
         std::vector<uint8_t> pixels;
         pixels.reserve( size_t( rows ) * bytes_in_width );  // one allocation instead of the insert loop's growth
         for (int j = 0; j < rows; ++j)
