@@ -6,6 +6,7 @@
 #include <src/backend.h>
 #include <src/platform/platform-utils.h>
 
+#include "d500-health.h"
 #include "d500-device.h"
 #include "d500-mipi-device.h"
 #include "d500-private.h"
@@ -422,6 +423,8 @@ namespace librealsense
         // Signal background loops (polling_error_handler) so they exit cleanly on the
         // next tick instead of firing one more failing FW query before being joined.
         _is_alive->store( false );
+        // Its thread uses the sensors
+        _health_monitor.reset();
     }
 
     bool d500_device::extend_to( rs2_extension extension_type, void ** ptr )
@@ -430,6 +433,11 @@ namespace librealsense
         {
             *ptr = static_cast< update_device_interface * >( _mipi_device.get() );
             return true;
+        }
+        if( extension_type == RS2_EXTENSION_HEALTH_MONITOR && ptr )
+        {
+            *ptr = _health_monitor->get();
+            return *ptr != nullptr;
         }
         return false;
     }
@@ -442,6 +450,8 @@ namespace librealsense
         auto raw_sensor = get_raw_depth_sensor();
         _pid = group.uvc_devices.front().pid;
         _is_mipi_device = group.uvc_devices.front().is_mipi;
+        if( ! _is_mipi_device )
+            _health_monitor = [this, info = group.uvc_devices.front()] { return create_usb_health_monitor( *get_backend(), info ); };
 
         _color_calib_table_raw = [this]()
         {
