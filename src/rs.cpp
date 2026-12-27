@@ -78,6 +78,7 @@
 #include "eth-config-device.h"
 #include "nn/nn-loader.h"
 #include "core/intent-device-interface.h"
+#include "health/health-monitor.h"
 #include "embedded-filter-interface.h"
 
 #ifdef RS2_USE_CUDA_ZEROCOPY
@@ -2276,6 +2277,7 @@ int rs2_is_device_extendable_to(const rs2_device* dev, rs2_extension extension, 
         case RS2_EXTENSION_CALIBRATION_CHANGE_DEVICE: return VALIDATE_INTERFACE_NO_THROW(dev->device, librealsense::calibration_change_device)  != nullptr;
         case RS2_EXTENSION_ETH_CONFIG            : return VALIDATE_INTERFACE_NO_THROW(dev->device, librealsense::eth_config_device )            != nullptr;
         case RS2_EXTENSION_INTENT_DEVICE         : return VALIDATE_INTERFACE_NO_THROW(dev->device, librealsense::intent_device_interface )      != nullptr;
+        case RS2_EXTENSION_HEALTH_MONITOR        : return VALIDATE_INTERFACE_NO_THROW(dev->device, librealsense::health_monitor_interface )     != nullptr;
         case RS2_EXTENSION_NN_LOADER:
         {
             auto nn_loader = VALIDATE_INTERFACE_NO_THROW( dev->device, librealsense::nn_loader_interface );
@@ -4153,6 +4155,174 @@ int rs2_nn_is_upload_supported( const rs2_device * device, char * reason, int re
     return supported;
 }
 HANDLE_EXCEPTIONS_AND_RETURN( 0, device, reason_size )
+
+namespace {
+
+class health_callback : public rs2_health_callback
+{
+    rs2_health_callback_ptr _on_report;
+    void * _user;
+
+public:
+    health_callback( rs2_health_callback_ptr on_report, void * user )
+        : _on_report( on_report )
+        , _user( user )
+    {
+    }
+
+    void on_report( rs2_health_report * report ) override { _on_report( report, _user ); }
+    void release() override { delete this; }
+};
+
+}  // namespace
+
+void rs2_health_set_callback_cpp( const rs2_device * device, rs2_health_callback * callback, rs2_error ** error ) BEGIN_API_CALL
+{
+    // Take ownership of the callback ASAP or else memory leaks could result if we throw!
+    VALIDATE_NOT_NULL( callback );
+    rs2_health_callback_sptr callback_ptr( callback, []( rs2_health_callback * p ) { p->release(); } );
+
+    VALIDATE_NOT_NULL( device );
+    VALIDATE_INTERFACE( device->device, librealsense::health_monitor_interface )->set_callback( std::move( callback_ptr ) );
+}
+HANDLE_EXCEPTIONS_AND_RETURN( , device, callback )
+
+void rs2_health_set_callback( const rs2_device * device, rs2_health_callback_ptr on_report, void * user, rs2_error ** error ) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL( device );
+    VALIDATE_NOT_NULL( on_report );
+    VALIDATE_INTERFACE( device->device, librealsense::health_monitor_interface )
+        ->set_callback( std::make_shared< health_callback >( on_report, user ) );
+}
+HANDLE_EXCEPTIONS_AND_RETURN( , device, on_report, user )
+
+void rs2_health_start( const rs2_device * device, rs2_health_channel channel, unsigned int period_ms, rs2_error ** error ) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL( device );
+    VALIDATE_ENUM( channel );
+    VALIDATE_INTERFACE( device->device, librealsense::health_monitor_interface )->start( channel, period_ms );
+}
+HANDLE_EXCEPTIONS_AND_RETURN( , device, channel, period_ms )
+
+void rs2_health_stop( const rs2_device * device, rs2_health_channel channel, rs2_error ** error ) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL( device );
+    VALIDATE_ENUM( channel );
+    VALIDATE_INTERFACE( device->device, librealsense::health_monitor_interface )->stop( channel );
+}
+HANDLE_EXCEPTIONS_AND_RETURN( , device, channel )
+
+rs2_health_channel_state rs2_health_get_state( const rs2_device * device, rs2_health_channel channel, rs2_error ** error ) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL( device );
+    VALIDATE_ENUM( channel );
+    return VALIDATE_INTERFACE( device->device, librealsense::health_monitor_interface )->get_state( channel );
+}
+HANDLE_EXCEPTIONS_AND_RETURN( RS2_HEALTH_CHANNEL_STATE_OFF, device, channel )
+
+void rs2_health_set_log_severity( const rs2_device * device, rs2_log_severity severity, rs2_error ** error ) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL( device );
+    VALIDATE_ENUM( severity );
+    VALIDATE_INTERFACE( device->device, librealsense::health_monitor_interface )->set_log_severity( severity );
+}
+HANDLE_EXCEPTIONS_AND_RETURN( , device, severity )
+
+rs2_log_severity rs2_health_get_log_severity( const rs2_device * device, rs2_error ** error ) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL( device );
+    return VALIDATE_INTERFACE( device->device, librealsense::health_monitor_interface )->get_log_severity();
+}
+HANDLE_EXCEPTIONS_AND_RETURN( RS2_LOG_SEVERITY_NONE, device )
+
+void rs2_delete_health_report( rs2_health_report * report ) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL( report );
+    delete report;
+}
+NOEXCEPT_RETURN( , report )
+
+rs2_health_channel rs2_health_report_get_channel( const rs2_health_report * report, rs2_error ** error ) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL( report );
+    return report->channel;
+}
+HANDLE_EXCEPTIONS_AND_RETURN( RS2_HEALTH_CHANNEL_COUNT, report )
+
+rs2_time_t rs2_health_report_get_timestamp( const rs2_health_report * report, rs2_error ** error ) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL( report );
+    return report->timestamp;
+}
+HANDLE_EXCEPTIONS_AND_RETURN( 0, report )
+
+void rs2_health_report_get_lost( const rs2_health_report * report, unsigned int * items, unsigned int * reports, rs2_error ** error ) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL( report );
+    if( items )
+        *items = report->lost_items;
+    if( reports )
+        *reports = report->lost_reports;
+}
+HANDLE_EXCEPTIONS_AND_RETURN( , report, items, reports )
+
+int rs2_health_report_get_errors_count( const rs2_health_report * report, rs2_error ** error ) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL( report );
+    return int( report->errors.size() );
+}
+HANDLE_EXCEPTIONS_AND_RETURN( 0, report )
+
+void rs2_health_report_get_error( const rs2_health_report * report, int index, int * code, const char ** description,
+                                  rs2_time_t * timestamp, rs2_error ** error ) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL( report );
+    VALIDATE_RANGE( index, 0, int( report->errors.size() ) - 1 );
+    auto const & item = report->errors[index];
+    if( code )
+        *code = item.code;
+    if( description )
+        *description = item.description.c_str();
+    if( timestamp )
+        *timestamp = item.timestamp;
+}
+HANDLE_EXCEPTIONS_AND_RETURN( , report, index, code, description, timestamp )
+
+int rs2_health_report_get_logs_count( const rs2_health_report * report, rs2_error ** error ) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL( report );
+    return int( report->logs.size() );
+}
+HANDLE_EXCEPTIONS_AND_RETURN( 0, report )
+
+rs2_firmware_log_message * rs2_health_report_get_log( const rs2_health_report * report, int index, rs2_error ** error ) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL( report );
+    VALIDATE_RANGE( index, 0, int( report->logs.size() ) - 1 );
+    auto log = std::make_shared< librealsense::fw_logs::fw_logs_binary_data >();
+    log->logs_buffer = report->logs[index];
+    return new rs2_firmware_log_message{ log };
+}
+HANDLE_EXCEPTIONS_AND_RETURN( nullptr, report, index )
+
+int rs2_health_report_get_temperature( const rs2_health_report * report, rs2_health_temperature temperature, float * celsius,
+                                       rs2_error ** error ) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL( report );
+    VALIDATE_ENUM( temperature );
+    VALIDATE_NOT_NULL( celsius );
+    return report->get_temperature( temperature, *celsius );
+}
+HANDLE_EXCEPTIONS_AND_RETURN( 0, report, temperature, celsius )
+
+const unsigned char * rs2_health_report_get_data( const rs2_health_report * report, int * size, rs2_error ** error ) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL( report );
+    if( size )
+        *size = int( report->data.size() );
+    return report->data.data();
+}
+HANDLE_EXCEPTIONS_AND_RETURN( nullptr, report, size )
 
 void rs2_set_intent( const rs2_device * device, const char * json, rs2_error ** error ) BEGIN_API_CALL
 {

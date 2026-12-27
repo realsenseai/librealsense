@@ -1,6 +1,7 @@
 // License: Apache 2.0. See LICENSE file in root directory.
 // Copyright(c) 2017 RealSense, Inc. All Rights Reserved.
 
+#include <src/core/health-monitor-interface.h>
 #include <core/debug.h>
 #include <core/motion.h>
 #include <core/advanced_mode.h>
@@ -365,6 +366,11 @@ bool librealsense::record_device::extend_to(rs2_extension extension_type, void**
 
     case RS2_EXTENSION_ADVANCED_MODE   :
         *ext = As< typename ExtensionToType< RS2_EXTENSION_ADVANCED_MODE >::type >( m_device ).get();
+        return *ext;
+
+    // Its reports are not recorded
+    case RS2_EXTENSION_HEALTH_MONITOR  :
+        *ext = As< typename ExtensionToType< RS2_EXTENSION_HEALTH_MONITOR >::type >( m_device ).get();
         return *ext;
 
     //Other cases are not extensions that we expect a device to have.
