@@ -232,7 +232,7 @@ TEST_CASE( "pcl metadata parsers: 0x00020002 fields" )
     m.version = 0x00020002;
     m.color_frame_counter = 1000;
     m.color_sync_delta_us = -1234;
-    m.segmentation_mode = 2;
+    m.segmentation_mode = 1;
     m.segmentation_classes = 0x05;
     m.occlusion_removal = 1;
 
@@ -246,7 +246,7 @@ TEST_CASE( "pcl metadata parsers: 0x00020002 fields" )
     std::vector< entry > entries = {
         { make_attribute_parser( &md_point_cloud::color_frame_counter, md_point_cloud_attributes::color_frame_counter_attribute, offset ), 1000 },
         { make_attribute_parser( &md_point_cloud::color_sync_delta_us, md_point_cloud_attributes::color_sync_delta_attribute, offset ), -1234 },
-        { make_attribute_parser( &md_point_cloud::segmentation_mode, md_point_cloud_attributes::segmentation_mode_attribute, offset ), 2 },
+        { make_attribute_parser( &md_point_cloud::segmentation_mode, md_point_cloud_attributes::segmentation_mode_attribute, offset ), 1 },
         { make_attribute_parser( &md_point_cloud::segmentation_classes, md_point_cloud_attributes::segmentation_classes_attribute, offset ), 5 },
         { make_attribute_parser( &md_point_cloud::occlusion_removal, md_point_cloud_attributes::occlusion_removal_attribute, offset ), 1 } };
 
@@ -305,7 +305,7 @@ TEST_CASE( "og and lpcl metadata parsers: segmentation fields share one key" )
     pcl.header.md_type_id = md_type::META_DATA_INTEL_POINT_CLOUD_ID;
     pcl.header.md_size = sizeof( pcl );
     pcl.version = 0x00020002;
-    pcl.segmentation_mode = 2;
+    pcl.segmentation_mode = 2;  // FW sends 0 or 1: 2 only tells this block from the OG one
     pcl.segmentation_classes = 0x05;
 
     librealsense::frame f;
