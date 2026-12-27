@@ -1,9 +1,9 @@
 # License: Apache 2.0. See LICENSE file in root directory.
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
-# D585 segmentation over USB: the Class option, and the RGB mask stream (RS2_STREAM_SEGMENTATION).
-# The mask tests skip on FW that offers no mask (STREAM_SELECT below 4). The mask content depends on
-# the scene: only its values are checked.
+# D585 segmentation over USB and GMSL: the Class option, and the RGB mask stream (RS2_STREAM_SEGMENTATION).
+# The mask tests skip on FW that offers no mask: over USB STREAM_SELECT is below 4, over GMSL the IR
+# node has no record for it. The mask content depends on the scene: only its values are checked.
 
 import pytest
 import time
@@ -17,7 +17,6 @@ log = logging.getLogger(__name__)
 pytestmark = [
     pytest.mark.device_each( "D585" ),
     pytest.mark.device_exclude( "D585S" ),    # no segmentation on D585S
-    pytest.mark.device_type_exclude( "GMSL" ),  # no mask member over GMSL yet
     pytest.mark.requires( option=rs.option.segmentation_class ),
 ]
 
@@ -41,7 +40,7 @@ def mask_profile( sensor ):
     """Skips on FW without the mask. Not by version: FW numbers don't tell which builds have it"""
     profiles = mask_profiles( sensor )
     if not profiles:
-        pytest.skip( "This FW offers no segmentation mask (STREAM_SELECT < 4)" )
+        pytest.skip( "This FW offers no segmentation mask" )
     assert [( p.stream_index(), p.fps() ) for p in profiles] == [( 0, FPS )]
     return profiles[0]
 
@@ -180,7 +179,7 @@ def test_rgb_mask_streams( sensor ):
 
 @MASK_FAILS
 def test_rgb_mask_with_color( test_device, sensor ):
-    """The mask beside the color image it is built from. Color streams first: in dual RGB the FW refuses
+    """The mask beside the color image it is built from. Color streams first: in dual RGB over USB the FW refuses
     Color after the mask, and sends no mask frame when the mask opens before the first color frame"""
     mask = mask_profile( sensor )
     dev, _ = test_device
@@ -246,7 +245,7 @@ def test_rgb_mask_pipeline( test_device, sensor, with_color ):
     assert complete > FPS * STREAM_TIME * 0.8, f"{complete} framesets with {expected} in {STREAM_TIME}s at {FPS} fps"
 
 
-def test_rgb_mask_is_alone_on_ep12( sensor ):
+def test_rgb_mask_excludes_mapping_streams( sensor ):
     profile = mask_profile( sensor )
     others = [p for p in sensor.profiles if p.stream_type() in
               ( rs.stream.occupancy, rs.stream.labeled_point_cloud, rs.stream.point_cloud )]
@@ -258,8 +257,8 @@ def test_rgb_mask_is_alone_on_ep12( sensor ):
 
 @MASK_FAILS
 def test_rgb_mask_and_xyz_cloud_switch( sensor ):
-    """The mask and the 640x360 XYZ cloud share the Labeled PCL transport, told apart only by STREAM_SELECT: they don't
-    open together, and one after the other on one sensor, each start delivers its own frames"""
+    """Over USB the mask and the 640x360 XYZ cloud share the Labeled PCL transport, told apart only by STREAM_SELECT. They
+    don't open together, and one after the other on one sensor, each start delivers its own frames"""
     mask = mask_profile( sensor )
     if not sensor.supports( rs.option.point_cloud_segmentation ):
         pytest.skip( "This FW has no 640x360 XYZ point cloud" )
