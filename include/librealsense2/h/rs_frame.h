@@ -163,7 +163,7 @@ typedef enum rs2_frame_metadata_value
     RS2_FRAME_METADATA_OCCUPANCY_GRID_ORIGIN_X              , /**< Occupancy-grid origin on the forward axis, in millimeters */
     RS2_FRAME_METADATA_OCCUPANCY_GRID_ORIGIN_Y              , /**< Occupancy-grid origin on the lateral axis, in millimeters */
     RS2_FRAME_METADATA_COLOR_FRAME_COUNTER                  , /**< Counter of the color frame this frame was computed from, e.g. point cloud or detections source */
-    RS2_FRAME_METADATA_COLOR_SYNC_DELTA                     , /**< Point cloud: signed Depth - RGB capture timestamp delta, in microseconds */
+    RS2_FRAME_METADATA_COLOR_SYNC_DELTA                     , /**< Occupancy grid and point cloud: signed Depth - RGB capture timestamp delta, in microseconds */
     RS2_FRAME_METADATA_SEGMENTATION_MODE                    , /**< Occupancy grid, labeled and XYZ point cloud, segmentation mask: 0 - segmentation not applied, 1 - applied */
     RS2_FRAME_METADATA_SEGMENTATION_CLASSES                 , /**< Occupancy grid, labeled and XYZ point cloud, segmentation mask: bitmask of the segmentation classes applied */
     RS2_FRAME_METADATA_PCL_OCCLUSION_REMOVAL                , /**< Point cloud: 0 - occlusion removal off, 1 - on */

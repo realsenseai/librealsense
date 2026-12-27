@@ -347,3 +347,97 @@ TEST_CASE( "og and lpcl metadata parsers: segmentation fields share one key" )
         CHECK_FALSE( classes.find( f, &value ) );
     }
 }
+
+TEST_CASE( "og and point cloud metadata parsers: color frame and sync delta" )
+{
+    // Same chains and order as the sensor builds: the first parser that finds its bit set wins
+    auto const og_offset = metadata_raw_mode_offset + offsetof( md_mapping_mode, intel_occupancy );
+    auto const pcl_offset = metadata_raw_mode_offset + offsetof( md_mapping_mode, intel_point_cloud );
+    md_layout_selecting_parser counter(
+        make_attribute_parser( &md_occupancy::color_frame_counter, md_occupancy_attributes::color_frame_counter_attribute, og_offset ),
+        make_attribute_parser( &md_point_cloud::color_frame_counter, md_point_cloud_attributes::color_frame_counter_attribute, pcl_offset ) );
+    md_layout_selecting_parser delta(
+        std::make_shared< md_layout_selecting_parser >(
+            make_attribute_parser( &md_occupancy::color_sync_delta32_us, md_occupancy_attributes::color_sync_delta32_attribute, og_offset ),
+            make_attribute_parser( &md_point_cloud::color_sync_delta32_us, md_point_cloud_attributes::color_sync_delta32_attribute, pcl_offset ) ),
+        make_attribute_parser( &md_point_cloud::color_sync_delta_us, md_point_cloud_attributes::color_sync_delta_attribute, pcl_offset ) );
+
+    md_point_cloud pcl;
+    std::memset( &pcl, 0, sizeof( pcl ) );
+    pcl.header.md_type_id = md_type::META_DATA_INTEL_POINT_CLOUD_ID;
+    pcl.header.md_size = sizeof( pcl );
+    pcl.version = 0x00020005;
+    pcl.color_sync_delta_us = -32767;    // saturated
+    pcl.color_sync_delta32_us = -33333;  // 2C at 15 fps: beyond int16
+
+    md_occupancy og;
+    std::memset( &og, 0, sizeof( og ) );
+    og.header.md_type_id = md_type::META_DATA_INTEL_OCCUPANCY_ID;
+    og.header.md_size = sizeof( og );
+    og.version = 0x00020005;
+    og.color_frame_counter = 3000000000u;  // beyond int32
+    og.color_sync_delta32_us = -33333;
+
+    librealsense::frame f;
+    REQUIRE( f.additional_data.metadata_blob.size() >= og_offset + sizeof( og ) );
+    REQUIRE( f.additional_data.metadata_blob.size() >= pcl_offset + sizeof( pcl ) );
+    auto set_pcl = [&]( uint32_t flags )
+    {
+        pcl.flags = flags;
+        std::memcpy( f.additional_data.metadata_blob.data() + pcl_offset, &pcl, sizeof( pcl ) );
+    };
+    auto set_og = [&]( uint32_t flags )
+    {
+        og.flags = flags;
+        std::memcpy( f.additional_data.metadata_blob.data() + og_offset, &og, sizeof( og ) );
+    };
+    auto const delta16 = bit( md_point_cloud_attributes::color_sync_delta_attribute );
+    auto const delta32 = bit( md_point_cloud_attributes::color_sync_delta32_attribute );
+    rs2_metadata_type value = 0;
+
+    SECTION( "point cloud, only the 16-bit delta (older FW)" )
+    {
+        set_pcl( delta16 );
+        REQUIRE( delta.find( f, &value ) );
+        CHECK( value == -32767 );
+    }
+
+    SECTION( "point cloud, only the 32-bit delta (XYZRGB)" )
+    {
+        set_pcl( delta32 );
+        REQUIRE( delta.find( f, &value ) );
+        CHECK( value == -33333 );
+    }
+
+    SECTION( "point cloud, both (LPCL): the 32-bit delta wins" )
+    {
+        set_pcl( delta16 | delta32 );
+        REQUIRE( delta.find( f, &value ) );
+        CHECK( value == -33333 );
+    }
+
+    SECTION( "point cloud, neither: not supported" )
+    {
+        set_pcl( ~( delta16 | delta32 ) );
+        CHECK_FALSE( delta.find( f, &value ) );
+    }
+
+    SECTION( "OG, bits set: both values reported" )
+    {
+        set_og( bit( md_occupancy_attributes::color_frame_counter_attribute )
+                | bit( md_occupancy_attributes::color_sync_delta32_attribute ) );
+        REQUIRE( counter.find( f, &value ) );
+        CHECK( value == 3000000000 );
+        REQUIRE( delta.find( f, &value ) );
+        CHECK( value == -33333 );
+    }
+
+    SECTION( "OG, bits clear: not supported" )
+    {
+        // Every other bit set, including those of the point cloud counter and 16-bit delta (19 and 20)
+        set_og( ~( bit( md_occupancy_attributes::color_frame_counter_attribute )
+                   | bit( md_occupancy_attributes::color_sync_delta32_attribute ) ) );
+        CHECK_FALSE( counter.find( f, &value ) );
+        CHECK_FALSE( delta.find( f, &value ) );
+    }
+}

@@ -807,6 +807,14 @@ namespace librealsense
             make_attribute_parser(&md_occupancy::grid_origin_y_mm,
                 md_occupancy_attributes::grid_origin_y_attribute, md_prop_offset));
 
+        raw_mapping_ep->register_metadata(RS2_FRAME_METADATA_COLOR_FRAME_COUNTER,
+            make_attribute_parser(&md_occupancy::color_frame_counter,
+                md_occupancy_attributes::color_frame_counter_attribute, md_prop_offset));
+
+        raw_mapping_ep->register_metadata(RS2_FRAME_METADATA_COLOR_SYNC_DELTA,
+            make_attribute_parser(&md_occupancy::color_sync_delta32_us,
+                md_occupancy_attributes::color_sync_delta32_attribute, md_prop_offset));
+
         raw_mapping_ep->register_metadata(RS2_FRAME_METADATA_SEGMENTATION_MODE,
             make_attribute_parser(&md_occupancy::segmentation_mode,
                 md_occupancy_attributes::segmentation_mode_attribute, md_prop_offset));
@@ -977,6 +985,11 @@ namespace librealsense
         raw_mapping_ep->register_metadata(RS2_FRAME_METADATA_COLOR_FRAME_COUNTER,
             make_attribute_parser(&md_point_cloud::color_frame_counter,
                 md_point_cloud_attributes::color_frame_counter_attribute, md_prop_offset));
+
+        // The first valid parser wins: the exact 32-bit delta, else the saturated 16-bit one of older FW
+        raw_mapping_ep->register_metadata(RS2_FRAME_METADATA_COLOR_SYNC_DELTA,
+            make_attribute_parser(&md_point_cloud::color_sync_delta32_us,
+                md_point_cloud_attributes::color_sync_delta32_attribute, md_prop_offset));
 
         raw_mapping_ep->register_metadata(RS2_FRAME_METADATA_COLOR_SYNC_DELTA,
             make_attribute_parser(&md_point_cloud::color_sync_delta_us,

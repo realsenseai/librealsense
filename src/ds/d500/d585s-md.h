@@ -70,6 +70,8 @@ namespace librealsense
         segmentation_mode_attribute = (1u << 21),
         segmentation_classes_attribute = (1u << 22),
         segmentation_status_attribute = (1u << 23),
+        color_frame_counter_attribute = (1u << 24),
+        color_sync_delta32_attribute = (1u << 25),
         payload_crc32_attribute = (1u << 31)
     };
 
@@ -103,6 +105,7 @@ namespace librealsense
         segmentation_classes_attribute = (1u << 22),
         occlusion_removal_attribute = (1u << 23),
         segmentation_status_attribute = (1u << 24),
+        color_sync_delta32_attribute = (1u << 25),
         payload_crc32_attribute = (1u << 31)
     };
 
@@ -446,7 +449,9 @@ namespace librealsense
         int16_t     diagnostic_zone_point_3_x_cord;  // Diagnostic zone point #3, X coord in mm
         int16_t     diagnostic_zone_point_3_y_cord;  // Diagnostic zone point #3, Y coord in mm
 
-        uint8_t     reserved[10];                    // Zero-ed
+        uint32_t    color_frame_counter;             // RGB frame of the segmentation mask applied
+        int32_t     color_sync_delta32_us;           // Signed Depth - RGB capture timestamp delta of that mask, us
+        uint8_t     reserved[2];                     // Zero-ed
         uint16_t    grid_rows;                       // Number of rows in the grid. Max value is 250 (corresponding to 5M width with 2cm tile)
         uint16_t    grid_columns;                    // Number of columns in the grid. Max value is 320 (corresponding to ~6.5M depth with 2cm tile)
         uint8_t     cell_size;                       // Edge size of each tile, measured in cm
@@ -460,6 +465,9 @@ namespace librealsense
         uint32_t    payload_crc32;                   // Crc32 for the occupancy grid payload data only, not including the metadata header.
     };// Safety Preset at the time of Occupancy grid generation 
     static_assert( sizeof( md_occupancy ) == 136, "Occupancy metadata ABI" );
+    static_assert( offsetof( md_occupancy, color_frame_counter ) - sizeof( md_header ) == 94, "Occupancy metadata ABI" );
+    static_assert( offsetof( md_occupancy, color_sync_delta32_us ) - sizeof( md_header ) == 98, "Occupancy metadata ABI" );
+    static_assert( offsetof( md_occupancy, grid_rows ) - sizeof( md_header ) == 104, "Occupancy metadata ABI" );
     static_assert( offsetof( md_occupancy, profile_id ) - sizeof( md_header ) == 117, "Occupancy metadata ABI" );
     static_assert( offsetof( md_occupancy, stream_generation ) - sizeof( md_header ) == 119, "Occupancy metadata ABI" );
     static_assert( offsetof( md_occupancy, segmentation_mode ) - sizeof( md_header ) == 121, "Occupancy metadata ABI" );
@@ -521,12 +529,14 @@ namespace librealsense
         int16_t     diagnostic_zone_point_3_x_cord;  // Diagnostic zone point #3, X coord in mm
         int16_t     diagnostic_zone_point_3_y_cord;  // Diagnostic zone point #3, Y coord in mm
 
-        uint8_t     reserved[10];                    // Zero-ed
+        uint8_t     reserved1[4];                    // Zero-ed
+        int32_t     color_sync_delta32_us;           // Signed Depth - RGB capture timestamp delta, us
+        uint8_t     reserved2[2];                    // Zero-ed
         uint32_t    number_of_3d_vertices;           // W x H of the organized payload
         uint16_t    profile_id;                      // Active EP12 profile
         uint16_t    stream_generation;               // Changes on every successful STREAMON
         uint32_t    color_frame_counter;             // XYZRGB: matched RGB frame; LPCL: RGB frame used by segmentation
-        int16_t     color_sync_delta_us;             // Signed Depth - RGB capture timestamp delta, us
+        int16_t     color_sync_delta_us;             // The same delta, saturated at +/-32767. Older FW sends only this one
         uint8_t     point_stride;                    // Bytes per point: 12 XYZ, 16 XYZRGB, 13 XYZ + label
         uint8_t     point_format;                    // Bits 0-3: 0 XYZ, 1 XYZRGB, 2 XYZ + label; bits 4-7: encoding, 0 = raw
         uint8_t     segmentation_mode;               // 0 = not applied; 1 = segmentation applied
@@ -537,6 +547,7 @@ namespace librealsense
     };
     static_assert( sizeof( md_point_cloud ) == 136, "Point-cloud metadata ABI" );
     // Field offsets are counted from the start of the attributes, after md_header (design 3.4)
+    static_assert( offsetof( md_point_cloud, color_sync_delta32_us ) - sizeof( md_header ) == 98, "Point-cloud metadata ABI" );
     static_assert( offsetof( md_point_cloud, number_of_3d_vertices ) - sizeof( md_header ) == 104, "Point-cloud metadata ABI" );
     static_assert( offsetof( md_point_cloud, profile_id ) - sizeof( md_header ) == 108, "Point-cloud metadata ABI" );
     static_assert( offsetof( md_point_cloud, stream_generation ) - sizeof( md_header ) == 110, "Point-cloud metadata ABI" );
