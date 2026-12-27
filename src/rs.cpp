@@ -893,6 +893,36 @@ void rs2_open_multiple(rs2_sensor* sensor,
 }
 HANDLE_EXCEPTIONS_AND_RETURN(, sensor, profiles, count)
 
+int rs2_get_wire_formats( const rs2_sensor * sensor, const rs2_stream_profile * profile, rs2_format * formats, int size,
+                          rs2_error ** error ) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL( sensor );
+    VALIDATE_NOT_NULL( profile );
+    if( size > 0 )
+        VALIDATE_NOT_NULL( formats );
+    auto const wires = sensor->sensor->get_wire_formats( *profile->profile );
+    std::copy_n( wires.begin(), std::min( size_t( std::max( size, 0 ) ), wires.size() ), formats );
+    return int( wires.size() );
+}
+HANDLE_EXCEPTIONS_AND_RETURN( 0, sensor, profile, formats, size )
+
+void rs2_open_multiple_with_wire_formats( rs2_sensor * sensor, const rs2_stream_profile ** profiles, const rs2_format * wire_formats,
+                                          int count, rs2_error ** error ) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL( sensor );
+    VALIDATE_NOT_NULL( profiles );
+    VALIDATE_NOT_NULL( wire_formats );
+    std::vector< std::shared_ptr< stream_profile_interface > > request;
+    for( int i = 0; i < count; ++i )
+    {
+        VALIDATE_NOT_NULL( profiles[i] );
+        VALIDATE_ENUM( wire_formats[i] );
+        request.push_back( std::dynamic_pointer_cast< stream_profile_interface >( profiles[i]->profile->shared_from_this() ) );
+    }
+    sensor->sensor->open_with_wire_formats( request, std::vector< rs2_format >( wire_formats, wire_formats + std::max( count, 0 ) ) );
+}
+HANDLE_EXCEPTIONS_AND_RETURN(, sensor, profiles, wire_formats, count )
+
 void rs2_close(const rs2_sensor* sensor, rs2_error** error) BEGIN_API_CALL
 {
     VALIDATE_NOT_NULL(sensor);
@@ -2902,6 +2932,15 @@ void rs2_config_set_as_intent(rs2_config* config, int as_intent, rs2_error ** er
 }
 HANDLE_EXCEPTIONS_AND_RETURN(, config, as_intent)
 
+void rs2_config_set_wire_format( rs2_config * config, rs2_stream stream, int index, rs2_format wire_format, rs2_error ** error ) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL( config );
+    VALIDATE_ENUM( stream );
+    VALIDATE_ENUM( wire_format );
+    config->config->set_wire_format( stream, index, wire_format );
+}
+HANDLE_EXCEPTIONS_AND_RETURN(, config, stream, index, wire_format )
+
 rs2_pipeline_profile* rs2_config_resolve(rs2_config* config, rs2_pipeline* pipe, rs2_error ** error) BEGIN_API_CALL
 {
     VALIDATE_NOT_NULL(config);
@@ -4159,6 +4198,14 @@ const rs2_raw_data_buffer * rs2_get_intent( const rs2_device * device, rs2_error
     return new rs2_raw_data_buffer{ std::vector< uint8_t >( json.begin(), json.end() ) };
 }
 HANDLE_EXCEPTIONS_AND_RETURN( nullptr, device )
+
+const rs2_raw_data_buffer * rs2_nn_get_model_info( const rs2_device * device, int slot, rs2_error ** error ) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL( device );
+    auto info = VALIDATE_INTERFACE( device->device, librealsense::nn_loader_interface )->get_model_info( slot );
+    return new rs2_raw_data_buffer{ std::vector< uint8_t >( info.begin(), info.end() ) };
+}
+HANDLE_EXCEPTIONS_AND_RETURN( nullptr, device, slot )
 
 const rs2_raw_data_buffer* rs2_create_flash_backup_cpp(const rs2_device* device, rs2_update_progress_callback* callback, rs2_error** error) BEGIN_API_CALL
 {

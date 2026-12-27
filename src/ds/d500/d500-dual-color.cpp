@@ -6,7 +6,8 @@
 #include "environment.h"
 #include "frame.h"
 #include "metadata.h"
-#include "proc/color-formats-converter.h"  // m420_converter, nv12_converter
+#include "proc/color-formats-converter.h"  // m420_converter, nv12_converter, mjpeg_converter
+#include "proc/h264-decoder.h"
 #include <src/proc/identity-processing-block.h>
 #include <src/uvc-sensor.h>
 #include <src/platform/uvc-option.h>
@@ -84,6 +85,17 @@ namespace librealsense
                                                       { { target, RS2_STREAM_COLOR, 1 }, { target, RS2_STREAM_COLOR, 2 } },
                                                       [target]() { return std::make_shared< m420_converter >( target ); } );
         }
+
+        // Decoded too, for an application that names them as the wire format; registered after NV12, so they are the
+        // default only for a mode the camera sends compressed only
+        if( h264_decoder::is_supported() )
+            for( auto target : { RS2_FORMAT_RGB8, RS2_FORMAT_RGBA8, RS2_FORMAT_BGR8, RS2_FORMAT_BGRA8 } )
+                depth_sensor.register_processing_block( { { RS2_FORMAT_H264, RS2_STREAM_COLOR } },
+                                                          { { target, RS2_STREAM_COLOR, 1 }, { target, RS2_STREAM_COLOR, 2 } },
+                                                          [target]() { return std::make_shared< h264_decoder >( target ); } );
+        depth_sensor.register_processing_block( { { RS2_FORMAT_MJPEG, RS2_STREAM_COLOR } },
+                                                  { { RS2_FORMAT_RGB8, RS2_STREAM_COLOR, 1 }, { RS2_FORMAT_RGB8, RS2_STREAM_COLOR, 2 } },
+                                                  []() { return std::make_shared< mjpeg_converter >( RS2_FORMAT_RGB8 ); } );
 
         // Expose native image, compressed and calibration encodings as passthrough color profiles.
         for( auto native : { RS2_FORMAT_NV12, RS2_FORMAT_M420, RS2_FORMAT_YUYV, RS2_FORMAT_MJPEG, RS2_FORMAT_H264, RS2_FORMAT_RAW16 } )

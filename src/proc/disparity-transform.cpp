@@ -75,13 +75,21 @@ namespace librealsense
 
     void disparity_transform::update_transformation_profile(const rs2::frame& f)
     {
-        if( _calibration.changed( f ) || f.get_profile().get() != _source_stream_profile.get() )
+        // The conversion factor depends on the depth units, which can change while streaming without a new profile
+        float depth_units = 0.f;
+        if( auto depth = f.as< rs2::depth_frame >() )
+            depth_units = depth.get_units();
+        const bool new_profile = _calibration.changed( f ) || f.get_profile().get() != _source_stream_profile.get();
+        if( new_profile || depth_units != _depth_units )
         {
-            _source_stream_profile = f.get_profile();
-
             auto info = disparity_info::update_info_from_frame(f);
             _stereoscopic_depth = info.stereoscopic_depth;
             _d2d_convert_factor = info.d2d_convert_factor;
+            _depth_units = depth_units;
+        }
+        if( new_profile )
+        {
+            _source_stream_profile = f.get_profile();
 
             auto vp = _source_stream_profile.as<rs2::video_stream_profile>();
             _width = vp.width();

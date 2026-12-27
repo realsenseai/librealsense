@@ -1303,7 +1303,7 @@ namespace rs2
         const rs2_nn_tensor& get() const { return _tensor; }
 
         /**
-        * The values as float: each raw value divided by dequant_scale (by 1 when the scale is not available)
+        * The values as float: each raw value divided by dequant_scale (by 1 when the tensor is exposed raw)
         */
         std::vector<float> as_float() const
         {

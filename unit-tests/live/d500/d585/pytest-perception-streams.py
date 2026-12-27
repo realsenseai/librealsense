@@ -26,8 +26,6 @@ pytestmark = [
     pytest.mark.device_type_exclude( "DDS" ),   # SDK admission rules are USB/GMSL-only
     pytest.mark.device_exclude( "D585S" ),   # the safety SKU has no perception sensor
     pytest.mark.context( "nightly" ),
-    pytest.mark.known_issue( "RSDEV-17551", device="Dual RGB",
-        reason="after Object Detection then XYZRGB 640, XYZRGB 1280 stops after one frame until the camera resets" ),
 ]
 
 MIN_FRAMES = { rs.stream.object_detection: 8,   # GMSL runs PD at ~15 fps
@@ -492,9 +490,6 @@ def xfail_fw_starvation(request, device, stream, segmented):
     elif segmented and stream == 'labeled_point_cloud' \
             and rsutils.version( device.get_info( rs.camera_info.firmware_version ) ) < rsutils.version( "7.62.47495" ):
         reason = "RSDEV-16828: LPCL with segmentation on delivers no frames before FW 7.62.47495"
-    elif not segmented and not is_2c( device ) and stream == 'labeled_point_cloud' and size == ( 1280, 720 ) \
-            and 'indices' in params:
-        reason = "3C LPCL sometimes stops when Depth + IR join at 1280x720"
     else:
         return
     pytest.xfail( reason )   # an applied run=False mark loses to an earlier known_issue xfail (pytest uses the first)
@@ -526,9 +521,12 @@ def mapping(device, request):
             sensor.set_option( option, original )
 
 
-@pytest.mark.parametrize( 'source', DEPTH_SOURCES, ids=[f"{w}x{h}" for w, h, _ in DEPTH_SOURCES] )
-@pytest.mark.parametrize( 'mapping', [pytest.param( p, id=i, marks=pytest.mark.known_issue( "RSDEV-17887", device_type="GMSL",
+mapping_after_depth = pytest.mark.parametrize( 'mapping', [pytest.param( p, id=i, marks=pytest.mark.known_issue( "RSDEV-17887", device_type="GMSL",
     fw_below="7.63.58822", reason="segmented Mapping stays not ready while Depth streams" ) if p[1] else () ) for i, p in MAPPINGS.items()], indirect=True )
+
+
+@pytest.mark.parametrize( 'source', DEPTH_SOURCES, ids=[f"{w}x{h}" for w, h, _ in DEPTH_SOURCES] )
+@mapping_after_depth
 def test_occ_after_depth(device, mapping, source):
     """With Depth running, Occupancy/LPCL starts with any native size at its frame rate."""
     occ, occ_profile = mapping
@@ -560,10 +558,21 @@ def test_depth_joins_occ(device, mapping, source):
     stop( occ )
 
 
+def ir_join_case(name, indices, source):
+    """Marks where a stream sometimes stops: LPCL at 1280x720, and in 2C also Occupancy with one IR."""
+    marks, reason = (), "a stream sometimes stops when Depth + IR join Mapping"
+    if name.startswith( 'lpcl' ) and source == ( 1280, 720 ):
+        marks = pytest.mark.known_issue( "RSDEV-17167", reason=reason )
+    elif name == 'occupancy-seg-off' and len( indices ) == 1:
+        marks = pytest.mark.known_issue( "RSDEV-17167", device="Dual RGB", reason=reason )
+    irs = '+'.join( f"ir{i}" for i in indices )
+    return pytest.param( MAPPINGS[name], indices, source, marks=marks, id=f"{name}-{irs}-{source[0]}x{source[1]}" )
+
+
 @pytest.mark.device_exclude( "D555" )
 @pytest.mark.device_type_exclude( "GMSL" )
-@pytest.mark.parametrize( 'source', [( 640, 360 ), ( 1280, 720 )], ids=['640x360', '1280x720'] )
-@pytest.mark.parametrize( 'indices', [( 1, ), ( 2, ), ( 1, 2 )], ids=['ir1', 'ir2', 'ir1+ir2'] )
+@pytest.mark.parametrize( 'mapping, indices, source', [ir_join_case( *case ) for case in itertools.product(
+    MAPPINGS, [( 1, ), ( 2, ), ( 1, 2 )], [( 640, 360 ), ( 1280, 720 )] )], indirect=['mapping'] )
 def test_depth_and_ir_join_mapping(device, mapping, source, indices):
     """D585 USB can add matching stereo profiles while Mapping is already delivering frames."""
     occ, occ_profile = mapping
@@ -603,6 +612,7 @@ def test_colors_and_occ_2c(device, mapping):
     stop( occ )
 
 
+@mapping_after_depth
 def test_depth_and_colors_then_occ_2c(device, mapping):
     """Check both color pins while Mapping runs, after it closes and after reopening Stereo."""
     if not is_2c( device ):

@@ -17,6 +17,8 @@
 #include <src/platform/uvc-option.h>
 #include <src/nn/custom-nn-frame.h>
 #include <src/nn/custom-nn-validator.h>
+#include <src/nn/custom-nn-description.h>
+#include <src/nn/nn-transport-hwm.h>
 
 #include <rsutils/type/fourcc.h>
 using rs_fourcc = rsutils::type::fourcc;
@@ -147,8 +149,10 @@ namespace librealsense
         std::shared_ptr< raw_sensor_base > raw_ep = raw_od_ep;
         if( auto const & pose = get_pose_sensor() )
             raw_ep = std::make_shared< uvc_and_pose_sensor >( raw_od_ep, pose, this );
+        auto description = std::make_shared< custom_nn_description >(
+            [hwm = _hw_monitor] { return nn_transport_hwm( hwm ).read_info( nn::CUSTOM_SLOT ); } );
         auto od_ep = std::make_shared< d500_perception_sensor >( this, raw_ep, _object_detection_stream, _pose_stream,
-                                                                 _custom_nn_stream );
+                                                                 _custom_nn_stream, description );
 
         if( ! xu_host )
             xu_host = raw_od_ep;
@@ -181,9 +185,9 @@ namespace librealsense
                                               []() { return std::make_shared< identity_processing_block >(); } );
         processing_block_factory custom_nn_pbf = { { { RS2_FORMAT_Y8, RS2_STREAM_CUSTOM_NN } },
                                                    { { RS2_FORMAT_Y8, RS2_STREAM_CUSTOM_NN } },
-                                                   [keeper = std::weak_ptr< time_diff_keeper >( _tf_keeper ), enable_global_time_option,
+                                                   [description, keeper = std::weak_ptr< time_diff_keeper >( _tf_keeper ), enable_global_time_option,
                                                     notifications = std::weak_ptr< notifications_processor >( od_ep->get_notifications_processor() )]()
-                                                   { return std::make_shared< custom_nn_validator >( keeper, enable_global_time_option, notifications ); } };
+                                                   { return std::make_shared< custom_nn_validator >( [description]( uint32_t generation ) { return description->get( generation ); }, keeper, enable_global_time_option, notifications ); } };
         od_ep->register_processing_block( custom_nn_pbf );
 
         // Object Detection and Occupancy are both GREY; Object Detection is the first sub-device's, and a custom
@@ -217,9 +221,11 @@ namespace librealsense
                                                     std::shared_ptr< raw_sensor_base > raw_sensor,
                                                     std::shared_ptr< stream_interface > object_detection_stream,
                                                     std::shared_ptr< stream_interface > pose_stream,
-                                                    std::shared_ptr< stream_interface > custom_nn_stream )
+                                                    std::shared_ptr< stream_interface > custom_nn_stream,
+                                                    std::shared_ptr< custom_nn_description > custom_nn_description )
         : d500_depth_mapping_sensor( owner, raw_sensor, mapping_fourcc_to_rs2_format, mapping_fourcc_to_rs2_stream,
                                      perception_sensor::SENSOR_NAME )
+        , _custom_nn_description( custom_nn_description )
         , _object_detection_stream( object_detection_stream )
         , _pose_stream( pose_stream )
         , _custom_nn_stream( custom_nn_stream )
@@ -236,6 +242,11 @@ namespace librealsense
         // Both are frame sizes of one pin
         if( find_stream( requests, RS2_STREAM_CUSTOM_NN ) && find_stream( requests, RS2_STREAM_OBJECT_DETECTION ) )
             throw wrong_api_call_sequence_exception( "Custom NN and Object Detection can't stream together" );
+        if( find_stream( requests, RS2_STREAM_CUSTOM_NN ) )
+        {
+            auto power = depth_sensor.bulk_operation();  // the read is one command per chunk; keep depth powered for all
+            _custom_nn_description->read();
+        }
 
         // The checks, the selection and the commit inside open() are one transaction, also when a Mapping stream joins live
         std::lock_guard< std::recursive_mutex > lock( _synthetic_configure_lock );

@@ -128,6 +128,8 @@ def test_tensors():
     for i, ( t, expected ) in enumerate( zip( nn.tensors(), tensors ) ):
         assert ( t.output_index, int( t.dtype ), t.size ) == ( i, U8, len( expected ) )
         assert tensor_bytes( t ) == expected
+        # No model description here, so each tensor is exposed raw: an empty name marks it
+        assert ( t.name, t.layout, list( t.shape ), t.dequant_scale ) == ( '', '', [len( expected )], 0. )
 
     # A package without a model id
     assert deliver( make_frame( tensors, model_id=0 ) ).model_id() == 0
