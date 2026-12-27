@@ -113,6 +113,15 @@ function try_unload_module {
 	fi
 }
 
+# Unload the modules holding $1, outermost first (they may also use each other)
+function unload_holders {
+	local holder
+	for holder in $(ls /sys/module/$1/holders 2>/dev/null); do
+		unload_holders $holder
+		[ ! -d /sys/module/$holder ] || try_unload_module $holder
+	done
+}
+
 function try_load_module {
 	load_module_name=$1
 	op_failed=0

@@ -385,14 +385,6 @@ if [[ ( ${k_maj_min} -ge 500 ) && ( $debug_uvc -eq 1 ) ]]; then
 fi
 try_module_insert uvcvideo            ~/$LINUX_BRANCH-uvcvideo.ko            /lib/modules/`uname -r`/kernel/drivers/media/usb/uvc/uvcvideo.ko
 if [ $apply_hub_patch -eq 1 ]; then
-	# The sensor modules using the hub also use each other: unload the outermost ones first
-	function unload_holders {
-		local holder
-		for holder in $(ls /sys/module/$1/holders 2>/dev/null); do
-			unload_holders $holder
-			[ ! -d /sys/module/$holder ] || try_unload_module $holder
-		done
-	}
 	unload_holders hid_sensor_hub
 	try_module_insert hid_sensor_hub ~/$LINUX_BRANCH-hid-sensor-hub.ko /lib/modules/`uname -r`/kernel/drivers/hid/hid-sensor-hub.ko
 fi
