@@ -1,0 +1,149 @@
+# License: Apache 2.0. See LICENSE file in root directory.
+# Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
+
+import time
+
+import pytest
+import pyrealsense2 as rs
+from pytest_check import check
+import logging
+log = logging.getLogger(__name__)
+
+pytestmark = [pytest.mark.device_each("D500*")]
+
+PERIOD_MS = 200
+FIRST_REPORT_TIMEOUT = 5  # sec
+TEMPERATURE_TOLERANCE = 5  # deg C, between a report and the option, read at different times
+
+
+class report_collector:
+    def __init__(self):
+        self.reports = []
+
+    def __call__(self, report):
+        self.reports.append({"arrival": time.monotonic(), "channel": report.get_channel(), "timestamp": report.get_timestamp(),
+                             "lost": report.get_lost_reports(), "soc": report.get_temperature(rs.health_temperature.soc),
+                             "size": len(report.get_data())})
+
+    def wait_for(self, count, timeout):
+        deadline = time.monotonic() + timeout
+        while len(self.reports) < count and time.monotonic() < deadline:
+            time.sleep(0.02)
+        return len(self.reports) >= count
+
+
+@pytest.fixture
+def health(test_device):
+    dev, _ = test_device
+    monitor = rs.health_monitor(dev)
+    if not monitor:
+        pytest.skip("no health monitor: not in this camera or its FW, or the host gives no access to it")
+    collector = report_collector()
+    monitor.set_callback(collector)
+    try:
+        yield monitor, collector
+    finally:
+        for channel in (rs.health_channel.errors, rs.health_channel.logs, rs.health_channel.temperatures):
+            monitor.stop(channel)
+        monitor.set_callback(lambda report: None)
+
+
+def start_temperatures(monitor, collector):
+    try:
+        monitor.start(rs.health_channel.temperatures, PERIOD_MS)
+    except RuntimeError as e:
+        if "IMU lines are too short" in str(e):
+            pytest.skip(f"GMSL tunnel mode: {e}")
+        raise
+    assert collector.wait_for(1, FIRST_REPORT_TIMEOUT), "no temperature report"
+
+
+def check_reports(collector, seconds):
+    """The reports of the next `seconds` are on time, in order and complete"""
+    first = len(collector.reports)
+    time.sleep(seconds)
+    reports = collector.reports[first:]
+    log.info("%d temperature reports in %s sec, the last: %s", len(reports), seconds, reports[-1:])
+    check.between(len(reports), 0.8 * seconds * 1000 / PERIOD_MS, 1.2 * seconds * 1000 / PERIOD_MS + 1)
+    stamps = [r["timestamp"] for r in reports]
+    check.is_true(all(a < b for a, b in zip(stamps, stamps[1:])), "timestamps increase")
+    check.equal(sum(r["lost"] for r in reports), 0, "lost reports")
+
+
+def test_temperatures(test_device, health):
+    dev, _ = test_device
+    monitor, collector = health
+    start_temperatures(monitor, collector)
+    check_reports(collector, 3)
+    check.equal(monitor.get_state(rs.health_channel.temperatures), rs.health_channel_state.active)
+
+    report = collector.reports[-1]
+    check.equal(report["channel"], rs.health_channel.temperatures)
+    check.equal(report["size"], 256)
+    assert report["soc"] is not None, "no SoC temperature"
+    depth_sensor = dev.first_depth_sensor()
+    if depth_sensor.supports(rs.option.soc_pvt_temperature):
+        check.almost_equal(report["soc"], depth_sensor.get_option(rs.option.soc_pvt_temperature), abs=TEMPERATURE_TOLERANCE)
+
+    monitor.stop(rs.health_channel.temperatures)
+    count = len(collector.reports)
+    time.sleep(3 * PERIOD_MS / 1000)
+    check.equal(len(collector.reports), count, "no report after stop()")
+    check.equal(monitor.get_state(rs.health_channel.temperatures), rs.health_channel_state.off)
+
+
+def test_period(health):
+    monitor, collector = health
+    start_temperatures(monitor, collector)
+    for bad_period in (0, 50, 150, 3600100):
+        with pytest.raises(RuntimeError):
+            monitor.start(rs.health_channel.temperatures, bad_period)
+    check_reports(collector, 2)   # a refused period changes nothing
+
+    monitor.start(rs.health_channel.temperatures, 1000)
+    time.sleep(0.5)   # reports of the old period that are on their way
+    first = len(collector.reports)
+    time.sleep(4)
+    check.between(len(collector.reports) - first, 3, 5)
+
+
+def test_errors_channel(health):
+    """A healthy camera sends empty reports: they keep the channel active, and don't reach the callback"""
+    monitor, collector = health
+    start_temperatures(monitor, collector)   # skips when the link can't carry health
+    monitor.start(rs.health_channel.errors, PERIOD_MS)
+    time.sleep(3)   # longer than it takes a channel without reports to become silent
+    check.equal(monitor.get_state(rs.health_channel.errors), rs.health_channel_state.active)
+
+
+def test_next_to_motion(test_device, health):
+    """Over GMSL the IMU and the health reports share a video node; both arrive, whichever starts first"""
+    dev, _ = test_device
+    monitor, collector = health
+    motion_sensor = next((s for s in dev.query_sensors() if s.is_motion_sensor()), None)
+    if not motion_sensor:
+        pytest.skip("no motion sensor")
+    gyro = min((p for p in motion_sensor.get_stream_profiles() if p.stream_type() == rs.stream.gyro), key=lambda p: p.fps())
+    motion_times = []
+
+    start_temperatures(monitor, collector)
+    motion_sensor.open(gyro)
+    try:
+        motion_sensor.start(lambda frame: motion_times.append(time.monotonic()))
+        try:
+            time.sleep(1)   # the first frames, and a restart of the shared node
+            check_reports(collector, 3)
+            recent = [t for t in motion_times if t > time.monotonic() - 2]
+            check.between(len(recent) / 2, 0.8 * gyro.fps(), 1.2 * gyro.fps(), "gyro rate with health on")
+
+            monitor.stop(rs.health_channel.temperatures)
+            collector.reports.clear()
+            start_temperatures(monitor, collector)   # now with the IMU first
+            check_reports(collector, 2)
+            check.greater(motion_times[-1], time.monotonic() - 0.5, "gyro still arrives")
+        finally:
+            motion_sensor.stop()
+    finally:
+        motion_sensor.close()
+    time.sleep(1)
+    check_reports(collector, 2)   # health goes on after the IMU stops
