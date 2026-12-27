@@ -1314,13 +1314,18 @@ def get_depth_color_combinations(device, max_combinations=None):
     return combinations
 
 
+def is_dual_90fps_on_d455(device_name, depth_fps, color_fps):
+    """The configuration the known D455 depth degradation is tied to."""
+    return 'D455' in device_name and depth_fps == 90 and color_fps == 90
+
+
 def known_depth_shortfall(device_name, depth_fps, color_fps, stats, tolerance):
     """The known open defect behind a run where depth alone falls short of its rate, or None."""
-    if 'D455' in device_name and depth_fps == color_fps == 90:
+    if is_dual_90fps_on_d455(device_name, depth_fps, color_fps):
         issue, min_ratio = "RSDSO-21810", 0.65
     elif 'D435' in device_name and depth_fps == color_fps:
         # Depth can pause for seconds after color starts; a nearly stopped stream still fails
-        issue, min_ratio = "RSDEV-18251", 0.1
+        issue, min_ratio = "RSDEV-18251", 0.2
     else:
         return None
     if 'error' in stats:
