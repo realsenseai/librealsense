@@ -262,6 +262,9 @@ void refresh_devices(std::mutex& m,
                                     (*dev_model_itr)->handle_hardware_events(data);
                                 }
                             }
+                            if (n.get_category() == RS2_NOTIFICATION_CATEGORY_HARDWARE_ERROR
+                                && viewer_model.health_errors->contains(dev_descriptor.second, n.get_description()))
+                                return;
                             viewer_model.not_model->add_notification({ n.get_description(), n.get_severity(), n.get_category() });
                         });
                 }

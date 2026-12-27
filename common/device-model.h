@@ -14,6 +14,7 @@
 #include "dds-model.h"
 #include "nn-upload-model.h"
 #include "hdr-model.h"
+#include "health-model.h"
 #include "intent-model.h"
 #include "textual-icons.h"
 
@@ -469,6 +470,7 @@ namespace rs2
         nn_upload_model _nn_upload_model;
         hdr_model _hdr_model;
         intent_model _intent;
+        health_model _health;
 
         bool _is_d500_device;
     };
