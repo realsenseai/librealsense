@@ -123,6 +123,14 @@ namespace rs2
 
         void add_log(rs2_log_severity severity, std::string filename, int line_number, std::string line);
 
+        // FW logs that did not come from the FW logger. can_parse: init_log_parser() of this device returned true
+        void add_firmware_logs( const rs2::device & dev, const std::vector< rs2::firmware_log_message > & messages, bool can_parse );
+
+        // Returns false when there is no XML file; throws when the file is not valid
+        bool init_log_parser( rs2::firmware_logger & logger );
+
+        void add_dashboard( std::shared_ptr< stream_dashboard > dashboard ) { dashboards.push_back( std::move( dashboard ) ); }
+
         void draw(ux_window& win, rect view_rect, std::vector<std::unique_ptr<device_model>> &  device_models);
 
         int get_output_height() const { return default_log_h; }
@@ -193,7 +201,10 @@ namespace rs2
         std::atomic<int> to_stop { 0 };
         std::thread fw_logger;
 
+        std::mutex fw_logger_mutex;  // a device has one FW logger, used here and for the logs of its health monitor
+
         void thread_loop();
+        void add_firmware_log( rs2::firmware_logger & logger, const rs2::firmware_log_message & message, bool can_parse );
         bool cycle_autocomplete(bool forward);
     };
 }

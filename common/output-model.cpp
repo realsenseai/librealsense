@@ -60,6 +60,69 @@ bool output_model::cycle_autocomplete(bool forward)
     return true;
 }
 
+bool output_model::init_log_parser( rs2::firmware_logger & logger )
+{
+    std::string hwlogger_xml = config_file::instance().get( configurations::viewer::hwlogger_xml );
+    std::ifstream f( hwlogger_xml.c_str() );
+    if( ! f.good() )
+        return false;
+    std::string str( ( std::istreambuf_iterator< char >( f ) ), std::istreambuf_iterator< char >() );
+    std::lock_guard< std::mutex > lock( fw_logger_mutex );
+    try
+    {
+        return logger.init_parser( str );
+    }
+    catch( const std::exception & ex )
+    {
+        throw std::runtime_error( rsutils::string::from() << "Invalid Hardware Logger XML at '" << hwlogger_xml << "': " << ex.what()
+                                                          << "\nEither configure valid XML or remove it" );
+    }
+}
+
+void output_model::add_firmware_log( rs2::firmware_logger & logger, const rs2::firmware_log_message & message, bool can_parse )
+{
+    if( can_parse )
+    {
+        auto parsed = logger.create_parsed_message();
+        std::unique_lock< std::mutex > lock( fw_logger_mutex );
+        bool const parsed_ok = logger.parse_log( message, parsed );
+        lock.unlock();
+        if( parsed_ok )
+        {
+            std::string module_print = "[" + parsed.module_name() + "]";
+            if( module_print == "[Unknown]" )
+                module_print.clear();  // Some devices don't support FW log modules
+
+            add_log( message.get_severity(),
+                     parsed.file_name(),
+                     parsed.line(),
+                     rsutils::string::from() << "FW-LOG [" << parsed.thread_name() << "]" << module_print << parsed.message() );
+            return;
+        }
+    }
+
+    std::stringstream ss;
+    for( auto & elem : message.data() )
+        ss << std::setfill( '0' ) << std::setw( 2 ) << std::hex << static_cast< int >( elem ) << " ";
+    add_log( message.get_severity(), __FILE__, 0, ss.str() );
+}
+
+void output_model::add_firmware_logs( const rs2::device & dev, const std::vector< rs2::firmware_log_message > & messages, bool can_parse )
+{
+    rs2::firmware_logger logger( dev );
+    for( auto & message : messages )
+    {
+        try
+        {
+            add_firmware_log( logger, message, can_parse );
+        }
+        catch( const std::exception & )  // e.g. from a source that the XML doesn't have
+        {
+            add_firmware_log( logger, message, false );
+        }
+    }
+}
+
 void output_model::thread_loop()
 {
     while (!to_stop)
@@ -78,28 +141,17 @@ void output_model::thread_loop()
                 if( auto logger = dev.as< rs2::firmware_logger >() )
                 {
                     bool can_parse = false;
-                    std::string hwlogger_xml = config_file::instance().get( configurations::viewer::hwlogger_xml );
-                    std::ifstream f( hwlogger_xml.c_str() );
-                    if( f.good() )
+                    try
                     {
-                        try
-                        {
-                            std::string str( ( std::istreambuf_iterator< char >( f ) ),
-                                             std::istreambuf_iterator< char >() );
-                            can_parse = logger.init_parser( str );
-                        }
-                        catch( const std::exception & ex )
-                        {
-                            add_log( RS2_LOG_SEVERITY_WARN,
-                                     __FILE__,
-                                     __LINE__,
-                                     rsutils::string::from()
-                                         << "Invalid Hardware Logger XML at '" << hwlogger_xml << "': " << ex.what()
-                                         << "\nEither configure valid XML or remove it" );
-                            continue;  // Don't try to get log entries for this device
-                        }
+                        can_parse = init_log_parser( logger );
+                    }
+                    catch( const std::exception & ex )
+                    {
+                        add_log( RS2_LOG_SEVERITY_WARN, __FILE__, __LINE__, ex.what() );
+                        continue;  // Don't try to get log entries for this device
                     }
 
+                    std::lock_guard< std::mutex > lock( fw_logger_mutex );
                     logger.start_collecting();
                     loggers.push_back( { logger, can_parse } );
                 }
@@ -114,37 +166,14 @@ void output_model::thread_loop()
                     try
                     {
                         auto message = fwlogger.create_message();
-                        while( fwlogger.get_firmware_log( message ) )
+                        auto get_log = [&]
                         {
-                            auto parsed = fwlogger.create_parsed_message();
-                            auto parsed_ok = false;
-
-                            if( can_parse )
-                            {
-                                if( fwlogger.parse_log( message, parsed ) )
-                                {
-                                    parsed_ok = true;
-
-                                    std::string module_print = "[" + parsed.module_name() + "]";
-                                    if( module_print == "[Unknown]" )
-                                        module_print.clear();  // Some devices don't support FW log modules
-
-                                    add_log( message.get_severity(),
-                                             parsed.file_name(),
-                                             parsed.line(),
-                                             rsutils::string::from() << "FW-LOG [" << parsed.thread_name() << "]"
-                                                                     << module_print << parsed.message() );
-                                }
-                            }
-
-                            if( ! parsed_ok )
-                            {
-                                std::stringstream ss;
-                                for( auto & elem : message.data() )
-                                    ss << std::setfill( '0' ) << std::setw( 2 ) << std::hex
-                                       << static_cast< int >( elem ) << " ";
-                                add_log( message.get_severity(), __FILE__, 0, ss.str() );
-                            }
+                            std::lock_guard< std::mutex > lock( fw_logger_mutex );
+                            return fwlogger.get_firmware_log( message );
+                        };
+                        while( get_log() )
+                        {
+                            add_firmware_log( fwlogger, message, can_parse );
 
                             if( ! enable_firmware_logs || to_stop )
                                 break;
@@ -168,7 +197,10 @@ void output_model::thread_loop()
 
             // FW logs deactivated (user toggle or shutdown). Stop collecting logs.
             for( auto & fwlogger : loggers )
+            {
+                std::lock_guard< std::mutex > lock( fw_logger_mutex );
                 fwlogger.first.stop_collecting();
+            }
         }
 
         for( int i = 0; i < 10 && ! to_stop; ++i )
@@ -1129,6 +1161,7 @@ void stream_dashboard::draw_dashboard(ux_window& win, rect& r)
             max_x = std::max(max_x, p.first);
             max_y = std::max(max_y, p.second);
         }
+        if (min_y == max_y) max_y += 1;  // a constant value is a line too
     }
 
     auto gap_y = max_y - min_y;
