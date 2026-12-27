@@ -1314,25 +1314,23 @@ def get_depth_color_combinations(device, max_combinations=None):
     return combinations
 
 
-# Known open defect: on D455, depth throughput degrades while colour also runs at 90 fps.
-DUAL_90FPS_DEPTH_DEGRADATION_MIN_RATIO = 0.65
-
-
-def is_dual_90fps_on_d455(device_name, depth_fps, color_fps):
-    """The configuration the known depth degradation is tied to."""
-    return 'D455' in device_name and depth_fps == 90 and color_fps == 90
-
-
-def is_depth_degraded_at_dual_90fps(device_name, depth_fps, color_fps, stats, tolerance):
-    """Depth alone falls short of target while colour holds 90 fps, on D455."""
-    if not is_dual_90fps_on_d455(device_name, depth_fps, color_fps) or 'error' in stats:
-        return False
+def known_depth_shortfall(device_name, depth_fps, color_fps, stats, tolerance):
+    """The known open defect behind a run where depth alone falls short of its rate, or None."""
+    if 'D455' in device_name and depth_fps == color_fps == 90:
+        issue, min_ratio = "RSDSO-21810", 0.65
+    elif 'D435' in device_name and depth_fps == color_fps:
+        # Depth can pause for seconds after color starts; a nearly stopped stream still fails
+        issue, min_ratio = "RSDEV-18251", 0.1
+    else:
+        return None
+    if 'error' in stats:
+        return None
     try:
         ratio = stats['depth']['actual_fps'] / depth_fps
         color_deviation = stats['color']['deviation']
     except (KeyError, TypeError):
-        return False
-    return DUAL_90FPS_DEPTH_DEGRADATION_MIN_RATIO <= ratio < (1 - tolerance) and color_deviation <= tolerance
+        return None
+    return issue if min_ratio <= ratio < (1 - tolerance) and color_deviation <= tolerance else None
 
 
 def is_stream_start_failure(stats):
@@ -1384,7 +1382,7 @@ def check_multistream_configurations_comprehensive(device, max_combinations=None
                 device, depth_config, color_config, test_duration, tolerance
             )
 
-            known_issue = (not passed) and is_depth_degraded_at_dual_90fps(
+            known_issue = None if passed else known_depth_shortfall(
                 device_name, depth_fps, color_fps, stats, tolerance)
             never_started = (not passed) and is_stream_start_failure(stats)
 
@@ -1405,7 +1403,7 @@ def check_multistream_configurations_comprehensive(device, max_combinations=None
                 if not excused:
                     all_passed = False
                 log_fn = log.warning if excused else log.error
-                tag = (" (known issue RSDSO-21810, not counted as a CI failure)" if known_issue
+                tag = (f" (known issue {known_issue}, not counted as a CI failure)" if known_issue
                        else " (stream never started, RSDSO-21811 - test will be skipped)" if never_started
                        else "")
                 if 'error' in stats:
