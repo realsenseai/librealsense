@@ -556,6 +556,27 @@ EXPORTS
     rs2_is_intent_device_streaming
     rs2_get_intent
 
+    rs2_health_channel_to_string
+    rs2_health_channel_state_to_string
+    rs2_health_temperature_to_string
+    rs2_health_set_callback
+    rs2_health_set_callback_cpp
+    rs2_health_start
+    rs2_health_stop
+    rs2_health_get_state
+    rs2_health_set_log_severity
+    rs2_health_get_log_severity
+    rs2_delete_health_report
+    rs2_health_report_get_channel
+    rs2_health_report_get_timestamp
+    rs2_health_report_get_lost
+    rs2_health_report_get_errors_count
+    rs2_health_report_get_error
+    rs2_health_report_get_logs_count
+    rs2_health_report_get_log
+    rs2_health_report_get_temperature
+    rs2_health_report_get_data
+
     rs2_query_embedded_filters
     rs2_delete_embedded_filter_list
     rs2_get_embedded_filters_count

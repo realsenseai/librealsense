@@ -542,6 +542,7 @@ const char * get_string( rs2_extension value )
     CASE( COLORED_POINTS )
     CASE( INTENT_DEVICE )
     CASE( CUSTOM_NN_FRAME )
+    CASE( HEALTH_MONITOR )
     default:
         assert( ! is_valid( value ) );
         return UNKNOWN_VALUE;
@@ -558,6 +559,53 @@ const char * get_string( rs2_playback_status value )
     CASE( STOPPED )
     CASE( PAUSED )
     CASE( PLAYING )
+    default:
+        assert( ! is_valid( value ) );
+        return UNKNOWN_VALUE;
+    }
+#undef CASE
+}
+
+const char * get_string( rs2_health_channel value )
+{
+#define CASE( X ) STRCASE( HEALTH_CHANNEL, X )
+    switch( value )
+    {
+    CASE( ERRORS )
+    CASE( LOGS )
+    CASE( TEMPERATURES )
+    CASE( METRICS )
+    default:
+        assert( ! is_valid( value ) );
+        return UNKNOWN_VALUE;
+    }
+#undef CASE
+}
+
+const char * get_string( rs2_health_channel_state value )
+{
+#define CASE( X ) STRCASE( HEALTH_CHANNEL_STATE, X )
+    switch( value )
+    {
+    CASE( OFF )
+    CASE( ACTIVE )
+    CASE( PAUSED )
+    CASE( SILENT )
+    default:
+        assert( ! is_valid( value ) );
+        return UNKNOWN_VALUE;
+    }
+#undef CASE
+}
+
+const char * get_string( rs2_health_temperature value )
+{
+#define CASE( X ) STRCASE( HEALTH_TEMPERATURE, X )
+    switch( value )
+    {
+    CASE( SOC )
+    CASE( PROJECTOR )
+    CASE( IMU )
     default:
         assert( ! is_valid( value ) );
         return UNKNOWN_VALUE;
@@ -1274,5 +1322,8 @@ const char * rs2_tracker_confidence_to_string( rs2_tracker_confidence confidence
 const char * rs2_eth_link_priority_to_string( rs2_eth_link_priority priority ){return librealsense::get_string( priority );}
 const char * rs2_nn_target_to_string( rs2_nn_target target ) { return librealsense::get_string( target ); }
 const char * rs2_nn_dtype_to_string( rs2_nn_dtype dtype ) { return librealsense::get_string( dtype ); }
+const char * rs2_health_channel_to_string( rs2_health_channel channel ) { return librealsense::get_string( channel ); }
+const char * rs2_health_channel_state_to_string( rs2_health_channel_state state ) { return librealsense::get_string( state ); }
+const char * rs2_health_temperature_to_string( rs2_health_temperature temperature ) { return librealsense::get_string( temperature ); }
 const char * rs2_nn_status_to_string( rs2_nn_status status ) { return librealsense::get_string( status ); }
 const char * rs2_composite_option_id_to_string( rs2_composite_option_id id ) { return librealsense::get_string( id ).c_str(); }
