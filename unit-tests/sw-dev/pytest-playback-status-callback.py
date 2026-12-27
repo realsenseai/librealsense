@@ -3,6 +3,7 @@
 
 import os
 import threading
+import time
 
 import pyrealsense2 as rs
 import sw_exit
@@ -47,20 +48,20 @@ def test_exit_with_playback_status_callback():
 
 
 def _run_exit_child():
-    import atexit
-
     ctx, playback, sensors = _open_playback()
+    stopped = threading.Event()
 
     def on_status(status):
-        pass
+        if status == rs.playback_status.stopped:
+            stopped.set()
+            for _ in range(200):  # keep taking the GIL while Python exits
+                time.sleep(0.001)
 
     playback.set_status_changed_callback(on_status)
-
-    def start_playback():
-        for sensor in sensors:
-            sensor.start(lambda frame: None)
-
-    atexit.register(start_playback)
+    for sensor in sensors:
+        sensor.start(lambda frame: None)
+    # Exit inside the last callback, once the file has been read to its end
+    assert stopped.wait(10)
     return ctx, playback, sensors
 
 
