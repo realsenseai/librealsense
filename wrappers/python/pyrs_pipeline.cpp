@@ -6,7 +6,8 @@ Copyright(c) 2017 RealSense, Inc. All Rights Reserved. */
 
 void init_pipeline(py::module &m) {
         /** rs_pipeline.hpp **/
-    py::class_<rs2::pipeline_profile> pipeline_profile(m, "pipeline_profile", "The pipeline profile includes a device and a selection of active streams, with specific profiles.\n"
+    // It may hold the last handle of the device, whose callbacks need the GIL to finish
+    py::class_<rs2::pipeline_profile, py_holder<rs2::pipeline_profile>> pipeline_profile(m, "pipeline_profile", "The pipeline profile includes a device and a selection of active streams, with specific profiles.\n"
                                                        "The profile is a selection of the above under filters and conditions defined by the pipeline.\n"
                                                        "Streams may belong to more than one sensor of the device.");
     pipeline_profile.def(py::init<>())
