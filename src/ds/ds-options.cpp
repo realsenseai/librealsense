@@ -34,6 +34,11 @@ namespace librealsense
         }
     }
 
+    const char * get_accel_sensitivity_description()
+    {
+        return "accel sensitivity (dynamic range), selects the saturation point without changing the unit scale";
+    }
+
     const char * get_accel_sensitivity_value_description( float value, bool is_bmi_088 )
     {
         static constexpr const char * bmi_088_descriptions[] = { "+/-3g", "+/-6g", "+/-12g", "+/-24g" };

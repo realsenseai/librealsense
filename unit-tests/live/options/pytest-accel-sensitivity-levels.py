@@ -5,7 +5,7 @@ import math
 import pytest
 import platform
 import pyrealsense2 as rs
-from imu_sensitivity_helpers import restore_sensitivity
+from imu_sensitivity_helpers import restore_sensitivity, D400_ACCEL_SENSITIVITY_MIN_FW
 import logging
 log = logging.getLogger(__name__)
 
@@ -14,7 +14,7 @@ pytestmark = [
     pytest.mark.device_each("D435I", "D436", "D455", "D430I", "D500*"),
     pytest.mark.device_exclude("D585S"),  # no accel range control on the safety SKU
     pytest.mark.device_type_exclude("DDS"),  # USB/GMSL-focused: DDS advertises the option through a separate transport
-    pytest.mark.requires(option=rs.option.accel_sensitivity),
+    pytest.mark.requires(fw={"D400*": D400_ACCEL_SENSITIVITY_MIN_FW, "D500*": "7.59.46582.16434"}),
 ]
 
 GRAVITY = 9.80665  # m/s^2, ~1000 mg

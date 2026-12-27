@@ -493,7 +493,7 @@ namespace librealsense
                                                                   const std::weak_ptr< hid_sensor > & motion_ep,
                                                                   bool is_bmi_088 )
         : ensure_set_xu_option< uint8_t >( depth_ep, ds::depth_xu, ds::DS5_ACCEL_SENSITIVITY,
-                                           "accel sensitivity (dynamic range), selects the saturation point without changing the unit scale" )
+                                           get_accel_sensitivity_description() )
         , _motion_ep( motion_ep )
         , _is_bmi_088( is_bmi_088 )
     {
