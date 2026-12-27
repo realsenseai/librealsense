@@ -7,6 +7,7 @@ target_sources(${LRS_TARGET}
     PRIVATE
         "${CMAKE_CURRENT_LIST_DIR}/rum-config.h"
         "${CMAKE_CURRENT_LIST_DIR}/rum-config.cpp"
+        "${CMAKE_CURRENT_LIST_DIR}/rum-machine-consent.h"
         "${CMAKE_CURRENT_LIST_DIR}/rum-collector.h"
         "${CMAKE_CURRENT_LIST_DIR}/rum-collector.cpp"
         "${CMAKE_CURRENT_LIST_DIR}/rum-hooks.h"

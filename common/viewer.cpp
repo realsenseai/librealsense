@@ -20,9 +20,9 @@
 #define ARCBALL_CAMERA_IMPLEMENTATION
 #include <third-party/arcball_camera.h>
 
+#include "../src/rum/rum-machine-consent.h"
 #include <rsutils/accelerators/gpu.h>
 #include <rsutils/os/special-folder.h>
-#include <rsutils/json-config.h>
 #include <rsutils/string/trim-newlines.h>
 #include <rsutils/string/split.h>
 #include <common/utilities/imgui/wrap.h>
@@ -3705,12 +3705,8 @@ namespace rs2
                         auto const key = configurations::stats::rum_cloud_enabled;
                         bool const user_chose = temp_cfg.contains(key);
                         auto const choice = temp_cfg.get(key, "");
-                        auto const machine_answer = rsutils::json_config::machine_setting(key, "");
                         temp_cfg = settings;
-                        if (machine_answer.empty())
-                            return;
-                        temp_cfg.set_default(key, machine_answer.c_str());
-                        if (user_chose && !temp_cfg.contains(key))
+                        if (user_chose && !temp_cfg.contains(key) && !librealsense::rum::read_machine_consent().empty())
                             temp_cfg.set(key, choice.c_str());
                     };
 
@@ -3853,7 +3849,8 @@ namespace rs2
                     ImGui::Text("Real User Monitoring (RUM)");
                     ImGui::Text("Anonymous usage statistics are collected locally. Cloud upload happens only with your consent.");
 
-                    bool cloud_enabled = temp_cfg.get(configurations::stats::rum_cloud_enabled, "") == "1";
+                    bool const consent_saved = rs2::rum::is_cloud_enabled();
+                    bool cloud_enabled = temp_cfg.get_or_default(configurations::stats::rum_cloud_enabled, consent_saved);
                     if (ImGui::Checkbox("Enable anonymous cloud upload", &cloud_enabled))
                         temp_cfg.set(configurations::stats::rum_cloud_enabled, cloud_enabled);
 
@@ -3879,7 +3876,6 @@ namespace rs2
                     // the accumulated on-disk report on demand; boot upload is the product path. Drop it once RUM is fully merged.
                     // Gate on the saved consent, not the checkbox: upload() reads the persisted value,
                     // so the button must stay disabled until the choice is applied (OK/Apply).
-                    bool consent_saved = config_file::instance().get(configurations::stats::rum_cloud_enabled, "") == "1";
                     RsImGui::RsImButton([&]() {
                         if (ImGui::Button("Upload now"))
                         {

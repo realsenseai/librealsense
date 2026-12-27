@@ -5,7 +5,6 @@
 #include <rsutils/json-config.h>
 #include <rsutils/os/executable-name.h>
 
-#include <cerrno>
 #include <fstream>
 
 
@@ -122,35 +121,6 @@ json json_config::load_from_file( std::string const & filename )
         catch( ... ) {}
     }
     return missing_json;
-}
-
-
-std::string json_config::machine_config_filename()
-{
-#ifdef __linux__
-    return "/etc/librealsense2/realsense-config.json";  // the Debian packages write this same path
-#else
-    return {};
-#endif
-}
-
-
-std::string json_config::machine_setting( std::string const & key,
-                                          std::string const & user_filename,
-                                          std::string const & machine_filename )
-{
-    if( machine_filename.empty() )
-        return {};
-    errno = 0;
-    bool const no_user_file = ! std::ifstream( user_filename ) && errno == ENOENT;
-    if( ! no_user_file )
-    {
-        auto const user = load_from_file( user_filename );
-        if( ! user.is_object() || user.contains( key ) )
-            return {};
-    }
-    auto const machine = load_from_file( machine_filename );
-    return machine.is_object() ? machine.nested( key, &json::is_string ).string_ref_or_empty() : std::string();
 }
 
 

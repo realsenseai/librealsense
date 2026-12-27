@@ -6,8 +6,8 @@
 * Exposes RUM (Real User Monitoring) functionality for C compilers.
 *
 * RUM collects anonymous, aggregated SDK usage statistics locally. Data only leaves
-* the machine when the user explicitly opts in to cloud upload. These entry points are
-* always compiled and functional: rs2_rum_get_report_path returns the path of the on-disk
+* the machine with consent to cloud upload, given by the user or, on Linux, at package install.
+* These entry points are always compiled and functional: rs2_rum_get_report_path returns the path of the on-disk
 * report file (SDK/system metadata plus whatever has been collected) and the consent get/set
 * always read and write the per-user config file; on Linux, the answer given at package install
 * applies to users who have not made their own choice. The ENABLE_STATS build option (default ON)

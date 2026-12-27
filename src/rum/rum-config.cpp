@@ -2,6 +2,7 @@
 // Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
 #include "rum-config.h"
+#include "rum-machine-consent.h"
 
 #include <librealsense2/rs.h>  // RS2_CONFIG_FILENAME
 
@@ -11,7 +12,9 @@
 #include <rsutils/json-config.h>
 #include <rsutils/easylogging/easyloggingpp.h>
 
+#include <cerrno>
 #include <cstdlib>
+#include <fstream>
 
 using json = rsutils::json;
 
@@ -35,12 +38,19 @@ bool parse_bool( std::string const & s )
 }
 
 
+bool file_exists( std::string const & filename )
+{
+    errno = 0;
+    return std::ifstream( filename ).good() || errno != ENOENT;
+}
+
+
 }  // namespace
 
 
 rum_config & rum_config::instance()
 {
-    static rum_config inst( default_config_path(), rsutils::json_config::machine_config_filename() );
+    static rum_config inst( default_config_path(), machine_config_path() );
     return inst;
 }
 
@@ -63,7 +73,7 @@ json rum_config::load_config() const
     catch( ... )
     {
     }
-    return json::object();
+    return rsutils::missing_json;
 }
 
 
@@ -78,9 +88,12 @@ bool rum_config::is_cloud_enabled() const
     std::string config_str;
     {
         std::lock_guard< std::mutex > lk( _mutex );
-        config_str = load_config().nested( "rum_cloud_enabled", &json::is_string ).string_ref_or_empty();
-        if( config_str.empty() )
-            config_str = rsutils::json_config::machine_setting( "rum_cloud_enabled", _filename, _machine_filename );
+        auto const j = load_config();
+        if( j.exists() )
+            config_str = j.nested( "rum_cloud_enabled", &json::is_string ).string_ref_or_empty();
+        // A user file that can't be parsed may hold a choice, so it isn't the same as having none
+        if( j.exists() ? ! j.contains( "rum_cloud_enabled" ) : ! file_exists( _filename ) )
+            config_str = read_machine_consent( _machine_filename );
     }
     bool const config_consent = ! config_str.empty() && parse_bool( config_str );
 
@@ -101,6 +114,8 @@ void rum_config::set_cloud_enabled( bool enabled )
 {
     std::lock_guard< std::mutex > lk( _mutex );
     auto j = load_config();
+    if( ! j.exists() )
+        j = json::object();
     // Store as "1"/"0" (string) to match the viewer's config_file; a native bool would
     // make the first-run popup re-prompt.
     j["rum_cloud_enabled"] = enabled ? "1" : "0";

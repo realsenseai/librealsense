@@ -32,7 +32,7 @@ public:
     void set_cloud_enabled( bool enabled );
 
 private:
-    // Load/save the user's config file (owns _filename). Callers hold _mutex.
+    // Load/save the user's config file (owns _filename). Callers hold _mutex. Missing if it can't be loaded.
     rsutils::json load_config() const;
     bool save_config( rsutils::json const & j );
 
