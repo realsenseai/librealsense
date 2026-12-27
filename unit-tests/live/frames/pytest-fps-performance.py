@@ -1353,7 +1353,7 @@ def check_multistream_configurations_comprehensive(device, same_rate, max_combin
     Returns:
         Tuple[bool, List[Dict]]: (all_passed, results_list)
     """
-    log.info("\nTesting all depth + color multi-stream configurations...")
+    log.info(f"\nTesting {'same' if same_rate else 'different'}-rate depth + color multi-stream configurations...")
 
     device_name = device.get_info(rs.camera_info.name) if device.supports(rs.camera_info.name) else ""
 
@@ -1689,7 +1689,7 @@ def describe_multistream_failure(result):
 MAX_REPORTED_FAILURES = 10
 
 
-def describe_multistream_failures(all_results):
+def describe_multistream_failures(all_results, same_rate):
     """Assertion message naming the failed combinations; known-issue rows are listed separately."""
     def summarize(results):
         shown = "; ".join(describe_multistream_failure(r) for r in results[:MAX_REPORTED_FAILURES])
@@ -1699,7 +1699,7 @@ def describe_multistream_failures(all_results):
     failed = [r for r in all_results if not r['passed'] and not r.get('known_issue') and not r.get('never_started')]
     known = [r for r in all_results if r.get('known_issue')]
     never_started = [r for r in all_results if r.get('never_started')]
-    msg = (f"Depth + color multi-stream configurations (all combinations) accuracy test - "
+    msg = (f"Depth + color multi-stream configurations ({'same' if same_rate else 'different'}-rate combinations) accuracy test - "
            f"{len(all_results)} combinations tested, {len(failed)} failed: {summarize(failed)}")
     if known:
         msg += f" [{len(known)} known-issue failure(s) excluded: {summarize(known)}]"
@@ -1729,7 +1729,7 @@ def test_multistream_configurations(settled_device, coverage_tier, same_rate):
         print_multistream_test_summary(multistream_results, multistream_tests_passed, product_line)
         # The assertion message is all that reaches the JUnit report; without the offending
         # combinations, triage means downloading the per-device artifact log.
-        assert multistream_tests_passed, describe_multistream_failures(multistream_results)
+        assert multistream_tests_passed, describe_multistream_failures(multistream_results, same_rate)
 
         # Only skip when nothing streamed at all - that is a rig/link problem and there is no
         # result to report. A partial no-start would otherwise discard the pass signal for every
