@@ -15,7 +15,7 @@ import pyrealsense2 as rs
 import pyrsutils as rsutils
 from rspy.stopwatch import Stopwatch
 import logging
-from rspy.pytest.device_helpers import require_min_fw_version, is_d585_on_gmsl, parse_fw_version
+from rspy.pytest.device_helpers import require_min_fw_version, parse_fw_version
 log = logging.getLogger(__name__)
 import time
 import platform
@@ -99,7 +99,7 @@ def default_fps(dev):
 def first_depth_frame_delay(sensor_device, restart):
     dev, ctx = sensor_device
     product_name = dev.get_info(rs.camera_info.name)
-    max_delay = 1.5 if is_d585_on_gmsl(dev) and not restart else 1  # slow first start after reset on D585 GMSL
+    max_delay = 1
     os_name = platform.system()
 
     log.info(f"Testing first depth frame delay on {product_name} device - {os_name} OS")
@@ -130,6 +130,8 @@ def first_depth_frame_delay(sensor_device, restart):
         time.sleep(1)
 
 
+@pytest.mark.known_issue("RSDEV-16641", device="D585", device_type="GMSL", fw_below="7.63",
+                         reason="first stream after a reset takes 1.1-1.6 s, fixed by 7.63")
 def test_first_depth_frame_delay(sensor_device):
     first_depth_frame_delay(sensor_device, restart=False)
 

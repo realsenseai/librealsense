@@ -129,11 +129,20 @@ namespace librealsense
 
                 explicit multistream(std::map<int, sensor_interface*> results,
                                      std::map<index_type, std::shared_ptr<stream_profile_interface>> profiles,
-                                     std::map<int, stream_profiles> dev_to_profiles)
+                                     std::map<int, stream_profiles> dev_to_profiles,
+                                     std::map< index_type, rs2_format > wire_formats)
                         :   _profiles(std::move(profiles)),
                             _dev_to_profiles(std::move(dev_to_profiles)),
-                            _results(std::move(results))
+                            _results(std::move(results)),
+                            _wire_formats(std::move(wire_formats))
                 {}
+
+                // The wire format a stream is opened from; RS2_FORMAT_ANY for the default
+                rs2_format wire_format( index_type stream ) const
+                {
+                    auto it = _wire_formats.find( stream );
+                    return it != _wire_formats.end() ? it->second : RS2_FORMAT_ANY;
+                }
 
                 void open()
                 {
@@ -148,10 +157,10 @@ namespace librealsense
                     _started.clear();
                     with_rollback( [&]
                     {
-                        for( int index : ordered_sensor_indices( true ) )
+                        for( auto const & step : ordered_opens( true ) )
                         {
-                            _results.at( index )->open( _dev_to_profiles.at( index ) );
-                            _opened.push_back( _results.at( index ) );
+                            open( _results.at( step.first ), step.second );
+                            _opened.push_back( _results.at( step.first ) );
                         }
                     } );
                 }
@@ -159,7 +168,7 @@ namespace librealsense
                 template<class T>
                 void start(T callback)
                 {
-                    // Same order as open(): producers first, derived streams last. On USB the pipe is
+                    // Same order as open(): pose first, then producers, derived streams last. On USB the pipe is
                     // established at open(); on DDS only at start() - a fixed order (rather than
                     // reversing between open() and start()) is what's actually correct for both.
                     with_rollback( [&]
@@ -181,11 +190,13 @@ namespace librealsense
                     _started.clear();
                     with_rollback( [&]
                     {
-                        for( int index : ordered_sensor_indices( true ) )
+                        for( auto const & step : ordered_opens( true ) )
                         {
-                            auto sub = _results.at( index );
-                            sub->open( _dev_to_profiles.at( index ) );
+                            auto sub = _results.at( step.first );
+                            open( sub, step.second );
                             _opened.push_back( sub );
+                            if( std::find( _started.begin(), _started.end(), sub ) != _started.end() )
+                                continue;   // the rest of the pose's sensor joins its running streams
                             sub->start( callback );
                             _started.push_back( sub );
                         }
@@ -215,6 +226,14 @@ namespace librealsense
             private:
                 friend class config;
 
+                void open( sensor_interface * sub, const stream_profiles & profiles ) const
+                {
+                    std::vector< rs2_format > wires;
+                    for( auto & p : profiles )
+                        wires.push_back( wire_format( { p->get_stream_type(), p->get_stream_index() } ) );
+                    sub->open_with_wire_formats( profiles, wires );
+                }
+
                 // On failure, stops and closes only what this multistream started and opened, then rethrows: the
                 // pipeline never becomes active, so nothing else would release them.
                 template< class F >
@@ -236,20 +255,42 @@ namespace librealsense
                     }
                 }
 
-                // Sensor indices in open/start order: producers first (in the given direction), derived-stream sensors last
-                std::vector< int > ordered_sensor_indices( bool reverse ) const
+                // Opens in order: the pose alone first (the camera opens the other streams in tracker mode only once it is
+                // on), then producers (in the given direction), derived streams last with the rest of the pose's sensor
+                std::vector< std::pair< int, stream_profiles > > ordered_opens( bool reverse ) const
                 {
-                    std::vector< int > producers, derived;
+                    std::vector< std::pair< int, stream_profiles > > pose, producers, derived;
                     auto add = [&]( int index )
-                    { ( has_derived_stream( _dev_to_profiles.at( index ) ) ? derived : producers ).push_back( index ); };
+                    {
+                        stream_profiles rest;
+                        for( auto const & p : _dev_to_profiles.at( index ) )
+                            if( p->get_stream_type() == RS2_STREAM_POSE )
+                                pose.emplace_back( index, stream_profiles{ p } );
+                            else
+                                rest.push_back( p );
+                        bool const after_pose = rest.size() < _dev_to_profiles.at( index ).size();
+                        if( ! rest.empty() )
+                            ( after_pose || has_derived_stream( rest ) ? derived : producers ).emplace_back( index, rest );
+                    };
                     if( reverse )
                         for( auto it = _dev_to_profiles.rbegin(); it != _dev_to_profiles.rend(); ++it )
                             add( it->first );
                     else
                         for( auto & kvp : _dev_to_profiles )
                             add( kvp.first );
-                    producers.insert( producers.end(), derived.begin(), derived.end() );
-                    return producers;
+                    pose.insert( pose.end(), producers.begin(), producers.end() );
+                    pose.insert( pose.end(), derived.begin(), derived.end() );
+                    return pose;
+                }
+
+                // Sensor indices in the order of their first open
+                std::vector< int > ordered_sensor_indices( bool reverse ) const
+                {
+                    std::vector< int > indices;
+                    for( auto const & step : ordered_opens( reverse ) )
+                        if( std::find( indices.begin(), indices.end(), step.first ) == indices.end() )
+                            indices.push_back( step.first );
+                    return indices;
                 }
 
                 // Streams the device computes from another stream it produces: object detection
@@ -277,6 +318,7 @@ namespace librealsense
                 std::map<index_type, sensor_interface*> _devices;
                 std::map<int, sensor_interface*> _results;
                 std::map<int, stream_profiles> _dev_to_profiles;
+                std::map< index_type, rs2_format > _wire_formats;
                 std::vector< sensor_interface * > _opened, _started;   // for rollback when open/start fails
             };
 
@@ -335,6 +377,12 @@ namespace librealsense
             void disable_all()
             {
                 _requests.clear();
+            }
+
+            // The wire format named per stream and index (-1: any); ANY at an exact index overrides one named for -1
+            void set_wire_formats( std::map< index_type, rs2_format > wire_formats )
+            {
+                _wire_formats = std::move( wire_formats );
             }
 
             void close(multistream stream)
@@ -402,14 +450,16 @@ namespace librealsense
                     }
                 }
 
+                std::map< index_type, rs2_format > wire_formats;
                 for (auto && kvp : mapping) {
                     dev_to_profiles[kvp.first].push_back(kvp.second);
                     index_type idx{ kvp.second->get_stream_type(), kvp.second->get_stream_index() };
                     stream_to_profile[idx] = kvp.second;
+                    wire_formats[idx] = wire_format_of( kvp.second.get() );
                 }
 
                 // TODO: make sure it works
-                return multistream(std::move(sensors_map), std::move(stream_to_profile), std::move(dev_to_profiles));
+                return multistream(std::move(sensors_map), std::move(stream_to_profile), std::move(dev_to_profiles), std::move(wire_formats));
             }
 
         private:
@@ -485,8 +535,30 @@ namespace librealsense
                 return r;
             }
 
-            stream_profiles map_sub_device(stream_profiles profiles,const device_interface* dev) const
+            // The wire format named for the profile's stream and index, else for any index of its stream
+            rs2_format wire_format_of( const stream_profile_interface * p ) const
             {
+                for( int index : { p->get_stream_index(), -1 } )
+                {
+                    auto it = _wire_formats.find( { p->get_stream_type(), index } );
+                    if( it != _wire_formats.end() )
+                        return it->second;
+                }
+                return RS2_FORMAT_ANY;
+            }
+
+            stream_profiles map_sub_device( const sensor_interface & sub, stream_profiles profiles, const device_interface * dev ) const
+            {
+                // A profile serves a request only if it can be converted from the wire format named for it
+                profiles.erase( std::remove_if( profiles.begin(), profiles.end(), [&]( const std::shared_ptr< stream_profile_interface > & p )
+                                {
+                                    auto const wire = wire_format_of( p.get() );
+                                    if( wire == RS2_FORMAT_ANY )
+                                        return false;
+                                    auto const wires = sub.get_wire_formats( *p );
+                                    return std::find( wires.begin(), wires.end(), wire ) == wires.end();
+                                } ),
+                                profiles.end() );
                 stream_profiles rv;
                 std::set<index_type> satisfied_streams;
                 try
@@ -527,7 +599,7 @@ namespace librealsense
                         }
                     }
                 }
-                catch (std::exception e)
+                catch (const std::exception & e)
                 {
                     LOG_ERROR(e.what());
                 }
@@ -544,8 +616,8 @@ namespace librealsense
                 {
                     auto&& sub = dev->get_sensor(i);
 
-                    auto default_profiles = map_sub_device(sub.get_stream_profiles(profile_tag::PROFILE_TAG_SUPERSET), dev);
-                    auto any_profiles = map_sub_device(sub.get_stream_profiles(profile_tag::PROFILE_TAG_ANY), dev);
+                    auto default_profiles = map_sub_device(sub, sub.get_stream_profiles(profile_tag::PROFILE_TAG_SUPERSET), dev);
+                    auto any_profiles = map_sub_device(sub, sub.get_stream_profiles(profile_tag::PROFILE_TAG_ANY), dev);
 
                     //use any streams if default streams wasn't satisfy
                     auto profiles = default_profiles.size() == any_profiles.size() ? default_profiles : any_profiles;
@@ -561,6 +633,7 @@ namespace librealsense
             }
 
             std::map<index_type, stream_profile> _requests;
+            std::map< index_type, rs2_format > _wire_formats;
             bool require_all;
         };
     }

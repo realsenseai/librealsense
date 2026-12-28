@@ -11,10 +11,15 @@ import { test, expect, dismissToasts } from './fixtures'
 import type { Locator, Page } from '@playwright/test'
 import type { DeviceInfo, OptionMap, SensorInfo } from '../../src/api/types'
 
+// Every camera's card is open, so locators are scoped to the camera under test's card.
+function deviceCard(page: Page, device: DeviceInfo): Locator {
+  return page.locator('[data-testid="device-card"]').filter({ hasText: device.info.serial_number })
+}
+
 // Start/stop is rendered once per sensor module, so it has to be scoped to the module
 // holding the depth toggle - .first() can land on the colour sensor's disabled button.
-function depthSensorModule(page: Page): Locator {
-  return page.locator('[data-testid="sensor-module"]')
+function depthSensorModule(page: Page, device: DeviceInfo): Locator {
+  return deviceCard(page, device).locator('[data-testid="sensor-module"]')
     .filter({ has: page.locator('[data-testid="toggle-stream-depth"]') })
 }
 
@@ -23,34 +28,28 @@ function depthSensorModule(page: Page): Locator {
  * and expands its sensor modules - stream toggles and controls only render inside one.
  */
 async function openDeviceCard(page: Page, device: DeviceInfo): Promise<void> {
-  const deviceCard = page.locator('[data-testid="device-card"]')
-    .filter({ hasText: device.info.serial_number })
-  // Drive the toggle, not the card: an active card has no click handler, so clicking it
-  // delivers the click to whatever control sits at its centre.
-  const toggle = deviceCard.locator('button[title$="device"]')
-  if (await toggle.getAttribute('title') === 'Activate device') await toggle.click()
-  await expect(deviceCard.locator('[title="Deactivate device"]')).toBeVisible()
-  await expect(page.locator('[title="Loading..."]')).toHaveCount(0, { timeout: 15000 })
+  const card = deviceCard(page, device)
+  await expect(card.locator('[data-testid="sensor-module"]').first()).toBeVisible({ timeout: 15000 })
   await dismissToasts(page)
 
   // Only the sensor headers: an unscoped button[aria-expanded] also matches the control
   // sections and groups nested inside them, and opening one renders more of them.
-  const closed = deviceCard.locator('[data-testid="sensor-module"] > div > button[aria-expanded="false"]')
+  const closed = card.locator('[data-testid="sensor-module"] > div > button[aria-expanded="false"]')
   while (await closed.count()) await closed.first().click()
 }
 
 async function startDepthStream(page: Page, device: DeviceInfo): Promise<void> {
   await openDeviceCard(page, device)
-  await page.locator('[data-testid="toggle-stream-depth"]').first().check()
+  await deviceCard(page, device).locator('[data-testid="toggle-stream-depth"]').first().check()
 
-  const startButton = depthSensorModule(page).locator('[data-testid="start-streaming"]')
+  const startButton = depthSensorModule(page, device).locator('[data-testid="start-streaming"]')
   await expect(startButton).toBeEnabled()
   await startButton.click()
   await expect(page.locator('canvas.stream-video').first()).toBeVisible({ timeout: 20000 })
 }
 
-async function stopDepthStream(page: Page): Promise<void> {
-  const stopButton = depthSensorModule(page).locator('[data-testid="stop-streaming"]')
+async function stopDepthStream(page: Page, device: DeviceInfo): Promise<void> {
+  const stopButton = depthSensorModule(page, device).locator('[data-testid="stop-streaming"]')
   await stopButton.click()
   await expect(stopButton).toHaveCount(0, { timeout: 15000 })
 }
@@ -59,7 +58,7 @@ async function stopDepthStream(page: Page): Promise<void> {
 async function openControls(page: Page, device: DeviceInfo, sensorName: string, query: string): Promise<Locator> {
   await openDeviceCard(page, device)
   // Scope to the module for the sensor the API gave us, not whichever renders first.
-  const sensorModule = page.locator('[data-testid="sensor-module"]').filter({ hasText: sensorName })
+  const sensorModule = deviceCard(page, device).locator('[data-testid="sensor-module"]').filter({ hasText: sensorName })
   // A query force-opens the control sections, which are collapsed by default.
   await sensorModule.getByPlaceholder('Search controls').fill(query)
   return sensorModule
@@ -81,7 +80,7 @@ test.describe('@real-device Real Device Tests', () => {
     await page.goto('/')
 
     // Generous: the card only renders once the socket is up, measured at ~16s on a cold start
-    const card = page.locator('[data-testid="device-card"]').filter({ hasText: device.info.serial_number })
+    const card = deviceCard(page, device)
     await expect(card).toBeVisible({ timeout: 40000 })
     await expect(card).toContainText(device.info.firmware_version)
   })
@@ -102,7 +101,7 @@ test.describe('@real-device Real Device Tests', () => {
       .poll(async () => Number(await frameNumber.textContent()), { timeout: 15000 })
       .toBeGreaterThan(first)
 
-    await stopDepthStream(page)
+    await stopDepthStream(page, device)
   })
 
   test('renders a point cloud in 3D', async ({ page, device }) => {
@@ -122,7 +121,7 @@ test.describe('@real-device Real Device Tests', () => {
     await page.getByRole('button', { name: '2D View' }).click()
     await expect(video).toBeVisible()
 
-    await stopDepthStream(page)
+    await stopDepthStream(page, device)
   })
 
   // A stream not torn down cleanly leaves the device unable to restart.
@@ -131,7 +130,7 @@ test.describe('@real-device Real Device Tests', () => {
 
     for (let attempt = 1; attempt <= 2; attempt++) {
       await startDepthStream(page, device)
-      await stopDepthStream(page)
+      await stopDepthStream(page, device)
       await expect(page.locator('canvas.stream-video')).toHaveCount(0)
     }
   })

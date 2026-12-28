@@ -19,7 +19,13 @@ def check_equal_jsons(json1, json2, epsilon=1e-6, path="root"):
     :param epsilon: The tolerance for float comparison.
     :param path: The current path in the JSON structure for logging mismatches.
     """
+    return _compare(json1, json2, epsilon, path, log=True)
+
+
+def _compare(json1, json2, epsilon, path, log):
     def log_difference(p, j1, j2):
+        if not log:
+            return
         print(f"Mismatch at {p}:")
         print(f"        left  : {j1}")
         print(f"        right : {j2}")
@@ -29,17 +35,21 @@ def check_equal_jsons(json1, json2, epsilon=1e-6, path="root"):
             log_difference(path, json1, json2)
             return False
         for key in json1:
-            if not check_equal_jsons(json1[key], json2[key], epsilon, path=f"{path}.{key}"):
+            if not _compare(json1[key], json2[key], epsilon, f"{path}.{key}", log):
                 return False
 
     elif isinstance(json1, list) and isinstance(json2, list):
         if len(json1) != len(json2):
             log_difference(path, json1, json2)
             return False
-        sorted_json1 = sorted(json1, key=lambda x: str(x) if isinstance(x, (dict, list)) else x)
-        sorted_json2 = sorted(json2, key=lambda x: str(x) if isinstance(x, (dict, list)) else x)
-        for i, (item1, item2) in enumerate(zip(sorted_json1, sorted_json2)):
-            if not check_equal_jsons(item1, item2, epsilon, path=f"{path}[{i}]"):
+        unmatched = list(json2)
+        for i, item1 in enumerate(json1):
+            for j, item2 in enumerate(unmatched):
+                if _compare(item1, item2, epsilon, path, log=False):  # a failed candidate is not a mismatch
+                    del unmatched[j]
+                    break
+            else:
+                log_difference(f"{path}[{i}]", item1, unmatched)
                 return False
 
     elif isinstance(json1, float) and isinstance(json2, float):

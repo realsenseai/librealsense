@@ -632,7 +632,6 @@ int run_viewer( int argc, const char ** argv,
                 {
                     ctx.unload_device(p.file_name());
                 }
-                viewer_model.syncer->remove_syncer(device_to_remove->dev_syncer);
                 auto it = std::find_if(begin(*device_models), end(*device_models),
                     [&](const std::unique_ptr<device_model>& other)
                 { return get_device_name(other->dev) == get_device_name(device_to_remove->dev); });

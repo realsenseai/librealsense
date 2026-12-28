@@ -14,6 +14,7 @@
 #include "dds-model.h"
 #include "nn-upload-model.h"
 #include "hdr-model.h"
+#include "intent-model.h"
 #include "textual-icons.h"
 
 ImVec4 from_rgba(uint8_t r, uint8_t g, uint8_t b, uint8_t a, bool consistent_color = false);
@@ -161,6 +162,7 @@ namespace rs2
 
             static const char* lpc_point_size{ "viewer_model.lpc_point_size" };
             static const char* show_safety_zones_3d{ "viewer_model.show_safety_zones_3d" };
+            static const char* show_pose_frustum{ "viewer_model.show_pose_frustum" };
             static const char* show_safety_zones_2d{ "viewer_model.show_safety_zones_2d" };
             static const char* show_distance_grid_2d{ "viewer_model.show_distance_grid_2d" };
             static const char* distance_grid_cell_size_cm{ "viewer_model.distance_grid_cell_size_cm" };
@@ -323,12 +325,13 @@ namespace rs2
         std::atomic<bool> _active;
     };
 
+    constexpr std::chrono::milliseconds running_read_period{ 100 };  // how often the Viewer reads what the camera runs
+
     class device_model
     {
     public:
         typedef std::function<void(std::function<void()> load)> json_loading_func;
 
-        void reset();
         explicit device_model(device& dev, std::string& error_message, viewer_model& viewer, bool new_device_connected = true, bool allow_remove=true);
         ~device_model();
         void start_recording(const std::string& path, std::string& error_message);
@@ -360,6 +363,11 @@ namespace rs2
         bool is_depth_mapping_camera_streaming_alone();
         const char * stream_blocker( const subdevice_model & sub, int unique_id ) const;  // why the Viewer greys this stream, or null
         bool has_perception() const;
+        bool intent_set() const { return _intent.is_set(); }
+        bool intent_settled() const { return _intent.settled(); }
+        std::vector< stream_profile > declared_profiles( const subdevice_model & sub ) const { return _intent.declared_profiles( sub ); }
+        const char * intent_blocker( int unique_id ) const;  // why the Global Intent keeps this stream closed, or null
+        void follow_intent();  // the sensors' stream selection follows the Intent set on the camera
 
         void open_hdr_config_tool_window();
 
@@ -368,7 +376,8 @@ namespace rs2
         std::vector<std::shared_ptr<subdevice_model>> subdevices;
         std::shared_ptr<syncer_model> syncer;
         std::shared_ptr<rs2::asynchronous_syncer> dev_syncer;
-        rsutils::time::timer running_window{ std::chrono::seconds( 5 ) };  // the sensors read the camera's running streams until it expires
+        rsutils::time::timer running_window{ std::chrono::seconds( 3 ) };  // the sensors read the camera's running streams until it expires
+        rsutils::time::periodic_timer running_timer{ running_read_period };  // one camera read per tick, for all the sensors
         bool is_streaming() const;
         bool is_color_streaming() const;
         bool metadata_supported = false;
@@ -459,6 +468,7 @@ namespace rs2
         dds_model _dds_model;
         nn_upload_model _nn_upload_model;
         hdr_model _hdr_model;
+        intent_model _intent;
 
         bool _is_d500_device;
     };

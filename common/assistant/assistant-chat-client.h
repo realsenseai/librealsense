@@ -5,23 +5,25 @@
 
 #include "assistant-sse-event.h"
 #include "assistant-sse-parser.h"
+#include "assistant-workers.h"
 #include "../http/curl-wrapper.h"
 #include <atomic>
-#include <memory>
 
 namespace rs2
 {
     namespace assistant
     {
-        // Streams one POST /api/chat/stream request on a detached background thread, parsing the
+        // Streams one POST /api/chat/stream request on a background thread, parsing the
         // response's SSE incrementally. Has no ImGui/UI knowledge - every event/error is delivered
         // through the caller-supplied `invoke`, so callbacks always run where `invoke` marshals them.
 
         // check_health()/send_reaction() are unrelated one-shot requests, each on its own local
         // curl_wrapper instance - never the streaming lifecycle's own _curl below.
-        class assistant_chat_client : public std::enable_shared_from_this<assistant_chat_client>
+        class assistant_chat_client
         {
         public:
+            ~assistant_chat_client() { shutdown(); }
+
             // Ignored (calls on_error immediately) if a previous send() is still in flight -
             // callers should disable their "send" UI while busy() is true.
             void send(const std::string& message, const std::string& conversation_id,
@@ -44,11 +46,15 @@ namespace rs2
             void send_reaction(const std::string& conversation_id, int value,
                 invoke_fn invoke, error_callback on_error);
 
+            // Aborts every in-flight request and waits for its thread. Call before the viewer exits.
+            void shutdown() { _workers.shutdown(); }
+
         private:
             void run(std::string message, std::string conversation_id,
                 invoke_fn invoke, event_callback on_event, error_callback on_error);
 
-            http::curl_wrapper _curl; // persistent - reused across every send() in this client's lifetime
+            request_workers _workers;
+            http::curl_wrapper _curl{ _workers.abort_flag() }; // persistent - reused across every send() in this client's lifetime
             sse_frame_parser _sse_parser;
             std::atomic<bool> _cancel_requested{ false };
             std::atomic<bool> _busy{ false };

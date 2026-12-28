@@ -14,7 +14,8 @@ at 64 KB; once full, the least-used stream configurations are dropped to make ro
 - **System**: OS and CPU architecture.
 - **Devices**: model, firmware version, connection type, MIPI driver version (where applicable).
 - **Streams**: the stream configurations opened (type, format, resolution, fps) and how long they ran.
-- **Options changed**: device-sensor options set to a non-default value (name + last value).
+- **Options changed**: device-sensor options set to a non-default value (name + last value). A named choice
+  is recorded by its index; free text and rectangles (e.g. the auto-exposure ROI) are not recorded.
 - **Filters**: which SDK post-processing filters were actually applied to frames.
 - **Notifications**: SDK notification categories, counted.
 - **Apps**: the name each application gives itself (e.g. `realsense-viewer`, `pyrealsense2`), counted per run.

@@ -60,6 +60,9 @@ void librealsense::record_sensor::init()
         else
         {
             disable_sensor_hooks();
+            // Applications can stop the underlying sensor directly.
+            if( _on_stop )
+                _on_stop();
         }
     });
 

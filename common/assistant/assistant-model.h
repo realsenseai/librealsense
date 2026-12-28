@@ -12,6 +12,7 @@
 #include <string>
 #include <chrono>
 #include <memory>
+#include <atomic>
 
 namespace rs2
 {
@@ -56,8 +57,12 @@ namespace rs2
 
         void invoke(std::function<void()> action);
 
+        // Aborts and waits for every background request, on the UI thread, before the viewer exits.
+        void shutdown();
+
     private:
         single_consumer_queue<std::function<void()>> dispatch_queue;
+        std::atomic<bool> _shutting_down{ false };
 
         // assistant-launcher.cpp
         void draw_launcher_button(ux_window& win, float bottom_clearance);
@@ -93,12 +98,12 @@ namespace rs2
         char _input_buffer[2048] = {};
         std::string _conversation_id;
         bool _waiting_for_response = false;
-        bool _cancelling = false; // true from cancel until _client->busy() confirms the abort landed
+        bool _cancelling = false; // true from cancel until _client.busy() confirms the abort landed
         std::chrono::steady_clock::time_point _request_started;
         std::string _last_user_message; // kept for the retry affordance on error
 
-        std::shared_ptr<assistant::assistant_chat_client> _client = std::make_shared<assistant::assistant_chat_client>();
-        std::shared_ptr<assistant::assistant_image_cache> _image_cache = std::make_shared<assistant::assistant_image_cache>();
+        assistant::assistant_chat_client _client;
+        assistant::assistant_image_cache _image_cache;
 
         texture_buffer _mark_tex;
         bool _mark_loaded = false;

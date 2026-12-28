@@ -24,15 +24,30 @@ def close_sensors(dev):
                 close()
             except RuntimeError:
                 pass                     # not started/open, the normal path
+    assert wait_until( lambda: not any( s.get_camera_active_streams() for s in dev.query_sensors() ) ), \
+        "the camera still runs streams after close"   # close() returns before the camera stops
 
 
-def perception(dev, stream_type, fmt=None, width=None):
+def wait_until(check, timeout=3):
+    """Polls `check` every 100 ms for up to `timeout` s: close() returns before the camera stops the streams."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            if check():
+                return True
+        except RuntimeError:  # a camera that is not ready yet
+            pass
+        time.sleep( 0.1 )
+    return check()
+
+
+def perception(dev, stream_type, fmt=None, width=None, fps=None):
     """(sensor, profile) of a Perception sensor stream, skipping when the device does not expose it there."""
     for s in dev.query_sensors():
         if not s.is_perception_sensor():
             continue   # D585 legacy keeps its Mapping streams on a Depth Mapping Camera
         p = next( ( p for p in s.get_stream_profiles() if p.stream_type() == stream_type and fmt in ( None, p.format() )
-                    and width in ( None, p.as_video_stream_profile().width() ) ), None )
+                    and fps in ( None, p.fps() ) and width in ( None, p.as_video_stream_profile().width() ) ), None )
         if p is not None:
             return s, p
     pytest.skip( f"Device has no {stream_type} {fmt or ''} {width or ''} stream" )
@@ -64,10 +79,7 @@ def stop(sensor):
 
 def wait_for(got, count):
     """Waits until `got` holds `count` items; fails when they don't arrive in time."""
-    deadline = time.monotonic() + FRAME_TIMEOUT_S
-    while len( got ) < count and time.monotonic() < deadline:
-        time.sleep( 0.05 )
-    assert len( got ) >= count, f"{len( got )} frames, expected {count}"
+    assert wait_until( lambda: len( got ) >= count, FRAME_TIMEOUT_S ), f"{len( got )} frames, expected {count}"
 
 
 def first_frames(sensor, profile, count, keep=lambda f: f):

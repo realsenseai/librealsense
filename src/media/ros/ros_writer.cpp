@@ -12,6 +12,8 @@
 #include "proc/sequence-id-filter.h"
 #include "ros_writer.h"
 #include "core/pose-frame.h"
+#include <sstream>
+#include <limits>
 #include "core/motion-frame.h"
 #include <src/core/sensor-interface.h>
 #include <src/core/device-interface.h>
@@ -328,6 +330,21 @@ namespace librealsense
         mapper_confidence_msg.key = MAPPER_CONFIDENCE_MD_STR;
         mapper_confidence_msg.value = std::to_string(pose->get_mapper_confidence());
         write_message(md_topic, timestamp, mapper_confidence_msg);
+
+        // Write the pose covariance, when the frame carries one (D585)
+        if( pose->has_pose_covariance() )
+        {
+            auto const cov = pose->get_pose_covariance();
+            std::ostringstream ss;
+            ss.precision( std::numeric_limits< float >::max_digits10 );
+            ss << cov.valid;
+            for( float v : cov.pose )
+                ss << ' ' << v;
+            diagnostic_msgs::KeyValue covariance_msg;
+            covariance_msg.key = POSE_COVARIANCE_MD_STR;
+            covariance_msg.value = ss.str();
+            write_message( md_topic, timestamp, covariance_msg );
+        }
 
         //Write frame's timestamp as metadata
         diagnostic_msgs::KeyValue frame_timestamp_msg;

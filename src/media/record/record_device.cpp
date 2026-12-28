@@ -35,6 +35,12 @@ librealsense::record_device::record_device(std::shared_ptr<librealsense::device_
     LOG_DEBUG("Created record_device");
 }
 
+static void flush_write_thread( dispatcher & write_thread )
+{
+    if( ! write_thread.flush() )
+        LOG_ERROR( "Error - timeout waiting for flush, possible deadlock detected" );
+}
+
 std::vector<std::shared_ptr<librealsense::record_sensor>> librealsense::record_device::create_record_sensors(std::shared_ptr<librealsense::device_interface> device)
 {
     std::vector<std::shared_ptr<librealsense::record_sensor>> record_sensors;
@@ -52,6 +58,13 @@ std::vector<std::shared_ptr<librealsense::record_sensor>> librealsense::record_d
         };
         recording_sensor->on_frame( [this, sensor_index, on_error]( frame_holder f )
                                     { write_data( sensor_index, std::move( f ), on_error ); } );
+        recording_sensor->on_stop(
+            [write_thread = *m_write_thread, writer = m_ros_writer]
+            {
+                write_thread->invoke( [writer]( dispatcher::cancellable_timer )
+                                      { writer->flush(); } );
+                flush_write_thread( *write_thread );
+            } );
         recording_sensor->on_extension_change(
             [this, sensor_index, on_error]( rs2_extension ext,
                                                               std::shared_ptr< extension_snapshot > snapshot )
@@ -68,10 +81,7 @@ librealsense::record_device::~record_device()
     {
         s->disable_recording();
     }
-    if ((*m_write_thread)->flush() == false)
-    {
-        LOG_ERROR("Error - timeout waiting for flush, possible deadlock detected");
-    }
+    flush_write_thread( **m_write_thread );
     (*m_write_thread)->stop();
     //Just in case someone still holds a reference to the sensors,
     // we make sure that they will not try to record anything
@@ -378,9 +388,10 @@ void librealsense::record_device::pause_recording()
         //unregister_callbacks();
         m_time_of_pause = time_of_pause;
         m_is_recording = false;
+        m_ros_writer->flush();
         LOG_DEBUG("Time of pause: " << std::dec << m_time_of_pause.time_since_epoch().count());
     });
-    (*m_write_thread)->flush();
+    flush_write_thread( **m_write_thread );
     LOG_INFO("Record paused");
 }
 void librealsense::record_device::resume_recording()

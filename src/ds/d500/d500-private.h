@@ -5,6 +5,7 @@
 
 #include "ds/ds-private.h"
 #include <src/core/notification.h>
+#include <src/intent/contract/rs_intent_tlv.h>
 
 namespace librealsense
 {
@@ -32,6 +33,7 @@ namespace librealsense
         const uint16_t D585F_PID              = 0x0C06; // 3C with IR only L/R cover
         const uint16_t D585_2C_PROTO_PID      = 0x0C07;
         const uint16_t D585_3C_PROTO_PID      = 0x0C08;
+        const uint16_t D535_2C_PASSIVE_PID    = 0x0C0A; // 2C without a projector
 
         enum d500_xu_id : uint8_t // Note: some values may differ from the D400-family depth_xu selectors in ds-private.h.
         {
@@ -89,6 +91,7 @@ namespace librealsense
             D585_LEGACY_PID,
             D585S_PID,
             D535_2C_PID,
+            D535_2C_PASSIVE_PID,
             D535_3C_PID,
             D535F_PID,
             D585_2C_PID,
@@ -115,6 +118,7 @@ namespace librealsense
         // D585S has no dual-RGB variant, so it stays out of this set — see uses_interactive_triggered_calibration below.
         static const std::set<std::uint16_t> d5x5_family_pids = {
             D535_2C_PID,
+            D535_2C_PASSIVE_PID,
             D535_3C_PID,
             D535F_PID,
             D585_2C_PID,
@@ -128,6 +132,15 @@ namespace librealsense
         // D555 over Ethernet is a DDS device, not one of these, and has no NN upload.
         static const std::set<std::uint16_t> nn_upload_pids = {
             D555_PID,
+            D585_2C_PID,
+            D585_3C_PID,
+            D585F_PID,
+            D585_2C_PROTO_PID,
+            D585_3C_PROTO_PID
+        };
+
+        // The products offered the Custom NN stream: the D585 only, though the D555 also takes NN uploads
+        static const std::set<std::uint16_t> custom_nn_pids = {
             D585_2C_PID,
             D585_3C_PID,
             D585F_PID,
@@ -156,7 +169,15 @@ namespace librealsense
         // Dual RGB (2C) variants of the D5x5 family: two RGB streams on the depth sensor, no dedicated color sensor
         inline bool is_dual_rgb_pid( uint16_t pid )
         {
-            return pid == D535_2C_PID || pid == D585_2C_PID || pid == D585_2C_PROTO_PID;
+            return pid == D535_2C_PID || pid == D535_2C_PASSIVE_PID || pid == D585_2C_PID || pid == D585_2C_PROTO_PID;
+        }
+
+        // The devices whose FW can run the pose tracker: the D5x5 with a dedicated color sensor (3C). Dual RGB has no
+        // tracker mode yet, but its FW serves the pose HID collection and accepts the pose report; take dual RGB out of
+        // this check once only a FW that serves the collection where tracker mode works is supported.
+        inline bool is_tracker_pid( uint16_t pid )
+        {
+            return d5x5_family_pids.count( pid ) && ! is_dual_rgb_pid( pid );
         }
 
         static const std::map< std::uint16_t, std::string > rs500_sku_names = {
@@ -169,6 +190,7 @@ namespace librealsense
             { D500_USB2_RECOVERY_PID, "RealSense D500 Recovery"},
             { D500_MIPI_RECOVERY_PID, "RealSense D5xx MIPI Recovery"},
             { D535_2C_PID,            "RealSense D535 Dual RGB" },
+            { D535_2C_PASSIVE_PID,    "RealSense D535 Passive Dual RGB" },
             { D535_3C_PID,            "RealSense D535" },
             { D535F_PID,              "RealSense D535F" },
             { D585_2C_PID,            "RealSense D585 Dual RGB" },
@@ -191,6 +213,7 @@ namespace librealsense
             GET_HKR_CONFIG_TABLE     = 0xA7, // HKR Get Internal sub calibration table
             CALIBRESTOREEPROM        = 0xA8, // HKR Store EEPROM Calibration
             RGB_TNR                  = 0xAA, // RGB Temporal Noise Reduction
+            TRACKER_OVERLAY          = 0xAB, // Pose tracker features drawn on the color frames; provisional in the FW design
             GET_FW_LOGS              = 0xB4, // Get FW logs extended format
             SET_CALIB_MODE           = 0xB8, // Set Calibration Mode
             GET_CALIB_STATUS         = 0xB9, // Get Calibration Status
@@ -199,10 +222,10 @@ namespace librealsense
 
         // MUX_CONTROL params { version, action, stream id, enable }, ENABLE_WITH_PROFILE adding the profile as data
         const uint32_t MUX_CONTROL_VERSION = 1;
-        const uint32_t MUX_OBJECT_DETECTION_STREAM = 6;  // the ids od_muxed_stream and occupancy_muxed_stream carry
-        const uint32_t MUX_OCCUPANCY_STREAM = 7;
-        const uint32_t MUX_LPCL_STREAM = 8;
-        const uint32_t MUX_POINT_CLOUD_STREAM = 9;  // starts only with its profile; a plain enable picks the camera's default
+        const uint32_t MUX_OBJECT_DETECTION_STREAM = RS_INTENT_GMSL_MEMBER_OD;  // the ids od_muxed_stream and occupancy_muxed_stream carry
+        const uint32_t MUX_OCCUPANCY_STREAM = RS_INTENT_GMSL_MEMBER_OCCUPANCY;
+        const uint32_t MUX_LPCL_STREAM = RS_INTENT_GMSL_MEMBER_LPCL;
+        const uint32_t MUX_POINT_CLOUD_STREAM = RS_INTENT_GMSL_MEMBER_PCL;  // starts only with its profile; a plain enable picks the camera's default
         const uint32_t MUX_DEPTH_STREAM = 10;  // Depth and Color run on the camera as dependencies of the streams above
         const uint32_t MUX_COLOR_STREAM = 11;
         // One entry per camera stream id: the SDK stream and the native format of each of the camera's format codes
@@ -225,8 +248,11 @@ namespace librealsense
                         return code;
             throw invalid_value_exception( rsutils::string::from() << "Stream " << id << " has no format " << rs2_format_to_string( format ) );
         }
-        // How long a camera that is not ready (a Mapping switch draining) is retried, and how long an open or close waits for the camera to confirm
+        // How long a camera that is not ready (a Mapping switch draining) is retried
         const std::chrono::milliseconds MUX_NOT_READY_TIMEOUT{ 1500 };
+        // How long, and how often, a Perception open polls GET_PROFILES until the camera runs the opened streams
+        const std::chrono::milliseconds STREAMS_START_TIMEOUT{ 1500 };
+        const std::chrono::milliseconds STREAMS_START_POLL{ 100 };
         enum d500_mux_action : uint32_t
         {
             MUX_SET_ENABLE = 1,
@@ -285,6 +311,7 @@ namespace librealsense
                 ENUM2STR(GET_HKR_CONFIG_TABLE);
                 ENUM2STR(CALIBRESTOREEPROM);
                 ENUM2STR(RGB_TNR);
+                ENUM2STR(TRACKER_OVERLAY);
                 ENUM2STR(GET_FW_LOGS);
                 ENUM2STR(SET_CALIB_MODE);
                 ENUM2STR(GET_CALIB_STATUS);
@@ -643,6 +670,7 @@ namespace librealsense
             { EHU_IDX_TOP_DATA_NOC_WDT_ERR, "TOP DATA NOC WDT ERROR" },
             { EHU_IDX_LPDDR_INTERNAL_FATAL_ERR, "LPDDR INTERNAL FATAL ERROR" },
             { EHU_IDX_LPDDR_DFI_ECC_CORR_ERR, "LPDDR DFI ECC CORR ERROR" },
+            { EHU_IDX_DSP_RST_REQ, "DSP RESET REQUEST" },
             { EHU_IDX_DSP_PFATAL_ERR, "DSP PFATAL ERROR" },
             { EHU_IDX_DSP_MEM_CORR_ERR, "DSP MEM CORR ERROR" },
             { EHU_IDX_DSP_MEM_NON_FATAL_ERR, "DSP MEM NON FATAL ERROR" },

@@ -237,7 +237,8 @@ void init_options(py::module &m) {
                       throw std::runtime_error( "invalid value type: " + value.dump() );
                   }
                   self.set_option_value( rs2_value );
-              } )
+              },
+              py::call_guard< py::gil_scoped_release >() )
         .def("get_option_range", &rs2::options::get_option_range, "Retrieve the available range of values "
              "of a supported option", "option"_a, py::call_guard<py::gil_scoped_release>())
         .def("set_option", &rs2::options::set_option, "Write new value to device option", "option"_a, "value"_a, py::call_guard<py::gil_scoped_release>())

@@ -171,7 +171,7 @@ namespace rs2
             "[contact the RealSense team](https://github.com/realsenseai/librealsense/issues/new) "
             "directly for confirmation and further assistance.";
         // No images in this text, so the image-fetch invoke is never used.
-        assistant_detail::draw_markdown_body(win, text, ImGui::GetContentRegionAvail().x, *_image_cache, {});
+        assistant_detail::draw_markdown_body(win, text, ImGui::GetContentRegionAvail().x, _image_cache, {});
 
         ImGui::Spacing();
         ImGui::Spacing();

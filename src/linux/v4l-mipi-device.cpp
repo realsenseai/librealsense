@@ -205,7 +205,8 @@ namespace librealsense
             if( xctrl_query.flags & V4L2_CTRL_FLAG_DISABLED )
                 throw not_implemented_exception( rsutils::string::from() << xctrl_query.name << " is disabled by the driver" );
 
-            if ((xctrl_query.elems !=1 ) ||
+            // A scalar control, or a byte-array control of the requested length
+            if ((xctrl_query.elems != 1 && xctrl_query.elems != static_cast<__u32>(len)) ||
                 (xctrl_query.minimum < std::numeric_limits<int32_t>::min()) ||
                 (xctrl_query.maximum > std::numeric_limits<int32_t>::max()))
                 throw linux_backend_exception(rsutils::string::from() << "Mipi Control range for " << xctrl_query.name
@@ -270,6 +271,15 @@ namespace librealsense
             // checking if "tegra" is part of the driver string
             size_t pos = driver_str.find("tegra");
             return pos != std::string::npos;
+        }
+
+        bool v4l_mipi_device::is_platform_camss() const
+        {
+            v4l2_capability cap = get_dev_capabilities(_name);
+
+            // The driver string is "qcom-camss"
+            std::string driver_str = reinterpret_cast<char*>(cap.driver);
+            return driver_str.find("camss") != std::string::npos;
         }
     }  // namespace platform
 }  // namespace librealsense

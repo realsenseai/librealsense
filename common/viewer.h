@@ -93,6 +93,7 @@ namespace rs2
 
         ~viewer_model()
         {
+            assistant->shutdown();
             // Stopping post processing filter rendering thread
             ppf.stop();
             streams.clear();
@@ -147,6 +148,9 @@ namespace rs2
 
         // Check if we should render the current frame (sometimes we have information only frames and the frame data itself has no visual affect)
         bool should_render_frame(const rs2::stream_model& model) const;
+
+        // The visible pose stream with a texture, or null
+        stream_model * get_visible_pose_stream();
 
         void show_top_bar(ux_window& window, const rect& viewer_rect, const device_models_list& devices);
 
@@ -208,6 +212,7 @@ namespace rs2
         bool draw_plane = false;
 
         bool draw_frustrum = true;
+        bool show_pose_frustum = false;  // the camera frustum of the pose in the 3D view, kept in the settings
         bool support_non_syncronized_mode = true;
         std::atomic<bool> synchronization_enable;
         std::atomic<bool> synchronization_enable_prev_state;

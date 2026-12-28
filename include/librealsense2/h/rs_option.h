@@ -154,6 +154,7 @@ extern "C" {
         RS2_OPTION_LABELED_POINT_CLOUD_SEGMENTATION, /**< Labeled point cloud segmentation: Off (0) = depth-only labeling, On (1) = Labeled PCL uses the segmentation mode and classes (not settable while a Mapping stream is open) */
         RS2_OPTION_POINT_CLOUD_OCCLUSION_REMOVAL, /**< Device XYZRGB point cloud: Off (0) / On (1) clears the color of points the RGB camera cannot see (not settable while a Mapping stream is open) */
         RS2_OPTION_BOOT_PRIORITY, /**< Preferred boot link (GMSL First or USB First), applied on the next boot. */
+        RS2_OPTION_TRACKER_FEATURE_OVERLAY, /**< Debug: the pose tracker draws its features on the color frames: Off (0), On (1), or a Test pattern (2) */
         RS2_OPTION_COUNT /**< Number of enumeration values. Not a valid input: intended to be used in for-loops. */
     } rs2_option;
 

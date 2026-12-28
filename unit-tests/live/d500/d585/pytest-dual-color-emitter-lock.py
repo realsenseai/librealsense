@@ -12,6 +12,7 @@ from profiles_helper import profile
 
 pytestmark = [
     pytest.mark.device_each( "Dual RGB" ),
+    pytest.mark.requires( option=rs.option.emitter_on_off ),
     pytest.mark.context( "nightly" ),
 ]
 

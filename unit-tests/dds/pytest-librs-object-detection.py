@@ -35,7 +35,7 @@ if rspy.log.nested is not None:
         "product-line": "D400"
     } )
 
-    od = dds.object_detection_stream_server( 'Object Detection', 'Perception' )
+    od = dds.object_detection_stream_server( 'ObjectDetection', 'Perception' )
     od.init_profiles( [dds.perception_stream_profile( 30 )], 0 )
     od.init_options( [dds.option.from_json( ['ObjectDetection_Distance', 0, 0, 1, 1, 0, 'Enable per-detection distance'] )] )
 

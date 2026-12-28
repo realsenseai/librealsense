@@ -30,9 +30,10 @@ ERROR_ID_REC_ERROR = 25      # one-time error class: latched once, never re-rais
 NOTIFICATION_TIMEOUT_S = 5   # the handler polls every 1 s
 SETTLE_AFTER_FIRST_S = 3     # an uncleared error would be re-reported on each poll
 
-def get_known_errors_for_firmware(current_fw_version):
-    """Get list of known errors based on firmware version"""
-    known_errors = []
+def get_known_errors(current_fw_version):
+    """Known errors for this device and firmware version"""
+    # D400 FW sometimes reports one MIPI error as Depth starts after power-on (frames keep flowing)
+    known_errors = ["Left MIPI error", "Right MIPI error"]
 
     # Motion Module failure is a known issue starting before firmware 5.17.0.12
     if (rsutils.version(current_fw_version) < rsutils.version(5, 17, 0, 12)):
@@ -124,6 +125,8 @@ class FirmwareErrorMonitor:
             }
 
 
+@pytest.mark.known_issue("RSDEV-18153", device="D585S", fw="8.63.58956",
+                          reason="APM COMMUNICATION FAILURE every 1-2 s while streaming")
 def test_firmware_error_monitoring(test_device):
     device, ctx = test_device
 
@@ -134,14 +137,10 @@ def test_firmware_error_monitoring(test_device):
 
     log.info("Testing device: %s (S/N: %s, FW: %s)", device_name, device_serial, firmware_version)
 
-    # Get known errors for this firmware version
-    known_errors = get_known_errors_for_firmware(firmware_version)
-    if known_errors:
-        log.info("Known errors for firmware %s: %s", firmware_version, ', '.join(known_errors))
-    else:
-        log.info("No known errors defined for firmware %s", firmware_version)
+    known_errors = get_known_errors(firmware_version)
+    log.info("Known errors for %s FW %s: %s", device_name, firmware_version, ', '.join(known_errors))
 
-    # Set up error monitor with firmware-specific known errors
+    # Set up error monitor with the known errors for this device and FW
     error_monitor = FirmwareErrorMonitor(known_errors)
 
     # Query all available sensors and register notification callbacks

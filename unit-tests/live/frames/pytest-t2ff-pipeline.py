@@ -18,7 +18,7 @@ log = logging.getLogger(__name__)
 import time
 import platform
 from rspy.snippets import is_dds_dev
-from rspy.pytest.device_helpers import is_d585_on_gmsl, parse_fw_version
+from rspy.pytest.device_helpers import parse_fw_version
 
 pytestmark = [
     pytest.mark.device_each("D400*"),
@@ -27,12 +27,9 @@ pytestmark = [
 
 
 MAX_DELAY = 1.0  # [sec]
-MAX_DELAY_D585_GMSL = 2.0  # [sec] first stream after a reset takes 1.1-1.6 s on D585 over GMSL; not on restart
 MAX_DELAY_COLOR_FROM_DEPTH = 2.0  # [sec] D401/D405 color powers up the RGB ISP on start: ~0.4 s more than depth, 1.2-1.4 s on Jetson GMSL
-
-
-def max_delay_for(dev, restart):
-    return MAX_DELAY_D585_GMSL if is_d585_on_gmsl(dev) and not restart else MAX_DELAY
+slow_first_start_d585_gmsl = pytest.mark.known_issue("RSDEV-16641", device="D585", device_type="GMSL",
+                                                     reason="first stream after a reset takes 1.0-1.6 s")
 
 
 @pytest.fixture(scope="module")
@@ -63,7 +60,7 @@ def time_to_first_frame(ctx, config):
 def pipeline_first_depth_frame_delay(pipeline_device, restart):
     dev, ctx = pipeline_device
     product_name = dev.get_info(rs.camera_info.name)
-    max_delay = max_delay_for(dev, restart)
+    max_delay = MAX_DELAY
     os_name = platform.system()
 
     log.info(f"Testing pipeline first depth frame delay on {product_name} device - {os_name} OS")
@@ -94,6 +91,7 @@ def pipeline_first_depth_frame_delay(pipeline_device, restart):
         time.sleep(1)
 
 
+@slow_first_start_d585_gmsl
 def test_pipeline_first_depth_frame_delay(pipeline_device):
     pipeline_first_depth_frame_delay(pipeline_device, restart=False)
 
@@ -105,7 +103,7 @@ def test_pipeline_restart_depth_frame_delay(pipeline_device):
 def pipeline_first_color_frame_delay(pipeline_device, restart):
     dev, ctx = pipeline_device
     product_name = dev.get_info(rs.camera_info.name)
-    max_delay = MAX_DELAY_COLOR_FROM_DEPTH if any(m in product_name for m in ('D401', 'D405')) else max_delay_for(dev, restart)
+    max_delay = MAX_DELAY_COLOR_FROM_DEPTH if any(m in product_name for m in ('D401', 'D405')) else MAX_DELAY
     os_name = platform.system()
 
     log.info(f"Testing pipeline first color frame delay on {product_name} device - {os_name} OS")
@@ -140,6 +138,7 @@ def pipeline_first_color_frame_delay(pipeline_device, restart):
 @pytest.mark.device_exclude("D430")
 @pytest.mark.known_issue("RSDEV-16641", device="Dual RGB", fw_below="7.62",
                          reason="golden 7.59 dual RGB first color frame takes 1.0-1.1 s, fixed by 7.62")
+@slow_first_start_d585_gmsl
 def test_pipeline_first_color_frame_delay(pipeline_device):
     pipeline_first_color_frame_delay(pipeline_device, restart=False)
 

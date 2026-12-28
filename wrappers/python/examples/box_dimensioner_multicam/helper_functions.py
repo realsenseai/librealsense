@@ -148,15 +148,15 @@ def convert_depth_pixel_to_metric_coordinate(depth, pixel_x, pixel_y, camera_int
 
 
 
-def convert_depth_frame_to_pointcloud(depth_image, camera_intrinsics ):
+def convert_depth_frame_to_pointcloud(depth_image, camera_intrinsics, depth_scale=0.001):
 	"""
 	Convert the depthmap to a 3D point cloud
 
 	Parameters:
 	-----------
-	depth_frame 	 	 : rs.frame()
-						   The depth_frame containing the depth map
-	camera_intrinsics : The intrinsic values of the imager in whose coordinate system the depth_frame is computed
+	depth_image : array of raw depth values
+	camera_intrinsics : Intrinsics of the depth imager
+	depth_scale : Meters per raw depth unit, defaulting to millimeters
 
 	Return:
 	----------
@@ -177,7 +177,7 @@ def convert_depth_frame_to_pointcloud(depth_image, camera_intrinsics ):
 	x = (u.flatten() - camera_intrinsics.ppx)/camera_intrinsics.fx
 	y = (v.flatten() - camera_intrinsics.ppy)/camera_intrinsics.fy
 
-	z = depth_image.flatten() / 1000;
+	z = depth_image.flatten() * depth_scale
 	x = np.multiply(x,z)
 	y = np.multiply(y,z)
 

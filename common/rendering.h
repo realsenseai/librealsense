@@ -18,6 +18,7 @@
 #include "rect.h"
 #include "animated.h"
 #include "plane.h"
+#include "pose-renderer.h"
 
 #include <vector>
 #include <algorithm>
@@ -398,6 +399,7 @@ namespace rs2
         std::vector< uint8_t > raw16_preview;
         std::vector< uint8_t > blank_preview;  // never written, stays zeroed
     public:
+        pose_renderer tracker_pose;  // on-device tracker pose (D585)
         std::shared_ptr<colorizer> colorize;
         std::shared_ptr<yuy_decoder> yuy2rgb;
         std::shared_ptr<m420_decoder> m420_to_rgb;
@@ -704,8 +706,10 @@ namespace rs2
                 {
                     if (auto pose = frame.as<pose_frame>())
                     {
-                        rs2_pose pose_data = pose.get_pose_data();
-                        draw_pose_data(pose_data, frame.get_profile().unique_id());
+                        if( pose.supports_frame_metadata( RS2_FRAME_METADATA_TRACKER_STATE ) )
+                            tracker_pose.upload( pose );
+                        else
+                            draw_pose_data( pose.get_pose_data(), frame.get_profile().unique_id() );
                     }
                     else
                     {
@@ -915,6 +919,24 @@ namespace rs2
             draw_text((int)(xy.x - w / 2), (int)xy.y, text);
         }
 
+        // The projection of the motion and pose tiles: the reference sphere seen from above, at an angle
+        static void set_orientation_tile_projection()
+        {
+            glMatrixMode( GL_PROJECTION );
+            glLoadIdentity();
+            glOrtho( -2.8, 2.8, -2.4, 2.4, -7, 7 );
+            glRotatef( 25, 1.0f, 0.0f, 0.0f );
+            glTranslatef( 0, -0.33f, -1.f );
+            glRotatef( -135, 0.0f, 1.0f, 0.0f );
+        }
+
+        static void draw_reference_circles()
+        {
+            draw_circle( 1, 0, 0, 0, 1, 0 );
+            draw_circle( 0, 1, 0, 0, 0, 1 );
+            draw_circle( 1, 0, 0, 0, 0, 1 );
+        }
+
         void draw_motion_data(float x, float y, float z, bool clear=true)
         {
             glMatrixMode(GL_PROJECTION);
@@ -927,26 +949,14 @@ namespace rs2
             if( clear )
                 glClear(GL_COLOR_BUFFER_BIT);
 
-            glMatrixMode(GL_PROJECTION);
-            glLoadIdentity();
-
-            glOrtho(-2.8, 2.8, -2.4, 2.4, -7, 7);
-
-            glRotatef(25, 1.0f, 0.0f, 0.0f);
-
-            glTranslatef(0, -0.33f, -1.f);
+            set_orientation_tile_projection();
 
             float norm = std::sqrt(x*x + y*y + z*z);
-
-            glRotatef(-135, 0.0f, 1.0f, 0.0f);
 
             if( clear )
             {
                 draw_axes();
-
-                draw_circle( 1, 0, 0, 0, 1, 0 );
-                draw_circle( 0, 1, 0, 0, 0, 1 );
-                draw_circle( 1, 0, 0, 0, 0, 1 );
+                draw_reference_circles();
             }
 
             const auto canvas_size = 230;
@@ -1257,6 +1267,8 @@ namespace rs2
     {
         return static_cast<float>(deg * (M_PI / 180.f));
     }
+
+    constexpr float RAD_TO_DEG = 180.f / float( M_PI );
 
     // Single-Wave - helper function that smoothly goes from 0 to 1 between 0 and 0.5,
     // and then smoothly returns from 1 to 0 between 0.5 and 1.0, and stays 0 anytime after

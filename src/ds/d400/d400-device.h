@@ -42,7 +42,7 @@ namespace librealsense
         void open( const stream_profiles & requests ) override;
         void close() override;
         rs2_intrinsics get_color_intrinsics( const stream_profile & profile ) const;
-        bool has_color1() const;   // D401 raw dual-RGB: a Color 1 profile is published
+        bool is_dual_rgb() const;   // D401 GMSL, or a D405 PID publishing the raw Color 1 / Color 2
         stream_profiles init_stream_profiles() override;
         float get_depth_scale() const override;
         void set_depth_scale( float val );
@@ -152,7 +152,8 @@ namespace librealsense
         std::shared_ptr<stream_interface> _left_ir_stream;
         std::shared_ptr<stream_interface> _right_ir_stream;
         std::shared_ptr<stream_interface> _color_stream;
-        std::shared_ptr<stream_interface> _color_stream2;   // D401 dual-RGB: 2nd color (right imager)
+        std::shared_ptr<stream_interface> _color_stream_1;   // D401/D405 raw dual-RGB: Color 1 (left imager)
+        std::shared_ptr<stream_interface> _color_stream_2;   // D401/D405 raw dual-RGB: Color 2 (right imager)
 
         uint8_t _depth_device_idx;
 

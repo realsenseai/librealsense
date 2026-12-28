@@ -130,6 +130,37 @@ namespace librealsense
         std::weak_ptr< sensor_base > _sensor;
     };
     
+    // Debug: the pose tracker draws its features on the color frames
+    class tracker_overlay_option : public option_base
+    {
+    public:
+        explicit tracker_overlay_option( std::shared_ptr< hw_monitor > hwm );
+
+        static int const GET_OVERLAY_STATE = 0;
+        static int const SET_OVERLAY_STATE = 1;
+
+        void set( float value ) override;
+        float query() const override;
+        bool is_enabled() const override { return true; }
+        const char * get_description() const override
+        {
+            return "Debug: the pose tracker draws its features on the color frames";
+        }
+        const char * get_value_description( float value ) const override
+        {
+            switch( int( value ) )
+            {
+            case 0: return "Off";
+            case 1: return "On";
+            case 2: return "Test pattern";
+            }
+            return nullptr;
+        }
+
+    private:
+        std::weak_ptr< hw_monitor > _hwm;
+    };
+
     class d500_thermal_compensation_option : public bool_option
     {
     public:
@@ -234,21 +265,21 @@ namespace librealsense
         std::weak_ptr< uvc_sensor > _raw_ep;
     };
 
-    // Auto-exposure policy of a dual-RGB depth sensor; Hybrid is refused in Full Passive Depth, as the design requires
-    // and the firmware does not enforce yet.
+    // Auto-exposure policy of a dual-RGB depth sensor; Hybrid is refused while the laser is off (Full Passive Depth or no
+    // projector), as the design requires and the firmware does not enforce yet.
     class colored_ir_ae_policy_option : public uvc_xu_option< uint8_t >
     {
     public:
         colored_ir_ae_policy_option( const std::weak_ptr< uvc_sensor > & raw_ep,
                                      const std::map< float, std::string > & description_per_value,
-                                     const std::weak_ptr< passive_depth_mode_option > & passive_depth_mode );
+                                     std::function< bool() > laser_off );
 
         void set( float value ) override;
         option_range get_range() const override;
         bool is_read_only() const override;
 
     private:
-        std::weak_ptr< passive_depth_mode_option > _passive_depth_mode;
+        std::function< bool() > _laser_off;
     };
 
     class power_line_freq_option : public uvc_pu_option

@@ -56,6 +56,8 @@ bool device_with_streams( rs2::context & ctx, std::vector< rs2_stream > stream_r
         switch (type)
         {
         case RS2_STREAM_POSE:
+            std::cerr << "The demo requires a RealSense camera with a pose stream" << std::endl;
+            break;
         case RS2_STREAM_FISHEYE:
             std::cerr << "Connect T26X and rerun the demo" << std::endl;
             break;

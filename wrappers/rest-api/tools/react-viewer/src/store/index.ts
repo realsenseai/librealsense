@@ -149,8 +149,8 @@ interface AppState {
   setControlEnabled: (deviceId: string, key: string, enabled: boolean) => Promise<void>
   setPostProcessing: (deviceId: string, sensorIndex: number, enabled: boolean) => Promise<void>
 
-  // Device activation (multi-select support)
-  toggleDeviceActive: (device: DeviceInfo) => Promise<void>
+  // Open devices: every connected one
+  openDevice: (device: DeviceInfo) => Promise<void>
   getActiveDevices: () => DeviceState[]
   isAnyDeviceStreaming: () => boolean
   
@@ -231,7 +231,6 @@ export const useAppStore = create<AppState>()((set, get, api) => ({
       const devices = await apiClient.getDevices()
       // A newer enumeration already landed: this response is older than what we show.
       if (seq !== _fetchSeq) return
-      const known = new Set(get().devices.map((d) => d.device_id))
       // Carry over the UI state of devices that are still here; the rest drop out.
       set((state) => ({
         devices,
@@ -243,12 +242,8 @@ export const useAppStore = create<AppState>()((set, get, api) => ({
         isLoadingDevices: false,
       }))
 
-      // A camera just showed up and it is the only one: open it. Covers first load and a
-      // return from DFU alike, and leaves a camera the user closed closed.
-      const appeared = devices.filter((d) => !known.has(d.device_id))
-      if (devices.length === 1 && appeared.length === 1 && get().getActiveDevices().length === 0) {
-        await get().toggleDeviceActive(devices[0])
-      }
+      // Open every camera without a state: new ones, and ones whose last open failed
+      await Promise.all(devices.filter((d) => !get().deviceStates[d.device_id]).map((d) => get().openDevice(d)))
     } catch (error) {
       set({
         error: `Failed to fetch devices: ${error instanceof Error ? error.message : 'Unknown error'}`,
@@ -388,7 +383,7 @@ export const useAppStore = create<AppState>()((set, get, api) => ({
       ({ postProcessing: { ...ds.postProcessing, [sensorIndex]: enabled } })))
   },
 
-  // Returns the recommendation too: a device that isn't activated has no state to store it
+  // Returns the recommendation too: a device that isn't open yet has no state to store it
   // in. Rejects on failure — reporting is the caller's business.
   checkFirmwareUpdates: async (deviceId: string) => {
     const name = get().devices.find((d) => d.device_id === deviceId)?.info.name ?? ''
@@ -406,51 +401,34 @@ export const useAppStore = create<AppState>()((set, get, api) => ({
     return recommended
   },
 
-  toggleDeviceActive: async (device: DeviceInfo) => {
-    const state = get()
-    const existing = state.deviceStates[device.device_id]
-    
-    if (existing) {
-// Deactivate: stop what this page started, then remove; other clients' streams go on
-      for (const [key, status] of Object.entries(existing.sensorStreamingStatus)) {
-        if (status.is_streaming && status.startedHere) await get().stopSensorStreaming(device.device_id, Number(key))
-      }
-      set((s) => {
-        const newStates = { ...s.deviceStates }
-        delete newStates[device.device_id]
-        return { deviceStates: newStates }
-      })
-    } else {
-      // Activate: create device state and fetch sensors
-      const deviceState: DeviceState = {
-        device,
-        sensors: [],
-        controls: {},
-        streamConfigs: [],
-isLoading: true,
-        sensorStreamingStatus: {},
-      }
-      set((s) => ({
-        deviceStates: { ...s.deviceStates, [device.device_id]: deviceState },
-      }))
-      
-      // Fetch sensors for this device
-      await get().fetchSensors(device.device_id)
-      // Best-effort: a versions-DB outage shouldn't make opening a camera look like it failed.
-      get().checkFirmwareUpdates(device.device_id).catch(() => {})
-      get().fetchDeviceControls(device.device_id).then(async () => {
-        // The server starts every filter off; the viewer starts from the legacy viewer's. A filter
-        // already on was chosen by a client (this one earlier, or another), so the server's are kept.
-        const filters = Object.entries(get().deviceStates[device.device_id]?.controls ?? {})
-          .filter(([, g]) => g.section === 'Post-Processing')
-        if (filters.some(([, g]) => g.enabled)) return
-        // Last first: Disparity to Depth is on before Depth to Disparity, so a running stream never
-        // sends disparity frames in between
-        for (const [key, g] of filters.reverse()) {
-          if (g.default_enabled) await get().setControlEnabled(device.device_id, key, true)
-        }
-      }).catch((error) => set({ error: `Failed to enable the default filters: ${error instanceof Error ? error.message : 'unknown error'}` }))
+  openDevice: async (device: DeviceInfo) => {
+    const deviceState: DeviceState = {
+      device,
+      sensors: [],
+      controls: {},
+      streamConfigs: [],
+      isLoading: true,
+      sensorStreamingStatus: {},
     }
+    set((s) => ({
+      deviceStates: { ...s.deviceStates, [device.device_id]: deviceState },
+    }))
+
+    await get().fetchSensors(device.device_id)
+    // Best-effort: a versions-DB outage shouldn't make opening a camera look like it failed.
+    get().checkFirmwareUpdates(device.device_id).catch(() => {})
+    get().fetchDeviceControls(device.device_id).then(async () => {
+      // The server starts every filter off; the viewer starts from the legacy viewer's. A filter
+      // already on was chosen by a client (this one earlier, or another), so the server's are kept.
+      const filters = Object.entries(get().deviceStates[device.device_id]?.controls ?? {})
+        .filter(([, g]) => g.section === 'Post-Processing')
+      if (filters.some(([, g]) => g.enabled)) return
+      // Last first: Disparity to Depth is on before Depth to Disparity, so a running stream never
+      // sends disparity frames in between
+      for (const [key, g] of filters.reverse()) {
+        if (g.default_enabled) await get().setControlEnabled(device.device_id, key, true)
+      }
+    }).catch((error) => set({ error: `Failed to enable the default filters: ${error instanceof Error ? error.message : 'unknown error'}` }))
   },
 
   getActiveDevices: () => Object.values(get().deviceStates),
@@ -469,16 +447,6 @@ isLoading: true,
 
   // Per-device sensors fetch
   fetchSensors: async (deviceId) => {
-    set((state) => ({
-      deviceStates: {
-        ...state.deviceStates,
-        [deviceId]: {
-          ...state.deviceStates[deviceId],
-          isLoading: true,
-        },
-      },
-    }))
-
     try {
       const sensors = (await apiClient.getSensors(deviceId)).map(s => ({
         ...s,
@@ -489,14 +457,9 @@ isLoading: true,
 
       set((state) => patchDevice(state, deviceId, (ds) => ({ ...fresh, ...withStreaming({ ...ds, ...fresh }, active) })))
     } catch (error) {
+      // Drop the state, so the next device list opens the camera again
       set((state) => ({
-        deviceStates: {
-          ...state.deviceStates,
-          [deviceId]: {
-            ...state.deviceStates[deviceId],
-            isLoading: false,
-          },
-        },
+        deviceStates: Object.fromEntries(Object.entries(state.deviceStates).filter(([id]) => id !== deviceId)),
         error: `Failed to fetch sensors: ${error instanceof Error ? error.message : 'Unknown error'}`,
       }))
     }

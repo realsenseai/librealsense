@@ -220,6 +220,8 @@ formats_converter::clone_profile( const std::shared_ptr< stream_profile_interfac
         if( ! cloned )
             throw librealsense::invalid_value_exception( "failed to clone profile" );
     }
+    else if( std::dynamic_pointer_cast< pose_stream_profile >( raw_profile ) )
+        cloned = std::make_shared< pose_stream_profile >();
     else
         throw librealsense::not_implemented_exception( "Unsupported profile type to clone" );
 
@@ -249,13 +251,13 @@ bool formats_converter::is_profile_in_list( const std::shared_ptr< stream_profil
 }
 
 // Not passing const & because we modify from_profiles, would otherwise need to create a copy
-void formats_converter::prepare_to_convert( stream_profiles from_profiles )
+void formats_converter::prepare_to_convert( stream_profiles from_profiles, const source_formats & sources )
 {
     clear_active_cache();
-    add_to_convert( std::move( from_profiles ) );
+    add_to_convert( std::move( from_profiles ), sources );
 }
 
-stream_profiles formats_converter::add_to_convert( stream_profiles from_profiles )
+stream_profiles formats_converter::add_to_convert( stream_profiles from_profiles, const source_formats & sources )
 {
     LOG_DEBUG( "Requested: " << from_profiles );
     std::lock_guard< std::mutex > lock( _active_mutex );
@@ -293,20 +295,17 @@ stream_profiles formats_converter::add_to_convert( stream_profiles from_profiles
         it = active ? from_profiles.erase( it ) : std::next( it );
     }
 
-    while( ! from_profiles.empty() )
+    // Requests that name a source are resolved apart: a converter shared with them must not take the others along
+    stream_profiles named, unnamed;
+    for( auto & p : from_profiles )
+        ( sources.count( to_profile( p.get() ) ) ? named : unnamed ).push_back( p );
+    auto selected = select_converters( std::move( named ), sources );
+    for( auto & rest : select_converters( std::move( unnamed ) ) )
+        selected.push_back( std::move( rest ) );
+    for( auto & best_match : selected )
     {
-        const auto & best_match = find_pbf_matching_most_profiles( from_profiles );
         auto & factory_of_best_match = best_match.first;
         auto & from_profiles_of_best_match = best_match.second;
-
-        // Mark matching profiles as handled
-        for( auto & profile : from_profiles_of_best_match )
-        {
-            const auto & matching_profiles_predicate = [&profile]( const std::shared_ptr<stream_profile_interface> & sp ) {
-                return to_profile( profile.get() ) == to_profile( sp.get() );
-            };
-            from_profiles.erase( std::remove_if( begin( from_profiles ), end( from_profiles ), matching_profiles_predicate ), end( from_profiles ) );
-        }
 
         // Retrieve source profile from cached map and generate the relevant processing block.
         std::unordered_set< std::shared_ptr< stream_profile_interface > > current_resolved_reqs;
@@ -470,6 +469,21 @@ void formats_converter::clear_active_cache()
     _format_mapping_to_from_profiles.clear();
 }
 
+formats_converter::source_formats formats_converter::get_active_source_formats( const stream_profiles & profiles ) const
+{
+    std::lock_guard< std::mutex > lock( _active_mutex );
+    source_formats sources;
+    for( auto & p : profiles )
+    {
+        auto const target = to_profile( p.get() );
+        for( auto & use : _raw_profile_to_converters )
+            for( auto & converter : use.second.by_factory )
+                if( converter.second.targets.count( target ) )
+                    sources[target] = use.first->get_format();
+    }
+    return sources;
+}
+
 stream_profiles formats_converter::get_active_source_profiles() const
 {
     std::lock_guard< std::mutex > lock( _active_mutex );
@@ -483,8 +497,65 @@ stream_profiles formats_converter::get_active_source_profiles() const
     return active_source_profiles;
 }
 
+std::vector< std::pair< std::shared_ptr< processing_block_factory >, stream_profiles > >
+formats_converter::select_converters( stream_profiles from_profiles, const source_formats & sources ) const
+{
+    std::vector< std::pair< std::shared_ptr< processing_block_factory >, stream_profiles > > selected;
+    while( ! from_profiles.empty() )
+    {
+        auto best_match = find_pbf_matching_most_profiles( from_profiles, sources );
+        if( best_match.second.empty() )
+            break;  // no converter outputs the rest
+
+        // Mark matching profiles as handled
+        for( auto & profile : best_match.second )
+        {
+            const auto & matching_profiles_predicate = [&profile]( const std::shared_ptr<stream_profile_interface> & sp ) {
+                return to_profile( profile.get() ) == to_profile( sp.get() );
+            };
+            from_profiles.erase( std::remove_if( begin( from_profiles ), end( from_profiles ), matching_profiles_predicate ), end( from_profiles ) );
+        }
+        selected.push_back( std::move( best_match ) );
+    }
+    return selected;
+}
+
+std::vector< rs2_format > formats_converter::get_source_formats( std::shared_ptr< stream_profile_interface > const & target_profile ) const
+{
+    std::vector< rs2_format > formats;
+    auto const add = [&]( rs2_format f )
+    {
+        if( std::find( formats.begin(), formats.end(), f ) == formats.end() )
+            formats.push_back( f );
+    };
+    for( auto & raw : get_opened_source_profiles( target_profile ) )
+        add( raw->get_format() );
+    auto const target = to_profile( target_profile.get() );
+    auto const candidates = _target_profiles_to_raw_profiles.find( target );
+    if( candidates != _target_profiles_to_raw_profiles.end() )
+        for( auto & pbf : _pb_factories )  // the others in the order their converters were registered
+            for( auto & t : pbf->get_target_info() )
+                if( t.format == target.format && t.stream == target.stream )
+                    for( auto & raw : candidates->second )
+                        if( pbf->has_source( raw ) )
+                            add( raw->get_format() );
+    return formats;
+}
+
+stream_profiles formats_converter::get_opened_source_profiles( std::shared_ptr< stream_profile_interface > const & target_profile ) const
+{
+    stream_profiles sources;
+    auto raw_profiles = _target_profiles_to_raw_profiles.find( to_profile( target_profile.get() ) );
+    if( raw_profiles != _target_profiles_to_raw_profiles.end() )
+        for( auto & converter : select_converters( { target_profile } ) )
+            for( auto & raw_profile : raw_profiles->second )
+                if( converter.first->has_source( raw_profile ) )
+                    sources.push_back( raw_profile );
+    return sources;
+}
+
 std::pair< std::shared_ptr< processing_block_factory >, stream_profiles >
-formats_converter::find_pbf_matching_most_profiles( const stream_profiles & from_profiles )
+formats_converter::find_pbf_matching_most_profiles( const stream_profiles & from_profiles, const source_formats & sources ) const
 {
     // Find and retrieve best fitting processing block to the given requests, and the requests which were the best fit.
 
@@ -499,9 +570,24 @@ formats_converter::find_pbf_matching_most_profiles( const stream_profiles & from
 
     for( auto & pbf : _pb_factories )
     {
-        stream_profiles satisfied_req = pbf->find_satisfied_requests( from_profiles, _pbf_supported_profiles[pbf.get()] );
+        auto supported = _pbf_supported_profiles.find( pbf.get() );
+        if( supported == _pbf_supported_profiles.end() )
+            continue;
+        stream_profiles satisfied_req = pbf->find_satisfied_requests( from_profiles, supported->second );
+        // A request with a source format is satisfied only by a converter reading that format
+        auto const & pbf_sources = pbf->get_source_info();
+        if( ! sources.empty() )
+            satisfied_req.erase( std::remove_if( satisfied_req.begin(), satisfied_req.end(),
+                                                 [&]( const std::shared_ptr< stream_profile_interface > & sp )
+                                                 {
+                                                     auto it = sources.find( to_profile( sp.get() ) );
+                                                     return it != sources.end()
+                                                         && std::none_of( pbf_sources.begin(), pbf_sources.end(),
+                                                                          [&]( const stream_profile & s ) { return s.format == it->second; } );
+                                                 } ),
+                                 satisfied_req.end() );
         size_t satisfied_count = satisfied_req.size();
-        size_t source_size = pbf->get_source_info().size();
+        size_t source_size = pbf_sources.size();
         if( satisfied_count > max_satisfied_count ||
            ( satisfied_count == max_satisfied_count && source_size < best_source_size ) )
         {
