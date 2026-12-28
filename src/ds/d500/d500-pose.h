@@ -5,6 +5,7 @@
 #include "d500-device.h"
 #include "pose-transport.h"
 #include "tracker-pose-parser.h"
+#include <src/global_timestamp_reader.h>
 #include <src/sensor.h>
 #include <src/uvc-sensor.h>
 
@@ -55,6 +56,9 @@ namespace librealsense
         void start( rs2_frame_callback_sptr callback ) override;
         void stop() override;
 
+        // Pose timestamps follow this option, like the frames of the sensor that serves the pose
+        void use_global_time( std::shared_ptr< time_diff_keeper > keeper, std::shared_ptr< global_time_option > enabled );
+
     private:
         void on_report( const uint8_t * data, size_t size );
         void publish( const pose_tracker::tracker_pose & pose );
@@ -62,6 +66,7 @@ namespace librealsense
         d500_pose * _owner;
         std::shared_ptr< pose_transport > _transport;
         std::shared_ptr< stream_profile_interface > _active_profile;
+        std::unique_ptr< global_timestamp_reader > _global_time;   // null: hardware clock only
 
         // Reader thread state
         pose_tracker::sequence_tracker _sequence;

@@ -134,6 +134,13 @@ namespace librealsense
     }
 
 
+    void d500_pose_sensor::use_global_time( std::shared_ptr< time_diff_keeper > keeper,
+                                            std::shared_ptr< global_time_option > enabled )
+    {
+        _global_time.reset( new global_timestamp_reader( nullptr, std::move( keeper ), std::move( enabled ) ) );
+    }
+
+
     stream_profiles d500_pose_sensor::init_stream_profiles()
     {
         auto profile = std::make_shared< pose_stream_profile >();
@@ -160,6 +167,8 @@ namespace librealsense
         _sequence.reset();
         _bad_reports = 0;
         _got_report = false;
+        if( _global_time )
+            _global_time->reset();
         _transport->start( [this]( const uint8_t * data, size_t size ) { on_report( data, size ); } );
         bool got_report;
         {
@@ -171,6 +180,7 @@ namespace librealsense
             _transport->stop();
             throw backend_exception( "Tracker started but sent no pose" );
         }
+        _owner->enable_time_diff_keeper( true );
         _active_profile = requests.front();
         _is_opened = true;
         set_active_streams( requests );
@@ -184,6 +194,7 @@ namespace librealsense
         if( ! _is_opened )
             throw wrong_api_call_sequence_exception( "close() failed: pose sensor was not opened" );
         _transport->stop();
+        _owner->enable_time_diff_keeper( false );
         _is_opened = false;
         set_active_streams( {} );
         if( _sequence.dropped() || _bad_reports )
@@ -261,9 +272,12 @@ namespace librealsense
         set( RS2_FRAME_METADATA_TRACKER_RESET_COUNT, pose.reset_count );
 
         frame_additional_data data( md );
-        // Device-clock microseconds; whether that clock is the one of the color and depth timestamps is still open
-        data.timestamp = pose.timestamp_us * 1e-3;
+        // The time of the motion, on the device clock of the frames (whose timestamps mark the start of frame). The
+        // frames carry its low 32 bits, and the global time fit reads the same 32-bit clock.
+        data.timestamp = uint32_t( pose.timestamp_us ) * 1e-3;
         data.timestamp_domain = RS2_TIMESTAMP_DOMAIN_HARDWARE_CLOCK;
+        if( _global_time )
+            data.timestamp = _global_time->to_global_time( data.timestamp, data.timestamp_domain );
         data.frame_number = pose.sequence;
         data.system_time = data.backend_timestamp = time_service::get_time();
 

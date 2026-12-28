@@ -75,7 +75,8 @@ namespace librealsense
             }
             _hid->start_reading( std::move( callback ) );
             if( ! set_tracker_mode( true ) )
-                throw backend_exception( "Device refused pose start" );
+                throw backend_exception( "Device refused pose start: the host IMU or a stream may run at a setting tracker "
+                                         "mode does not allow" );
         }
         catch( ... )
         {

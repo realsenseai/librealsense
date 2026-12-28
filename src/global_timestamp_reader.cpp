@@ -479,20 +479,27 @@ namespace librealsense
     {
         double frame_time = _device_timestamp_reader->get_frame_timestamp(frame);
         rs2_timestamp_domain ts_domain = _device_timestamp_reader->get_frame_timestamp_domain(frame);
-        if (_option_is_enabled->is_true() && ts_domain == RS2_TIMESTAMP_DOMAIN_HARDWARE_CLOCK)
-        {
-            auto sp = _time_diff_keeper.lock();
-            if (sp)
-            {
-                double hw_time = frame_time;
-                frame_time = sp->get_system_hw_time(hw_time, _ts_is_ready);
-                if (_ts_is_ready)
-                    frame_time = enforce_monotonicity(hw_time, frame_time);
-            }
-            else
-                LOG_DEBUG("Notification: global_timestamp_reader - time_diff_keeper is being shut-down");
-        }
+        if (ts_domain == RS2_TIMESTAMP_DOMAIN_HARDWARE_CLOCK)
+            frame_time = to_global_time(frame_time, ts_domain);
         return frame_time;
+    }
+
+    double global_timestamp_reader::to_global_time(double hw_time_ms, rs2_timestamp_domain& domain)
+    {
+        domain = RS2_TIMESTAMP_DOMAIN_HARDWARE_CLOCK;
+        if (!_option_is_enabled->is_true())
+            return hw_time_ms;
+        auto sp = _time_diff_keeper.lock();
+        if (!sp)
+        {
+            LOG_DEBUG("Notification: global_timestamp_reader - time_diff_keeper is being shut-down");
+            return hw_time_ms;
+        }
+        double global_time = sp->get_system_hw_time(hw_time_ms, _ts_is_ready);
+        if (!_ts_is_ready)
+            return hw_time_ms;
+        domain = RS2_TIMESTAMP_DOMAIN_GLOBAL_TIME;
+        return enforce_monotonicity(hw_time_ms, global_time);
     }
 
     // A frame that is later on the HW clock must never get an earlier global timestamp than the frame
@@ -553,7 +560,8 @@ namespace librealsense
 
     void global_timestamp_reader::reset()
     {
-        _device_timestamp_reader->reset();
+        if (_device_timestamp_reader)
+            _device_timestamp_reader->reset();
         std::lock_guard<std::recursive_mutex> lock(_mtx);
         _last_hw_time_ms = -1;
         _last_global_time_ms = 0;

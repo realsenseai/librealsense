@@ -1165,6 +1165,8 @@ namespace rs2
         }
     };
 
+    // A pose of a tracker. Its timestamp is the time of the motion, in the same timestamp domain and clock as the
+    // device's video and motion frames, so poses can be matched with them.
     class pose_frame : public frame
     {
     public:

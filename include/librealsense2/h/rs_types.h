@@ -339,9 +339,9 @@ typedef enum rs2_tracker_state
 {
     RS2_TRACKER_STATE_UNSPECIFIED,              /**< Not reported, or a state this SDK does not know */
     RS2_TRACKER_STATE_INACTIVE,                 /**< Not tracking */
-    RS2_TRACKER_STATE_DYNAMIC_INITIALIZATION,   /**< Initializing; the pose is not valid yet */
+    RS2_TRACKER_STATE_DYNAMIC_INITIALIZATION,   /**< Initializing, or initializing again after the features were lost; the pose is not valid */
     RS2_TRACKER_STATE_RUNNING,                  /**< Tracking with all sensors */
-    RS2_TRACKER_STATE_INERTIAL_ONLY,            /**< Only the orientation is tracked */
+    RS2_TRACKER_STATE_INERTIAL_ONLY,            /**< Only the orientation is tracked; not sent by the D585 */
     RS2_TRACKER_STATE_COUNT
 } rs2_tracker_state;
 const char* rs2_tracker_state_to_string(rs2_tracker_state state);
