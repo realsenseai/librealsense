@@ -32,7 +32,7 @@ int main( int argc, char * argv[] ) try
     rs2::pipeline pipe( ctx );
     pipe.start( cfg );
 
-    long long reset_count = 0;
+    long long reset_count = -1;   // none seen yet
     while( true )  // until the user stops it
     {
         auto frames = pipe.wait_for_frames();
@@ -43,7 +43,7 @@ int main( int argc, char * argv[] ) try
         auto error = rs2_tracker_error( pf.get_frame_metadata( RS2_FRAME_METADATA_TRACKER_ERROR ) );
         // The tracker restarted (e.g. when Object Detection or Occupancy opened): poses are in a new world frame
         auto resets = pf.get_frame_metadata( RS2_FRAME_METADATA_TRACKER_RESET_COUNT );
-        if( resets != reset_count )
+        if( reset_count >= 0 && resets != reset_count )
             std::printf( "#%llu tracker reset: the world frame starts again\n", pf.get_frame_number() );
         reset_count = resets;
         if( pf.get_frame_number() % std::max( 1, pf.get_profile().fps() / PRINT_HZ ) )

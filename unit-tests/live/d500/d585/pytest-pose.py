@@ -248,6 +248,7 @@ def test_pose_timestamps_match_depth(test_device, pose_sensor, global_time):
                 time.sleep(4)
             finally:
                 depth.stop()
+                poses_at_depth_stop = len(poses)
                 depth.close()
         finally:
             pose_sensor.stop()
@@ -258,7 +259,8 @@ def test_pose_timestamps_match_depth(test_device, pose_sensor, global_time):
 
     # Global time is ready only after a few clock samples: judge the last second
     expected = rs.timestamp_domain.global_time if global_time else rs.timestamp_domain.hardware_clock
-    poses, depths = poses[-POSE_FPS:], depths[-30:]
+    # The pose keeps streaming while depth stops: compare the same second of both
+    poses, depths = poses[:poses_at_depth_stop][-POSE_FPS:], depths[-30:]
     assert len(poses) > POSE_FPS * 0.9 and len(depths) > 20, f"{len(poses)} poses, {len(depths)} depth frames"
     check.equal({d for _, d in poses}, {expected}, "pose timestamp domains")
     check.equal({d for _, d in depths}, {expected}, "depth timestamp domains")

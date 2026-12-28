@@ -273,7 +273,8 @@ namespace librealsense
 
         frame_additional_data data( md );
         // The time of the motion, on the device clock of the frames (whose timestamps mark the start of frame). The
-        // frames carry its low 32 bits, and the global time fit reads the same 32-bit clock.
+        // frames carry its low 32 bits, and the global time fit reads the same 32-bit clock. Like theirs, it wraps
+        // every ~71.6 min; the frame timestamp metadata keeps all 64 bits.
         data.timestamp = uint32_t( pose.timestamp_us ) * 1e-3;
         data.timestamp_domain = RS2_TIMESTAMP_DOMAIN_HARDWARE_CLOCK;
         if( _global_time )
