@@ -494,6 +494,8 @@ def _known_issue(request, module_device_setup, _test_device_serial):
     sn = _test_device_serial if isinstance(module_device_setup, str) else None  # keeps the dual RGB suffix
     xfail = markers and known_issue_xfail(devices.get(d585_config.real_serial(sn)) if sn else None, markers, sn)
     if xfail:
+        if not xfail['run']:
+            pytest.xfail(xfail['reason'])  # a run=False mark would skip only the body, after the test's fixtures used the camera
         request.applymarker(pytest.mark.xfail(**xfail))
 
 
