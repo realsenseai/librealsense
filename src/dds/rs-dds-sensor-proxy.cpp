@@ -183,18 +183,19 @@ void dds_sensor_proxy::register_converters()
 
     if( ! m420_indexes.empty() )
     {
-        for( auto format : { RS2_FORMAT_M420, RS2_FORMAT_RGB8, RS2_FORMAT_RGBA8, RS2_FORMAT_BGR8, RS2_FORMAT_BGRA8 } )
+        std::vector< stream_profile > passthrough_profiles;
+        for( int index : m420_indexes )
+            passthrough_profiles.push_back( { RS2_FORMAT_M420, RS2_STREAM_COLOR, index } );
+        _formats_converter.register_converter( { { RS2_FORMAT_M420, RS2_STREAM_COLOR } }, passthrough_profiles,
+                                               []() { return std::make_shared< identity_processing_block >(); } );
+
+        for( auto format : { RS2_FORMAT_RGB8, RS2_FORMAT_RGBA8, RS2_FORMAT_BGR8, RS2_FORMAT_BGRA8 } )
         {
             std::vector< stream_profile > targets;
             for( int index : m420_indexes )
                 targets.push_back( { format, RS2_STREAM_COLOR, index } );
             _formats_converter.register_converter( { { RS2_FORMAT_M420, RS2_STREAM_COLOR } }, targets,
-                                                   [format]() -> std::shared_ptr< processing_block >
-                                                   {
-                                                       if( format == RS2_FORMAT_M420 )
-                                                           return std::make_shared< identity_processing_block >();
-                                                       return std::make_shared< m420_converter >( format );
-                                                   } );
+                                                   [format]() { return std::make_shared< m420_converter >( format ); } );
         }
     }
 
