@@ -1,8 +1,8 @@
 # License: Apache 2.0. See LICENSE file in root directory.
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
-# NN model upload (nn_loader), on the D585 over USB: reported (and not on the D535), the checks done before any transfer,
-# and the device rejecting a bad package.
+# NN model upload (nn_loader), on the D585 over USB and GMSL: reported (and not on the D535), the checks done before any
+# transfer, and the device rejecting a bad package.
 # Uploads of a real model package (then detecting with it) need a valid model package and are not covered yet.
 
 import pytest
@@ -17,10 +17,10 @@ log = logging.getLogger(__name__)
 # Each test picks its cameras: device_each markers add up, so a module-level one could not be narrowed per test
 pytestmark = [
     pytest.mark.device_exclude( "D585S" ),       # the safety SKU has no perception sensor
-    pytest.mark.device_type_exclude( "GMSL" ),   # GMSL D585 FW doesn't take NN packages yet
     pytest.mark.device_type_exclude( "DDS" ),
 ]
 nn_upload_cameras = pytest.mark.device_each( "D585" )   # LibCI has no D555 on USB: its D555s run over DDS, excluded above
+needs_nn_fw = pytest.mark.device_type_exclude( "GMSL" )   # released GMSL D585 FW doesn't take NN packages yet
 
 NN_UPLOAD_MIN_FW = rsutils.version( 7, 61, 0, 0 )   # as in d500-nn-loader.cpp
 MAX_FILE_SIZE = ( 1 << 16 ) * 1000 - 16
@@ -105,6 +105,7 @@ def test_old_firmware_refused( test_device ):
 
 
 @nn_upload_cameras
+@needs_nn_fw
 def test_is_upload_supported( loader ):
     supported, reason = loader.is_upload_supported()
     if is_locked( loader ):
@@ -150,6 +151,7 @@ def test_refused_when_locked( loader ):
 
 
 @nn_upload_cameras
+@needs_nn_fw
 def test_bad_package_rejected( unlocked_loader ):
     progress = []
     with pytest.raises( RuntimeError, match="NN upload failed" ):
