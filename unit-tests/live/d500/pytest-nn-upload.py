@@ -10,7 +10,7 @@ import pyrealsense2 as rs
 import pyrsutils as rsutils
 import time
 import json
-from rspy.pytest.device_helpers import require_min_fw_version
+from rspy.pytest.device_helpers import require_min_fw_version, is_d585_on_gmsl
 import logging
 log = logging.getLogger(__name__)
 
@@ -21,13 +21,17 @@ pytestmark = [
     pytest.mark.device_type_exclude( "DDS" ),
 ]
 nn_upload_cameras = pytest.mark.device_each( "D585" )   # LibCI has no D555 on USB: its D555s run over DDS, excluded above
-needs_nn_fw = pytest.mark.known_issue( "RSDEV-17257", device_type="GMSL", fw_below="7.63.59017.20255",
-                                      reason="GMSL FW before NN upload support" )
 
 NN_UPLOAD_MIN_FW = rsutils.version( 7, 61, 0, 0 )   # as in d500-nn-loader.cpp
+NN_UPLOAD_GMSL_MIN_FW = rsutils.version( 7, 63, 59017, 20255 )   # older GMSL FW past 7.61 refuses NN packages
 NN_INFO_MIN_FW = rsutils.version( 7, 63, 0, 0 )     # the model description table; every 7.63 build has it
 MAX_FILE_SIZE = ( 1 << 16 ) * 1000 - 16
 GARBAGE = bytes( range( 256 ) ) * 16                 # not a package: no package magic
+
+
+def require_nn_fw( dev ):
+    if is_d585_on_gmsl( dev ):
+        require_min_fw_version( dev, NN_UPLOAD_GMSL_MIN_FW, "NN upload over GMSL" )
 
 
 def is_locked( dev ):
@@ -108,8 +112,8 @@ def test_old_firmware_refused( test_device ):
 
 
 @nn_upload_cameras
-@needs_nn_fw
 def test_is_upload_supported( loader ):
+    require_nn_fw( loader )
     supported, reason = loader.is_upload_supported()
     if is_locked( loader ):
         assert not supported and "locked" in reason
@@ -163,8 +167,8 @@ def test_refused_when_locked( loader ):
 
 
 @nn_upload_cameras
-@needs_nn_fw
 def test_bad_package_rejected( unlocked_loader ):
+    require_nn_fw( unlocked_loader )
     progress = []
     with pytest.raises( RuntimeError, match="NN upload failed" ):
         unlocked_loader.nn_upload( GARBAGE, callback=progress.append )
