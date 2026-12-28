@@ -17,6 +17,7 @@
 #include <realdds/topics/ros2/tf2_msgs/msg/TFMessage.h>
 #include "sensor_msgs/PointCloud2.h"  // ROS1, filled by to_point_cloud2
 #include <zstd.h>
+#include "media/health-report-message.h"
 #include "media/ros_factory.h"
 #include "core/motion-frame.h"
 #include "core/pose-frame.h"
@@ -674,6 +675,11 @@ namespace librealsense
             << ";timestamp=" << n.timestamp
             << ";data=" << n.serialized_data;
         write_string(topic, ts, payload);
+    }
+
+    void ros2_writer::write_health_report(uint32_t device_index, const nanoseconds& timestamp, const health::health_report& report)
+    {
+        write_string(health_topic(device_index, report.channel), timestamp, health_report_to_message(report));
     }
 
 

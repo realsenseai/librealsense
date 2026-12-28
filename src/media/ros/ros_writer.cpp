@@ -19,6 +19,7 @@
 #include <src/core/device-interface.h>
 #include <src/points.h>
 #include <src/labeled-points.h>
+#include <src/media/health-report-message.h>
 
 #include <rsutils/string/from.h>
 
@@ -167,6 +168,13 @@ namespace librealsense
     {
         realsense_msgs::Notification noti_msg = to_notification_msg(n);
         write_message(ros_topic::notification_topic({ sensor_id.device_index, sensor_id.sensor_index }, n.category), timestamp, noti_msg);
+    }
+
+    void ros_writer::write_health_report(uint32_t device_index, const nanoseconds& timestamp, const health::health_report& report)
+    {
+        std_msgs::String msg;
+        msg.data = health_report_to_message(report);
+        write_message(health_topic(device_index, report.channel), timestamp, msg);
     }
 
     void ros_writer::write_additional_frame_messages(const stream_identifier& stream_id, const nanoseconds& timestamp, frame_interface* frame)

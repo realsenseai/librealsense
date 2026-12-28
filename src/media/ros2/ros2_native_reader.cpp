@@ -57,6 +57,7 @@ namespace librealsense
 
     std::vector<std::string> ros2_native_reader::get_option_topics() const { return {}; }
     std::vector<std::string> ros2_native_reader::get_notification_topics() const { return {}; }
+    std::vector<std::string> ros2_native_reader::get_health_topics() const { return {}; }
 
     void ros2_native_reader::reset()
     {

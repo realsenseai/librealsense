@@ -215,11 +215,13 @@ namespace librealsense
         auto stream_topics       = get_stream_topics();
         auto option_topics       = get_option_topics();
         auto notification_topics = get_notification_topics();
+        auto health_topics       = get_health_topics();
 
         _streaming_filter_topics.clear();
         _streaming_filter_topics.insert(_streaming_filter_topics.end(), stream_topics.begin(), stream_topics.end());
         _streaming_filter_topics.insert(_streaming_filter_topics.end(), option_topics.begin(), option_topics.end());
         _streaming_filter_topics.insert(_streaming_filter_topics.end(), notification_topics.begin(), notification_topics.end());
+        _streaming_filter_topics.insert(_streaming_filter_topics.end(), health_topics.begin(), health_topics.end());
 
         _storage->set_filter({ _streaming_filter_topics });
     }

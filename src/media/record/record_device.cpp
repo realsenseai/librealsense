@@ -33,6 +33,17 @@ librealsense::record_device::record_device(std::shared_ptr<librealsense::device_
     write_header();  // up front, so a recording that gets no frames still loads
     (*m_write_thread)->start(); //Start thread before creating the sensors (since they might write right away)
     m_sensors = create_record_sensors(m_device);
+    // Next to the application's callback, so its order with the recording doesn't matter
+    m_health = As<health_monitor_interface>(m_device);
+    if (!m_health)
+        if (auto extendable = As<extendable_interface>(m_device))
+        {
+            void* ext = nullptr;
+            if (extendable->extend_to(RS2_EXTENSION_HEALTH_MONITOR, &ext) && ext)
+                m_health = std::shared_ptr<health_monitor_interface>(m_device, static_cast<health_monitor_interface*>(ext));
+        }
+    if (m_health)
+        m_health_listener = m_health->add_listener([this](const health::health_report& report) { write_health_report(report); });
     LOG_DEBUG("Created record_device");
 }
 
@@ -78,6 +89,8 @@ std::vector<std::shared_ptr<librealsense::record_sensor>> librealsense::record_d
 
 librealsense::record_device::~record_device()
 {
+    if (m_health)
+        m_health->remove_listener(m_health_listener);
     for (auto&& s : m_sensors)
     {
         s->disable_recording();
@@ -328,6 +341,31 @@ void librealsense::record_device::write_notification(size_t sensor_index, const 
 
 }
 
+void record_device::write_health_report(const health::health_report& report)
+{
+    // It may come before any frame, or with none
+    std::call_once(m_first_call_flag, [this]()
+    {
+        initialize_recording();
+    });
+    auto capture_time = get_capture_time();
+    (*m_write_thread)->invoke([this, capture_time, report](dispatcher::cancellable_timer t)
+    {
+        if (m_is_recording == false)
+        {
+            return; //Recording is paused
+        }
+        try
+        {
+            m_ros_writer->write_health_report(0, capture_time, report);
+        }
+        catch (const std::exception& e)
+        {
+            LOG_ERROR("Failed to write a health report: " << e.what());
+        }
+    });
+}
+
 template <rs2_extension E, typename P>
 bool librealsense::record_device::extend_to_aux(std::shared_ptr<P> p, void** ext)
 {
@@ -368,9 +406,8 @@ bool librealsense::record_device::extend_to(rs2_extension extension_type, void**
         *ext = As< typename ExtensionToType< RS2_EXTENSION_ADVANCED_MODE >::type >( m_device ).get();
         return *ext;
 
-    // Its reports are not recorded
     case RS2_EXTENSION_HEALTH_MONITOR  :
-        *ext = As< typename ExtensionToType< RS2_EXTENSION_HEALTH_MONITOR >::type >( m_device ).get();
+        *ext = m_health.get();
         return *ext;
 
     //Other cases are not extensions that we expect a device to have.
@@ -437,6 +474,7 @@ void librealsense::record_device::resume_recording()
         m_is_recording = true;
         LOG_INFO("Record resumed");
     });
+    flush_write_thread( **m_write_thread );  // what comes next is timed without the pause
 }
 
 const std::string& librealsense::record_device::get_filename() const
