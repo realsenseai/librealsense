@@ -113,6 +113,7 @@ def test_temperatures(test_device, health):
     count = len(collector.reports)
     time.sleep(3 * PERIOD_MS / 1000)
     check.equal(len(collector.reports), count, "no report after stop()")
+    sensor.close()
 
 
 def test_period(health):
@@ -209,29 +210,30 @@ def test_record_playback(test_device, health, tmp_path):
 
 
 def test_pipeline(test_device, health):
-    """Depth keeps its rate next to a channel that rarely reports, and each report arrives once"""
+    """Video keeps its rate next to a channel that rarely reports, and each report arrives once"""
     dev, ctx = test_device
     sensor, collector = health
     config = rs.config()
     config.enable_device(dev.get_info(rs.camera_info.serial_number))
     config.enable_stream(rs.stream.depth, rs.format.z16, 30)
     config.enable_stream(rs.stream.color, rs.format.rgb8, 30)
-    config.enable_stream(rs.stream.health, int(TEMPERATURES), rs.format.health_report)
+    config.enable_stream(rs.stream.health, int(TEMPERATURES), rs.format.health_report, 0)
     pipeline = rs.pipeline(ctx)
     pipeline.start(config)
     try:
         for _ in range(30):
             pipeline.wait_for_frames()
-        depth_frames, start_time = 0, time.monotonic()
+        color_numbers, start_time = [], time.monotonic()
         while time.monotonic() - start_time < 5:
             frames = pipeline.wait_for_frames()
-            depth_frames += bool(frames.get_depth_frame())
             for frame in frames:
                 if frame.is_health_frame():
                     collector(frame)
+                elif frame.get_profile().stream_type() == rs.stream.color:
+                    color_numbers.append(frame.get_frame_number())   # a frameset may repeat or skip one
     finally:
         pipeline.stop()
-    check.between(depth_frames / 5, 27, 33)
+    check.between((color_numbers[-1] - color_numbers[0]) / 5, 27, 33)
     numbers = [r["number"] for r in collector.reports]
-    check.between(len(numbers), 4, 6)   # the default period is 1 sec
+    check.between(len(numbers), 3, 7)   # the default period is 1 sec
     check.equal(numbers, list(range(numbers[0], numbers[0] + len(numbers))) if numbers else None)

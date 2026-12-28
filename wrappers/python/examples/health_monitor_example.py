@@ -29,7 +29,7 @@ if args.playback:
 else:
     config.enable_stream( rs.stream.depth )
     for channel in channels:
-        config.enable_stream( rs.stream.health, int( channel ), rs.format.health_report )
+        config.enable_stream( rs.stream.health, int( channel ), rs.format.health_report, 0 )
     if args.record:
         config.enable_record_to_file( args.record )
 
