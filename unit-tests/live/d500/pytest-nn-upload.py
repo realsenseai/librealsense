@@ -23,15 +23,15 @@ pytestmark = [
 nn_upload_cameras = pytest.mark.device_each( "D585" )   # LibCI has no D555 on USB: its D555s run over DDS, excluded above
 
 NN_UPLOAD_MIN_FW = rsutils.version( 7, 61, 0, 0 )   # as in d500-nn-loader.cpp
-NN_UPLOAD_GMSL_MIN_FW = rsutils.version( 7, 63, 59017, 20255 )   # older GMSL FW past 7.61 refuses NN packages
-NN_INFO_MIN_FW = rsutils.version( 7, 63, 0, 0 )     # the model description table; every 7.63 build has it
+NN_GMSL_MIN_FW = rsutils.version( 7, 63, 59017, 20255 )   # older GMSL FW refuses NN packages and has no NN_INFO
+NN_INFO_MIN_FW = rsutils.version( 7, 63, 0, 0 )     # the model description table; every 7.63 build has it over USB
 MAX_FILE_SIZE = ( 1 << 16 ) * 1000 - 16
 GARBAGE = bytes( range( 256 ) ) * 16                 # not a package: no package magic
 
 
 def require_nn_fw( dev ):
     if is_d585_on_gmsl( dev ):
-        require_min_fw_version( dev, NN_UPLOAD_GMSL_MIN_FW, "NN upload over GMSL" )
+        require_min_fw_version( dev, NN_GMSL_MIN_FW, "NN tables over GMSL" )
 
 
 def is_locked( dev ):
@@ -124,6 +124,7 @@ def test_is_upload_supported( loader ):
 @nn_upload_cameras
 def test_model_info( loader ):
     require_min_fw_version( loader, NN_INFO_MIN_FW, "NN_INFO" )
+    require_nn_fw( loader )
     info = json.loads( loader.get_model_info( 2 ) )
     log.debug( f"model info: {info}" )
     assert { 'present', 'generation', 'frame_size', 'frame_height' } <= info.keys()
