@@ -20,7 +20,8 @@ pytestmark = [
     pytest.mark.device_type_exclude( "DDS" ),
 ]
 nn_upload_cameras = pytest.mark.device_each( "D585" )   # LibCI has no D555 on USB: its D555s run over DDS, excluded above
-needs_nn_fw = pytest.mark.device_type_exclude( "GMSL" )   # released GMSL D585 FW doesn't take NN packages yet
+needs_nn_fw = pytest.mark.known_issue( "RSDEV-17257", device="D585", device_type="GMSL",
+                                      reason="released GMSL FW doesn't take NN packages yet" )
 
 NN_UPLOAD_MIN_FW = rsutils.version( 7, 61, 0, 0 )   # as in d500-nn-loader.cpp
 MAX_FILE_SIZE = ( 1 << 16 ) * 1000 - 16
