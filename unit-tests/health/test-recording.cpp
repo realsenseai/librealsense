@@ -558,6 +558,21 @@ TEST_CASE_METHOD( fixture, "Health reports after the last frame", "[health]" )
         CHECK( *p.frames == 3 );
         CHECK( p.played.get() == live.get() );
     }
+    SECTION( "a report comes at its time after a seek" )
+    {
+        p.health.start( TEMPERATURES );
+        p.play_slowly();
+        p.start();
+        REQUIRE( p.played.wait_for( 1 ) );
+        auto const end = p.device.get_duration();
+        p.device.pause();
+        auto const count = p.played.get().size();
+        p.device.seek( std::chrono::duration_cast< std::chrono::nanoseconds >( end - milliseconds( 40 ) ) );  // 10 ms after a report
+        auto const start = steady_clock::now();
+        p.device.resume();
+        REQUIRE( p.played.wait_for( count + 1 ) );
+        CHECK( steady_clock::now() - start > milliseconds( 100 ) );  // of the 200
+    }
     SECTION( "seek after the last frame while paused" )
     {
         p.health.start( TEMPERATURES );

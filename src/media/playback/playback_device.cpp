@@ -709,6 +709,8 @@ void playback_device::try_looping()
         auto health_report = data->as<serialized_health_report>();
         if (health_report && !is_expected(*health_report))
             return true; //No one waits for it, so it doesn't take time
+        if (health_report && m_base_timestamp.count() == 0 && m_prev_timestamp.load().count() != 0)
+            update_time_base(m_prev_timestamp); //It may be far from where the file was resumed or moved to
         if (health_report && m_real_time && m_sample_rate > 0 && m_base_timestamp.count() != 0)
         {
             //Reports can be minutes apart: wait in short steps, or the playback couldn't be stopped or paused meanwhile
