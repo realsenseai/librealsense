@@ -648,8 +648,6 @@ namespace librealsense
                     auto timestamp = (double)video_v4l2_buffer->timestamp.tv_sec * 1000.f + (double)video_v4l2_buffer->timestamp.tv_usec / 1000.f;
                     timestamp = monotonic_to_realtime(timestamp);
 
-                    // D457 work - to work with "normal camera", use frame_sz as the first input to the following frame_object:
-                    //frame_object fo{ buf.bytesused - MAX_META_DATA_SIZE, pair_mgr.metadata_size(),
                     frame_object fo{ frame_sz, pair_mgr.metadata_size(),
                                      video_buffer->get_frame_start(), pair_mgr.metadata_start(), timestamp };
 
