@@ -271,7 +271,7 @@ namespace librealsense
         std::vector< int > hist( MAX_DEPTH );
         if( equalize )
             update_histogram( hist.data(), reinterpret_cast< const uint16_t * >( depth.get_data() ),
-                              depth.get_width(), depth.get_height() );
+                              depth.get_width(), depth.get_height(), depth.get_stride_in_bytes() );
         auto pixels = (float)hist.back();
         for( int d = 0; d < MAX_DEPTH; ++d )
             colorize_pixel( table, d, cm, d, [&]( int data ) {
@@ -305,7 +305,7 @@ namespace librealsense
             if (depth_format == RS2_FORMAT_DISPARITY32)
             {
                 auto depth_data = reinterpret_cast<const float*>(depth.get_data());
-                update_histogram(_hist_data, depth_data, w, h);
+                update_histogram(_hist_data, depth_data, w, h, depth.get_stride_in_bytes());
                 make_rgb_data<float>(depth_data, rgb_data, w, h, coloring_function);
             }
         };

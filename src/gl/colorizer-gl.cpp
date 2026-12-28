@@ -266,6 +266,7 @@ namespace librealsense
                 {
                     glGenTextures(1, &depth_texture);
                     glBindTexture(GL_TEXTURE_2D, depth_texture);
+                    const int stride_in_bytes = f.as<rs2::video_frame>().get_stride_in_bytes();
 
                     if (disparity)
                     {
@@ -286,13 +287,13 @@ namespace librealsense
 
                         if (disparity)
                         {
-                            update_histogram(_hist_data, reinterpret_cast<const float*>(f.get_data()), _width, _height);
+                            update_histogram(_hist_data, reinterpret_cast<const float*>(f.get_data()), _width, _height, stride_in_bytes);
                             populate_floating_histogram(_fhist_data, _hist_data);
                             glTexImage2D(GL_TEXTURE_2D, 0, GL_R32F, MAX_DISPARITY, 1, 0, GL_RED, GL_FLOAT, _fhist_data);
                         }
                         else
                         {
-                            update_histogram(_hist_data, reinterpret_cast<const uint16_t*>(f.get_data()), _width, _height);
+                            update_histogram(_hist_data, reinterpret_cast<const uint16_t*>(f.get_data()), _width, _height, stride_in_bytes);
                             populate_floating_histogram(_fhist_data, _hist_data);
                             glTexImage2D(GL_TEXTURE_2D, 0, GL_R32F, 0xFF, 0xFF, 0, GL_RED, GL_FLOAT, _fhist_data);
                         }

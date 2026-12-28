@@ -103,14 +103,19 @@ namespace librealsense {
         colorizer();
 
         template<typename T>
-        static void update_histogram(int* hist, const T* depth_data, int w, int h)
+        static void update_histogram(int* hist, const T* depth_data, int w, int h, int stride_in_bytes)
         {
             memset(hist, 0, MAX_DEPTH * sizeof(int));
-            for (auto i = 0; i < w*h; ++i)
+            auto data = reinterpret_cast<const uint8_t*>(depth_data);
+            for (int y = 0; y < h; ++y)
             {
-                T depth_val = depth_data[i];
-                int index = static_cast< int >( depth_val );
-                hist[index] += 1;
+                auto row = reinterpret_cast<const T*>(data + static_cast<size_t>(y) * stride_in_bytes);
+                for (int x = 0; x < w; ++x)
+                {
+                    T depth_val = row[x];
+                    int index = static_cast<int>(depth_val);
+                    hist[index] += 1;
+                }
             }
 
             for (auto i = 2; i < MAX_DEPTH; ++i) hist[i] += hist[i - 1]; // Build a cumulative histogram for the indices in [1,0xFFFF]

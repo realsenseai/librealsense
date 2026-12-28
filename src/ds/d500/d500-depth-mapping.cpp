@@ -233,6 +233,9 @@ namespace librealsense
                 return {};
             return stream_filter_processing_block::prepare_output( source, input, results );
         }
+
+        // Relabels the frame without copying its payload.
+        bool needs_packed_input() const override { return false; }
     };
 
     }  // namespace
