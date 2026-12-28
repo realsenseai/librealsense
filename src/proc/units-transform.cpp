@@ -57,7 +57,6 @@ namespace librealsense
 
         update_configuration(f);
 
-        auto vf = f.as<rs2::depth_frame>();
         auto new_f = source.allocate_video_frame( _target_stream_profile,
                                                   f,
                                                   (int)_bpp,
@@ -71,7 +70,7 @@ namespace librealsense
             auto ptr = reinterpret_cast< librealsense::frame_interface * >( new_f.get() );
             auto orig = reinterpret_cast< librealsense::frame_interface * >( f.get() );
 
-            auto depth_data = (const uint16_t*)vf.get_data();
+            auto depth_data = (uint16_t*)orig->get_frame_data();
             auto new_data = (float*)ptr->get_frame_data();
 
             ptr->set_sensor(orig->get_sensor());

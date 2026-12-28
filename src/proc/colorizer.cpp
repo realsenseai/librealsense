@@ -339,16 +339,16 @@ namespace librealsense
 
         if( vf.get_profile().format() == RS2_FORMAT_Z16 )
         {
-            get_color_table( vf, _z16_table.data() );
+            get_color_table( f, _z16_table.data() );
             auto depth_data = reinterpret_cast< const uint16_t * >( vf.get_data() );
             auto rgb_data = reinterpret_cast< uint8_t * >( const_cast< void * >( ret.get_data() ) );
             for( int i = 0, n = vf.get_width() * vf.get_height(); i < n; ++i )
                 memcpy( rgb_data + i * 3, &_z16_table[depth_data[i] * 3], 3 );
         }
         else if (_equalize)
-            make_equalized_histogram(vf, ret);
+            make_equalized_histogram(f, ret);
         else
-            make_value_cropped_frame(vf, ret);
+            make_value_cropped_frame(f, ret);
 
         return ret;
     }

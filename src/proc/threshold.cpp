@@ -60,7 +60,7 @@ namespace librealsense
             if (!orig)
                 throw std::runtime_error("Frame is not depth frame");
 
-            auto depth_data = (const uint16_t*)vf.get_data();
+            auto depth_data = (uint16_t*)orig->get_frame_data();
             auto new_data = (uint16_t*)ptr->get_frame_data();
 
             ptr->set_sensor(orig->get_sensor());
