@@ -21,22 +21,6 @@ namespace {
 constexpr size_t MAX_QUEUED_REPORTS = 256;
 
 
-fw_log_severity to_fw_log_severity( rs2_log_severity severity )
-{
-    switch( severity )
-    {
-    case RS2_LOG_SEVERITY_INFO: return FW_LOG_INFORMATION;
-    case RS2_LOG_SEVERITY_WARN: return FW_LOG_WARNING;
-    case RS2_LOG_SEVERITY_ERROR: return FW_LOG_ERROR;
-    case RS2_LOG_SEVERITY_FATAL: return FW_LOG_CRITICAL;
-    case RS2_LOG_SEVERITY_NONE: return FW_LOG_DISABLE;
-    default:
-        throw invalid_value_exception( rsutils::string::from()
-                                       << "the camera can't send FW logs of severity " << get_string( severity ) );
-    }
-}
-
-
 }  // namespace
 
 
@@ -85,13 +69,6 @@ bool health_monitor::is_any_channel_on() const
 }
 
 
-void health_monitor::set_callback( rs2_health_callback_sptr callback )
-{
-    std::lock_guard< std::recursive_mutex > lock( _mutex );
-    _callback.swap( callback );
-}
-
-
 void health_monitor::open_transport()
 {
     _transport->open( { [this]( const uint8_t * data, size_t size ) { on_raw_report( data, size ); },
@@ -105,10 +82,7 @@ void health_monitor::open_transport()
 
 void health_monitor::start( rs2_health_channel channel, unsigned period_ms )
 {
-    if( period_ms < PERIOD_MIN_MS || period_ms > PERIOD_MAX_MS || period_ms % PERIOD_STEP_MS )
-        throw invalid_value_exception( rsutils::string::from()
-                                       << "health period of " << period_ms << " ms is not " << PERIOD_MIN_MS << " to "
-                                       << PERIOD_MAX_MS << " ms in steps of " << PERIOD_STEP_MS << " ms" );
+    check_period( period_ms );
 
     std::lock_guard< std::recursive_mutex > lock( _mutex );
     bool const is_first = ! is_any_channel_on();
@@ -279,25 +253,14 @@ void health_monitor::deliver( queued_report const & queued )
         return;
     try
     {
-        auto report = _reader.read( queued.data, queued.arrival );
-        // A copy, because the callback may set another one
-        auto const callback = _callback;
-        if( report && callback )
-            callback->on_report( new rs2_health_report( std::move( *report ) ) );
+        if( auto report = _reader.read( queued.data, queued.arrival ) )
+            publish( std::move( *report ) );
     }
     catch( invalid_value_exception const & e )
     {
         if( ! _logged_malformed )
             LOG_WARNING( "Health report dropped: " << e.what() << " (logged once)" );
         _logged_malformed = true;
-    }
-    catch( std::exception const & e )
-    {
-        LOG_ERROR( "Exception in the health monitor callback: " << e.what() );
-    }
-    catch( ... )
-    {
-        LOG_ERROR( "Unknown exception in the health monitor callback" );
     }
 }
 

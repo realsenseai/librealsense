@@ -3,26 +3,15 @@
 
 #pragma once
 
+#include "health-publisher.h"
 #include "health-reader.h"
 #include "health-transport.h"
-
-#include <src/core/health-monitor-interface.h>
 
 #include <condition_variable>
 #include <deque>
 #include <memory>
 #include <mutex>
 #include <thread>
-
-
-// What the callback gets
-struct rs2_health_report : librealsense::health::health_report
-{
-    explicit rs2_health_report( librealsense::health::health_report && report )
-        : librealsense::health::health_report( std::move( report ) )
-    {
-    }
-};
 
 
 namespace librealsense {
@@ -39,7 +28,7 @@ struct monitor_timing
 
 // The health monitor of a camera, over any transport. A thread of its own calls the application, so a slow callback does
 // not delay the thread that reads the link.
-class health_monitor : public health_monitor_interface
+class health_monitor : public health_publisher
 {
 public:
     health_monitor( std::unique_ptr< health_transport > transport,
@@ -47,7 +36,6 @@ public:
                     monitor_timing timing = {} );
     ~health_monitor() override;
 
-    void set_callback( rs2_health_callback_sptr callback ) override;
     void start( rs2_health_channel channel, unsigned period_ms ) override;
     void stop( rs2_health_channel channel ) override;
     rs2_health_channel_state get_state( rs2_health_channel channel ) override;
@@ -81,11 +69,8 @@ private:
     std::unique_ptr< health_transport > const _transport;
     monitor_timing const _timing;
 
-    // Held by control calls and while the callback runs, so stop() waits for the callback. Recursive because the callback
-    // may make control calls. Taken before _state_mutex.
-    std::recursive_mutex _mutex;
+    // The base's _mutex is taken before _state_mutex
     report_reader _reader;
-    rs2_health_callback_sptr _callback;
     host_time _next_channels_check;
     bool _logged_malformed = false;
 

@@ -30,7 +30,7 @@ private:
 };
 
 
-// Turns the raw reports, in their order of arrival, into the ones to deliver
+// Turns the raw reports, in their order of arrival, into the ones that the application gets
 class report_reader
 {
 public:
@@ -45,7 +45,7 @@ public:
     // which must not be lost silently.
     void on_link_restarted();
 
-    // Returns null for a report that has nothing to deliver. Throws invalid_value_exception for a malformed one.
+    // Returns null for a report that was sent twice. Throws invalid_value_exception for a malformed one.
     std::unique_ptr< health_report > read( const raw_report & data, host_time arrival );
 
 private:
@@ -55,7 +55,7 @@ private:
         raw_report last;
         bool expect_restart = false;  // the numbering may still restart at 0
         bool ignore_gap = false;
-        // Found on reports that were not delivered
+        // Not told yet, because they were found on empty reports
         unsigned pending_lost_items = 0;
         unsigned pending_lost_reports = 0;
     };

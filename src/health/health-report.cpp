@@ -3,6 +3,7 @@
 
 #include "health-report.h"
 
+#include <src/core/enum-helpers.h>
 #include <src/fw-logs/fw-log-data.h>
 #include <src/librealsense-exception.h>
 #include <rsutils/easylogging/easyloggingpp.h>
@@ -93,6 +94,54 @@ bool report_parser::temperature( rs2_health_temperature which, float & celsius )
         return false;
     celsius = item.value;
     return true;
+}
+
+
+
+health_report make_report( const raw_report & data, int64_t report_time_us, error_describer const & describe_error )
+{
+    report_parser const parser( data );
+    auto const & header = parser.header();
+    health_report report;
+    report.data = data;
+    report.channel = parser.channel();
+    report.timestamp = report_time_us / 1000.;
+    report.logs = parser.logs();
+    for( auto const & error : parser.errors() )
+    {
+        // Errors are older than their report, except for one that occurs while the report is being built
+        constexpr uint32_t MAX_AHEAD_US = 1000 * 1000;
+        uint32_t const ahead_us = error.time_us - header.time_us;
+        int64_t const time_us = ahead_us < MAX_AHEAD_US ? report_time_us + ahead_us
+                                                        : report_time_us - uint32_t( header.time_us - error.time_us );
+        report.errors.push_back( { error.code, describe_error( error.code ), time_us / 1000. } );
+    }
+    return report;
+}
+
+
+void check_period( unsigned period_ms )
+{
+    if( period_ms < PERIOD_MIN_MS || period_ms > PERIOD_MAX_MS || period_ms % PERIOD_STEP_MS )
+        throw invalid_value_exception( rsutils::string::from()
+                                       << "health period of " << period_ms << " ms is not " << PERIOD_MIN_MS << " to "
+                                       << PERIOD_MAX_MS << " ms in steps of " << PERIOD_STEP_MS << " ms" );
+}
+
+
+fw_log_severity to_fw_log_severity( rs2_log_severity severity )
+{
+    switch( severity )
+    {
+    case RS2_LOG_SEVERITY_INFO: return FW_LOG_INFORMATION;
+    case RS2_LOG_SEVERITY_WARN: return FW_LOG_WARNING;
+    case RS2_LOG_SEVERITY_ERROR: return FW_LOG_ERROR;
+    case RS2_LOG_SEVERITY_FATAL: return FW_LOG_CRITICAL;
+    case RS2_LOG_SEVERITY_NONE: return FW_LOG_DISABLE;
+    default:
+        throw invalid_value_exception( rsutils::string::from()
+                                       << "the camera can't send FW logs of severity " << get_string( severity ) );
+    }
 }
 
 

@@ -87,24 +87,11 @@ std::unique_ptr< health_report > report_reader::read( const raw_report & data, h
     tracker.pending_lost_items += header.lost_items;
 
     int64_t const report_time_us = _clock.extend( header.time_us, header.session, arrival );
-    if( parser.is_empty() )
-        return {};
-
-    auto report = std::make_unique< health_report >();
-    report->data = data;
-    report->channel = parser.channel();
-    report->timestamp = report_time_us / 1000.;
-    std::swap( report->lost_items, tracker.pending_lost_items );
-    std::swap( report->lost_reports, tracker.pending_lost_reports );
-    report->logs = parser.logs();
-    for( auto const & error : parser.errors() )
+    auto report = std::make_unique< health_report >( make_report( data, report_time_us, _describe_error ) );
+    if( ! parser.is_empty() )  // the application doesn't get an empty report, so the next one tells what was lost
     {
-        // Errors are older than their report, except for one that occurs while the report is being built
-        constexpr uint32_t MAX_AHEAD_US = 1000 * 1000;
-        uint32_t const ahead_us = error.time_us - header.time_us;
-        int64_t const time_us = ahead_us < MAX_AHEAD_US ? report_time_us + ahead_us
-                                                        : report_time_us - uint32_t( header.time_us - error.time_us );
-        report->errors.push_back( { error.code, _describe_error( error.code ), time_us / 1000. } );
+        std::swap( report->lost_items, tracker.pending_lost_items );
+        std::swap( report->lost_reports, tracker.pending_lost_reports );
     }
     return report;
 }

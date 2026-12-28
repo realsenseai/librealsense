@@ -409,3 +409,34 @@ TEST_CASE_METHOD( fixture, "Exception in the health callback", "[health]" )
     hid->send( temperatures( 1 ) );
     CHECK( wait_for( [&] { return calls == 2; } ) );
 }
+
+
+TEST_CASE_METHOD( fixture, "Health listeners", "[health]" )
+{
+    std::mutex mutex;
+    std::vector< std::string > calls;
+    auto called = [&]( std::string const & by, health_report const & report )
+    {
+        std::lock_guard< std::mutex > lock( mutex );
+        calls.push_back( by + std::to_string( report.sequence() ) );
+    };
+    auto calls_are = [&]( std::vector< std::string > const & expected )
+    {
+        return wait_for( [&] { std::lock_guard< std::mutex > lock( mutex ); return calls == expected; } );
+    };
+    int const first = monitor->add_listener( [&]( health_report const & report ) { called( "first ", report ); } );
+    monitor->add_listener( [&]( health_report const & report ) { called( "second ", report ); } );
+    monitor->set_callback( std::make_shared< test_callback >( [&]( rs2_health_report const & report ) { called( "callback ", report ); } ) );
+    monitor->start( ERRORS, 1000 );
+
+    hid->send( report_builder( ERRORS, 0, 1 ) );  // without data
+    CHECK( calls_are( { "first 0", "second 0" } ) );
+    hid->send( report_builder( ERRORS, 1, 2 ).error( 1, 1 ) );
+    CHECK( calls_are( { "first 0", "second 0", "first 1", "second 1", "callback 1" } ) );
+
+    calls.clear();
+    monitor->remove_listener( first );
+    monitor->set_callback( nullptr );
+    hid->send( report_builder( ERRORS, 2, 3 ).error( 1, 1 ) );
+    CHECK( calls_are( { "second 2" } ) );
+}

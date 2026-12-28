@@ -3,6 +3,9 @@
 
 /** \file rs_health.h
 * \brief Health monitor: errors, FW logs and temperatures that the camera sends on its own, with no polling
+*
+* A recorder (rs2_create_record_device) also saves the reports of the channels that are started, whether or not there is a
+* callback. A device read from such a file has a health monitor too, which gives the same reports while the file plays.
 */
 
 #ifndef LIBREALSENSE_RS2_HEALTH_H
@@ -30,8 +33,9 @@ typedef enum rs2_health_channel_state
 {
     RS2_HEALTH_CHANNEL_STATE_OFF,    /**< Not started by this application */
     RS2_HEALTH_CHANNEL_STATE_ACTIVE, /**< Reports arrive on time */
-    RS2_HEALTH_CHANNEL_STATE_PAUSED, /**< The camera has no room to send reports next to the running streams; not a fault */
-    RS2_HEALTH_CHANNEL_STATE_SILENT, /**< Reports are overdue */
+    RS2_HEALTH_CHANNEL_STATE_PAUSED, /**< The camera has no room to send reports next to the running streams, or the file is not
+                                          playing; not a fault */
+    RS2_HEALTH_CHANNEL_STATE_SILENT, /**< Reports are overdue, or the file has none for the channel */
     RS2_HEALTH_CHANNEL_STATE_COUNT
 } rs2_health_channel_state;
 const char * rs2_health_channel_state_to_string( rs2_health_channel_state state );
@@ -54,7 +58,8 @@ typedef void ( *rs2_health_callback_ptr )( rs2_health_report * report, void * us
 
 /**
 * Set the callback that receives the reports of every channel, instead of the one set before.
-* It is called on an SDK thread, one report at a time, and does not delay the streams. Reports without data are not
+* It is called on an SDK thread, one report at a time, and does not delay the streams of a camera; for a device read from a
+* file it is the thread that reads the file, so the callback must not control the playback. Reports without data are not
 * passed to it. With error polling (RS2_OPTION_ERROR_POLLING_ENABLED) also on, an error arrives both as a notification
 * and in a report: count only one of them. The callback must not release the last handle of the device.
 * The call waits for a running callback to return, so that then the previous `user` can be freed. To stop receiving reports,
@@ -77,6 +82,8 @@ void rs2_health_set_callback_cpp( const rs2_device * device, rs2_health_callback
 /**
 * Start a channel, or change the period of one that is started. Works before, during and after streaming.
 * When the camera refuses, the call fails and nothing changes. The channel is stopped when the device is destroyed.
+* For a device read from a file, the reports come when they came in the recording, whatever the period, while a sensor
+* streams. When nothing was streamed in the recording, starting a channel plays the file.
 * \param[in] device     Device extendable to RS2_EXTENSION_HEALTH_MONITOR
 * \param[in] channel    Channel to start
 * \param[in] period_ms  Time between reports: 100 ms to 60 min, in steps of 100 ms. New errors do not wait for it
@@ -104,6 +111,7 @@ rs2_health_channel_state rs2_health_get_state( const rs2_device * device, rs2_he
 
 /**
 * Set the lowest severity of the records in RS2_HEALTH_CHANNEL_LOGS. Can be called before or after the channel starts.
+* For a device read from a file it changes nothing: all the recorded records come.
 * \param[in] device     Device extendable to RS2_EXTENSION_HEALTH_MONITOR
 * \param[in] severity   Any but RS2_LOG_SEVERITY_DEBUG, which the camera does not send; RS2_LOG_SEVERITY_NONE for no records
 * \param[out] error     If non-null, receives any error that occurs during this call, otherwise, errors are ignored
@@ -136,9 +144,28 @@ rs2_health_channel rs2_health_report_get_channel( const rs2_health_report * repo
 * \param[in] report     Health report
 * \param[out] error     If non-null, receives any error that occurs during this call, otherwise, errors are ignored
 * \return               Milliseconds on the camera's clock, one clock for all the channels. It is the clock of the IMU
-*                       hardware timestamps, but starts within its first 72 minutes even if the camera has run for longer
+*                       hardware timestamps, but starts within its first 72 minutes even if the camera has run for longer.
+*                       It is rs2_health_report_get_report_time in ms, plus 2^32 microseconds for each time that wrapped
 */
 rs2_time_t rs2_health_report_get_timestamp( const rs2_health_report * report, rs2_error ** error );
+
+/**
+* The number that the camera gave to the report
+* \param[in] report     Health report
+* \param[out] error     If non-null, receives any error that occurs during this call, otherwise, errors are ignored
+* \return               0 to 255, and then 0 again. Each channel counts on its own, from 0 when it is turned on. Reports without
+*                       data are counted but not passed to the callback, so a gap does not mean that a report was lost: use
+*                       rs2_health_report_get_lost for that
+*/
+unsigned int rs2_health_report_get_sequence_number( const rs2_health_report * report, rs2_error ** error );
+
+/**
+* When the camera sent the report, as the camera tells it. See rs2_health_report_get_timestamp for a time that does not wrap.
+* \param[in] report     Health report
+* \param[out] error     If non-null, receives any error that occurs during this call, otherwise, errors are ignored
+* \return               Microseconds on the camera's 32-bit clock, which starts again from 0 every 71.6 minutes
+*/
+unsigned int rs2_health_report_get_report_time( const rs2_health_report * report, rs2_error ** error );
 
 /**
 * What was lost since the previous report of the channel that the callback received

@@ -5,6 +5,7 @@ target_sources(${LRS_TARGET}
         "${CMAKE_CURRENT_LIST_DIR}/health-protocol.h"
         "${CMAKE_CURRENT_LIST_DIR}/health-report.h"
         "${CMAKE_CURRENT_LIST_DIR}/health-report.cpp"
+        "${CMAKE_CURRENT_LIST_DIR}/health-publisher.h"
         "${CMAKE_CURRENT_LIST_DIR}/health-reader.h"
         "${CMAKE_CURRENT_LIST_DIR}/health-reader.cpp"
         "${CMAKE_CURRENT_LIST_DIR}/health-transport.h"

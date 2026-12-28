@@ -4256,6 +4256,20 @@ rs2_time_t rs2_health_report_get_timestamp( const rs2_health_report * report, rs
 }
 HANDLE_EXCEPTIONS_AND_RETURN( 0, report )
 
+unsigned int rs2_health_report_get_sequence_number( const rs2_health_report * report, rs2_error ** error ) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL( report );
+    return report->sequence();
+}
+HANDLE_EXCEPTIONS_AND_RETURN( 0, report )
+
+unsigned int rs2_health_report_get_report_time( const rs2_health_report * report, rs2_error ** error ) BEGIN_API_CALL
+{
+    VALIDATE_NOT_NULL( report );
+    return report->time_us();
+}
+HANDLE_EXCEPTIONS_AND_RETURN( 0, report )
+
 void rs2_health_report_get_lost( const rs2_health_report * report, unsigned int * items, unsigned int * reports, rs2_error ** error ) BEGIN_API_CALL
 {
     VALIDATE_NOT_NULL( report );

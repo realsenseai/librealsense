@@ -67,6 +67,13 @@ struct health_report
     std::vector< health_error > errors;
     std::vector< std::vector< uint8_t > > logs;
 
+    // As the camera sent them
+    uint8_t sequence() const { return report_parser( data ).header().sequence; }
+    uint32_t time_us() const { return report_parser( data ).header().time_us; }
+
+    // Such a report only tells that the channel is alive: the application does not get it
+    bool is_empty() const { return report_parser( data ).is_empty(); }
+
     bool get_temperature( rs2_health_temperature which, float & celsius ) const
     {
         return report_parser( data ).temperature( which, celsius );
@@ -75,6 +82,14 @@ struct health_report
 
 
 using error_describer = std::function< std::string( int code ) >;
+
+// `report_time_us` is the time in the report's header, extended to 64 bits
+health_report make_report( const raw_report & data, int64_t report_time_us, error_describer const & describe_error );
+
+
+// These throw invalid_value_exception for a value that a camera would refuse
+void check_period( unsigned period_ms );
+fw_log_severity to_fw_log_severity( rs2_log_severity severity );
 
 
 }  // namespace health
