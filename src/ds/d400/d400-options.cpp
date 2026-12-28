@@ -492,8 +492,7 @@ namespace librealsense
     d400_accel_sensitivity_option::d400_accel_sensitivity_option( const std::weak_ptr< uvc_sensor > & depth_ep,
                                                                   const std::weak_ptr< hid_sensor > & motion_ep,
                                                                   bool is_bmi_088 )
-        : ensure_set_xu_option< uint8_t >( depth_ep, ds::depth_xu, ds::DS5_ACCEL_SENSITIVITY,
-                                           get_accel_sensitivity_description() )
+        : uvc_xu_option< uint8_t >( depth_ep, ds::depth_xu, ds::DS5_ACCEL_SENSITIVITY, get_accel_sensitivity_description() )
         , _motion_ep( motion_ep )
         , _is_bmi_088( is_bmi_088 )
     {
@@ -508,7 +507,7 @@ namespace librealsense
             throw invalid_value_exception( "setting this option while the sensor is open is not allowed!" );
         (void)get_value_description( value );  // throws on an invalid level
 
-        ensure_set_xu_option< uint8_t >::set( value );
+        uvc_xu_option< uint8_t >::set( value );
     }
 
     bool d400_accel_sensitivity_option::is_read_only() const

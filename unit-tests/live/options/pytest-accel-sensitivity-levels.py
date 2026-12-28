@@ -29,6 +29,8 @@ D400_BMI_055_085_LABELS = ["+/-2g", "+/-4g", "+/-8g", "+/-16g"]
 def restore_fw_sensitivity(test_device):
     dev, ctx = test_device
     ms = dev.first_motion_sensor()
+    if dev.get_info(rs.camera_info.connection_type) == "GMSL" and not ms.supports(rs.option.accel_sensitivity):
+        pytest.skip("the MIPI driver has no accel range control")
     original = {rs.option.accel_sensitivity: ms.get_option(rs.option.accel_sensitivity)}
     yield
     restore_sensitivity(dev, ctx, original)
@@ -94,6 +96,9 @@ def test_accel_sensitivity_all_levels(test_device):
                     assert abs(magnitude - GRAVITY) < GRAVITY_TOLERANCE, \
                         f"level {value}: accel magnitude {magnitude} m/s^2, expected ~{GRAVITY} (unit must be at rest)"
                     checked += 1
+
+            # D400 FW writes the level to the IMU chip when accel starts, and reports another one if the chip refused it
+            assert sensor.get_option(rs.option.accel_sensitivity) == expected, f"level {value}: readback after accel samples"
         finally:
             if started:
                 pipe.stop()

@@ -206,8 +206,8 @@ namespace librealsense
 
     };
 
-    // The set is read back because FW returns to the previous level when the chip write fails
-    class d400_accel_sensitivity_option : public ensure_set_xu_option< uint8_t >
+    // FW stores the level on a set and writes it to the IMU chip when accel starts
+    class d400_accel_sensitivity_option : public uvc_xu_option< uint8_t >
     {
     public:
         d400_accel_sensitivity_option( const std::weak_ptr< uvc_sensor > & depth_ep,
