@@ -9,7 +9,7 @@ import type { DeviceInfo, SensorInfo, OptionInfo, StreamConfig, DeviceState, Sup
 export function resetStore() {
   useAppStore.setState({
     connection: 'starting',
-    sdkVersion: undefined,
+    health: undefined,
     devices: [],
     deviceStates: {},
     isLoadingDevices: false,

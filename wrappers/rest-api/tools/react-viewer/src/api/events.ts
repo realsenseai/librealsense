@@ -30,6 +30,7 @@ export function connectEvents(): void {
     store.setConnected(true)
     // Events are not replayed: read what changed while disconnected
     store.fetchDevices()
+    store.fetchHealth()
     for (const { device } of store.getActiveDevices()) {
       apiClient.getSensors(device.device_id)
         .then(sensors => store.applyStreaming(device.device_id,

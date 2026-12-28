@@ -124,7 +124,7 @@ export function DevicePanel() {
   const {
     devices,
     deviceStates,
-    sdkVersion,
+    health,
     isLoadingDevices,
     fetchDevices,
     enableMetadata,
@@ -261,6 +261,7 @@ startSensorStreaming,
   // Each camera name is looked up once, and each recommended version prompted once: all cameras share the server's SDK
   const checkedSdkNamesRef = useRef<Set<string>>(new Set())
   const promptedSdkRef = useRef<Set<string>>(new Set())
+  const sdkVersion = health?.sdk_version
   useEffect(() => {
     if (!sdkVersion) return
     devices.forEach(async ({ info: { name } }) => {

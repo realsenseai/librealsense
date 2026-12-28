@@ -130,9 +130,10 @@ interface AppState {
   // Connection state
   // The socket retries forever, so a lost connection is always being re-established.
   connection: 'starting' | 'connected' | 'reconnecting'
-  /** The server's librealsense version, read on each connection (ServerWarnings) */
-  sdkVersion?: string
   setConnected: (connected: boolean) => void
+  /** The server's SDK version and environment warnings, read on each connection */
+  health?: { sdk_version: string; warnings: string[] }
+  fetchHealth: () => Promise<void>
 
   // Devices - multi-camera support
   devices: DeviceInfo[]
@@ -219,6 +220,11 @@ export const useAppStore = create<AppState>()((set, get, api) => ({
   // Connection state
   connection: 'starting',
   setConnected: (connected) => set({ connection: connected ? 'connected' : 'reconnecting' }),
+  fetchHealth: async () => {
+    try {
+      set({ health: await apiClient.getHealth() })
+    } catch { /* read again on the next connection */ }
+  },
 
   // Devices
   devices: [],

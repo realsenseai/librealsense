@@ -1,32 +1,14 @@
-import { useEffect, useState } from 'react'
-import { apiClient } from '../api'
+import { useState } from 'react'
 import { useAppStore } from '../store'
 
 /**
  * Dismissible banner for server-side environment warnings reported by
  * GET /health (e.g. the server is running a Debug SDK build with degraded
- * streaming performance). Stores its SDK version too, for DevicePanel's outdated-SDK prompt.
+ * streaming performance).
  */
 export function ServerWarnings() {
-  const [warnings, setWarnings] = useState<string[]>([])
+  const warnings = useAppStore((s) => s.health?.warnings) ?? []
   const [dismissed, setDismissed] = useState(false)
-  const isConnected = useAppStore((s) => s.connection === 'connected')
-
-  useEffect(() => {
-    if (!isConnected) return
-    let cancelled = false
-    apiClient
-      .getHealth()
-      .then((h) => {
-        if (cancelled) return
-        useAppStore.setState({ sdkVersion: h.sdk_version })
-        if (h.warnings?.length) setWarnings(h.warnings)
-      })
-      .catch(() => {})
-    return () => {
-      cancelled = true
-    }
-  }, [isConnected])
 
   if (dismissed || warnings.length === 0) return null
 

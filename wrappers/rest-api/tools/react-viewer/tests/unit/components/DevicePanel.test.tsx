@@ -3,7 +3,6 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { render, createMockDevice, createMockDeviceState, createMockSensor, createMockOption } from '../../utils/test-utils'
 import { DevicePanel } from '@/components/DevicePanel'
-import { ServerWarnings } from '@/components/ServerWarnings'
 import { useAppStore } from '@/store'
 import { apiClient } from '@/api/client'
 import { VERSIONS_DB_URL } from '@/api/firmware'
@@ -246,12 +245,8 @@ describe('DevicePanel', () => {
       const versionsList = vi.fn(() => HttpResponse.json({ versions: [{ device_name: 'Intel RealSense D5*',
         policy_type: 'RECOMMENDED', component: 'LIBREALSENSE', version: '2.59.2', platform: '*',
         link: 'https://example.test/release' }] }))
-      server.use(
-        http.get('/api/v1/health', () => HttpResponse.json({ sdk_version, warnings: [] })),
-        http.get(VERSIONS_DB_URL, versionsList),
-      )
-      // ServerWarnings reads the SDK version
-      const show = () => render(<><ServerWarnings /><DevicePanel /></>, { initialStoreState: { devices, connection: 'connected' } })
+      server.use(http.get(VERSIONS_DB_URL, versionsList))
+      const show = () => render(<DevicePanel />, { initialStoreState: { devices, health: { sdk_version, warnings: [] } } })
       const relist = () => act(async () => {
         useAppStore.setState({ devices: [...devices] })
         await new Promise((r) => setTimeout(r, 50))

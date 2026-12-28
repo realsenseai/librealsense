@@ -86,6 +86,17 @@ describe('AppStore', () => {
       
       expect(useAppStore.getState().connection).toBe('reconnecting')
     })
+
+    it('keeps the last known server health when reading it fails', async () => {
+      const health = { sdk_version: '2.59.2.11152', warnings: ['Debug SDK build'] }
+      server.use(http.get('/api/v1/health', () => HttpResponse.json(health)))
+      await useAppStore.getState().fetchHealth()
+      expect(useAppStore.getState().health).toEqual(health)
+
+      server.use(http.get('/api/v1/health', () => HttpResponse.error()))
+      await useAppStore.getState().fetchHealth()
+      expect(useAppStore.getState().health).toEqual(health)
+    })
   })
 
   describe('View Mode', () => {
