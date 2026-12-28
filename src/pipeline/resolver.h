@@ -168,9 +168,8 @@ namespace librealsense
                 template<class T>
                 void start(T callback)
                 {
-                    // Same order as open(): pose first, then producers, derived streams last. On USB the pipe is
-                    // established at open(); on DDS only at start() - a fixed order (rather than
-                    // reversing between open() and start()) is what's actually correct for both.
+                    // USB starts the hardware at open(), DDS at start(). Keep the same
+                    // dependencies in both orders, with derived streams last.
                     with_rollback( [&]
                     {
                         for( int index : ordered_sensor_indices( false ) )
@@ -255,8 +254,29 @@ namespace librealsense
                     }
                 }
 
-                // Opens in order: the pose alone first (the camera opens the other streams in tracker mode only once it is
-                // on), then producers (in the given direction), derived streams last with the rest of the pose's sensor
+                // On D585 USB, opening Pose locks the stereo resolution. VGA and HD need a
+                // running Depth or IR stream to select the grid before the tracker starts.
+                bool stereo_before_pose( device_interface const & dev ) const
+                {
+                    if( ! dev.supports_info( RS2_CAMERA_INFO_PRODUCT_LINE )
+                        || dev.get_info( RS2_CAMERA_INFO_PRODUCT_LINE ) != "D500"
+                        || ! dev.supports_info( RS2_CAMERA_INFO_CONNECTION_TYPE )
+                        || dev.get_info( RS2_CAMERA_INFO_CONNECTION_TYPE ) != "USB" )
+                        return false;
+
+                    for( auto const & entry : _profiles )
+                    {
+                        if( entry.first.stream != RS2_STREAM_DEPTH && entry.first.stream != RS2_STREAM_INFRARED )
+                            continue;
+                        auto const profile = config::to_request( entry.second.get() );
+                        if( ( profile.width == 640 && profile.height == 480 )
+                            || ( profile.width == 1280 && profile.height == 720 ) )
+                            return true;
+                    }
+                    return false;
+                }
+
+                // Keep Pose separate from the rest of its sensor, which joins the derived streams last.
                 std::vector< std::pair< int, stream_profiles > > ordered_opens( bool reverse ) const
                 {
                     std::vector< std::pair< int, stream_profiles > > pose, producers, derived;
@@ -278,9 +298,11 @@ namespace librealsense
                     else
                         for( auto & kvp : _dev_to_profiles )
                             add( kvp.first );
-                    pose.insert( pose.end(), producers.begin(), producers.end() );
-                    pose.insert( pose.end(), derived.begin(), derived.end() );
-                    return pose;
+                    bool const video_first = ! pose.empty()
+                        && stereo_before_pose( _results.at( pose.front().first )->get_device() );
+                    producers.insert( video_first ? producers.end() : producers.begin(), pose.begin(), pose.end() );
+                    producers.insert( producers.end(), derived.begin(), derived.end() );
+                    return producers;
                 }
 
                 // Sensor indices in the order of their first open

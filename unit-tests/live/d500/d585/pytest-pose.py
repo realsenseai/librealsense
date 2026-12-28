@@ -255,6 +255,35 @@ def test_pipeline_pose_depth_occupancy(test_device, pose_sensor):
     assert seen == {rs.stream.pose, rs.stream.depth, rs.stream.occupancy}
 
 
+@pytest.mark.device_type_exclude("GMSL")
+@pytest.mark.parametrize("width,height", [(640, 480), (1280, 720), (848, 480)])
+def test_pipeline_pose_depth_color(test_device, pose_sensor, width, height):
+    """Start all three streams in one call without asking for IR to select the stereo grid."""
+    dev, ctx = test_device
+    cfg = rs.config()
+    cfg.enable_device(dev.get_info(rs.camera_info.serial_number))
+    cfg.enable_stream(rs.stream.pose, rs.format.six_dof, POSE_FPS)
+    cfg.enable_stream(rs.stream.color, 848, 480, rs.format.rgb8, 30)
+    cfg.enable_stream(rs.stream.depth, width, height, rs.format.z16, 30)
+    seen = {kind: set() for kind in (rs.stream.depth, rs.stream.color, rs.stream.pose)}
+    ready = threading.Event()
+
+    def on_frame(f):
+        for frame in (f.as_frameset() if f.is_frameset() else [f]):
+            seen[frame.profile.stream_type()].add(frame.frame_number)
+        if all(len(numbers) >= 15 for numbers in seen.values()):
+            ready.set()
+
+    pipe = rs.pipeline(ctx)
+    active = pipe.start(cfg, on_frame)
+    try:
+        depth = active.get_stream(rs.stream.depth).as_video_stream_profile()
+        assert (depth.width(), depth.height()) == (width, height)
+        assert ready.wait(5), {str(k): len(v) for k, v in seen.items()}
+    finally:
+        pipe.stop()
+
+
 def test_pipeline_pose_only(test_device, pose_sensor):
     dev, ctx = test_device
     cfg = rs.config()
