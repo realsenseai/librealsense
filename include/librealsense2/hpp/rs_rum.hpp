@@ -40,7 +40,8 @@ namespace rs2
             error::handle(e);
         }
 
-        // Resolved cloud-upload consent (env var overrides the config file).
+        // Resolved cloud-upload consent (env var overrides the config files; the user's own choice overrides
+        // the machine-wide one).
         inline bool is_cloud_enabled()
         {
             rs2_error* e = nullptr;

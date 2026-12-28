@@ -12,9 +12,9 @@ namespace librealsense {
 namespace rum {
 
 
-// RUM cloud-upload consent, saved in the shared realsense-config.json (the file the viewer's
-// config_file also uses). Stored as a string so SDK and viewer writes agree. (The source_id
-// lives with the report file, not here.)
+// RUM cloud-upload consent. The user's choice is saved in the per-user realsense-config.json, which the viewer's
+// config_file also uses; without one, the machine-wide file from the package install applies. Stored as a string so
+// SDK and viewer writes agree. (The source_id lives with the report file, not here.)
 class rum_config
 {
 public:

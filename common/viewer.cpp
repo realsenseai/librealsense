@@ -20,7 +20,7 @@
 #define ARCBALL_CAMERA_IMPLEMENTATION
 #include <third-party/arcball_camera.h>
 
-#include "../src/rum/rum-machine-consent.h"
+#include "rum-uploader/rum-uploader.h"
 #include <rsutils/accelerators/gpu.h>
 #include <rsutils/os/special-folder.h>
 #include <rsutils/string/trim-newlines.h>
@@ -3706,7 +3706,7 @@ namespace rs2
                         bool const user_chose = temp_cfg.contains(key);
                         auto const choice = temp_cfg.get(key, "");
                         temp_cfg = settings;
-                        if (user_chose && !temp_cfg.contains(key) && !librealsense::rum::read_machine_consent().empty())
+                        if (user_chose && !temp_cfg.contains(key) && !rum_uploader::machine_consent().empty())
                             temp_cfg.set(key, choice.c_str());
                     };
 
@@ -3847,7 +3847,8 @@ namespace rs2
 
 #ifdef ENABLE_STATS
                     ImGui::Text("Real User Monitoring (RUM)");
-                    ImGui::Text("Anonymous usage statistics are collected locally. Cloud upload happens only with your consent.");
+                    ImGui::Text("Anonymous usage statistics are collected locally.");
+                    ImGui::Text("Cloud upload needs consent, given here or, on Linux, at package install.");
 
                     bool const consent_saved = rs2::rum::is_cloud_enabled();
                     bool cloud_enabled = temp_cfg.get_or_default(configurations::stats::rum_cloud_enabled, consent_saved);

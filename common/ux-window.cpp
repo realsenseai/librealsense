@@ -15,7 +15,7 @@
 #include <realsense_imgui.h>
 
 #include "device-model.h"
-#include "../src/rum/rum-machine-consent.h"
+#include "rum-uploader/rum-uploader.h"
 
 #include <rsutils/os/special-folder.h>
 #include "os.h"
@@ -61,7 +61,7 @@ namespace rs2
         // The SDK refuses a machine-wide Yes over a user file it can't read. Save that as a No before this file is
         // rewritten without whatever the user had there.
         if( ! config_file::instance().contains( configurations::stats::rum_cloud_enabled )
-            && librealsense::rum::read_machine_consent() == "1" && ! rs2::rum::is_cloud_enabled() )
+            && rum_uploader::machine_consent() == "1" && ! rs2::rum::is_cloud_enabled() )
             config_file::instance().set_and_save( configurations::stats::rum_cloud_enabled, false );
 
         config_file::instance().set_default(configurations::update::recommend_calibration, true);

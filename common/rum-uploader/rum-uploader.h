@@ -35,6 +35,10 @@ public:
     // missing file or a post-upload reset stub ({source_id} only) — nothing worth uploading/exporting.
     static bool saved_report_has_usage();
 
+    // The machine-wide upload answer saved at package install: "1", "0", or "" if none. Read even without
+    // ENABLE_STATS, because such builds share the user's config file with builds that upload.
+    static std::string machine_consent();
+
     // POST the report over HTTP(S); true on success. No-op returning false when built without HTTP.
     // This is the call that actually sends data off the machine.
     static bool upload( std::string const & json_report );

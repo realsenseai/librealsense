@@ -15,7 +15,6 @@
 #include "../device-model.h"     // configurations, device_model, light_blue
 #include "../model-views.h"      // hyperlink
 #include "../ux-window.h"        // ux_window (consent popup font)
-#include "../../src/rum/rum-machine-consent.h"
 #include "../subdevice-model.h"  // subdevice_model::wait_for_stop
 #include <librealsense2/rs.hpp>  // rs2::rum::is_cloud_enabled, rs2::rum::get_report_path
 #include <rsutils/os/atomic-write-file.h>
@@ -31,10 +30,14 @@
 
 #include "rum-uploader.h"
 #include "../http/http-uploader.h"
+#include "../../src/rum/rum-machine-consent.h"
 #include <rsutils/easylogging/easyloggingpp.h>
 
 
 namespace rs2 {
+
+
+std::string rum_uploader::machine_consent() { return librealsense::rum::read_machine_consent(); }
 
 
 #ifndef ENABLE_STATS
@@ -281,7 +284,7 @@ void rum_uploader::upload_data( ux_window & window )
     if( ! startup_done )
     {
         if( ! config_file::instance().contains( configurations::stats::rum_cloud_enabled )
-            && librealsense::rum::read_machine_consent().empty() )
+            && machine_consent().empty() )
             ImGui::OpenPopup( CONSENT_POPUP_ID );  // first run: ask; nothing saved yet, so no upload this session
         else
             start();  // background-upload the previous session's saved report
