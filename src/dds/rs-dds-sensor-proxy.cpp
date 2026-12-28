@@ -178,6 +178,12 @@ void dds_sensor_proxy::register_converters()
             { RS2_FORMAT_YUYV, RS2_FORMAT_RGB8, RS2_FORMAT_Y8, RS2_FORMAT_RGBA8, RS2_FORMAT_BGR8, RS2_FORMAT_BGRA8 },
             RS2_STREAM_COLOR ) );
 
+    _formats_converter.register_converters(
+        processing_block_factory::create_pbf_vector< m420_converter >(
+            RS2_FORMAT_M420,
+            { RS2_FORMAT_M420, RS2_FORMAT_RGB8, RS2_FORMAT_RGBA8, RS2_FORMAT_BGR8, RS2_FORMAT_BGRA8 },
+            RS2_STREAM_COLOR ) );
+
     // Before JPEG on purpose: the two share a stream and a geometry, and both can produce RGB8, so the one
     // registered first wins the tie. H.264 costs far less bandwidth, so it is the better source where we can
     // decode it; where we cannot, nothing here targets RGB8 and JPEG takes over.
@@ -468,8 +474,9 @@ void dds_sensor_proxy::handle_video_data( std::vector< uint8_t > && buffer,
     auto height = vid_profile->get_height();
     auto width = vid_profile->get_width();
     auto stride = static_cast< int >(height > 0 ? data.raw_size / height : data.raw_size );
-    auto expected_bpp = get_image_bpp( format ) / 8;
-    auto expected_size = height * width * expected_bpp;
+    // Packed formats such as M420 have 12 bits per pixel. Convert to bytes only after counting all pixels.
+    auto const bits_per_pixel = get_image_bpp( format );
+    auto const expected_size = size_t( width ) * height * bits_per_pixel / 8;
     if( is_compressed_format( format ) )
     {
         // realdds already drops empty payloads; this guards in case that ever changes
@@ -479,7 +486,7 @@ void dds_sensor_proxy::handle_video_data( std::vector< uint8_t > && buffer,
     else if( data.raw_size != expected_size )
         throw invalid_value_exception( rsutils::string::from() << "Received frame with unexpected size " << data.raw_size << ", expected " << expected_size );
 
-    auto new_frame_interface = allocate_new_video_frame( vid_profile, stride, expected_bpp, std::move( data ) );    
+    auto new_frame_interface = allocate_new_video_frame( vid_profile, stride, bits_per_pixel, std::move( data ) );
     if( ! new_frame_interface )
         return;
 

@@ -98,6 +98,10 @@ static rs2_video_stream to_rs2_video_stream( rs2_stream const stream_type,
     prof.fps = profile->frequency();
     prof.fmt = static_cast< rs2_format >( profile->encoding().to_rs2() );
 
+    // Each M420 chroma pair is shared by a 2x2 block of pixels.
+    if( prof.fmt == RS2_FORMAT_M420 && ( prof.width % 2 || prof.height % 2 ) )
+        throw invalid_value_exception( "M420 requires even width and height" );
+
     // Handle intrinsics
     auto intr = std::find_if( intrinsics.begin(),
                               intrinsics.end(),
@@ -663,6 +667,7 @@ void dds_device_proxy::tag_default_profile_of_stream(
         target_format = dds_vsp->encoding().to_rs2();
         switch( target_format )
         {
+        case RS2_FORMAT_M420:
         case RS2_FORMAT_YUYV:
             // We want to change to RGB8 - that's the LibRS default
             if( get_format_conversion() == format_conversion::full )

@@ -73,6 +73,39 @@ def test_yuyv_conversion(remote_and_sensors):
 #
 #############################################################################################
 #
+@pytest.mark.parametrize( 'fmt', [rs.format.m420, rs.format.rgb8], ids=['m420', 'rgb8'] )
+def test_m420_conversion(remote_and_sensors, fmt):
+    remote, _, sensors = remote_and_sensors
+    sensor = sensors['M420-sensor']
+    profile, = [p for p in sensor.get_stream_profiles() if p.format() == fmt]
+    # Two Y rows followed by one interleaved UV row. Black, white, then two red rows.
+    data = bytes( [16] * 16 + [235] * 16 + [128] * 16 + [81] * 32 + [90, 240] * 8 )
+    queue = rs.frame_queue( 2 )
+    sensor.open( profile )
+    try:
+        sensor.start( queue )
+        try:
+            if fmt == rs.format.m420:
+                # A truncated frame used to pass the integer bytes-per-pixel check.
+                remote.run( f'publish_m420( {list(data[:64])} )' )
+            remote.run( f'publish_m420( {list(data)} )' )
+            frame = queue.wait_for_frame( 3000 ).as_video_frame()
+            assert frame.get_profile().format() == fmt
+            assert frame.get_bits_per_pixel() == (12 if fmt == rs.format.m420 else 24)
+            assert frame.get_stride_in_bytes() == (24 if fmt == rs.format.m420 else 48)
+            pixels = bytes( frame.get_data() )
+            assert frame.get_data_size() == len( pixels )
+            if fmt == rs.format.m420:
+                assert pixels == data
+            else:
+                expected = [0] * 48 + [255] * 48 + [255, 0, 0] * 32
+                assert list(pixels) == pytest.approx( expected, abs=2 )
+        finally:
+            sensor.stop()
+    finally:
+        sensor.close()
+
+
 def test_uyvy_conversion(remote_and_sensors):
     _, _, sensors = remote_and_sensors
     if check.is_true( 'UYVY-sensor' in sensors ):

@@ -286,7 +286,7 @@ frame_interface * software_sensor::allocate_new_frame( rs2_extension extension,
 
 frame_interface * software_sensor::allocate_new_video_frame( video_stream_profile_interface * profile,
                                                              int stride,
-                                                             int bpp,
+                                                             int bits_per_pixel,
                                                              frame_additional_data && data )
 {
     auto const stream = profile->get_stream_type();
@@ -302,7 +302,7 @@ frame_interface * software_sensor::allocate_new_video_frame( video_stream_profil
         if (!vid_frame)
             throw std::runtime_error("Frame is not video frame");
 
-        vid_frame->assign( profile->get_width(), profile->get_height(), stride, bpp * 8 );
+        vid_frame->assign( profile->get_width(), profile->get_height(), stride, bits_per_pixel );
         vid_frame->set_data_size( size_t( stride ) * profile->get_height() );  // the pixels are in a continuation
     }
     return frame;
@@ -353,7 +353,7 @@ void software_sensor::on_video_frame( rs2_software_video_frame const & software_
             stride = vid_profile->get_width() * software_frame.bpp;
     }
 
-    auto frame = allocate_new_video_frame( vid_profile, stride, software_frame.bpp, std::move( data ) );
+    auto frame = allocate_new_video_frame( vid_profile, stride, software_frame.bpp * 8, std::move( data ) );
     if( frame )
         invoke_new_frame( frame, software_frame.pixels, on_release.detach() );
 }
