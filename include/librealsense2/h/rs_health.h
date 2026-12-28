@@ -35,9 +35,9 @@ typedef enum rs2_health_channel_state
 {
     RS2_HEALTH_CHANNEL_STATE_OFF,    /**< Not started by this application */
     RS2_HEALTH_CHANNEL_STATE_ACTIVE, /**< Reports arrive on time */
-    RS2_HEALTH_CHANNEL_STATE_PAUSED, /**< The camera has no room to send reports next to the running streams, or the file is not
-                                          playing; not a fault */
-    RS2_HEALTH_CHANNEL_STATE_SILENT, /**< Reports are overdue, or the file has none for the channel */
+    RS2_HEALTH_CHANNEL_STATE_PAUSED, /**< The file is not playing */
+    RS2_HEALTH_CHANNEL_STATE_SILENT, /**< Reports are overdue, e.g. over GMSL while the video streams run at different rates, or the
+                                          file has none for the channel */
     RS2_HEALTH_CHANNEL_STATE_COUNT
 } rs2_health_channel_state;
 const char * rs2_health_channel_state_to_string( rs2_health_channel_state state );
@@ -89,7 +89,7 @@ void rs2_health_set_callback_cpp( const rs2_device * device, rs2_health_callback
 * beginning, pause the playback (rs2_playback_device_pause) before, and resume it after.
 * \param[in] device     Device extendable to RS2_EXTENSION_HEALTH_MONITOR
 * \param[in] channel    Channel to start
-* \param[in] period_ms  Time between reports: 100 ms to 60 min, in steps of 100 ms. New errors do not wait for it
+* \param[in] period_ms  Time between reports: a D585 takes 100 ms to 60 min, in steps of 100 ms. New errors do not wait for it
 * \param[out] error     If non-null, receives any error that occurs during this call, otherwise, errors are ignored
 */
 void rs2_health_start( const rs2_device * device, rs2_health_channel channel, unsigned int period_ms, rs2_error ** error );

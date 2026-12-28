@@ -87,8 +87,7 @@ using error_describer = std::function< std::string( int code ) >;
 health_report make_report( const raw_report & data, int64_t report_time_us, error_describer const & describe_error );
 
 
-// These throw invalid_value_exception for a value that a camera would refuse
-void check_period( unsigned period_ms );
+// Throws invalid_value_exception for a severity that the camera has no value for
 fw_log_severity to_fw_log_severity( rs2_log_severity severity );
 
 

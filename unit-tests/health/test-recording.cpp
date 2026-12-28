@@ -659,7 +659,6 @@ TEST_CASE_METHOD( fixture, "Control of the health monitor of a played back file"
     player p( ctx, file );
     REQUIRE( p.health );
 
-    CHECK_THROWS( p.health.start( TEMPERATURES, 150 ) );
     CHECK( p.health.get_log_severity() == RS2_LOG_SEVERITY_WARN );
     p.health.set_log_severity( RS2_LOG_SEVERITY_ERROR );
     CHECK( p.health.get_log_severity() == RS2_LOG_SEVERITY_ERROR );

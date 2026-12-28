@@ -188,7 +188,6 @@ namespace rs2
         rs2::rum_uploader _rum_uploader;  // owns the "Upload now" worker; joins itself in its dtor
 #endif
         std::shared_ptr<notifications_model> not_model = std::make_shared<notifications_model>();
-        std::shared_ptr<shown_health_errors> health_errors = std::make_shared<shown_health_errors>();
         std::shared_ptr<assistant_model> assistant = std::make_shared<assistant_model>();
         bool is_3d_view = false;
         bool paused = false;

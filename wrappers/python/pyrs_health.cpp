@@ -56,8 +56,8 @@ void init_health( py::module & m )
            "one report at a time. With error polling also on, an error arrives both as a notification and here: count only one. "
            "In playback it runs on the thread that reads the file, so it must not control the playback",
               "callback"_a, release_gil() )
-        .def( "start", &rs2::health_monitor::start, "Start a channel, or change the period of one that is started: 100 ms to "
-              "60 min, in steps of 100 ms. New errors do not wait for the period. When it raises, nothing has changed on the camera",
+        .def( "start", &rs2::health_monitor::start, "Start a channel, or change the period of one that is started. A D585 takes 100 ms "
+              "to 60 min, in steps of 100 ms. New errors do not wait for the period. When it raises, nothing has changed on the camera",
               "channel"_a, "period_ms"_a = unsigned( rs2::health_monitor::default_period_ms ), release_gil() )
         .def( "stop", &rs2::health_monitor::stop, "Stop a channel. Once it returns, the callback is not called for the channel",
               "channel"_a, release_gil() )

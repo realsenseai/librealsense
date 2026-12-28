@@ -16,7 +16,7 @@ These Examples demonstrate how to use the python wrapper of the SDK.
 10. [Stream alignment using SW device](./align-with-software-device.py) - Demonstrates how to align depth and RGB images using a software device.
 11. [Pose Tracking](./pose-tracking-example.py) - Streams the pose of the D585 on-device tracker with its state and covariance.
 12. [Global Intent](./d500-intent.py) - Declares the streams and control values an intent capable device (D585, D535) will be used with, streams under the Intent, and runs a pipeline under one.
-13. [Health Monitor](./health_monitor_example.py) - Prints the errors, FW logs and temperatures that the camera sends on its own, next to a running pipeline, and saves them to a file.
+13. [Health Monitor](./health-monitor.py) - Prints the errors, FW logs and temperatures that the camera sends on its own, next to a running pipeline, and saves them to a file.
 ## Pointcloud Visualization
 
 1. [OpenCV software renderer](https://github.com/realsenseai/librealsense/blob/development/wrappers/python/examples/opencv_pointcloud_viewer.py)

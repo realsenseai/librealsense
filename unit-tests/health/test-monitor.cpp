@@ -239,10 +239,6 @@ TEST_CASE_METHOD( fixture, "Health channel start and stop", "[health]" )
 
 TEST_CASE_METHOD( fixture, "Health channel start failures", "[health]" )
 {
-    for( unsigned period : { 0u, 50u, 150u, 3600100u } )
-        CHECK_THROWS_AS( monitor->start( ERRORS, period ), invalid_value_exception );
-    CHECK( hid->writes == 0 );
-
     hid->refuse = true;
     CHECK_THROWS( monitor->start( ERRORS, 1000 ) );
     CHECK( monitor->get_state( ERRORS ) == RS2_HEALTH_CHANNEL_STATE_OFF );

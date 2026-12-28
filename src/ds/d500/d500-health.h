@@ -9,7 +9,6 @@
 namespace librealsense {
 
 
-class device;
 class health_monitor_interface;
 
 namespace platform {
@@ -26,8 +25,7 @@ class shared_imu_device;
 std::shared_ptr< health_monitor_interface > create_usb_health_monitor( platform::backend &,
                                                                        platform::uvc_device_info const & );
 
-std::shared_ptr< health_monitor_interface > create_gmsl_health_monitor( std::shared_ptr< health::shared_imu_device >,
-                                                                        device const & );
+std::shared_ptr< health_monitor_interface > create_gmsl_health_monitor( std::shared_ptr< health::shared_imu_device > );
 
 
 }  // namespace librealsense
