@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <deque>
 #include <mutex>
 
@@ -26,6 +27,7 @@ namespace rs2
         std::deque< std::pair< double, float > > temperatures;  // camera time in seconds, degrees Celsius
         unsigned lost_items = 0;
         unsigned lost_reports = 0;
+        std::map< int, std::chrono::steady_clock::time_point > last_arrivals;  // by channel
         std::atomic< bool > can_parse_logs{ false };
     };
 
@@ -82,39 +84,105 @@ namespace rs2
         }
     }
 
+    static health_sensor find_health_sensor( const device & dev )
+    {
+        for( auto && s : dev.query_sensors() )
+            if( s.is< health_sensor >() )
+                return s;
+        return sensor();
+    }
+
     health_model::health_model( const device & dev, viewer_model & viewer )
-        : _monitor( dev )
+        : _dev( dev )
+        , _sensor( find_health_sensor( dev ) )
+        , _is_playback( dev.is< playback >() )
         , _serial( get_device_name( dev ).second )
         , _shown_errors( viewer.health_errors )
         , _state( std::make_shared< shared_state >() )
-        , _channels{ { RS2_HEALTH_CHANNEL_ERRORS, "Errors", "Every error the camera detects, in the Output window", true, false },
+        , _channels{ { RS2_HEALTH_CHANNEL_ERRORS, "Errors", "Every error the camera detects, in the Output window",
+                       RS2_OPTION_HEALTH_ERRORS_PERIOD, true, false },
                      { RS2_HEALTH_CHANNEL_LOGS, "FW Logs",
                        "FW logs, in the Output window. Not every FW sends them, and turning them into text takes the Hardware "
-                       "Logger XML file that the Viewer's settings point to", false, false },
-                     { RS2_HEALTH_CHANNEL_TEMPERATURES, "Temperature", "Temperature of the camera's processor", true, false } }
+                       "Logger XML file that the Viewer's settings point to", RS2_OPTION_HEALTH_LOGS_PERIOD, _is_playback, false },
+                     { RS2_HEALTH_CHANNEL_TEMPERATURES, "Temperature", "Temperature of the camera's processor",
+                       RS2_OPTION_HEALTH_TEMPERATURES_PERIOD, true, false } }
         , _severity( RS2_LOG_SEVERITY_WARN )
-        , _period_ms( health_monitor::default_period_ms )
+        , _period_ms( 1000 )
     {
-        if( ! _monitor )
+        if( ! _sensor )
             return;
-        // On an SDK thread. It holds no device, which would keep it from closing.
-        std::weak_ptr< rs2_device > const weak_device = _monitor.get();
-        _monitor.set_callback(
-            [state = _state, shown_errors = _shown_errors, serial = _serial, not_model = viewer.not_model, weak_device]( health_report report )
+        for( auto && profile : _sensor.get_stream_profiles() )
+            for( auto & c : _channels )
+                if( profile.stream_index() == c.id )
+                    c.profile = profile;
+        _channels.erase( std::remove_if( _channels.begin(), _channels.end(), []( channel const & c ) { return ! c.profile; } ),
+                         _channels.end() );
+    }
+
+    health_model::~health_model()
+    {
+        if( auto graph = _graph.lock() )
+            graph->close();
+        try
+        {
+            switch_off();
+        }
+        catch( std::exception const & e )
+        {
+            LOG_DEBUG( "Health sensor was not stopped: " << e.what() );  // e.g. the device was disconnected
+        }
+    }
+
+    void health_model::start( channel & c, viewer_model & viewer )
+    {
+        if( c.started )
+            return;
+        if( c.id == RS2_HEALTH_CHANNEL_LOGS )
+        {
+            _state->can_parse_logs = false;
+            try
             {
+                if( auto logger = _dev.as< firmware_logger >() )
+                    _state->can_parse_logs = viewer.not_model->output.init_log_parser( logger );
+            }
+            catch( std::exception const & e )
+            {
+                viewer.not_model->add_log( e.what(), RS2_LOG_SEVERITY_WARN );
+            }
+        }
+        {
+            std::lock_guard< std::mutex > lock( _state->mutex );
+            _state->last_arrivals[c.id] = std::chrono::steady_clock::now();
+        }
+        bool const is_first = std::none_of( _channels.begin(), _channels.end(), []( channel const & c ) { return c.started; } );
+        _sensor.open( c.profile );
+        if( is_first )
+        {
+            // On an SDK thread. It holds no device, which would keep it from closing.
+            std::weak_ptr< rs2_device > const weak_device = _dev.get();
+            auto on_frame = [state = _state, shown_errors = _shown_errors, serial = _serial, not_model = viewer.not_model, weak_device]( frame f )
+            {
+                health_frame const health( f );
+                auto const channel = health.get_channel();
+                auto const errors = health.get_errors();
+                auto const logs = health.get_logs();
                 {
                     std::lock_guard< std::mutex > lock( state->mutex );
-                    state->lost_items += report.get_lost_items();
-                    state->lost_reports += report.get_lost_reports();
+                    state->last_arrivals[channel] = std::chrono::steady_clock::now();
+                    state->lost_items += health.get_lost_items();
+                    state->lost_reports += health.get_lost_reports();
                     float celsius;
-                    if( report.get_temperature( RS2_HEALTH_TEMPERATURE_SOC, celsius ) )
+                    if( health.get_temperature( RS2_HEALTH_TEMPERATURE_SOC, celsius ) )
                     {
-                        state->temperatures.emplace_back( report.get_timestamp() / 1000, celsius );
+                        // A file that is played again, or a seek
+                        if( ! state->temperatures.empty() && health.get_timestamp() / 1000 < state->temperatures.back().first )
+                            state->temperatures.clear();
+                        state->temperatures.emplace_back( health.get_timestamp() / 1000, celsius );
                         if( state->temperatures.size() > MAX_GRAPH_POINTS )
                             state->temperatures.pop_front();
                     }
                 }
-                for( auto const & error : report.get_errors() )
+                for( auto const & error : errors )
                 {
                     std::string const line = rsutils::string::from() << "Health: Error " << error.code << ": " << error.description;
                     if( shown_errors->add( serial, error.description ) )  // a pop-up, and a line
@@ -122,49 +190,21 @@ namespace rs2
                     else
                         not_model->add_log( line, RS2_LOG_SEVERITY_ERROR );
                 }
-                auto const logs = report.get_logs();
                 if( ! logs.empty() )
                     if( auto dev = weak_device.lock() )
                         not_model->output.add_firmware_logs( device( dev ), logs, state->can_parse_logs );
-            } );
-    }
-
-    health_model::~health_model()
-    {
-        if( auto graph = _graph.lock() )
-            graph->close();
-        if( ! _monitor )
-            return;
-        try
-        {
-            // Waits for a running callback, which may hold the device: even if the stop fails, none runs after this
-            _monitor.set_callback( []( health_report ) {} );
-            switch_off();
-        }
-        catch( std::exception const & e )
-        {
-            LOG_DEBUG( "Health monitor was not stopped: " << e.what() );  // e.g. the device was disconnected
-        }
-    }
-
-    void health_model::start( channel & c, viewer_model & viewer )
-    {
-        if( c.id == RS2_HEALTH_CHANNEL_LOGS && ! c.started )
-        {
-            firmware_logger logger( _monitor );
+            };
             try
             {
-                _state->can_parse_logs = logger && viewer.not_model->output.init_log_parser( logger );
+                _sensor.start( on_frame );
             }
-            catch( std::exception const & e )
+            catch( ... )
             {
-                _state->can_parse_logs = false;
-                viewer.not_model->add_log( e.what(), RS2_LOG_SEVERITY_WARN );
+                _sensor.close();
+                throw;
             }
         }
-        _monitor.start( c.id, _period_ms );
-        // Not on a change of the period: the user may have closed the graph
-        if( c.id == RS2_HEALTH_CHANNEL_TEMPERATURES && ! c.started )
+        if( c.id == RS2_HEALTH_CHANNEL_TEMPERATURES )
             show_graph( viewer );
         c.started = true;
     }
@@ -174,12 +214,10 @@ namespace rs2
         if( ! c.started )
             return;
         c.started = false;
-        _monitor.stop( c.id );
+        _sensor.close( { c.profile } );  // the last one stops the sensor
+        std::lock_guard< std::mutex > lock( _state->mutex );
         if( c.id == RS2_HEALTH_CHANNEL_TEMPERATURES )
-        {
-            std::lock_guard< std::mutex > lock( _state->mutex );
             _state->temperatures.clear();
-        }
     }
 
     void health_model::switch_on( viewer_model & viewer )
@@ -214,6 +252,24 @@ namespace rs2
         viewer.not_model->add_log( rsutils::string::from() << "Health: Reports active on " << count << ( count == 1 ? " channel" : " channels" ) );
     }
 
+    void health_model::play( viewer_model & viewer )
+    {
+        if( ! _sensor || ! _is_playback )
+            return;
+        std::lock_guard< std::recursive_mutex > lock( _mutex );
+        if( _on )
+            switch_off();  // the end of the file stopped the sensor, and left it open
+        switch_on( viewer );
+    }
+
+    void health_model::on_playback_stopped()
+    {
+        if( ! _sensor )
+            return;
+        std::lock_guard< std::recursive_mutex > lock( _mutex );
+        switch_off();
+    }
+
     void health_model::switch_off()
     {
         _on = false;
@@ -222,22 +278,20 @@ namespace rs2
         _shown_errors->clear( _serial );
     }
 
+    bool health_model::is_overdue( channel const & c ) const
+    {
+        if( _is_playback )
+            return false;
+        std::lock_guard< std::mutex > lock( _state->mutex );
+        return std::chrono::steady_clock::now() - _state->last_arrivals[c.id] > std::chrono::milliseconds( 2 * _period_ms + 1000 );
+    }
+
     const char * health_model::status() const
     {
         if( ! _unavailable.empty() )
             return "not available";
-        const char * status = "";
-        for( auto const & c : _channels )
-        {
-            if( ! c.started )
-                continue;
-            auto const state = _monitor.get_state( c.id );
-            if( state == RS2_HEALTH_CHANNEL_STATE_SILENT )
-                return "no reports";
-            if( state == RS2_HEALTH_CHANNEL_STATE_PAUSED )
-                status = "paused";
-        }
-        return status;
+        return std::any_of( _channels.begin(), _channels.end(), [this]( channel const & c ) { return c.started && is_overdue( c ); } )
+                 ? "no reports" : "";
     }
 
     void health_model::show_graph( viewer_model & viewer )
@@ -266,9 +320,8 @@ namespace rs2
             ImGui::TextColored( yellow, "%s", text.c_str() );
             if( ImGui::IsItemHovered() )
                 RsImGui::CustomTooltip( "%s", ! _unavailable.empty() ? _unavailable.c_str()
-                                            : text == "paused" ? "The camera has no room for health reports while its video streams "
-                                                                 "run at different rates"
-                                                               : "The camera's health reports are overdue" );
+                                            : "The camera's health reports are overdue. Over GMSL it has no room for them while its "
+                                              "video streams run at different rates" );
         }
 
         ImGui::SetCursorPos( { right, y } );
@@ -290,6 +343,7 @@ namespace rs2
         {
             try
             {
+                std::lock_guard< std::recursive_mutex > lock( _mutex );
                 _on ? switch_off() : switch_on( viewer );
             }
             catch( error const & e )
@@ -323,8 +377,7 @@ namespace rs2
                     c.ticked = c.started;
                     throw;
                 }
-                if( std::none_of( _channels.begin(), _channels.end(), []( channel const & c ) { return c.started; } ) )
-                    _on = false;
+                _on = std::any_of( _channels.begin(), _channels.end(), []( channel const & c ) { return c.started; } );
             }
             ImGui::SameLine();
             ImGui::TextDisabled( "(?)" );
@@ -342,28 +395,20 @@ namespace rs2
                             { "Error", RS2_LOG_SEVERITY_ERROR }, { "Fatal", RS2_LOG_SEVERITY_FATAL } },
                           severity ) )
         {
-            _monitor.set_log_severity( rs2_log_severity( severity ) );
+            _sensor.set_option( RS2_OPTION_HEALTH_LOG_SEVERITY, float( severity ) );
             _severity = severity;
         }
     }
 
-    void health_model::draw_period( viewer_model & viewer, const std::string & id )
+    void health_model::draw_period( const std::string & id )
     {
         draw_title( "Report Period:", "Time between reports. New errors do not wait for it" );
-        int const previous = _period_ms;
-        if( draw_choices( id + ",health_period", { { "0.1 s", 100 }, { "1 s", 1000 }, { "10 s", 10000 }, { "60 s", 60000 } }, _period_ms ) )
+        int period = _period_ms;
+        if( draw_choices( id + ",health_period", { { "0.1 s", 100 }, { "1 s", 1000 }, { "10 s", 10000 }, { "60 s", 60000 } }, period ) )
         {
-            try
-            {
-                for( auto & c : _channels )
-                    if( c.started )
-                        start( c, viewer );
-            }
-            catch( ... )
-            {
-                _period_ms = previous;
-                throw;
-            }
+            for( auto & c : _channels )
+                _sensor.set_option( c.period, float( period ) );
+            _period_ms = period;
         }
     }
 
@@ -402,7 +447,10 @@ namespace rs2
     void health_model::draw( ux_window & window, viewer_model & viewer, const std::string & id, float windows_width,
                              std::vector< std::function< void() > > & draw_later, std::string & error_message )
     {
-        _shown_errors->set_active( _serial, _monitor.get_state( RS2_HEALTH_CHANNEL_ERRORS ) == RS2_HEALTH_CHANNEL_STATE_ACTIVE );
+        std::lock_guard< std::recursive_mutex > lock( _mutex );
+        _shown_errors->set_active( _serial, std::any_of( _channels.begin(), _channels.end(),
+                                                         [this]( channel const & c )
+                                                         { return c.id == RS2_HEALTH_CHANNEL_ERRORS && c.started && ! is_overdue( c ); } ) );
 
         float const y = ImGui::GetCursorPosY();
         draw_later.push_back( [this, &window, &viewer, id, windows_width, y, &error_message]
@@ -422,8 +470,11 @@ namespace rs2
             try
             {
                 draw_channels( viewer, id );
-                draw_severity( id );
-                draw_period( viewer, id );
+                if( ! _is_playback )
+                {
+                    draw_severity( id );
+                    draw_period( id );
+                }
                 draw_temperature( windows_width - 41 );
                 draw_lost();
             }

@@ -609,7 +609,7 @@ int main(int argc, char** argv) try
                                     streams[stream_and_index{ profile.stream_type(), profile.stream_index() }] = profile;
                                 }
                             }
-                            else
+                            else if (profile.stream_type() != RS2_STREAM_HEALTH) // no calibration data
                             {
                                 cout << " Unhandled profile encountered: " << profile.stream_name() << "/" << profile.format() << std::endl;
                             }

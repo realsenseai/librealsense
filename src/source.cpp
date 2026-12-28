@@ -67,7 +67,8 @@ namespace librealsense
                                   RS2_EXTENSION_LABELED_POINTS,
                                   RS2_EXTENSION_PERCEPTION_FRAME,
                                   RS2_EXTENSION_OBJECT_DETECTION_FRAME,
-                                  RS2_EXTENSION_CUSTOM_NN_FRAME };
+                                  RS2_EXTENSION_CUSTOM_NN_FRAME,
+                                  RS2_EXTENSION_HEALTH_FRAME };
 
         _metadata_parsers = metadata_parsers;
     }
@@ -226,6 +227,8 @@ namespace librealsense
             return RS2_EXTENSION_OBJECT_DETECTION_FRAME;
         case RS2_STREAM_CUSTOM_NN:
             return RS2_EXTENSION_CUSTOM_NN_FRAME;
+        case RS2_STREAM_HEALTH:
+            return RS2_EXTENSION_HEALTH_FRAME;
 
         case RS2_STREAM_POSE:
             return RS2_EXTENSION_POSE_FRAME;

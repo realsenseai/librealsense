@@ -26,11 +26,6 @@ constexpr auto METRICS = RS2_HEALTH_CHANNEL_METRICS;
 
 host_time const START = host_time() + hours( 100 );
 
-report_reader make_reader()
-{
-    return report_reader( []( int code ) { return "error " + std::to_string( code ); } );
-}
-
 raw_report temperatures( uint8_t sequence, uint32_t time_us = 1000000 )
 {
     return report_builder( TEMPERATURES, sequence, time_us + sequence ).temperatures( 40, 41, 42 ).build();
@@ -42,75 +37,78 @@ raw_report temperatures( uint8_t sequence, uint32_t time_us = 1000000 )
 
 TEST_CASE( "Health report fields", "[health]" )
 {
-    auto reader = make_reader();
-
-    SECTION( "errors" )
+    SECTION( "header" )
     {
-        auto report = reader.read(
-            report_builder( ERRORS, 0, 5000000 ).error( 12, 4000000 ).error( 150, 4500000 ).lost( 3 ).build(), START );
+        auto const raw = report_builder( ERRORS, 200, 5000000 ).error( 12, 4000000 ).lost( 3 ).build();
+        auto report = report_reader().read( raw, START );
         REQUIRE( report );
         CHECK( report->channel == ERRORS );
         CHECK( report->timestamp == 5000. );
-        CHECK( report->lost_items == 3 );
+        CHECK( report->number == 200 );
         CHECK( report->lost_reports == 0 );
-        REQUIRE( report->errors.size() == 2 );
-        CHECK( report->errors[0].code == 12 );
-        CHECK( report->errors[0].description == "error 12" );
-        CHECK( report->errors[0].timestamp == 4000. );
-        CHECK( report->errors[1].code == 150 );  // above the signed 8 bits of the field
-        CHECK( report->logs.empty() );
+        CHECK( report->data == raw );
+        CHECK( report_parser( raw ).header().lost_items == 3 );
+    }
+    SECTION( "errors" )
+    {
+        auto const raw = report_builder( ERRORS ).error( 12, 4000000 ).error( 150, 4500000 ).build();
+        report_parser const report( raw );
+        auto const errors = report.errors();
+        REQUIRE( errors.size() == 2 );
+        CHECK( errors[0].code == 12 );
+        CHECK( errors[0].time_us == 4000000 );
+        CHECK( errors[1].code == 150 );  // above the signed 8 bits of the field
+        CHECK( report.logs().empty() );
         float celsius = -1;
-        CHECK_FALSE( report->get_temperature( RS2_HEALTH_TEMPERATURE_SOC, celsius ) );
+        CHECK_FALSE( report.temperature( RS2_HEALTH_TEMPERATURE_SOC, celsius ) );
     }
     SECTION( "an item that is not valid is skipped" )
     {
-        auto report = reader.read(
-            report_builder( ERRORS ).append( data_item{ 1, 9, 0 } ).error( 12, 1 ).build(), START );
-        REQUIRE( report );
-        REQUIRE( report->errors.size() == 1 );
-        CHECK( report->errors[0].code == 12 );
+        auto const raw = report_builder( ERRORS ).append( data_item{ 1, 9, 0 } ).error( 12, 1 ).build();
+        auto const errors = report_parser( raw ).errors();
+        REQUIRE( errors.size() == 1 );
+        CHECK( errors[0].code == 12 );
     }
     SECTION( "logs keep their headers" )
     {
-        auto report = reader.read( report_builder( LOGS ).log( 0, 0 ).log( 10, 0x11 ).build(), START );
-        REQUIRE( report );
-        REQUIRE( report->logs.size() == 2 );
-        CHECK( report->logs[0].size() == sizeof( fw_logs::extended_fw_log_binary ) );
-        CHECK( report->logs[1].size() == sizeof( fw_logs::extended_fw_log_binary ) + 10 );
-        CHECK( report->logs[1][0] == 0xA5 );
-        CHECK( report->logs[1].back() == 0x11 );
+        auto const raw = report_builder( LOGS ).log( 0, 0 ).log( 10, 0x11 ).build();
+        auto const logs = report_parser( raw ).logs();
+        REQUIRE( logs.size() == 2 );
+        CHECK( logs[0].size() == sizeof( fw_logs::extended_fw_log_binary ) );
+        CHECK( logs[1].size() == sizeof( fw_logs::extended_fw_log_binary ) + 10 );
+        CHECK( logs[1][0] == 0xA5 );
+        CHECK( logs[1].back() == 0x11 );
     }
     SECTION( "a cut log record has the size its header tells" )
     {
-        auto report = reader.read( report_builder( LOGS ).log( 400, 0x11 ).build(), START );
-        REQUIRE( report );
-        REQUIRE( report->logs.size() == 1 );
-        CHECK( report->logs[0].size() == sizeof( fw_logs::extended_fw_log_binary ) + 400 );
-        CHECK( report->logs[0][PAYLOAD_SIZE - 1] == 0x11 );
-        CHECK( report->logs[0][PAYLOAD_SIZE] == 0 );
+        auto const raw = report_builder( LOGS ).log( 400, 0x11 ).build();
+        auto const logs = report_parser( raw ).logs();
+        REQUIRE( logs.size() == 1 );
+        CHECK( logs[0].size() == sizeof( fw_logs::extended_fw_log_binary ) + 400 );
+        CHECK( logs[0][PAYLOAD_SIZE - 1] == 0x11 );
+        CHECK( logs[0][PAYLOAD_SIZE] == 0 );
     }
     SECTION( "bytes that are not a log record are ignored" )
     {
-        auto report = reader.read( report_builder( LOGS ).log( 0, 0 ).append( uint32_t( 0 ) ).build(), START );
-        REQUIRE( report );
-        CHECK( report->logs.size() == 1 );
+        auto const raw = report_builder( LOGS ).log( 0, 0 ).append( uint32_t( 0 ) ).build();
+        CHECK( report_parser( raw ).logs().size() == 1 );
     }
     SECTION( "temperatures" )
     {
-        auto report = reader.read( report_builder( TEMPERATURES ).temperatures( 55, -5, 30, false ).build(), START );
-        REQUIRE( report );
+        auto const raw = report_builder( TEMPERATURES ).temperatures( 55, -5, 30, false ).build();
+        report_parser const report( raw );
         float celsius = 0;
-        CHECK( report->get_temperature( RS2_HEALTH_TEMPERATURE_SOC, celsius ) );
+        CHECK( report.temperature( RS2_HEALTH_TEMPERATURE_SOC, celsius ) );
         CHECK( celsius == 55 );
-        CHECK( report->get_temperature( RS2_HEALTH_TEMPERATURE_PROJECTOR, celsius ) );
+        CHECK( report.temperature( RS2_HEALTH_TEMPERATURE_PROJECTOR, celsius ) );
         CHECK( celsius == -5 );
-        CHECK_FALSE( report->get_temperature( RS2_HEALTH_TEMPERATURE_IMU, celsius ) );
+        CHECK_FALSE( report.temperature( RS2_HEALTH_TEMPERATURE_IMU, celsius ) );
         CHECK( celsius == -5 );
     }
     SECTION( "metrics are raw" )
     {
         auto const raw = report_builder( METRICS ).append( uint64_t( 1 ) ).build();
-        auto report = reader.read( raw, START );
+        auto report = report_reader().read( raw, START );
         REQUIRE( report );
         CHECK( report->channel == METRICS );
         CHECK( report->data == raw );
@@ -120,7 +118,7 @@ TEST_CASE( "Health report fields", "[health]" )
 
 TEST_CASE( "Malformed health reports", "[health]" )
 {
-    auto reader = make_reader();
+    report_reader reader;
     report_builder builder( TEMPERATURES );
     builder.temperatures( 1, 2, 3 );
 
@@ -136,20 +134,20 @@ TEST_CASE( "Health report with an oversized payload", "[health]" )
 {
     auto raw = report_builder( LOGS ).log( 10, 1 ).build();
     raw[offsetof( report_header, payload_size )] = 243;
-    CHECK_THROWS_AS( make_reader().read( raw, START ), invalid_value_exception );
+    CHECK_THROWS_AS( report_reader().read( raw, START ), invalid_value_exception );
 }
 
 TEST_CASE( "Health report of the other supported version", "[health]" )
 {
     report_builder builder( TEMPERATURES );
     builder.header.version = REPORT_VERSION;
-    CHECK( make_reader().read( builder.temperatures( 1, 2, 3 ).build(), START ) );
+    CHECK( report_reader().read( builder.temperatures( 1, 2, 3 ).build(), START ) );
 }
 
 
 TEST_CASE( "Lost health reports", "[health]" )
 {
-    auto reader = make_reader();
+    report_reader reader;
     auto lost_after = [&]( raw_report const & raw )
     {
         auto report = reader.read( raw, START );
@@ -211,22 +209,35 @@ TEST_CASE( "Lost health reports", "[health]" )
 }
 
 
+TEST_CASE( "Health report numbers", "[health]" )
+{
+    report_reader reader;
+    auto number_of = [&]( uint8_t sequence )
+    {
+        auto report = reader.read( temperatures( sequence ), START );
+        REQUIRE( report );
+        return report->number;
+    };
+    reader.on_channel_started( TEMPERATURES );
+    CHECK( number_of( 254 ) == 254 );
+    CHECK( number_of( 1 ) == 257 );  // the wrap is counted
+    CHECK( number_of( 2 ) == 258 );
+    reader.on_channel_started( TEMPERATURES );
+    CHECK( number_of( 0 ) == 0 );
+}
+
+
 TEST_CASE( "Health report without data", "[health]" )
 {
-    auto reader = make_reader();
+    report_reader reader;
     REQUIRE( reader.read( report_builder( ERRORS, 0 ).error( 1, 1 ).build(), START ) );
-    CHECK_FALSE( reader.read( report_builder( ERRORS, 3 ).lost( 4 ).build(), START ) );
-    CHECK_FALSE( reader.read( report_builder( ERRORS, 5 ).lost( 1 ).build(), START ) );
-
-    // What was lost is told with the next report that is delivered, once
-    auto report = reader.read( report_builder( ERRORS, 6 ).error( 1, 1 ).lost( 2 ).build(), START );
+    auto const raw = report_builder( ERRORS, 3 ).lost( 4 ).build();
+    auto report = reader.read( raw, START );
     REQUIRE( report );
-    CHECK( report->lost_items == 7 );
-    CHECK( report->lost_reports == 3 );
-    report = reader.read( report_builder( ERRORS, 7 ).error( 1, 1 ).build(), START );
-    REQUIRE( report );
-    CHECK( report->lost_items == 0 );
-    CHECK( report->lost_reports == 0 );
+    CHECK( report->number == 3 );
+    CHECK( report->lost_reports == 2 );
+    CHECK( report_parser( raw ).is_empty() );
+    CHECK( report_parser( raw ).errors().empty() );
 }
 
 
@@ -259,25 +270,4 @@ TEST_CASE( "Camera clock", "[health]" )
         CHECK( clock.extend( 3000000, 2, START + seconds( 10 ) ) == 3000000 );
         CHECK( clock.extend( 4000000, 2, START + seconds( 11 ) ) == 4000000 );
     }
-}
-
-
-TEST_CASE( "Error times", "[health]" )
-{
-    auto reader = make_reader();
-    constexpr double WRAP_MS = 4294967.296;
-    reader.read( report_builder( ERRORS, 0, 4294000000u ).error( 1, 4293000000u ).build(), START );
-
-    auto report = reader.read( report_builder( ERRORS, 1, 1000000 )
-                                   .error( 1, 4294500000u )  // before the wrap
-                                   .error( 2, 900000 )
-                                   .error( 3, 1000020 )  // while the report was being built
-                                   .build(),
-                               START + microseconds( 1967296 ) );
-    REQUIRE( report );
-    REQUIRE( report->errors.size() == 3 );
-    CHECK( report->timestamp == Catch::Approx( WRAP_MS + 1000 ).epsilon( 1e-9 ) );
-    CHECK( report->errors[0].timestamp == Catch::Approx( 4294500. ).epsilon( 1e-9 ) );
-    CHECK( report->errors[1].timestamp == Catch::Approx( WRAP_MS + 900 ).epsilon( 1e-9 ) );
-    CHECK( report->errors[2].timestamp == Catch::Approx( WRAP_MS + 1000.02 ).epsilon( 1e-9 ) );
 }

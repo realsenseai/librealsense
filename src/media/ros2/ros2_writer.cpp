@@ -30,6 +30,7 @@
 #include <src/core/depth-frame.h>
 #include <src/points.h>
 #include <src/labeled-points.h>
+#include <src/health/health-frame.h>
 #include <src/object-detection-frame.h>
 
 #include <fstream>
@@ -133,9 +134,9 @@ namespace librealsense
             stride = vid_frame->get_stride();
             format = vid_frame->get_stream()->get_format();
         }
-        else if (As<labeled_points>(frame))
+        else if (As<labeled_points>(frame) || As<health_frame>(frame))
         {
-            // labeled point clouds have no 2D geometry — encode as a single row of bytes
+            // labeled point clouds and health reports have no 2D geometry — encode as a single row of bytes
             auto data_size = static_cast<uint32_t>(frame->get_frame_data_size());
             pixels = frame->get_frame_data();
             width = stride = data_size;
@@ -413,9 +414,9 @@ namespace librealsense
             cloud.data( std::move( ros1.data ) );
             write_message( ros2_topic::frame_data_topic( stream_id ), "sensor_msgs/msg/PointCloud2", timestamp, cloud );
         }
-        else if (Is<labeled_points>(frame.frame))
+        else if (Is<labeled_points>(frame.frame) || Is<health_frame>(frame.frame))
         {
-            // Labeled point cloud: the raw frame buffer, no 2D geometry
+            // Labeled point cloud or health report: the raw frame buffer, no 2D geometry
             if (_compress)
             {
                 queue_compressed_frame( stream_id, timestamp, std::move( frame ) );

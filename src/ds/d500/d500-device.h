@@ -76,7 +76,7 @@ namespace librealsense
     class d500_info;
     class d500_mipi_device;
     class d500_enable_aligned_depth_option;
-    class health_monitor_interface;
+    class health_sensor;
 
     namespace platform {
         struct backend_device_group;
@@ -132,7 +132,7 @@ namespace librealsense
         bool check_fw_compatibility( const std::vector<uint8_t>& image ) const override { return true; };
         std::string get_opcode_string(int opcode) const override;
 
-        // Runtime opt-in for update_device_interface on GMSL only (see d500_mipi_device), and for the health monitor.
+        // Runtime opt-in for update_device_interface on GMSL only (see d500_mipi_device).
         bool extend_to( rs2_extension extension_type, void ** ptr ) override;
 
         // What the sensor opened, plus its profiles that the camera runs according to GET_PROFILES
@@ -213,7 +213,11 @@ namespace librealsense
         // Populated in init() only when _is_mipi_device is true.
         std::unique_ptr< d500_mipi_device > _mipi_device;
 
-        // Null when the camera has none. Over USB the camera is asked on first use.
-        rsutils::lazy< std::shared_ptr< health_monitor_interface > > _health_monitor;
+        // Adds the health sensor to the device; null when the camera has none
+        void set_health_sensor( std::shared_ptr< health_sensor > sensor );
+        void add_health_streams( std::vector< std::shared_ptr< stream_interface > > & streams ) const;
+
+    private:
+        std::shared_ptr< health_sensor > _health_sensor;
     };
 }

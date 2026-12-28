@@ -17,6 +17,8 @@
 
 namespace librealsense
 {
+    class firmware_logger_extensions;
+
     class playback_device : public device_interface,
         public extendable_interface,
         public info_container
@@ -98,6 +100,7 @@ namespace librealsense
         device_serializer::nanoseconds m_last_published_timestamp;
         std::mutex m_last_published_timestamp_mutex;
         std::mutex _active_sensors_mutex;
+        std::shared_ptr< firmware_logger_extensions > _health_log_parser;  // null when the file has no health logs
     };
 
     MAP_EXTENSION(RS2_EXTENSION_PLAYBACK, playback_device);

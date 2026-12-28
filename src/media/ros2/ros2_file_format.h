@@ -235,6 +235,7 @@ namespace librealsense
             case RS2_STREAM_INFRARED:
             case RS2_STREAM_FISHEYE:
             case RS2_STREAM_CUSTOM_NN:  // the raw frame, parsed again on playback
+            case RS2_STREAM_HEALTH:     // the same
                 return ros_image_type_str();
 
             case RS2_STREAM_GYRO:

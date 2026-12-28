@@ -5,22 +5,14 @@
 #define LIBREALSENSE_RS2_HEALTH_HPP
 
 #include "rs_types.hpp"
-#include "rs_device.hpp"
+#include "rs_frame.hpp"
+#include "rs_sensor.hpp"
 #include "rs_internal.hpp"
 #include "../h/rs_health.h"
 
 #include <memory>
 #include <string>
-#include <utility>
 #include <vector>
-
-struct rs2_health_callback
-{
-    virtual void on_report( rs2_health_report * report ) = 0;
-    virtual void release() = 0;
-    virtual ~rs2_health_callback() {}
-};
-typedef std::shared_ptr< rs2_health_callback > rs2_health_callback_sptr;
 
 namespace rs2
 {
@@ -28,54 +20,44 @@ namespace rs2
     {
         int code;
         std::string description;
-        double timestamp;  // ms, on the clock of health_report::get_timestamp()
+        double timestamp;  // ms, on the clock of frame::get_timestamp()
     };
 
     /**
-     * \brief What the camera sent on one health channel. The getters of other channels' data return nothing, so they can be
-     * called without checking the channel first.
+     * \brief One report of a health channel, live or from a file. The getters of other channels' data return nothing, so
+     * they can be called without checking the channel first. The report as the camera sent it is in get_data(), and the
+     * numbers the camera gave it, which wrap, are in the metadata: see rs_health.h.
      */
-    class health_report
+    class health_frame : public frame
     {
     public:
-        explicit health_report( std::shared_ptr< rs2_health_report > report )
-            : _report( std::move( report ) )
-        {
-        }
-
-        rs2_health_channel get_channel() const
+        health_frame( const frame & f )
+            : frame( f )
         {
             rs2_error * e = nullptr;
-            auto channel = rs2_health_report_get_channel( _report.get(), &e );
+            if( ! f || ( rs2_is_frame_extendable_to( f.get(), RS2_EXTENSION_HEALTH_FRAME, &e ) == 0 && ! e ) )
+                reset();
             error::handle( e );
-            return channel;
         }
 
-        // When the camera sent the report: ms on the camera's clock, one clock for all the channels
-        double get_timestamp() const
-        {
-            rs2_error * e = nullptr;
-            auto timestamp = rs2_health_report_get_timestamp( _report.get(), &e );
-            error::handle( e );
-            return timestamp;
-        }
+        rs2_health_channel get_channel() const { return rs2_health_channel( get_profile().stream_index() ); }
 
-        // Errors or log records the camera dropped since the previous report of the channel
+        // Errors or log records the camera dropped since the previous frame of the channel
         unsigned get_lost_items() const
         {
             rs2_error * e = nullptr;
             unsigned items = 0;
-            rs2_health_report_get_lost( _report.get(), &items, nullptr, &e );
+            rs2_health_frame_get_lost( get(), &items, nullptr, &e );
             error::handle( e );
             return items;
         }
 
-        // Reports of the channel that did not reach the SDK since the previous one
+        // Reports of the channel that did not reach the application since the previous frame
         unsigned get_lost_reports() const
         {
             rs2_error * e = nullptr;
             unsigned reports = 0;
-            rs2_health_report_get_lost( _report.get(), nullptr, &reports, &e );
+            rs2_health_frame_get_lost( get(), nullptr, &reports, &e );
             error::handle( e );
             return reports;
         }
@@ -83,7 +65,7 @@ namespace rs2
         std::vector< health_error > get_errors() const
         {
             rs2_error * e = nullptr;
-            int const count = rs2_health_report_get_errors_count( _report.get(), &e );
+            int const count = rs2_health_frame_get_errors_count( get(), &e );
             error::handle( e );
             std::vector< health_error > errors;
             for( int i = 0; i < count; ++i )
@@ -91,7 +73,7 @@ namespace rs2
                 int code = 0;
                 const char * description = nullptr;
                 rs2_time_t timestamp = 0;
-                rs2_health_report_get_error( _report.get(), i, &code, &description, &timestamp, &e );
+                rs2_health_frame_get_error( get(), i, &code, &description, &timestamp, &e );
                 error::handle( e );
                 errors.push_back( health_error{ code, description, timestamp } );
             }
@@ -102,12 +84,12 @@ namespace rs2
         std::vector< firmware_log_message > get_logs() const
         {
             rs2_error * e = nullptr;
-            int const count = rs2_health_report_get_logs_count( _report.get(), &e );
+            int const count = rs2_health_frame_get_logs_count( get(), &e );
             error::handle( e );
             std::vector< firmware_log_message > logs;
             for( int i = 0; i < count; ++i )
             {
-                std::shared_ptr< rs2_firmware_log_message > log( rs2_health_report_get_log( _report.get(), i, &e ),
+                std::shared_ptr< rs2_firmware_log_message > log( rs2_health_frame_get_log( get(), i, &e ),
                                                                  rs2_delete_fw_log_message );
                 error::handle( e );
                 logs.push_back( firmware_log_message( log ) );
@@ -119,135 +101,48 @@ namespace rs2
         bool get_temperature( rs2_health_temperature temperature, float & celsius ) const
         {
             rs2_error * e = nullptr;
-            bool const valid = rs2_health_report_get_temperature( _report.get(), temperature, &celsius, &e ) != 0;
+            bool const valid = rs2_health_frame_get_temperature( get(), temperature, &celsius, &e ) != 0;
             error::handle( e );
             return valid;
         }
-
-        // The report as the camera sent it: get_data_size() bytes, valid as long as this report
-        const uint8_t * get_data() const
-        {
-            rs2_error * e = nullptr;
-            auto data = rs2_health_report_get_data( _report.get(), nullptr, &e );
-            error::handle( e );
-            return data;
-        }
-
-        int get_data_size() const
-        {
-            rs2_error * e = nullptr;
-            int size = 0;
-            rs2_health_report_get_data( _report.get(), &size, &e );
-            error::handle( e );
-            return size;
-        }
-
-    private:
-        std::shared_ptr< rs2_health_report > _report;
-    };
-
-    template< class T >
-    class health_callback : public rs2_health_callback
-    {
-        T _on_report;
-
-    public:
-        explicit health_callback( T on_report )
-            : _on_report( std::move( on_report ) )
-        {
-        }
-
-        void on_report( rs2_health_report * report ) override
-        {
-            _on_report( health_report( std::shared_ptr< rs2_health_report >( report, rs2_delete_health_report ) ) );
-        }
-
-        void release() override { delete this; }
     };
 
     /**
-     * \brief Errors, FW logs and temperatures that the camera sends on its own, with no polling and no stream to open.
-     * Empty (false in a condition) when the camera or its FW has no health monitor, and for a device read from a file.
-     * The channels an application started are turned off when its last handle of the device goes away.
+     * \brief The sensor of the errors, FW logs, temperatures and metrics that the camera reports on its own. A camera, or a
+     * FW, without a health monitor has no such sensor. Each channel is a stream, and can be opened and closed while the
+     * others run. The period of each channel, and the lowest severity of the logs, are options: they can be set at any time.
+     * With RS2_OPTION_ERROR_POLLING_ENABLED also on, an error arrives both as a notification and in a frame.
      * \code{.cpp}
-     * rs2::health_monitor health( dev );
-     * if( health )
-     * {
-     *     health.set_callback( []( rs2::health_report report ) {
-     *         for( auto & e : report.get_errors() )
-     *             std::cout << e.code << ": " << e.description << std::endl;
-     *     } );
-     *     health.start( RS2_HEALTH_CHANNEL_ERRORS );
-     * }
+     * auto health = dev.first< rs2::health_sensor >();
+     * health.set_option( RS2_OPTION_HEALTH_TEMPERATURES_PERIOD, 5000 );
+     * health.open( { health.get_profile( RS2_HEALTH_CHANNEL_ERRORS ), health.get_profile( RS2_HEALTH_CHANNEL_TEMPERATURES ) } );
+     * health.start( []( rs2::frame f ) {
+     *     for( auto & e : f.as< rs2::health_frame >().get_errors() )
+     *         std::cout << e.code << ": " << e.description << std::endl;
+     * } );
      * \endcode
      */
-    class health_monitor : public device
+    class health_sensor : public sensor
     {
     public:
-        static constexpr unsigned default_period_ms = 1000;
-
-        health_monitor() : device() {}
-
-        health_monitor( device d ) : device( d.get() )
+        health_sensor( sensor s )
+            : sensor( s.get() )
         {
             rs2_error * e = nullptr;
-            if( ! rs2_is_device_extendable_to( _dev.get(), RS2_EXTENSION_HEALTH_MONITOR, &e ) || e )
-                _dev.reset();
+            if( _sensor && rs2_is_sensor_extendable_to( _sensor.get(), RS2_EXTENSION_HEALTH_SENSOR, &e ) == 0 && ! e )
+                _sensor.reset();
             error::handle( e );
         }
 
-        /**
-         * Set the callback, void( rs2::health_report ), that receives each report that has data, of every channel.
-         * It is called on an SDK thread, one report at a time. A callback that holds this device keeps it from being
-         * destroyed, and it must not release the device's last handle. With error polling also on, an error arrives both as a notification and here: count only one.
-         */
-        template< class T >
-        void set_callback( T on_report ) const
-        {
-            rs2_error * e = nullptr;
-            rs2_health_set_callback_cpp( _dev.get(), new health_callback< T >( std::move( on_report ) ), &e );
-            error::handle( e );
-        }
+        operator bool() const { return _sensor.get() != nullptr; }
 
-        // Start a channel, or change the period of one that is started: 100 ms to 60 min, in steps of 100 ms. New errors
-        // do not wait for the period. When it throws, nothing has changed on the camera
-        void start( rs2_health_channel channel, unsigned period_ms = default_period_ms ) const
+        // Throws when there is no such channel, which can only be the case in a file
+        stream_profile get_profile( rs2_health_channel channel ) const
         {
-            rs2_error * e = nullptr;
-            rs2_health_start( _dev.get(), channel, period_ms, &e );
-            error::handle( e );
-        }
-
-        // Once it returns, the callback is not called for the channel (unless the callback itself called it)
-        void stop( rs2_health_channel channel ) const
-        {
-            rs2_error * e = nullptr;
-            rs2_health_stop( _dev.get(), channel, &e );
-            error::handle( e );
-        }
-
-        rs2_health_channel_state get_state( rs2_health_channel channel ) const
-        {
-            rs2_error * e = nullptr;
-            auto state = rs2_health_get_state( _dev.get(), channel, &e );
-            error::handle( e );
-            return state;
-        }
-
-        // Lowest severity of the log records: any but RS2_LOG_SEVERITY_DEBUG, RS2_LOG_SEVERITY_WARN by default
-        void set_log_severity( rs2_log_severity severity ) const
-        {
-            rs2_error * e = nullptr;
-            rs2_health_set_log_severity( _dev.get(), severity, &e );
-            error::handle( e );
-        }
-
-        rs2_log_severity get_log_severity() const
-        {
-            rs2_error * e = nullptr;
-            auto severity = rs2_health_get_log_severity( _dev.get(), &e );
-            error::handle( e );
-            return severity;
+            for( auto & profile : get_stream_profiles() )
+                if( profile.stream_index() == channel )
+                    return profile;
+            throw error( std::string( rs2_health_channel_to_string( channel ) ) + " is not in this health sensor" );
         }
     };
 }

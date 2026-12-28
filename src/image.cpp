@@ -56,6 +56,7 @@ namespace librealsense
         case RS2_FORMAT_FG: return 16;
         case RS2_FORMAT_Y411: return 12;
         case RS2_FORMAT_Y16I: return 32;
+        case RS2_FORMAT_HEALTH_REPORT: return 8;
         default: assert(false); return 0;
         }
     }

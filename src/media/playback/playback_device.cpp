@@ -16,6 +16,8 @@
 #include <src/safety-sensor.h>
 #include <src/depth-mapping-sensor.h>
 #include <src/perception-sensor.h>
+#include <src/health/health-sensor-interface.h>
+#include <src/firmware_logger_device.h>
 
 #include <rsutils/string/from.h>
 
@@ -25,8 +27,40 @@ using namespace device_serializer;
 
 static bool is_video_stream( rs2_stream stream )
 {
-    return stream != RS2_STREAM_GYRO && stream != RS2_STREAM_ACCEL && stream != RS2_STREAM_POSE;
+    return stream != RS2_STREAM_GYRO && stream != RS2_STREAM_ACCEL && stream != RS2_STREAM_POSE
+        && stream != RS2_STREAM_HEALTH;
 }
+
+namespace {
+
+// Parses the FW logs of the recorded health frames; there is nothing to collect from a file
+class health_log_parser : public firmware_logger_extensions
+{
+    std::unique_ptr< fw_logs::fw_logs_parser > _parser;
+
+public:
+    void start() override {}
+    void stop() override {}
+    bool get_fw_log( fw_logs::fw_logs_binary_data & ) override { return false; }
+    bool get_flash_log( fw_logs::fw_logs_binary_data & ) override { return false; }
+    unsigned int get_number_of_fw_logs() const override { return 0; }
+
+    bool init_parser( const std::string & xml_content ) override
+    {
+        _parser = std::make_unique< fw_logs::extended_fw_logs_parser >( xml_content, std::map< int, std::string >() );
+        return true;
+    }
+
+    bool parse_log( const fw_logs::fw_logs_binary_data * log, fw_logs::fw_log_data * parsed ) override
+    {
+        if( ! _parser || ! log || ! parsed )
+            return false;
+        *parsed = _parser->parse_fw_log( log );
+        return true;
+    }
+};
+
+}  // namespace
 
 std::shared_ptr< device_interface > playback_device_info::create_device()
 {
@@ -67,6 +101,9 @@ playback_device::playback_device( std::shared_ptr< const device_info > const & d
     {
         auto profiles = sensor_pair.second->get_stream_profiles();
         tag_profiles(profiles);
+        for( auto & profile : profiles )
+            if( profile->get_stream_type() == RS2_STREAM_HEALTH && profile->get_stream_index() == RS2_HEALTH_CHANNEL_LOGS )
+                _health_log_parser = std::make_shared< health_log_parser >();
     }
     register_extrinsics(m_device_description);
 }
@@ -232,6 +269,11 @@ void playback_device::hardware_reset()
 
 bool playback_device::extend_to(rs2_extension extension_type, void** ext)
 {
+    if( extension_type == RS2_EXTENSION_FW_LOGGER && _health_log_parser )
+    {
+        *ext = _health_log_parser.get();
+        return true;
+    }
     std::shared_ptr<extension_snapshot> e = m_device_description.get_device_extensions_snapshots().find(extension_type);
     return try_extend_snapshot(e, extension_type, ext);
 }
@@ -802,6 +844,7 @@ bool playback_device::try_extend_snapshot(std::shared_ptr<extension_snapshot>& e
     case RS2_EXTENSION_SAFETY_SENSOR: return try_extend<safety_sensor>(e, ext);
     case RS2_EXTENSION_DEPTH_MAPPING_SENSOR: return try_extend<depth_mapping_sensor>(e, ext);
     case RS2_EXTENSION_PERCEPTION_SENSOR: return try_extend<perception_sensor>(e, ext);
+    case RS2_EXTENSION_HEALTH_SENSOR: return try_extend< health_sensor_interface >( e, ext );
     case RS2_EXTENSION_UNKNOWN: //[[fallthrough]]
     case RS2_EXTENSION_COUNT:   //[[fallthrough]]
     default:

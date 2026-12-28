@@ -240,6 +240,9 @@ namespace librealsense
             // check wich of the active profiles should be synced and update the sync list accordinglly
             for (auto&& s : profile->get_active_streams())
             {
+                // Framesets never wait for a health report
+                if (s->get_stream_type() == RS2_STREAM_HEALTH)
+                    continue;
                 _streams_to_aggregate_ids.push_back(s->get_unique_id());
                 bool sync_current = sync_any;
                 if (!sync_any && std::find(_synced_streams.begin(), _synced_streams.end(), s->get_stream_type()) != _synced_streams.end())

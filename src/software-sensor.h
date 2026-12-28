@@ -7,7 +7,7 @@
 #include <librealsense2/hpp/rs_types.hpp>
 #include <librealsense2/h/rs_internal.h>
 #include <rsutils/lazy.h>
-#include <embedded-filter-interface.h>
+#include <src/embedded-filter-interface.h>
 
 namespace librealsense {
 

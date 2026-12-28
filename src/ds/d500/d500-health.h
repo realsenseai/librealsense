@@ -10,7 +10,7 @@ namespace librealsense {
 
 
 class device;
-class health_monitor_interface;
+class health_sensor;
 
 namespace platform {
 class backend;
@@ -23,11 +23,9 @@ class shared_imu_device;
 
 
 // Null when the camera has no health monitor over USB, or the host gives no access to it
-std::shared_ptr< health_monitor_interface > create_usb_health_monitor( platform::backend &,
-                                                                       platform::uvc_device_info const & );
+std::shared_ptr< health_sensor > create_usb_health_sensor( platform::backend &, platform::uvc_device_info const &, device & owner );
 
-std::shared_ptr< health_monitor_interface > create_gmsl_health_monitor( std::shared_ptr< health::shared_imu_device >,
-                                                                        device const & );
+std::shared_ptr< health_sensor > create_gmsl_health_sensor( std::shared_ptr< health::shared_imu_device >, device & owner );
 
 
 }  // namespace librealsense

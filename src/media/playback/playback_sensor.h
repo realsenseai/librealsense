@@ -43,6 +43,7 @@ namespace librealsense
         stream_profiles get_stream_profiles(int tag = profile_tag::PROFILE_TAG_ANY) const override;
         void open(const stream_profiles& requests) override;
         void close() override;
+        void close_streams( const stream_profiles & profiles ) override;
         void register_notifications_callback( rs2_notifications_callback_sptr callback ) override;
         rs2_notifications_callback_sptr get_notifications_callback() const override;
         void start( rs2_frame_callback_sptr callback ) override;
@@ -164,7 +165,10 @@ namespace librealsense
                 std::shared_ptr< dispatcher > stream_dispatcher;
                 {
                     std::lock_guard< std::mutex > l( m_mutex );
-                    stream_dispatcher = m_dispatchers.at( stream_id );
+                    auto it = m_dispatchers.find( stream_id );
+                    if( it == m_dispatchers.end() )
+                        return;  // the stream was just closed
+                    stream_dispatcher = it->second;
                 }
                 stream_dispatcher->invoke(callback, !is_real_time);
 

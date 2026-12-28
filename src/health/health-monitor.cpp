@@ -40,17 +40,21 @@ fw_log_severity to_fw_log_severity( rs2_log_severity severity )
 }  // namespace
 
 
-health_monitor::health_monitor( std::unique_ptr< health_transport > transport,
-                                error_describer describe_error,
-                                monitor_timing timing )
+health_monitor::health_monitor( std::unique_ptr< health_transport > transport, report_callback on_report, monitor_timing timing )
     : _transport( std::move( transport ) )
+    , _on_report( std::move( on_report ) )
     , _timing( timing )
-    , _reader( std::move( describe_error ) )
 {
 }
 
 
 health_monitor::~health_monitor()
+{
+    shutdown();
+}
+
+
+void health_monitor::shutdown()
 {
     {
         std::lock_guard< std::mutex > lock( _state_mutex );
@@ -74,6 +78,7 @@ health_monitor::~health_monitor()
         {
             LOG_DEBUG( "Health channel " << i << " was not turned off: " << e.what() );
         }
+        _channels[i] = {};
     }
     _transport->close();
 }
@@ -82,13 +87,6 @@ health_monitor::~health_monitor()
 bool health_monitor::is_any_channel_on() const
 {
     return std::any_of( std::begin( _channels ), std::end( _channels ), []( channel_state const & c ) { return c.is_on; } );
-}
-
-
-void health_monitor::set_callback( rs2_health_callback_sptr callback )
-{
-    std::lock_guard< std::recursive_mutex > lock( _mutex );
-    _callback.swap( callback );
 }
 
 
@@ -130,15 +128,13 @@ void health_monitor::start( rs2_health_channel channel, unsigned period_ms )
     if( ! was_on )
         _reader.on_channel_started( channel );
 
-    host_time const now = std::chrono::steady_clock::now();
     if( is_first )
-        _next_channels_check = now + _timing.check_channels;
+        _next_channels_check = std::chrono::steady_clock::now() + _timing.check_channels;
     {
         std::lock_guard< std::mutex > state_lock( _state_mutex );
         auto & state = _channels[channel];
         state.is_on = true;
         state.period_ms = period_ms;
-        state.last_report = now;
         state.needs_restore = false;
     }
     if( ! _worker.joinable() )
@@ -177,25 +173,6 @@ void health_monitor::stop( rs2_health_channel channel )
 }
 
 
-rs2_health_channel_state health_monitor::get_state( rs2_health_channel channel )
-{
-    bool const is_paused = _transport->is_paused();
-    std::lock_guard< std::mutex > lock( _state_mutex );
-    auto const & state = _channels[channel];
-    if( ! state.is_on )
-        return RS2_HEALTH_CHANNEL_STATE_OFF;
-
-    auto const now = std::chrono::steady_clock::now();
-    auto const timeout = 3 * ( std::chrono::milliseconds( state.period_ms ) + _timing.report_margin );
-    if( now - state.last_report <= timeout )
-        return RS2_HEALTH_CHANNEL_STATE_ACTIVE;
-    // Reports are not due at once after a pause
-    if( is_paused || ( _was_paused && now - _last_pause <= timeout ) )
-        return RS2_HEALTH_CHANNEL_STATE_PAUSED;
-    return RS2_HEALTH_CHANNEL_STATE_SILENT;
-}
-
-
 void health_monitor::set_log_severity( rs2_log_severity severity )
 {
     auto const fw_severity = to_fw_log_severity( severity );
@@ -225,8 +202,6 @@ void health_monitor::on_raw_report( const uint8_t * data, size_t size )
     report.arrival = std::chrono::steady_clock::now();
     {
         std::lock_guard< std::mutex > lock( _state_mutex );
-        auto & channel = _channels[data[0] - FIRST_REPORT_ID];
-        channel.last_report = report.arrival;
         report.link_restarted = _link_restarted;
         _link_restarted = false;
         if( _queue.size() == MAX_QUEUED_REPORTS )
@@ -279,11 +254,8 @@ void health_monitor::deliver( queued_report const & queued )
         return;
     try
     {
-        auto report = _reader.read( queued.data, queued.arrival );
-        // A copy, because the callback may set another one
-        auto const callback = _callback;
-        if( report && callback )
-            callback->on_report( new rs2_health_report( std::move( *report ) ) );
+        if( auto report = _reader.read( queued.data, queued.arrival ) )
+            _on_report( *report );
     }
     catch( invalid_value_exception const & e )
     {
@@ -293,25 +265,19 @@ void health_monitor::deliver( queued_report const & queued )
     }
     catch( std::exception const & e )
     {
-        LOG_ERROR( "Exception in the health monitor callback: " << e.what() );
-    }
-    catch( ... )
-    {
-        LOG_ERROR( "Unknown exception in the health monitor callback" );
+        LOG_ERROR( "Health report was not delivered: " << e.what() );
     }
 }
 
 
 void health_monitor::on_tick()
 {
-    if( _transport->is_paused() )
-    {
-        std::lock_guard< std::mutex > lock( _state_mutex );
-        _last_pause = std::chrono::steady_clock::now();
-        _was_paused = true;
-    }
-
     std::lock_guard< std::recursive_mutex > lock( _mutex );
+    bool const was_paused = _is_paused;
+    _is_paused = _transport->is_paused();
+    if( _is_paused && ! was_paused )
+        LOG_WARNING( "The camera sends no health reports next to the running streams" );
+
     host_time const now = std::chrono::steady_clock::now();
     if( now < _next_channels_check )
         return;

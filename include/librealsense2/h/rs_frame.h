@@ -175,6 +175,7 @@ typedef enum rs2_frame_metadata_value
     RS2_FRAME_METADATA_NN_MODEL_GENERATION                  , /**< Custom NN: generation (CRC-32 of the metadata) of the model that made the frame; 0 when none was loaded */
     RS2_FRAME_METADATA_NN_STATUS                            , /**< Custom NN: inference status, an rs2_nn_status; see rs2_custom_nn_frame_get_status_message */
     RS2_FRAME_METADATA_NN_MODEL_ID                          , /**< Custom NN: id of the model that made the frame, from its package; 0 when it has none */
+    RS2_FRAME_METADATA_HEALTH_LOST_REPORTS                  , /**< Health: reports of the channel that did not reach the application since its previous frame */
     RS2_FRAME_METADATA_COUNT
 } rs2_frame_metadata_value;
 const char* rs2_frame_metadata_to_string(rs2_frame_metadata_value metadata);

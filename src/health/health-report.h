@@ -6,9 +6,7 @@
 #include "health-protocol.h"
 
 #include <array>
-#include <functional>
 #include <memory>
-#include <string>
 #include <vector>
 
 
@@ -37,7 +35,7 @@ public:
     const report_header & header() const { return _header; }
     bool is_empty() const { return ( _header.status & STATUS_NO_DATA ) || ! _header.payload_size; }
 
-    std::vector< error_item > errors() const;
+    std::vector< error_item > errors() const;  // the oldest first
     // Each with its own header, as the FW logger gets them
     std::vector< std::vector< uint8_t > > logs() const;
     bool temperature( rs2_health_temperature which, float & celsius ) const;
@@ -48,33 +46,15 @@ private:
 };
 
 
-struct health_error
-{
-    int code;
-    std::string description;
-    double timestamp;  // ms
-};
-
-
-// A report as the application gets it
+// A report, with what depends on the ones before it
 struct health_report
 {
     raw_report data;
     rs2_health_channel channel;
-    double timestamp = 0;  // ms
-    unsigned lost_items = 0;
+    unsigned long long number = 0;  // the sequence, with its wraps counted
+    double timestamp = 0;           // ms
     unsigned lost_reports = 0;
-    std::vector< health_error > errors;
-    std::vector< std::vector< uint8_t > > logs;
-
-    bool get_temperature( rs2_health_temperature which, float & celsius ) const
-    {
-        return report_parser( data ).temperature( which, celsius );
-    }
 };
-
-
-using error_describer = std::function< std::string( int code ) >;
 
 
 }  // namespace health

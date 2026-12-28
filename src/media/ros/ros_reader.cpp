@@ -15,6 +15,7 @@
 #include <src/depth-mapping-sensor.h>
 #include <src/points.h>
 #include <src/labeled-points.h>
+#include <src/health/health-sensor-interface.h>
 #include <src/context.h>
 
 #include <rsutils/string/from.h>
@@ -455,7 +456,8 @@ namespace librealsense
             LOG_WARNING("Failed to allocate new frame");
             return nullptr;
         }
-        if (stream_id.stream_type != RS2_STREAM_LABELED_POINT_CLOUD && stream_id.stream_type != RS2_STREAM_POINT_CLOUD)
+        if (stream_id.stream_type != RS2_STREAM_LABELED_POINT_CLOUD && stream_id.stream_type != RS2_STREAM_POINT_CLOUD
+            && stream_id.stream_type != RS2_STREAM_HEALTH)
         {
             librealsense::video_frame* video_frame = static_cast<librealsense::video_frame*>(frame);
             video_frame->assign(msg->width, msg->height, msg->step, msg->step / msg->width * 8);
@@ -474,7 +476,7 @@ namespace librealsense
         }
         else
         {
-            // Labeled point cloud or device point cloud: the raw buffer, no 2D geometry
+            // Labeled point cloud, device point cloud or health report: the raw buffer, no 2D geometry
             rs2_format stream_format;
             convert(msg->encoding, stream_format);
             LOG_DEBUG("Created image frame: " << stream_id << " " << stream_format);
@@ -1039,6 +1041,14 @@ namespace librealsense
 
     };
 
+    class health_sensor_snapshot
+        : public health_sensor_interface
+        , public extension_snapshot
+    {
+    public:
+        void update( std::shared_ptr< extension_snapshot > ) override {}
+    };
+
     class depth_mapping_sensor_snapshot
         : public virtual depth_mapping_sensor
         , public extension_snapshot
@@ -1102,6 +1112,10 @@ namespace librealsense
         else if (is_depth_mapping_sensor(sensor_name))
         {
             sensor_extensions[RS2_EXTENSION_DEPTH_MAPPING_SENSOR] = std::make_shared<depth_mapping_sensor_snapshot>();
+        }
+        else if( sensor_name == health_sensor_interface::SENSOR_NAME )
+        {
+            sensor_extensions[RS2_EXTENSION_HEALTH_SENSOR] = std::make_shared< health_sensor_snapshot >();
         }
     }
 
@@ -1577,7 +1591,18 @@ namespace librealsense
                 streams.push_back(profile);
             }
 
-            if (video_stream_infos_view.size() == 0 && imu_intrinsic_view.size() == 0 && stream_id.stream_type != RS2_STREAM_POSE)
+            if (stream_id.stream_type == RS2_STREAM_HEALTH)
+            {
+                auto profile = std::make_shared<perception_stream_profile>();
+                profile->set_stream_type(stream_id.stream_type);
+                profile->set_stream_index(stream_id.stream_index);
+                profile->set_format(format);
+                profile->set_framerate(fps);
+                streams.push_back(profile);
+            }
+
+            if (video_stream_infos_view.size() == 0 && imu_intrinsic_view.size() == 0 && stream_id.stream_type != RS2_STREAM_POSE
+                && stream_id.stream_type != RS2_STREAM_HEALTH)
             {
                 throw io_exception(
                     rsutils::string::from()

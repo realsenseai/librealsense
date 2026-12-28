@@ -9,6 +9,7 @@
 namespace librealsense
 {
     class hid_sensor;
+    namespace health { class shared_imu_device; }
 
     // Transport chosen at runtime according to d500_device::_is_mipi_device. HID device on USB, UVC-based V4L2 on GMSL.
     class d500_motion : public virtual d500_device
@@ -52,5 +53,6 @@ namespace librealsense
         void register_stream_to_extrinsic_group(const stream_interface& stream, uint32_t group_index);
 
         optional_value<uint8_t> _motion_module_device_idx;
+        std::shared_ptr< health::shared_imu_device > _shared_imu;  // GMSL only, when the camera sends health reports
     };
 }

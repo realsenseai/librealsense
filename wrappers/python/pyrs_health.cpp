@@ -11,54 +11,39 @@ void init_health( py::module & m )
     py::class_< rs2::health_error >( m, "health_error", "An error that the camera detected" )
         .def_readonly( "code", &rs2::health_error::code, "The camera's error code" )
         .def_readonly( "description", &rs2::health_error::description, "Name of the error" )
-        .def_readonly( "timestamp", &rs2::health_error::timestamp, "When it occurred: ms, on the clock of health_report.get_timestamp()" )
+        .def_readonly( "timestamp", &rs2::health_error::timestamp, "When it occurred: ms, on the clock of health_frame.get_timestamp()" )
         .def( "__repr__", []( rs2::health_error const & self ) {
             return "<" SNAME ".health_error: " + std::to_string( self.code ) + " " + self.description + ">";
         } );
 
-    py::class_< rs2::health_report >( m, "health_report",
-        "What the camera sent on one health channel. The getters of other channels' data return nothing, so they can be called "
-        "without checking the channel first" )
-        .def( "get_channel", &rs2::health_report::get_channel, "The channel that the report belongs to" )
-        .def( "get_timestamp", &rs2::health_report::get_timestamp,
-              "When the camera sent the report: ms on the camera's clock, one clock for all the channels" )
-        .def( "get_lost_items", &rs2::health_report::get_lost_items,
-              "Errors or log records the camera dropped since the previous report of the channel" )
-        .def( "get_lost_reports", &rs2::health_report::get_lost_reports,
-              "Reports of the channel that did not reach the SDK since the previous one" )
-        .def( "get_errors", &rs2::health_report::get_errors, "The errors, the oldest first" )
-        .def( "get_logs", &rs2::health_report::get_logs, "The FW log records, for firmware_logger.parse_log(), the oldest first" )
-        .def( "get_temperature", []( rs2::health_report const & self, rs2_health_temperature temperature ) -> py::object {
+    py::class_< rs2::health_frame, rs2::frame >( m, "health_frame",
+        "One report of a health channel, live or from a file. The getters of other channels' data return nothing, so they can be "
+        "called without checking the channel first. get_data() is the report as the camera sent it; its number and time, which "
+        "wrap, are the frame_counter and frame_timestamp metadata" )
+        .def( py::init< rs2::frame >(), "frame"_a )
+        .def( "get_channel", &rs2::health_frame::get_channel, "The channel that the report belongs to" )
+        .def( "get_lost_items", &rs2::health_frame::get_lost_items,
+              "Errors or log records the camera dropped since the previous frame of the channel" )
+        .def( "get_lost_reports", &rs2::health_frame::get_lost_reports,
+              "Reports of the channel that did not reach the application since the previous frame" )
+        .def( "get_errors", &rs2::health_frame::get_errors, "The errors, the oldest first" )
+        .def( "get_logs", &rs2::health_frame::get_logs, "The FW log records, for firmware_logger.parse_log(), the oldest first" )
+        .def( "get_temperature", []( rs2::health_frame const & self, rs2_health_temperature temperature ) -> py::object {
             float celsius;
             if( ! self.get_temperature( temperature, celsius ) )
                 return py::none();
             return py::float_( celsius );
-        }, "A temperature in degrees Celsius, or None when the camera did not measure it", "temperature"_a )
-        .def( "get_data", []( rs2::health_report const & self ) {
-            return py::bytes( reinterpret_cast< const char * >( self.get_data() ), self.get_data_size() );
-        }, "The report as the camera sent it, header included, as bytes" );
+        }, "A temperature in degrees Celsius, or None when the camera did not measure it", "temperature"_a );
 
-    // These wait for a running callback, which needs the GIL
-    using release_gil = py::call_guard< py::gil_scoped_release >;
-    py::class_< rs2::health_monitor, rs2::device, py_holder< rs2::health_monitor > > health_monitor( m, "health_monitor",
-        "Errors, FW logs and temperatures that the camera sends on its own, with no polling and no stream to open. False when "
-        "the camera or its FW has no health monitor" );
-    health_monitor.def( py::init< rs2::device >(), "device"_a )
-        .def( "set_callback", []( rs2::health_monitor const & self, std::function< void( rs2::health_report ) > callback ) {
-            self.set_callback( rsutils::py::gated( std::move( callback ) ) );
-        }, "Set the callback that receives each health_report that has data, of every channel. It is called on an SDK thread, "
-           "one report at a time. With error polling also on, an error arrives both as a notification and here: count only one",
-              "callback"_a, release_gil() )
-        .def( "start", &rs2::health_monitor::start, "Start a channel, or change the period of one that is started: 100 ms to "
-              "60 min, in steps of 100 ms. New errors do not wait for the period. When it raises, nothing has changed on the camera",
-              "channel"_a, "period_ms"_a = unsigned( rs2::health_monitor::default_period_ms ), release_gil() )
-        .def( "stop", &rs2::health_monitor::stop, "Stop a channel. Once it returns, the callback is not called for the channel",
-              "channel"_a, release_gil() )
-        .def( "get_state", &rs2::health_monitor::get_state, "State of a channel", "channel"_a, release_gil() )
-        .def( "set_log_severity", &rs2::health_monitor::set_log_severity,
-              "Set the lowest severity of the log records: any but debug", "severity"_a, release_gil() )
-        .def( "get_log_severity", &rs2::health_monitor::get_log_severity, "Lowest severity of the log records, warn by default",
-              release_gil() );
-    health_monitor.attr( "default_period_ms" ) = unsigned( rs2::health_monitor::default_period_ms );
+    py::class_< rs2::health_sensor, rs2::sensor, py_holder< rs2::health_sensor > >( m, "health_sensor",
+        "The errors, FW logs, temperatures and metrics that the camera reports on its own, a stream for each health_channel. They "
+        "can be opened and closed while the others run, and their periods are options" )
+        .def( py::init< rs2::sensor >(), "sensor"_a )
+        .def( "get_profile", &rs2::health_sensor::get_profile, "The stream profile of a channel", "channel"_a );
+
+    // Bound after the classes are registered, so the generated stubs name Python types
+    py::class_< rs2::sensor, rs2::options, py_holder< rs2::sensor > >( m.attr( "sensor" ) )
+        .def( BIND_DOWNCAST( sensor, health_sensor ) );
+    py::class_< rs2::frame >( m.attr( "frame" ) ).def( BIND_DOWNCAST( frame, health_frame ) );
     /** end rs_health.hpp **/
 }

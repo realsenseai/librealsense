@@ -96,6 +96,8 @@ void add_playback_device( context & ctx,
                                                          sub->play( profiles, viewer_model, ( *it )->dev_syncer );
                                                      }
                                                  }
+                                                 if( ( *it )->_health.is_on() )
+                                                     ( *it )->_health.play( viewer_model );
                                              } }
                                     .detach();
                             }
@@ -108,6 +110,7 @@ void add_playback_device( context & ctx,
                                         sub->stop( viewer_model.not_model );
                                     }
                                 }
+                                ( *it )->_health.on_playback_stopped();
                             }
                         }
                     }

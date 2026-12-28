@@ -510,7 +510,7 @@ namespace librealsense
                             break;
                         }
                     }
-                    if (has_wildcards(request))
+                    if (has_wildcards(request) && request.stream != RS2_STREAM_HEALTH) // health streams have no FPS
                         throw std::runtime_error(std::string("Couldn't autocomplete request for subdevice"));
                 }
             }

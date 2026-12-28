@@ -65,6 +65,7 @@ const char * get_string( rs2_stream value )
     CASE( OBJECT_DETECTION )
     CASE( POINT_CLOUD )
     case RS2_STREAM_CUSTOM_NN: return "Custom NN";  // not "Custom Nn"
+    CASE( HEALTH )
     default:
         assert( ! is_valid( value ) );
         return UNKNOWN_VALUE;
@@ -93,6 +94,7 @@ char const * get_abbr_string( rs2_stream value)
     case RS2_STREAM_OBJECT_DETECTION: return "OD";
     case RS2_STREAM_POINT_CLOUD: return "PC";
     case RS2_STREAM_CUSTOM_NN: return "CNN";
+    case RS2_STREAM_HEALTH: return "H";
     default:
         assert( !is_valid( value ) );
         return "?";
@@ -542,7 +544,8 @@ const char * get_string( rs2_extension value )
     CASE( COLORED_POINTS )
     CASE( INTENT_DEVICE )
     CASE( CUSTOM_NN_FRAME )
-    CASE( HEALTH_MONITOR )
+    CASE( HEALTH_SENSOR )
+    CASE( HEALTH_FRAME )
     default:
         assert( ! is_valid( value ) );
         return UNKNOWN_VALUE;
@@ -575,22 +578,6 @@ const char * get_string( rs2_health_channel value )
     CASE( LOGS )
     CASE( TEMPERATURES )
     CASE( METRICS )
-    default:
-        assert( ! is_valid( value ) );
-        return UNKNOWN_VALUE;
-    }
-#undef CASE
-}
-
-const char * get_string( rs2_health_channel_state value )
-{
-#define CASE( X ) STRCASE( HEALTH_CHANNEL_STATE, X )
-    switch( value )
-    {
-    CASE( OFF )
-    CASE( ACTIVE )
-    CASE( PAUSED )
-    CASE( SILENT )
     default:
         assert( ! is_valid( value ) );
         return UNKNOWN_VALUE;
@@ -763,6 +750,11 @@ std::string const & get_string_( rs2_option value )
         CASE( POINT_CLOUD_OCCLUSION_REMOVAL )
         CASE( BOOT_PRIORITY )
         CASE( TRACKER_FEATURE_OVERLAY )
+        CASE( HEALTH_ERRORS_PERIOD )
+        CASE( HEALTH_LOGS_PERIOD )
+        CASE( HEALTH_TEMPERATURES_PERIOD )
+        CASE( HEALTH_METRICS_PERIOD )
+        CASE( HEALTH_LOG_SEVERITY )
 #undef CASE
         return arr;
     }();
@@ -939,6 +931,7 @@ const char * get_string( rs2_format value )
     CASE( NV12 )
     CASE( H264 )
     CASE( XYZRGB32F )
+    CASE( HEALTH_REPORT )
     default:
         assert( ! is_valid( value ) );
         return UNKNOWN_VALUE;
@@ -1147,6 +1140,7 @@ std::string const & get_string( rs2_frame_metadata_value value )
         CASE( DIAGNOSTIC_ZONE_POINT_3_X_CORD )
         CASE( DIAGNOSTIC_ZONE_POINT_3_Y_CORD )
         CASE( EMBEDDED_FILTERS )
+        CASE( HEALTH_LOST_REPORTS )
 #undef CASE
             return arr;
     }();
@@ -1323,7 +1317,6 @@ const char * rs2_eth_link_priority_to_string( rs2_eth_link_priority priority ){r
 const char * rs2_nn_target_to_string( rs2_nn_target target ) { return librealsense::get_string( target ); }
 const char * rs2_nn_dtype_to_string( rs2_nn_dtype dtype ) { return librealsense::get_string( dtype ); }
 const char * rs2_health_channel_to_string( rs2_health_channel channel ) { return librealsense::get_string( channel ); }
-const char * rs2_health_channel_state_to_string( rs2_health_channel_state state ) { return librealsense::get_string( state ); }
 const char * rs2_health_temperature_to_string( rs2_health_temperature temperature ) { return librealsense::get_string( temperature ); }
 const char * rs2_nn_status_to_string( rs2_nn_status status ) { return librealsense::get_string( status ); }
 const char * rs2_composite_option_id_to_string( rs2_composite_option_id id ) { return librealsense::get_string( id ).c_str(); }

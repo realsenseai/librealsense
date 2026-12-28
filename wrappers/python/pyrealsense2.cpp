@@ -39,7 +39,7 @@ PYBIND11_MODULE(NAME, m) {
     init_serializable_device(m);
     init_util(m);
     init_eth_config(m);
-    init_health(m); // must be run after init_internal()
+    init_health(m); // must be run after init_internal(), init_frame() and init_sensor()
     init_nn(m);
     init_rum(m);
 
@@ -55,8 +55,7 @@ PYBIND11_MODULE(NAME, m) {
         .def(BIND_DOWNCAST(device, calibration_change_device))
         .def(BIND_DOWNCAST(device, firmware_logger))
         .def(BIND_DOWNCAST(device, nn_loader))
-        .def(BIND_DOWNCAST(device, intent_device))
-        .def(BIND_DOWNCAST(device, health_monitor));
+        .def(BIND_DOWNCAST(device, intent_device));
     
     /** rs_export.hpp **/
     py::class_<rs2::save_to_ply, rs2::filter>(m, "save_to_ply")

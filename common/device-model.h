@@ -470,7 +470,9 @@ namespace rs2
         nn_upload_model _nn_upload_model;
         hdr_model _hdr_model;
         intent_model _intent;
+    public:
         health_model _health;
+    private:
 
         bool _is_d500_device;
     };

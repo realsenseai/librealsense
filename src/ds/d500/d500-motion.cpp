@@ -175,6 +175,19 @@ namespace librealsense
             }
             LOG_WARNING( device_name << " #" << serial << " - Motion Sensor Failure (continuing as partial device): " << e.what() );
         }
+
+        // The health reports share the IMU's interface, or its node on GMSL
+        try
+        {
+            if( ! _is_mipi_device )
+                set_health_sensor( create_usb_health_sensor( *get_backend(), dev_info->get_group().uvc_devices.front(), *this ) );
+            else if( _shared_imu )
+                set_health_sensor( create_gmsl_health_sensor( _shared_imu, *this ) );
+        }
+        catch( std::exception const & e )
+        {
+            LOG_WARNING( "No health sensor: " << e.what() );
+        }
     }
 
     std::shared_ptr<synthetic_sensor> d500_motion::create_uvc_device( std::shared_ptr<context> ctx,
@@ -209,13 +222,12 @@ namespace librealsense
         }
         catch( std::exception const & e )
         {
-            LOG_WARNING( "No health monitor, the IMU node can't be opened: " << e.what() );
+            LOG_WARNING( "No health sensor, the IMU node can't be opened: " << e.what() );
         }
         if( has_health )
         {
-            auto shared_imu = std::make_shared< health::shared_imu_device >( imu_devices );
-            _health_monitor = [this, shared_imu] { return create_gmsl_health_monitor( shared_imu, *this ); };
-            imu_device = shared_imu;
+            _shared_imu = std::make_shared< health::shared_imu_device >( imu_devices );
+            imu_device = _shared_imu;
         }
 
         auto raw_motion_ep = std::make_shared<uvc_sensor>("Raw IMU Sensor", imu_device,

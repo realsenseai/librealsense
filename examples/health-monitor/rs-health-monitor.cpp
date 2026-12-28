@@ -16,34 +16,34 @@
 static const rs2_health_temperature TEMPERATURES[]
     = { RS2_HEALTH_TEMPERATURE_SOC, RS2_HEALTH_TEMPERATURE_PROJECTOR, RS2_HEALTH_TEMPERATURE_IMU };
 
-static void print( rs2::health_report const & report )
+static void print( rs2::health_frame const & frame )
 {
-    for( auto && error : report.get_errors() )
+    for( auto && error : frame.get_errors() )
         std::cout << "Error " << error.code << ": " << error.description << std::endl;
     for( auto temperature : TEMPERATURES )
     {
         float celsius;
-        if( report.get_temperature( temperature, celsius ) )
+        if( frame.get_temperature( temperature, celsius ) )
             std::cout << rs2_health_temperature_to_string( temperature ) << " temperature: " << celsius << " C" << std::endl;
     }
-    if( report.get_lost_items() || report.get_lost_reports() )
-        std::cout << "Lost: " << report.get_lost_items() << " items by the camera, " << report.get_lost_reports()
+    if( frame.get_lost_items() || frame.get_lost_reports() )
+        std::cout << "Lost: " << frame.get_lost_items() << " items by the camera, " << frame.get_lost_reports()
                   << " reports on the way" << std::endl;
 }
 
-static void save( rs2::health_report const & report, std::ostream & csv, std::ostream & raw )
+static void save( rs2::health_frame const & frame, std::ostream & csv, std::ostream & raw )
 {
-    for( auto && error : report.get_errors() )
+    for( auto && error : frame.get_errors() )
         csv << error.timestamp << ",error," << error.code << ",\"" << error.description << "\"\n";
     for( auto temperature : TEMPERATURES )
     {
         float celsius;
-        if( report.get_temperature( temperature, celsius ) )
-            csv << report.get_timestamp() << ",temperature," << celsius << ","
+        if( frame.get_temperature( temperature, celsius ) )
+            csv << frame.get_timestamp() << ",temperature," << celsius << ","
                 << rs2_health_temperature_to_string( temperature ) << "\n";
     }
     csv.flush();
-    raw.write( reinterpret_cast< const char * >( report.get_data() ), report.get_data_size() );
+    raw.write( static_cast< const char * >( frame.get_data() ), frame.get_data_size() );
     raw.flush();
 }
 
@@ -51,25 +51,27 @@ int main( int argc, char * argv[] ) try
 {
     rs2::rum::set_app_name( "rs-health-monitor" );
 
-    // Before the device, so they outlive its callback
+    // Before the sensor, so they outlive its callback
     std::ofstream csv, raw;
 
     rs2::context ctx;
-    rs2::health_monitor health;
-    for( auto && dev : ctx.query_devices() )
-    {
-        health = rs2::health_monitor( dev );
-        if( health )
-            break;
-    }
+    rs2::device dev;
+    rs2::health_sensor health = rs2::sensor();
+    for( auto && d : ctx.query_devices() )
+        for( auto && sensor : d.query_sensors() )
+            if( ! health && sensor.is< rs2::health_sensor >() )
+            {
+                dev = d;
+                health = sensor;
+            }
     if( ! health )
     {
         std::cerr << "No device with a health monitor is connected" << std::endl;
         return EXIT_FAILURE;
     }
-    std::string const camera = std::string( health.get_info( RS2_CAMERA_INFO_NAME ) ) + ", serial number "
-                             + health.get_info( RS2_CAMERA_INFO_SERIAL_NUMBER ) + ", FW "
-                             + health.get_info( RS2_CAMERA_INFO_FIRMWARE_VERSION );
+    std::string const camera = std::string( dev.get_info( RS2_CAMERA_INFO_NAME ) ) + ", serial number "
+                             + dev.get_info( RS2_CAMERA_INFO_SERIAL_NUMBER ) + ", FW "
+                             + dev.get_info( RS2_CAMERA_INFO_FIRMWARE_VERSION );
     std::cout << camera << std::endl;
 
     bool const saving = argc > 1;
@@ -88,22 +90,22 @@ int main( int argc, char * argv[] ) try
             << "camera_time_ms,type,value,name\n";
     }
 
+    health.set_option( RS2_OPTION_HEALTH_TEMPERATURES_PERIOD, 5000 );  // ms
+    health.open( { health.get_profile( RS2_HEALTH_CHANNEL_ERRORS ), health.get_profile( RS2_HEALTH_CHANNEL_TEMPERATURES ) } );
     // Called on an SDK thread
-    health.set_callback(
-        [&]( rs2::health_report report )
+    health.start(
+        [&]( rs2::frame frame )
         {
-            print( report );
+            print( frame );
             if( saving )
-                save( report, csv, raw );
+                save( frame, csv, raw );
         } );
-    health.start( RS2_HEALTH_CHANNEL_ERRORS );
-    health.start( RS2_HEALTH_CHANNEL_TEMPERATURES, 5000 );  // every 5 seconds
 
     std::cout << "Press Enter to stop" << std::endl;
     std::cin.get();
 
-    health.stop( RS2_HEALTH_CHANNEL_TEMPERATURES );
-    health.stop( RS2_HEALTH_CHANNEL_ERRORS );
+    health.stop();
+    health.close();
     return EXIT_SUCCESS;
 }
 catch( const rs2::error & e )

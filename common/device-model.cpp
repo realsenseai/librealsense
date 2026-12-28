@@ -294,6 +294,8 @@ namespace rs2
 
         for (auto&& sub : dev.query_sensors())
         {
+            if( sub.is< health_sensor >() )
+                continue;  // has a section of its own
             auto s = std::make_shared<sensor>(sub);
             auto objects = std::make_shared< atomic_objects_in_frame >();
             // The subdevice carrying the color streams owns the detection overlay - a dedicated RGB
@@ -468,6 +470,7 @@ namespace rs2
     {
         if (!dev_syncer)
             dev_syncer = viewer.syncer->create_syncer();
+        _health.play( viewer );
         for (auto&& sub : subdevices)
         {
             if (!sub->streaming)
@@ -1261,10 +1264,8 @@ namespace rs2
         ////////////////////////////////////////
         // Draw recording icon
         ////////////////////////////////////////
-        bool is_streaming = std::any_of(subdevices.begin(), subdevices.end(), [](const std::shared_ptr<subdevice_model>& sm)
-        {
-            return sm->streaming;
-        });
+        // Health reports alone can be recorded too, and a recording can always be stopped
+        bool is_streaming = this->is_streaming() || _health.is_on() || is_recording;
         textual_icon button_icon = is_recording ? textual_icons::stop : textual_icons::circle;
         const float icons_width = 78.0f;
         const ImVec2 device_panel_icons_size{ icons_width, 25 };
@@ -2834,11 +2835,7 @@ namespace rs2
                                 viewer.synchronization_enable = viewer.synchronization_enable_prev_state.load();
                             }
 
-                            if (!std::any_of(subdevices.begin(), subdevices.end(),
-                                [](const std::shared_ptr<subdevice_model>& sm)
-                            {
-                                return sm->streaming;
-                            }))
+                            if (!this->is_streaming() && !_health.is_on())
                             {
                                 stop_recording = true;
                                 _update_readonly_options_timer.set_expired();
@@ -3896,7 +3893,8 @@ namespace rs2
                         RsImGui::CustomTooltip("Access low level camera calibration parameters");
                 }
 
-                if (auto fwlogger = dev.as<rs2::firmware_logger>())
+                auto fwlogger = dev.as<rs2::firmware_logger>();
+                if (fwlogger && !dev.is<playback>())
                 {
                     if (ImGui::Selectable("Recover Logs from Flash"))
                     {

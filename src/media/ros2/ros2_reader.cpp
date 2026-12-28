@@ -18,6 +18,7 @@
 #include <src/safety-sensor.h>
 #include <src/depth-mapping-sensor.h>
 #include <src/perception-sensor.h>
+#include <src/health/health-sensor-interface.h>
 #include <src/points.h>
 #include <src/labeled-points.h>
 #include <src/context.h>
@@ -444,7 +445,7 @@ namespace librealsense
         }
 
         // Bare stream profile — e.g. perception streams
-        if (stream_id.stream_type == RS2_STREAM_OBJECT_DETECTION)
+        if (stream_id.stream_type == RS2_STREAM_OBJECT_DETECTION || stream_id.stream_type == RS2_STREAM_HEALTH)
         {
             auto profile = std::make_shared<perception_stream_profile>();
             profile->set_framerate(fps);
@@ -886,6 +887,14 @@ namespace librealsense
         void update(std::shared_ptr< extension_snapshot > ext) override {}
     };
 
+    class health_sensor_snapshot
+        : public health_sensor_interface
+        , public extension_snapshot
+    {
+    public:
+        void update( std::shared_ptr< extension_snapshot > ) override {}
+    };
+
     }  // namespace
 
 
@@ -936,6 +945,10 @@ namespace librealsense
         else if (is_perception_module_sensor(sensor_name))
         {
             sensor_extensions[RS2_EXTENSION_PERCEPTION_SENSOR] = std::make_shared<perception_sensor_snapshot>();
+        }
+        else if( sensor_name == health_sensor_interface::SENSOR_NAME )
+        {
+            sensor_extensions[RS2_EXTENSION_HEALTH_SENSOR] = std::make_shared< health_sensor_snapshot >();
         }
     }
 

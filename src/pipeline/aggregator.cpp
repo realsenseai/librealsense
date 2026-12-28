@@ -68,16 +68,22 @@ namespace librealsense
                         output.push_back(s.second.clone());
                 }
 
+                if (!_has_output_callback)
+                {
+                    enqueue_frameset(std::move(output), source);
+                    return;
+                }
                 frame_holder result = source->allocate_composite_frame(std::move(output));
                 if (!result)
                 {
                     LOG_ERROR("Failed to allocate composite frame");
                     return;
                 }
-                if (_has_output_callback)
-                    source->frame_ready(std::move(result));
-                else
-                    _queue->enqueue(std::move(result));
+                source->frame_ready(std::move(result));
+            }
+            else if (frame->get_stream()->get_stream_type() == RS2_STREAM_HEALTH)
+            {
+                handle_health_frame(std::move(frame), source);
             }
             else
             {
@@ -92,16 +98,58 @@ namespace librealsense
                     for (auto&& s : _last_set)
                         sync_set.push_back(s.second.clone());
 
-                    frame_holder sync_fref = source->allocate_composite_frame(std::move(sync_set));
-                    if (!sync_fref)
-                    {
-                        LOG_ERROR("Failed to allocate composite frame");
-                        return;
-                    }
                     // for sync pipeline usage - push the aggregated to the output queue
-                    _queue->enqueue(sync_fref.clone());
+                    enqueue_frameset(std::move(sync_set), source);
                 }
             }
+        }
+
+        // Unlike the frames of _last_set, each health frame is delivered once
+        void aggregator::handle_health_frame(frame_holder frame, synthetic_source_interface* source)
+        {
+            if (_has_output_callback)
+            {
+                source->frame_ready(std::move(frame));
+                return;
+            }
+            _has_health = true;
+            _health_frames.push_back(std::move(frame));
+            if (_health_frames.size() > MAX_HEALTH_FRAMES)
+                _health_frames.pop_front();
+            // Without other streams there is no frameset to wait for
+            if (_streams_to_aggregate_ids.empty())
+                enqueue_frameset({}, source);
+        }
+
+        void aggregator::enqueue_frameset(std::vector<frame_holder> frames, synthetic_source_interface* source)
+        {
+            // Take back the health frames of a frameset that this one replaces before the application got it
+            frame_holder unread;
+            if (_has_health && !(frames.empty() ? _health_frames.back() : frames.front())->is_blocking()
+                && _queue->try_dequeue(&unread))
+            {
+                auto set = dynamic_cast<composite_frame*>(unread.frame);
+                for (int i = int(set->get_embedded_frames_count()) - 1; i >= 0; --i)
+                {
+                    auto f = set->get_frame(i);
+                    if (f->get_stream()->get_stream_type() != RS2_STREAM_HEALTH)
+                        continue;
+                    f->acquire();
+                    _health_frames.push_front(frame_holder(f));
+                }
+            }
+            while (_health_frames.size() > MAX_HEALTH_FRAMES)
+                _health_frames.pop_front();
+            std::move(_health_frames.begin(), _health_frames.end(), std::back_inserter(frames));
+            _health_frames.clear();
+
+            frame_holder result = source->allocate_composite_frame(std::move(frames));
+            if (!result)
+            {
+                LOG_ERROR("Failed to allocate composite frame");
+                return;
+            }
+            _queue->enqueue(std::move(result));
         }
 
         bool aggregator::dequeue(frame_holder* item, unsigned int timeout_ms)

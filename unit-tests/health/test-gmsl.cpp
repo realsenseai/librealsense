@@ -2,15 +2,12 @@
 // Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
 //#cmake:add-file ../../src/health/health-report.cpp
-//#cmake:add-file ../../src/health/health-reader.cpp
-//#cmake:add-file ../../src/health/health-monitor.cpp
 //#cmake:add-file ../../src/health/shared-imu-device.cpp
 //#cmake:add-file ../../src/health/gmsl-health-transport.cpp
 
 #include "../catch.h"
 #include "health-test-reports.h"
 #include <src/health/gmsl-health-transport.h>
-#include <src/health/health-monitor.h>
 #include <src/core/notification.h>
 #include <src/librealsense-exception.h>
 
@@ -334,16 +331,9 @@ TEST_CASE_METHOD( fixture, "Health controls over GMSL", "[health]" )
 
 TEST_CASE_METHOD( fixture, "Health paused by the video rates", "[health]" )
 {
-    health_monitor monitor( std::make_unique< gmsl_health_transport >( imu, [this] { return is_paused; } ),
-                            []( int ) { return ""; },
-                            { std::chrono::milliseconds( 10 ), std::chrono::milliseconds( 1000 ), std::chrono::milliseconds( 0 ) } );
+    open_health();
+    CHECK_FALSE( transport.is_paused() );
     is_paused = true;
-    monitor.start( ERRORS, 100 );
-    CHECK( monitor.get_state( ERRORS ) == RS2_HEALTH_CHANNEL_STATE_ACTIVE );  // not overdue yet
-    std::this_thread::sleep_for( std::chrono::milliseconds( 350 ) );
-    CHECK( monitor.get_state( ERRORS ) == RS2_HEALTH_CHANNEL_STATE_PAUSED );
-    is_paused = false;
-    CHECK( monitor.get_state( ERRORS ) == RS2_HEALTH_CHANNEL_STATE_PAUSED );  // time to send again
-    std::this_thread::sleep_for( std::chrono::milliseconds( 350 ) );
-    CHECK( monitor.get_state( ERRORS ) == RS2_HEALTH_CHANNEL_STATE_SILENT );
+    CHECK( transport.is_paused() );
+    transport.close();
 }

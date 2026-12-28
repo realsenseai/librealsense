@@ -15,7 +15,6 @@ target_sources(${LRS_TARGET}
         "${CMAKE_CURRENT_LIST_DIR}/frame-holder.h"
         "${CMAKE_CURRENT_LIST_DIR}/frame-interface.h"
         "${CMAKE_CURRENT_LIST_DIR}/frame-processor-callback.h"
-        "${CMAKE_CURRENT_LIST_DIR}/health-monitor-interface.h"
         "${CMAKE_CURRENT_LIST_DIR}/info-interface.h"
         "${CMAKE_CURRENT_LIST_DIR}/intent-device-interface.h"
         "${CMAKE_CURRENT_LIST_DIR}/roi.h"

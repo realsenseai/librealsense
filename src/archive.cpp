@@ -14,6 +14,7 @@
 #include <src/perception-frame.h>
 #include <src/object-detection-frame.h>
 #include <src/nn/custom-nn-frame.h>
+#include <src/health/health-frame.h>
 
 
 namespace librealsense
@@ -57,6 +58,9 @@ namespace librealsense
 
         case RS2_EXTENSION_CUSTOM_NN_FRAME:
             return std::make_shared< frame_archive< custom_nn_frame > >( in_max_frame_queue_size, parsers );
+
+        case RS2_EXTENSION_HEALTH_FRAME:
+            return std::make_shared< frame_archive< health_frame > >( in_max_frame_queue_size, parsers );
 
         default:
             throw std::runtime_error("Requested frame type is not supported!");

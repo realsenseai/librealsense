@@ -63,6 +63,7 @@ typedef enum rs2_stream
     RS2_STREAM_OBJECT_DETECTION                 , /**< object detection stream */
     RS2_STREAM_POINT_CLOUD                      , /**< device-generated point cloud stream (D5xx EP12 Mapping) */
     RS2_STREAM_CUSTOM_NN                        , /**< output tensors of a custom neural network installed on the device */
+    RS2_STREAM_HEALTH                           , /**< errors, FW logs, temperatures and metrics the camera reports on its own; the stream index is an rs2_health_channel */
     RS2_STREAM_COUNT
 } rs2_stream;
 const char* rs2_stream_to_string(rs2_stream stream);
@@ -107,6 +108,7 @@ typedef enum rs2_format
     RS2_FORMAT_NV12            , /**< Semi-planar YUV 4:2:0: full-resolution Y plane followed by interleaved half-resolution U,V plane. 12 bits per pixel. */
     RS2_FORMAT_H264            , /**< H.264 compressed video bitstream; each frame is an access unit of variable length. */
     RS2_FORMAT_XYZRGB32F       , /**< Device point cloud: float32 x, y, z in meters, then uint8 b, g, r, a; 16 bytes per point. */
+    RS2_FORMAT_HEALTH_REPORT   , /**< Health report as the camera sent it, 256 bytes; see rs_health.h */
     RS2_FORMAT_COUNT             /**< Number of enumeration values. Not a valid input: intended to be used in for-loops. */
 } rs2_format;
 const char* rs2_format_to_string(rs2_format format);

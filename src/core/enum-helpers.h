@@ -72,7 +72,6 @@ RS2_ENUM_HELPERS( rs2_nn_target, NN_TARGET )
 RS2_ENUM_HELPERS( rs2_nn_dtype, NN_DTYPE )
 RS2_ENUM_HELPERS( rs2_nn_status, NN_STATUS )
 RS2_ENUM_HELPERS( rs2_health_channel, HEALTH_CHANNEL )
-RS2_ENUM_HELPERS( rs2_health_channel_state, HEALTH_CHANNEL_STATE )
 RS2_ENUM_HELPERS( rs2_health_temperature, HEALTH_TEMPERATURE )
 RS2_ENUM_HELPERS_CUSTOMIZED( rs2_calibration_status,
                              RS2_CALIBRATION_STATUS_FIRST,

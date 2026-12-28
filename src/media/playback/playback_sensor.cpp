@@ -106,7 +106,12 @@ void playback_sensor::open(const stream_profiles& requests)
         device_serializer::stream_identifier f{ get_device_index(), m_sensor_id, profile->get_stream_type(), static_cast<uint32_t>(profile->get_stream_index()) };
         opened_streams.push_back(f);
     }
-    set_active_streams(requests);
+    // Like a live health sensor, one that is open can open more streams
+    auto active = get_active_streams();
+    for( auto & r : requests )
+        if( std::find( active.begin(), active.end(), r ) == active.end() )
+            active.push_back( r );
+    set_active_streams( active );
     if( _on_opened )
         _on_opened( opened_streams );
 }
@@ -129,6 +134,42 @@ void playback_sensor::close()
     }
     m_dispatchers.clear();
     set_active_streams({});
+    if( _on_closed )
+        _on_closed( closed_streams );
+}
+
+void playback_sensor::close_streams( const stream_profiles & profiles )
+{
+    auto remaining = get_active_streams();
+    for( auto & profile : profiles )
+    {
+        auto it = std::find( remaining.begin(), remaining.end(), profile );
+        if( it == remaining.end() )
+            throw invalid_value_exception( rsutils::string::from() << profile_to_string( profile ) << " is not open" );
+        remaining.erase( it );
+    }
+    if( remaining.empty() )
+    {
+        stop();
+        return close();
+    }
+
+    std::vector< std::shared_ptr< dispatcher > > closed;
+    std::vector< device_serializer::stream_identifier > closed_streams;
+    {
+        std::lock_guard< std::mutex > l( m_mutex );
+        for( auto & profile : profiles )
+        {
+            auto it = m_dispatchers.find( profile->get_unique_id() );
+            closed.push_back( it->second );
+            m_dispatchers.erase( it );
+            closed_streams.push_back( { get_device_index(), m_sensor_id, profile->get_stream_type(), uint32_t( profile->get_stream_index() ) } );
+        }
+        set_active_streams( remaining );
+    }
+    // Not under the lock, which a running callback may wait for
+    for( auto & d : closed )
+        d->stop();
     if( _on_closed )
         _on_closed( closed_streams );
 }

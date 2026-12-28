@@ -19,6 +19,7 @@
 #include <src/core/device-interface.h>
 #include <src/points.h>
 #include <src/labeled-points.h>
+#include <src/health/health-frame.h>
 
 #include <rsutils/string/from.h>
 
@@ -75,7 +76,13 @@ namespace librealsense
 
         if (Is<labeled_points>(frame.frame))
         {
-            write_labeled_points_frame(stream_id, timestamp, std::move(frame));
+            write_raw_frame(stream_id, timestamp, std::move(frame), RS2_FORMAT_Y8);
+            return;
+        }
+
+        if (Is<health_frame>(frame.frame))
+        {
+            write_raw_frame(stream_id, timestamp, std::move(frame), RS2_FORMAT_HEALTH_REPORT);
             return;
         }
 
@@ -362,15 +369,11 @@ namespace librealsense
         write_additional_frame_messages(stream_id, timestamp, frame);
     }
 
-    void ros_writer::write_labeled_points_frame(const stream_identifier& stream_id, const nanoseconds& timestamp, frame_holder&& frame)
+    void ros_writer::write_raw_frame(const stream_identifier& stream_id, const nanoseconds& timestamp, frame_holder&& frame, rs2_format format)
     {
         sensor_msgs::Image image;
 
-        auto labeled_points_frame = dynamic_cast<librealsense::labeled_points*>(frame.frame);
-        if (!labeled_points_frame)
-            throw invalid_value_exception("null pointer recieved from dynamic pointer casting.");
-
-        convert(RS2_FORMAT_Y8, image.encoding);
+        convert(format, image.encoding);
         image.is_bigendian = is_big_endian();
         auto size = frame->get_frame_data_size();
         auto p_data = frame->get_frame_data();
@@ -507,6 +510,14 @@ namespace librealsense
         {
             auto profile = SnapshotAs<RS2_EXTENSION_POSE_PROFILE>(snapshot);
             write_streaming_info(timestamp, { device_id, sensor_id }, profile);
+            break;
+        }
+        case RS2_EXTENSION_PERCEPTION_PROFILE:
+        {
+            auto profile = SnapshotAs<RS2_EXTENSION_PERCEPTION_PROFILE>(snapshot);
+            // The reader knows only the health ones
+            if (profile->get_stream_type() == RS2_STREAM_HEALTH)
+                write_stream_info(timestamp, { device_id, sensor_id }, profile);
             break;
         }
         case RS2_EXTENSION_RECOMMENDED_FILTERS:

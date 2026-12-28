@@ -5,79 +5,74 @@
 ##                 Health Monitor                  ##
 #####################################################
 
-# Prints the errors, FW logs and temperatures that the camera sends on its own, next to a running pipeline, until Ctrl+C.
+# Prints the errors, FW logs and temperatures that the camera sends on its own, next to a depth stream, until Ctrl+C.
+# They can be recorded with the other streams, and printed again from the file.
 # FW logs need a FW that sends them, and the XML file of that FW to turn them into text.
 
 import argparse
-import time
 import pyrealsense2 as rs
 
-parser = argparse.ArgumentParser( description = "Print the health of a camera" )
+parser = argparse.ArgumentParser( description = "Print the health of a camera, live or recorded" )
 parser.add_argument( "--logs-xml", help = "XML file with the texts of the FW logs; no FW logs without it" )
-parser.add_argument( "--save", metavar = "NAME", help = "also write NAME.csv, to read, and NAME.bin, the reports as sent" )
+group = parser.add_mutually_exclusive_group()
+group.add_argument( "--record", metavar = "FILE", help = "also record to this file" )
+group.add_argument( "--playback", metavar = "FILE", help = "read a recorded file instead of a camera" )
 args = parser.parse_args()
 
-pipe = rs.pipeline()
-dev = pipe.start().get_device()
-health = rs.health_monitor( dev )
-if not health:
-    pipe.stop()
-    raise SystemExit( "The camera has no health monitor" )
+channels = [rs.health_channel.errors, rs.health_channel.temperatures]
+if args.logs_xml:
+    channels.append( rs.health_channel.logs )
 
-csv = raw = logger = None
-if args.save:
-    csv = open( args.save + ".csv", "w" )
-    raw = open( args.save + ".bin", "wb" )
-    # The reports carry neither the camera nor a date: their times are ms on the camera's clock
-    csv.write( f"# {dev.get_info( rs.camera_info.name )}, serial number {dev.get_info( rs.camera_info.serial_number )}, "
-               f"FW {dev.get_info( rs.camera_info.firmware_version )}, started at Unix time {time.time():.0f}\n" )
-    csv.write( "camera_time_ms,type,value,name\n" )
+config = rs.config()
+if args.playback:
+    config.enable_device_from_file( args.playback, repeat_playback = False )   # all its streams
+else:
+    config.enable_stream( rs.stream.depth )
+    for channel in channels:
+        config.enable_stream( rs.stream.health, int( channel ), rs.format.health_report )
+    if args.record:
+        config.enable_record_to_file( args.record )
+
+pipe = rs.pipeline()
+dev = pipe.start( config ).get_device()   # raises when the camera has no health monitor
+
+health = next( ( s for s in dev.query_sensors() if s.is_health_sensor() ), None )
+if health and not args.playback:
+    health.set_option( rs.option.health_temperatures_period, 5000 )   # ms
+    health.set_option( rs.option.health_log_severity, int( rs.log_severity.warn ) )
+
+logger = None
 if args.logs_xml:
     logger = rs.firmware_logger( dev )
     with open( args.logs_xml ) as xml:
         logger.init_parser( xml.read() )
 
 
-def on_report( report ):   # called on an SDK thread
-    for error in report.get_errors():
-        print( "Error", error.code, error.description )
-        if csv:
-            csv.write( f'{error.timestamp:.3f},error,{error.code},"{error.description}"\n' )
-    for log in report.get_logs():
-        msg = logger.create_parsed_message()
-        if logger.parse_log( log, msg ):
-            print( "FW log", msg.get_severity(), msg.get_message() )
-    for temperature in ( rs.health_temperature.soc, rs.health_temperature.projector, rs.health_temperature.imu ):
-        celsius = report.get_temperature( temperature )
-        if celsius is not None:
-            print( temperature.name, "temperature", celsius )
-            if csv:
-                csv.write( f"{report.get_timestamp():.3f},temperature,{celsius},{temperature.name}\n" )
-    if report.get_lost_items() or report.get_lost_reports():
-        print( "Lost:", report.get_lost_items(), "items by the camera,", report.get_lost_reports(), "reports on the way" )
-    if raw:
-        raw.write( report.get_data() )
-
-
-started = []
-try:
-    # Channels start and stop at any time: before, during or after streaming
-    health.set_callback( on_report )
-    for channel, period_ms in [ ( rs.health_channel.errors, 1000 ), ( rs.health_channel.temperatures, 5000 ) ]:
-        health.start( channel, period_ms )
-        started.append( channel )
+def print_health( frame ):
+    for error in frame.get_errors():
+        print( f"{error.timestamp:.3f} ms: error {error.code} {error.description}" )
     if logger:
-        health.set_log_severity( rs.log_severity.warn )
-        health.start( rs.health_channel.logs, 500 )
-        started.append( rs.health_channel.logs )
+        for log in frame.get_logs():
+            msg = logger.create_parsed_message()
+            if logger.parse_log( log, msg ):
+                print( "FW log", msg.get_severity(), msg.get_message() )
+    for temperature in ( rs.health_temperature.soc, rs.health_temperature.projector, rs.health_temperature.imu ):
+        celsius = frame.get_temperature( temperature )
+        if celsius is not None:
+            print( f"{frame.get_timestamp():.3f} ms: {temperature.name} temperature {celsius}" )
+    if frame.get_lost_items() or frame.get_lost_reports():
+        print( "Lost:", frame.get_lost_items(), "items by the camera,", frame.get_lost_reports(), "reports on the way" )
+
+
+try:
     while True:
-        pipe.wait_for_frames()
+        ok, frames = pipe.try_wait_for_frames()
+        if not ok:
+            break   # the end of the file, or no frames from the camera
+        for frame in frames:   # a report comes once, with the first frameset after it
+            if frame.is_health_frame():
+                print_health( frame.as_health_frame() )
 except KeyboardInterrupt:
     pass
 finally:
-    for channel in started:
-        health.stop( channel )
     pipe.stop()
-    for file in ( csv, raw ):
-        if file:
-            file.close()

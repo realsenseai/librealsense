@@ -178,6 +178,7 @@ namespace librealsense
                                                                            _object_detection_stream, _custom_nn_stream };
             d500_depth_mapping::add_streams_if_active( streams );
             add_motion_streams( _ds_motion_common, streams );
+            add_health_streams( streams );
             return create_default_matcher( streams );
         }
 
@@ -261,6 +262,7 @@ namespace librealsense
                                                                            _object_detection_stream, _custom_nn_stream };
             d500_depth_mapping::add_streams_if_active( streams );
             add_motion_streams( _ds_motion_common, streams );
+            add_health_streams( streams );
             add_pose_stream_if_present( streams );
             return create_default_matcher( streams );
         }
@@ -327,6 +329,7 @@ namespace librealsense
                                                                            _object_detection_stream, _custom_nn_stream };
             d500_depth_mapping::add_streams_if_active( streams );
             add_motion_streams( _ds_motion_common, streams );
+            add_health_streams( streams );
             return create_default_matcher( streams );
         }
 
@@ -390,6 +393,7 @@ namespace librealsense
                                                                            _safety_stream };
             d500_depth_mapping::add_streams_if_active( streams );
             add_motion_streams( _ds_motion_common, streams );
+            add_health_streams( streams );
             return create_default_matcher( streams );
         }
 
@@ -494,6 +498,7 @@ namespace librealsense
                                                                            _object_detection_stream, _custom_nn_stream };
             d500_depth_mapping::add_streams_if_active( streams );
             add_motion_streams( _ds_motion_common, streams );
+            add_health_streams( streams );
             return create_default_matcher( streams );
         }
 

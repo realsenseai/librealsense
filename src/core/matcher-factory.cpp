@@ -21,7 +21,7 @@ namespace librealsense {
 //                                                         the two related only by time
 //
 // rs2_matchers names which streams a device emits together, since a stream_interface does not say which
-// sensor produced it. Perception streams are not produced per depth frame at all and are never matched.
+// sensor produced it. Perception and health streams are not produced per depth frame at all and are never matched.
 
 
 // The profiles named by 'group'. Returns none unless every selector found a stream: a group is a set that
@@ -200,7 +200,7 @@ std::vector< stream_interface * > matcher_factory::separate_perception( std::vec
 {
     std::vector< stream_interface * > perception;
     for( auto & profile : profiles )
-        if( profile->get_stream_type() == RS2_STREAM_OBJECT_DETECTION )
+        if( profile->get_stream_type() == RS2_STREAM_OBJECT_DETECTION || profile->get_stream_type() == RS2_STREAM_HEALTH )
             perception.push_back( profile );
         else
             rest.push_back( profile );

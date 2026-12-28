@@ -155,6 +155,11 @@ extern "C" {
         RS2_OPTION_POINT_CLOUD_OCCLUSION_REMOVAL, /**< Device XYZRGB point cloud: Off (0) / On (1) clears the color of points the RGB camera cannot see (not settable while a Mapping stream is open) */
         RS2_OPTION_BOOT_PRIORITY, /**< Preferred boot link (GMSL First or USB First), applied on the next boot. */
         RS2_OPTION_TRACKER_FEATURE_OVERLAY, /**< Debug: the pose tracker draws its features on the color frames: Off (0), On (1), or a Test pattern (2) */
+        RS2_OPTION_HEALTH_ERRORS_PERIOD, /**< Milliseconds between the health errors reports, in steps of 100. New errors do not wait for it */
+        RS2_OPTION_HEALTH_LOGS_PERIOD, /**< Milliseconds between the health FW logs reports, in steps of 100 */
+        RS2_OPTION_HEALTH_TEMPERATURES_PERIOD, /**< Milliseconds between the health temperatures reports, in steps of 100 */
+        RS2_OPTION_HEALTH_METRICS_PERIOD, /**< Milliseconds between the health metrics reports, in steps of 100 */
+        RS2_OPTION_HEALTH_LOG_SEVERITY, /**< Lowest severity of the FW logs in the health reports, an rs2_log_severity from RS2_LOG_SEVERITY_INFO; RS2_LOG_SEVERITY_NONE for no logs */
         RS2_OPTION_COUNT /**< Number of enumeration values. Not a valid input: intended to be used in for-loops. */
     } rs2_option;
 

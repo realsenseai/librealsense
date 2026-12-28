@@ -11,6 +11,7 @@
 #include <src/core/frame-callback.h>
 #include <src/core/perception.h>
 #include <src/perception-sensor.h>
+#include <src/health/health-sensor-interface.h>
 
 #include <rsutils/string/from.h>
 
@@ -212,6 +213,10 @@ bool librealsense::record_sensor::extend_to(rs2_extension extension_type, void**
         return *ext;
     case RS2_EXTENSION_PERCEPTION_SENSOR:
         *ext = As< typename ExtensionToType< RS2_EXTENSION_PERCEPTION_SENSOR >::type >( &m_sensor );
+        return *ext;
+
+    case RS2_EXTENSION_HEALTH_SENSOR:
+        *ext = As< typename ExtensionToType< RS2_EXTENSION_HEALTH_SENSOR >::type >( &m_sensor );
         return *ext;
 
     //Other extensions are not expected to be extensions of a sensor
