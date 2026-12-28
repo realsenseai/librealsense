@@ -19,6 +19,7 @@ pytestmark = [
 # the same device object across the outage, so state that survived the outage must not poison it.
 WIDTH = 1280
 HEIGHT = 800
+DEPTH_FPS = 15
 
 MOCK_SERIAL = "123456789013"
 
@@ -38,7 +39,7 @@ if rspy.log.nested is not None:
         "name": "RealSense D555",
         "serial": MOCK_SERIAL,
         "product-line": "D500",
-        "topic-root": "realdds/D555/" + MOCK_SERIAL
+        "topic-root": "realdds/D555_" + MOCK_SERIAL
     } )
 
     def intrinsics():
@@ -61,7 +62,9 @@ if rspy.log.nested is not None:
 
     def build_server():
         color = video_stream( dds.color_stream_server( "Color", "RGB Camera" ), 30, dds.video_encoding.rgb )
-        depth = video_stream( dds.depth_stream_server( "Depth", "Stereo Module" ), 15, dds.video_encoding.z16 )
+        depth = dds.depth_stream_server( "Depth", "Stereo Module" )
+        depth.enable_metadata()
+        video_stream( depth, DEPTH_FPS, dds.video_encoding.z16 )
 
         extr = dds.extrinsics()
         extr.rotation = ( 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0 )
@@ -70,15 +73,32 @@ if rspy.log.nested is not None:
         server = dds.device_server( participant, device_info.topic_root )
         server.init( [color, depth], [], { ("Depth", "Color"): extr } )
         server.on_control( lambda srv, id, control, reply: True )  # accept open-streams etc.
-        return server
+        return server, depth
 
-    server = build_server()
+    server, depth_server = build_server()
 
     def broadcast():
         server.broadcast( device_info )
 
     def disconnect():
         server.broadcast_disconnect()
+
+    def start_depth():
+        if depth_server.is_streaming():
+            depth_server.stop_streaming()
+        depth_server.start_streaming( dds.video_encoding.z16, WIDTH, HEIGHT )
+
+    def publish_depth_metadata( timestamp_ns ):
+        server.publish_metadata( { 'stream-name': 'Depth', 'header': { 'timestamp': timestamp_ns }, 'metadata': { 'Temperature': 40 } } )
+
+    def publish_depth( timestamp_ns ):
+        publish_depth_metadata( timestamp_ns )
+        image = dds.message.image()
+        image.width = WIDTH
+        image.height = HEIGHT
+        image.data = bytearray( WIDTH * HEIGHT * 2 )
+        image.timestamp = dds.time.from_ns( timestamp_ns )
+        depth_server.publish_image( image )
 
 else:
     ###############################################################################################################
@@ -108,12 +128,24 @@ else:
         timer = Timer( timeout )
         timer.start()
         while True:
-            dev = find_mock( context )
-            if bool( dev ) == present:
-                return dev
+            try:
+                dev = find_mock( context )
+                if bool( dev ) == present:
+                    return dev
+            except RuntimeError as e:
+                log.debug( f"device cannot be created while it goes offline: {e}" )
             if timer.has_expired():
                 raise TimeoutError( f"timed out waiting for mock device {MOCK_SERIAL} to be {'found' if present else 'removed'}" )
             time.sleep( 0.5 )
+
+    @pytest.fixture
+    def mock_online(remote_and_context):
+        """The mock is broadcast before the test and gone after it"""
+        remote, context = remote_and_context
+        remote.run( 'broadcast()' )
+        yield
+        remote.run( 'disconnect()' )
+        wait_for_mock( context, present=False )
 
     def sensor_named(dev, name):
         return next( s for s in dev.query_sensors() if s.get_info( rs.camera_info.name ) == name )
@@ -123,11 +155,10 @@ else:
 
     #############################################################################################
     #
-    def test_close_after_device_dropped_mid_stream(remote_and_context):
+    def test_close_after_device_dropped_mid_stream(remote_and_context, mock_online):
         """A stream left open when the device drops offline must not break close() on any sensor once
         the device is back."""
         remote, context = remote_and_context
-        remote.run( 'broadcast()' )
         dev = wait_for_mock( context )
 
         depth_sensor = sensor_named( dev, 'Stereo Module' )
@@ -158,3 +189,46 @@ else:
         depth_sensor = sensor_named( new_dev, 'Stereo Module' )
         depth_sensor.open( profile_of( depth_sensor, rs.stream.depth ) )
         depth_sensor.close()
+
+    def stream_depth(remote, dev, first_timestamp_ns):
+        """Start depth and publish a few frames with metadata; returns the sensor, still streaming, and the
+        temperature metadata of each frame that arrived (None if it had none)"""
+        sensor = sensor_named( dev, 'Stereo Module' )
+        sensor.open( profile_of( sensor, rs.stream.depth ) )
+        queue = rs.frame_queue( 10 )
+        sensor.start( queue )
+        remote.run( 'start_depth()' )
+        temperatures = []
+        for i in range( 5 ):
+            remote.run( f'publish_depth( {first_timestamp_ns + i * 1_000_000_000 // DEPTH_FPS} )' )
+            try:
+                frame = queue.wait_for_frame( 1000 )
+            except RuntimeError:
+                continue  # images are best-effort
+            md = rs.frame_metadata_value.temperature
+            temperatures.append( frame.get_frame_metadata( md ) if frame.supports_frame_metadata( md ) else None )
+        return sensor, temperatures
+
+    @pytest.mark.parametrize( 'stop_before_drop', [True, False], ids=['stopped', 'streaming'] )
+    def test_old_device_does_not_block_metadata(remote_and_context, mock_online, stop_before_drop):
+        """An old device object that streamed before the camera dropped, and is still referenced, must not keep the
+        metadata from a new one, although the camera clock (and so the timestamps) restarted in between."""
+        remote, context = remote_and_context
+        old_dev = wait_for_mock( context )
+        old_sensor, temperatures = stream_depth( remote, old_dev, 30_000_000_000 )
+        assert 40 in temperatures
+        if stop_before_drop:
+            old_sensor.stop()
+            old_sensor.close()
+        remote.run( 'publish_depth_metadata( 31_000_000_000 )' )  # no image follows: stays queued if accepted
+        time.sleep( 0.2 )
+
+        remote.run( 'disconnect()' )
+        wait_for_mock( context, present=False )
+        remote.run( 'broadcast()' )
+        new_sensor, temperatures = stream_depth( remote, wait_for_mock( context ), 10_000_000_000 )
+        new_sensor.stop()
+        new_sensor.close()
+        if not stop_before_drop:
+            old_sensor.stop()
+        assert temperatures and None not in temperatures
