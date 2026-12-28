@@ -69,7 +69,7 @@ def sdk_convert(raw, in_fmt, out_fmt):
         f.pixels = raw
         received = s.publish(f)
         out_frame = _CONVERTERS[in_fmt](out_fmt).process(received)
-        return np.asanyarray(out_frame.get_data()).reshape(H, W, channels).copy()
+        return np.asanyarray(out_frame.get_data()).reshape(sw.h, sw.w, channels).copy()
 
 
 INPUTS  = [rs.format.yuyv, rs.format.uyvy, rs.format.nv12, rs.format.m420]
@@ -88,6 +88,17 @@ def test_sdk_vs_cv2(in_fmt, out_fmt):
     mean = np.abs(diff).mean()
     log.info(f"{in_fmt} -> {out_fmt}  mean |d|={mean:.2f}")
     assert mean <= TOL_MEAN, f"{in_fmt} -> {out_fmt} mean |d|={mean:.2f} > {TOL_MEAN}"
+
+
+@pytest.mark.parametrize("width", [16, 18])
+def test_m420_row_pairs(monkeypatch, width):
+    # Exercise the SSSE3 row pairs and the scalar tail with distinct luma and chroma.
+    monkeypatch.setattr(sw, "w", width)
+    monkeypatch.setattr(sw, "h", 4)
+    raw = bytes([16] * width + [235] * width + [128] * width + [81] * (2 * width) + [90, 240] * (width // 2))
+    rgb = sdk_convert(raw, rs.format.m420, rs.format.rgb8)
+    rows = np.array([[0, 0, 0], [255, 255, 255], [255, 0, 0], [255, 0, 0]])
+    np.testing.assert_allclose(rgb, np.repeat(rows[:, None, :], width, axis=1), atol=2)
 
 
 @pytest.mark.skipif(platform.machine().lower() not in ("aarch64", "arm64"),
