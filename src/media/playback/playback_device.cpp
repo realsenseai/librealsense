@@ -327,6 +327,7 @@ void playback_device::seek_to_time(std::chrono::nanoseconds time)
         if (m_health)
         {
             m_health->rewind();
+            ++m_seek_count;
             m_health_time_base = time;
             //There may be no frame to do it
             std::lock_guard<std::mutex> locker(m_last_published_timestamp_mutex);
@@ -779,16 +780,20 @@ void playback_device::try_looping()
                 }
 
 
+                // A frame that is on its way while the file is moved must not take it back
+                int const seek_count = m_seek_count;
+
                 // Dispatch frame to the relevant sensor (see handle_frame definition for more
                 // details)
                 it->second->handle_frame(
                     std::move( frame->frame ),
                     m_real_time,
-                    [this, timestamp]() { return calc_sleep_time( timestamp ); },
+                    [this, timestamp, seek_count]() { return seek_count == m_seek_count ? calc_sleep_time( timestamp ) : nanoseconds( 0 ); },
                     [this]() { return m_is_paused == true; },
-                    [this, timestamp]() {
+                    [this, timestamp, seek_count]() {
                         std::lock_guard< std::mutex > locker( m_last_published_timestamp_mutex );
-                        m_last_published_timestamp = timestamp;
+                        if( seek_count == m_seek_count )
+                            m_last_published_timestamp = timestamp;
                     } );
             }
             return true;

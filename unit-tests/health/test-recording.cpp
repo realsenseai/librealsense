@@ -255,6 +255,7 @@ struct player
     rs2::playback device;
     rs2::health_monitor health;
     rs2::sensor sensor;
+    milliseconds callback_time{ 0 };
     std::shared_ptr< std::atomic< int > > frames = std::make_shared< std::atomic< int > >( 0 );
     std::shared_ptr< std::atomic< int > > times_stopped = std::make_shared< std::atomic< int > >( 0 );
     collector played;
@@ -278,7 +279,12 @@ struct player
     {
         sensor = device.query_sensors()[0];
         sensor.open( sensor.get_stream_profiles()[0] );
-        sensor.start( [frames = frames]( rs2::frame ) { ++*frames; } );
+        sensor.start(
+            [frames = frames, time = callback_time]( rs2::frame )
+            {
+                ++*frames;
+                std::this_thread::sleep_for( time );
+            } );
     }
 
     void stop()
@@ -585,6 +591,23 @@ TEST_CASE_METHOD( fixture, "Health reports after the last frame", "[health]" )
         p.wait_for_stop( 0 );
         CHECK( *p.frames == frames );
         CHECK( p.played.get().size() < 8 );
+        CHECK( p.played.sequences().back() == 7 );
+    }
+    SECTION( "seek while the application handles a frame" )
+    {
+        p.callback_time = milliseconds( 200 );
+        p.health.start( TEMPERATURES );
+        p.play_slowly();
+        p.start();
+        while( *p.frames == 0 )
+            std::this_thread::sleep_for( milliseconds( 1 ) );
+        p.device.seek( milliseconds( 250 ) );
+        std::this_thread::sleep_for( milliseconds( 700 ) );
+        int const frames = *p.frames;
+        p.device.pause();
+        p.device.resume();
+        p.wait_for_stop( 0 );
+        CHECK( *p.frames == frames );  // they don't play again
         CHECK( p.played.sequences().back() == 7 );
     }
     SECTION( "seek after the last frame while paused" )
