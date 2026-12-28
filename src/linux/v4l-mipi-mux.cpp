@@ -13,6 +13,7 @@
 #include <map>
 #include <mutex>
 #include <set>
+#include <utility>
 
 namespace librealsense
 {
@@ -271,7 +272,8 @@ namespace librealsense
                             _carrier->stop_callbacks();
                             _carrier->close( _carrier_profile );
                         }
-                        if( s->enabled )
+                        // Cleared even when the disable fails, or the next open would not enable the stream
+                        if( std::exchange( s->enabled, false ) )
                         {
                             try
                             {

@@ -83,15 +83,10 @@ namespace librealsense
                                                                              std::string & physical_port )
     {
         // Over GMSL the stream is multiplexed on the depth sensor's IR node, and the camera takes it by rate alone;
-        // over USB it has its own interface. Sensors outlive the device's HW monitor, so a close at teardown skips
-        // the camera command: the camera drops the request itself once the capture closes.
+        // over USB it has its own interface.
         auto od_dev = get_raw_depth_sensor()->get_uvc_device()->create_muxed_stream_device(
             od_muxed_stream,
-            [this, alive = _is_alive]( uint32_t stream_id, bool on, const platform::stream_profile & p )
-            {
-                if( *alive )
-                    enable_muxed_stream( stream_id, on, 0, 0, p.fps );
-            } );
+            muxed_stream_enabler() );
         if( od_dev )
         {
             physical_port = od_dev->get_device_location();

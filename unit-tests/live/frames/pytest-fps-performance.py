@@ -8,6 +8,7 @@ Includes multi-stream combination testing for Depth + Color combinations
 """
 
 import pytest
+from rspy.pytest.collection import context_for_file
 from rspy.stopwatch import Stopwatch
 import pyrealsense2 as rs
 import numpy as np
@@ -59,7 +60,7 @@ SETTLE_DELAY = 2.0  # seconds
 
 def resolve_coverage_tier(config):
     """Pick the highest active coverage tier from the --context option."""
-    context = config.getoption("--context", default="").split()
+    context = context_for_file(config, __file__)
     if "weekly" in context:
         return TIER_FULL
     if "nightly" in context:

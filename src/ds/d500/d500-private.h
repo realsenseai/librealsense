@@ -228,6 +228,7 @@ namespace librealsense
         const uint32_t MUX_POINT_CLOUD_STREAM = RS_INTENT_GMSL_MEMBER_PCL;  // starts only with its profile; a plain enable picks the camera's default
         const uint32_t MUX_DEPTH_STREAM = 10;  // Depth and Color run on the camera as dependencies of the streams above
         const uint32_t MUX_COLOR_STREAM = 11;
+        const uint32_t MUX_POSE_STREAM = 13;  // has no profile and no GET_PROFILES record
         // One entry per camera stream id: the SDK stream and the native format of each of the camera's format codes
         // (PCL: XYZ = 0, XYZRGB = 1, the same in the action 6 profile and the Mapping XU; Depth 10 and Color 11 run for the others)
         const size_t FORMATS_PER_STREAM = 2;
@@ -250,6 +251,9 @@ namespace librealsense
         }
         // How long a camera that is not ready (a Mapping switch draining) is retried
         const std::chrono::milliseconds MUX_NOT_READY_TIMEOUT{ 1500 };
+        // How long, and how often, a pose stop polls the state until the camera has stopped its tracker
+        const std::chrono::milliseconds MUX_POSE_STOP_TIMEOUT{ 3000 };
+        const std::chrono::milliseconds MUX_POSE_STOP_POLL{ 20 };
         // How long, and how often, a Perception open polls GET_PROFILES until the camera runs the opened streams
         const std::chrono::milliseconds STREAMS_START_TIMEOUT{ 1500 };
         const std::chrono::milliseconds STREAMS_START_POLL{ 100 };

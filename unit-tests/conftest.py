@@ -73,7 +73,7 @@ from rspy.pytest.device_helpers import (
 )
 from rspy.pytest.collection import (
     filter_and_sort_items, assert_module_fixtures_are_per_camera, assert_requires_markers_valid,
-    assert_known_issue_markers_valid,
+    assert_known_issue_markers_valid, context_for_file,
 )
 from rspy.pytest.plugins import check_required_plugins
 
@@ -150,7 +150,8 @@ def pytest_addoption(parser):
         "--context",
         action="store",
         default="",
-        help="Context for test configuration (e.g., --context \"nightly weekly\"). Space-separated list."
+        help="Context for test configuration (e.g., --context \"nightly weekly\"). Space-separated list. "
+             "'changed:<path under unit-tests>' runs only that file as nightly."
     )
     group.addoption(
         "--rslog",
@@ -1066,9 +1067,12 @@ def test_devices(test_context, module_device_setup):
 
 
 @pytest.fixture
-def test_context_var():
-    """Expose the --context tags (e.g. ['nightly', 'weekly']) so tests can branch on them."""
-    return context_list
+def test_context_var(request):
+    """Expose the --context tags (e.g. ['nightly', 'weekly']) so tests can branch on them.
+
+    Includes 'nightly' when the test's own file is listed as 'changed:<path>'.
+    """
+    return context_for_file(request.config, request.path)
 
 
 @pytest.fixture(scope="module")
