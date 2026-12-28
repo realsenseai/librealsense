@@ -31,6 +31,7 @@ constexpr auto ERRORS = RS2_HEALTH_CHANNEL_ERRORS;
 constexpr auto LOGS = RS2_HEALTH_CHANNEL_LOGS;
 constexpr auto TEMPERATURES = RS2_HEALTH_CHANNEL_TEMPERATURES;
 constexpr int WIDTH = 16, HEIGHT = 8;
+constexpr float SLOW = 0.2f;  // so that what is done in the middle of the playback is not too late on a busy machine
 
 
 class fake_transport : public health_transport
@@ -291,7 +292,7 @@ struct player
     // Not by the status: a short file may be over before it is seen playing
     void wait_for_stop( int before ) const
     {
-        auto const deadline = steady_clock::now() + std::chrono::seconds( 10 );
+        auto const deadline = steady_clock::now() + std::chrono::seconds( 15 );
         while( *times_stopped == before && steady_clock::now() < deadline )
             std::this_thread::sleep_for( milliseconds( 1 ) );
         REQUIRE( *times_stopped > before );
@@ -303,6 +304,12 @@ struct player
         while( device.current_status() != status && steady_clock::now() < deadline )
             std::this_thread::sleep_for( milliseconds( 1 ) );
         REQUIRE( device.current_status() == status );
+    }
+
+    void play_slowly()
+    {
+        device.set_real_time( true );
+        device.set_playback_speed( SLOW );
     }
 
     void play_to_end()
@@ -344,7 +351,10 @@ TEST_CASE_METHOD( fixture, "Recorded health reports are played back as they were
     CHECK( rs2::health_monitor( *recorder ) );
 
     auto & transport = *camera->transport;
-    transport.send( temperatures( 0 ) );  // before any frame
+    // Before any frame, which may take long to come
+    transport.send( temperatures( 0 ) );
+    REQUIRE( live.wait_for( 1 ) );
+    std::this_thread::sleep_for( milliseconds( 300 ) );
     stream( *recorder, 10,
             [&]( int i )
             {
@@ -375,6 +385,7 @@ TEST_CASE_METHOD( fixture, "Recorded health reports are played back as they were
     p.play_to_end();
     CHECK( *p.frames == 10 );
     CHECK( p.played.get() == expected );
+    CHECK( p.device.get_duration() < milliseconds( 250 + 10 * 50 ) );  // the 300 ms before the first frame are not in the file
 }
 
 
@@ -409,13 +420,13 @@ TEST_CASE_METHOD( fixture, "Recording of health reports only", "[health]" )
     // No sensor can start the playback, so the channel does
     player p( ctx, file, true );
     REQUIRE( p.health );
-    for( size_t round = 1; round <= 2; ++round )
+    for( int round = 1; round <= 2; ++round )
     {
         auto const start = steady_clock::now();
         p.health.start( TEMPERATURES );
         REQUIRE( p.played.wait_for( 5 * round ) );
         CHECK( steady_clock::now() - start > milliseconds( 200 ) );
-        p.wait_for_status( RS2_PLAYBACK_STATUS_STOPPED );
+        p.wait_for_stop( round - 1 );
         CHECK( p.health.get_state( TEMPERATURES ) == RS2_HEALTH_CHANNEL_STATE_PAUSED );
     }
     auto expected = live.get();
@@ -424,6 +435,7 @@ TEST_CASE_METHOD( fixture, "Recording of health reports only", "[health]" )
     CHECK( p.played.get() == expected );
 
     // Pause and go on
+    p.play_slowly();
     p.health.start( TEMPERATURES );
     REQUIRE( p.played.wait_for( 12 ) );
     p.device.pause();
@@ -432,14 +444,119 @@ TEST_CASE_METHOD( fixture, "Recording of health reports only", "[health]" )
     CHECK( p.played.get().size() == paused_at );
     p.device.resume();
     REQUIRE( p.played.wait_for( 15 ) );
-    p.wait_for_status( RS2_PLAYBACK_STATUS_STOPPED );
+    p.wait_for_stop( 2 );
     CHECK( p.played.get().size() == 15 );
+
+    // Seek while it is paused
+    p.health.start( TEMPERATURES );
+    REQUIRE( p.played.wait_for( 16 ) );
+    p.device.pause();
+    auto const before_seek = p.played.get().size();
+    p.device.seek( milliseconds( 150 ) );
+    p.device.resume();
+    p.wait_for_stop( 3 );
+    auto sequences = p.played.sequences();
+    sequences.erase( sequences.begin(), sequences.begin() + before_seek );
+    CHECK( ( sequences == std::vector< unsigned >{ 3, 4 } || sequences == std::vector< unsigned >{ 2, 3, 4 } ) );
 
     // The last channel that stops, stops it
     p.health.start( TEMPERATURES );
-    p.wait_for_status( RS2_PLAYBACK_STATUS_PLAYING );
+    p.health.start( ERRORS );
     p.health.stop( TEMPERATURES );
-    p.wait_for_status( RS2_PLAYBACK_STATUS_STOPPED );
+    std::this_thread::sleep_for( milliseconds( 50 ) );
+    CHECK( *p.times_stopped == 4 );
+    p.health.stop( ERRORS );
+    p.wait_for_stop( 4 );
+}
+
+
+TEST_CASE_METHOD( fixture, "Several channels of a recording without streams", "[health]" )
+{
+    {
+        auto recorder = record();
+        rs2::health_monitor health( *recorder );
+        live.listen_to( health );
+        health.start( TEMPERATURES );
+        health.start( ERRORS );
+        for( uint8_t i = 0; i < 5; ++i )
+        {
+            camera->transport->send( temperatures( i ) );
+            camera->transport->send( report_builder( ERRORS, i, i * 1000 ).error( 12, 0 ) );
+        }
+        REQUIRE( live.wait_for( 10 ) );
+    }
+    player p( ctx, file );
+    int const before = *p.times_stopped;
+    p.device.pause();
+    p.health.start( TEMPERATURES );
+    p.health.start( ERRORS );
+    p.device.resume();
+    p.wait_for_stop( before );
+    CHECK( p.played.get() == live.get() );
+}
+
+
+TEST_CASE_METHOD( fixture, "Health reports after the last frame", "[health]" )
+{
+    {
+        auto recorder = record();
+        rs2::health_monitor health( device() );
+        live.listen_to( health );
+        health.start( TEMPERATURES );
+        stream( *recorder, 3, []( int ) {} );
+        for( uint8_t i = 0; i < 8; ++i )
+        {
+            std::this_thread::sleep_for( milliseconds( 50 ) );
+            camera->transport->send( temperatures( i ) );
+        }
+        REQUIRE( live.wait_for( 8 ) );
+    }
+    player p( ctx, file );
+
+    SECTION( "no one waits for the reports of a channel that is off" )
+    {
+        p.device.set_real_time( true );
+        p.device.set_playback_speed( 0.02f );  // 20 s for the reports
+        p.play_to_end();                       // has 10 s
+        CHECK( *p.frames == 3 );
+    }
+    SECTION( "pause" )
+    {
+        p.health.start( TEMPERATURES );
+        p.play_slowly();
+        p.start();
+        REQUIRE( p.played.wait_for( 4 ) );
+        p.device.pause();
+        auto const count = p.played.get().size();
+        auto const position = p.device.get_position();
+        p.device.resume();
+        CHECK( p.played.wait_for( count + 1 ) );
+        CHECK( p.device.get_position() >= position );
+        p.wait_for_status( RS2_PLAYBACK_STATUS_STOPPED );
+        CHECK( p.played.get() == live.get() );
+    }
+    SECTION( "seek before the start" )
+    {
+        p.health.start( TEMPERATURES );
+        p.device.seek( milliseconds( 0 ) );
+        p.play_to_end();
+        CHECK( p.played.get() == live.get() );
+    }
+    SECTION( "seek after the last frame while paused" )
+    {
+        p.health.start( TEMPERATURES );
+        p.play_slowly();
+        p.start();
+        REQUIRE( p.played.wait_for( 1 ) );
+        p.device.pause();
+        auto const count = p.played.get().size();
+        p.device.seek( milliseconds( 250 ) );
+        p.device.resume();
+        REQUIRE( p.played.wait_for( count + 1 ) );
+        CHECK( p.played.get().size() < count + 4 );  // the rest take their time
+        p.wait_for_status( RS2_PLAYBACK_STATUS_STOPPED );
+        CHECK( p.played.sequences().back() == 7 );
+    }
 }
 
 
@@ -489,7 +606,7 @@ TEST_CASE_METHOD( fixture, "Control of the health monitor of a played back file"
     p.health.start( ERRORS );
     CHECK( p.health.get_state( TEMPERATURES ) == RS2_HEALTH_CHANNEL_STATE_PAUSED );
     CHECK( p.health.get_state( ERRORS ) == RS2_HEALTH_CHANNEL_STATE_SILENT );  // not in the file
-    p.device.set_real_time( true );
+    p.play_slowly();
     p.start();
     REQUIRE( p.played.wait_for( 5 ) );
     CHECK( p.health.get_state( TEMPERATURES ) == RS2_HEALTH_CHANNEL_STATE_ACTIVE );
@@ -509,7 +626,8 @@ TEST_CASE_METHOD( fixture, "Control of the health monitor of a played back file"
 TEST_CASE_METHOD( fixture, "Health reports come at their time in the playback", "[health]" )
 {
     record_temperatures();
-    player p( ctx, file, true );
+    player p( ctx, file );
+    p.play_slowly();
     p.health.start( TEMPERATURES );
     std::vector< int > frames_before;  // each report
     std::mutex mutex;
@@ -531,7 +649,8 @@ TEST_CASE_METHOD( fixture, "Health reports after a pause, a seek and a restart o
     for( unsigned i = 0; i < 20; ++i )
         all.push_back( i );
 
-    player p( ctx, file, true );
+    player p( ctx, file );
+    p.play_slowly();
     p.health.start( TEMPERATURES );
 
     SECTION( "pause" )

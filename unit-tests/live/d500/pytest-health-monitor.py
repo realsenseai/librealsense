@@ -190,10 +190,12 @@ def test_record_and_playback(test_device, health, tmp_path, health_first):
     sensor = playback.query_sensors()[0]
     sensor.open(sensor.get_stream_profiles()[0])
     sensor.start(lambda frame: None)
-    played.wait_for(len(recorded), 10)
+    # A report on its way while the recorder was created may be in the file and not in `recorded`: wait for the end
+    deadline = time.monotonic() + 10
+    while playback.current_status() != rs.playback_status.stopped and time.monotonic() < deadline:
+        time.sleep(0.02)
     sensor.stop()
     sensor.close()
     played_reports = [{k: v for k, v in r.items() if k != "arrival"} for r in played.reports]
-    # A report on its way while the recorder was created may be in the file and not in `recorded`
     check.is_true(played_reports[-len(recorded):] == recorded, "the same reports, byte for byte")
     check.less_equal(len(played_reports), len(recorded) + 1)

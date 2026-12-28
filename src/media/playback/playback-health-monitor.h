@@ -29,7 +29,9 @@ public:
     void set_log_severity( rs2_log_severity severity ) override;
     rs2_log_severity get_log_severity() const override { return _log_severity; }
 
+    bool is_on( rs2_health_channel channel ) const { return _is_on[channel]; }
     void play( device_serializer::nanoseconds time, health::health_report report );
+    bool was_played( device_serializer::nanoseconds time, rs2_health_channel channel );
     // The file's position was moved: reports that were already given may come again
     void rewind();
 
