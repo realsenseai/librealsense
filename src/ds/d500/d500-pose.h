@@ -3,10 +3,10 @@
 #pragma once
 
 #include "d500-device.h"
+#include "pose-transport.h"
 #include "tracker-pose-parser.h"
 #include <src/sensor.h>
 #include <src/uvc-sensor.h>
-#include <src/platform/hid-raw-device.h>
 
 #include <condition_variable>
 #include <mutex>
@@ -16,8 +16,7 @@ namespace librealsense
 {
     class d500_pose_sensor;
 
-    // Pose of the on-device tracker over USB, read from the vendor HID collection. No reader is created when the
-    // device has no such collection or no tracker.
+    // Pose of the on-device tracker. No reader is created when the device has no tracker or no transport for its pose.
     class d500_pose : public virtual d500_device
     {
     public:
@@ -34,6 +33,10 @@ namespace librealsense
     private:
         friend class d500_pose_sensor;
 
+        // Null when the camera has no pose on the transport
+        std::shared_ptr< pose_transport > create_hid_transport( platform::uvc_device_info const & );
+        std::shared_ptr< pose_transport > create_mux_transport();
+
         std::shared_ptr< d500_pose_sensor > _pose_sensor;
     };
 
@@ -43,7 +46,7 @@ namespace librealsense
     public:
         static constexpr int POSE_FPS = 200;
 
-        d500_pose_sensor( d500_pose * owner, std::shared_ptr< platform::hid_raw_device > hid );
+        d500_pose_sensor( d500_pose * owner, std::shared_ptr< pose_transport > transport );
         ~d500_pose_sensor() override;
 
         stream_profiles init_stream_profiles() override;
@@ -52,17 +55,12 @@ namespace librealsense
         void start( rs2_frame_callback_sptr callback ) override;
         void stop() override;
 
-        // Writes the tracker-mode power state of the pose feature report; false if the device refuses it
-        bool set_tracker_mode( bool on );
-        bool is_tracker_mode_on();
-
     private:
         void on_report( const uint8_t * data, size_t size );
         void publish( const pose_tracker::tracker_pose & pose );
-        void close_hid() noexcept;
 
         d500_pose * _owner;
-        std::shared_ptr< platform::hid_raw_device > _hid;
+        std::shared_ptr< pose_transport > _transport;
         std::shared_ptr< stream_profile_interface > _active_profile;
 
         // Reader thread state
