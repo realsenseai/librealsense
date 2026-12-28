@@ -169,9 +169,12 @@ namespace librealsense
         // pixels before the first run of MIN_SOURCE_RUN_PIXELS consecutive valid
         // pixels in their row are kept but never used as a fill source (they are
         // typically left-edge noise where the other imager has no view). The
-        // constants were tuned at 1280x720 and do not scale with resolution.
-        // Filled values are estimates, not measurements: in laser ground-truth
-        // testing about 1 in 5 filled pixels was still off by more than 20%.
+        // constants were tuned at 1280x720 and do not scale with resolution,
+        // so after decimation they cover a larger part of the image. Filled
+        // values are estimates, not measurements, and can differ significantly
+        // from the true depth. (Accuracy figures from the single-pass
+        // five-neighbor prototype this mode is based on do not carry over
+        // directly to this eight-direction, distance-ordered version.)
         template<typename T>
         inline void holes_fill_farest_bounded(T* image_data, size_t width, size_t height, size_t stride)
         {
@@ -211,29 +214,36 @@ namespace librealsense
                 }
             }
 
+            auto for_each_neighbor = [&](size_t idx, auto&& visit)
+            {
+                const size_t x = idx % width;
+                const size_t y = idx / width;
+                for (int dy = -1; dy <= 1; ++dy)
+                {
+                    for (int dx = -1; dx <= 1; ++dx)
+                    {
+                        const long nx = static_cast<long>(x) + dx;
+                        const long ny = static_cast<long>(y) + dy;
+                        if (nx < 0 || ny < 0 || nx >= static_cast<long>(width) || ny >= static_cast<long>(height))
+                            continue;
+                        visit(static_cast<size_t>(ny) * width + static_cast<size_t>(nx));
+                    }
+                }
+            };
+
             // Chebyshev distance from the nearest source pixel, capped at the spread limit
             for (int d = 0; d < MAX_SPREAD_PIXELS; ++d)
             {
                 for (size_t idx : by_distance[d])
                 {
-                    const size_t x = idx % width;
-                    const size_t y = idx / width;
-                    for (int dy = -1; dy <= 1; ++dy)
+                    for_each_neighbor(idx, [&](size_t nidx)
                     {
-                        for (int dx = -1; dx <= 1; ++dx)
+                        if (distance[nidx] < 0)
                         {
-                            const long nx = static_cast<long>(x) + dx;
-                            const long ny = static_cast<long>(y) + dy;
-                            if (nx < 0 || ny < 0 || nx >= static_cast<long>(width) || ny >= static_cast<long>(height))
-                                continue;
-                            const size_t nidx = static_cast<size_t>(ny) * width + static_cast<size_t>(nx);
-                            if (distance[nidx] < 0)
-                            {
-                                distance[nidx] = d + 1;
-                                by_distance[d + 1].push_back(nidx);
-                            }
+                            distance[nidx] = d + 1;
+                            by_distance[d + 1].push_back(nidx);
                         }
-                    }
+                    });
                 }
             }
 
@@ -247,25 +257,15 @@ namespace librealsense
                 {
                     if (image_data[idx] != T(0))
                         continue;
-                    const size_t x = idx % width;
-                    const size_t y = idx / width;
                     T best = T(0);
-                    for (int dy = -1; dy <= 1; ++dy)
+                    for_each_neighbor(idx, [&](size_t nidx)
                     {
-                        for (int dx = -1; dx <= 1; ++dx)
-                        {
-                            const long nx = static_cast<long>(x) + dx;
-                            const long ny = static_cast<long>(y) + dy;
-                            if (nx < 0 || ny < 0 || nx >= static_cast<long>(width) || ny >= static_cast<long>(height))
-                                continue;
-                            const size_t nidx = static_cast<size_t>(ny) * width + static_cast<size_t>(nx);
-                            if (distance[nidx] < 0 || distance[nidx] >= d || (!is_source[nidx] && !is_filled[nidx]))
-                                continue;
-                            const T candidate = image_data[nidx];
-                            if (candidate > T(0) && (best == T(0) || (disparity ? candidate < best : candidate > best)))
-                                best = candidate;
-                        }
-                    }
+                        if (distance[nidx] < 0 || distance[nidx] >= d || (!is_source[nidx] && !is_filled[nidx]))
+                            return;
+                        const T candidate = image_data[nidx];
+                        if (candidate > T(0) && (best == T(0) || (disparity ? candidate < best : candidate > best)))
+                            best = candidate;
+                    });
                     if (best != T(0))
                     {
                         image_data[idx] = best;

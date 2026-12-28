@@ -159,3 +159,24 @@ def test_hole_filling_bounded_disparity():
     filtered = hole_filling.process(captured['frame'])
     result = np.frombuffer(filtered.get_data(), dtype=np.float32).reshape(5, 40)
     assert result[2, 20] == 32.0
+
+
+def test_hole_filling_bounded_after_decimation():
+    # The 16-pixel limits are fixed and do not scale with resolution, so
+    # after decimation they cover a larger part of the image: with magnitude
+    # 2, the 32 measured columns become 16, and the fill still spreads a
+    # full 16 (decimated) pixels beyond them.
+    pixels = np.zeros((8, 128), dtype=np.uint16)
+    pixels[:, 0:32] = 1000
+
+    decimation = rs.decimation_filter()
+    decimation.set_option(rs.option.filter_magnitude, 2)
+    decimated = decimation.process(_depth_frame(pixels)).as_video_frame()
+    assert (decimated.get_width(), decimated.get_height()) == (64, 4)
+
+    hole_filling = rs.hole_filling_filter()
+    hole_filling.set_option(rs.option.holes_fill, 3)
+    filtered = hole_filling.process(decimated).as_video_frame()
+    result = np.asarray(filtered.get_data(), dtype=np.uint16).reshape(4, 64)
+    assert result[1, 31] == 1000  # 16 decimated pixels past the last measured
+    assert result[1, 32] == 0     # 17 away: out of reach
