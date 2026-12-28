@@ -248,3 +248,20 @@ def test_align_uses_padded_depth_and_color_rows(publish_depth_color):
         got_color = frame_data(to_depth.process(frames).get_color_frame())
         assert_same(got_depth, expected_depth, f"{name} depth")
         assert_same(got_color, expected_color, f"{name} color")
+
+
+def test_rotation_filter_uses_padded_depth_rows(publish_depth):
+    rotation = rs.rotation_filter([rs.stream.depth])
+    rotation.set_option(rs.option.rotation, 180)
+    expected = np.rot90(PIXELS, 2)
+
+    def process(depth):
+        out = rotation.process(depth)
+        video = out.as_video_frame()
+        raw = np.ascontiguousarray(np.asanyarray(out.get_data()))
+        return raw.view(np.uint16).reshape(video.get_height(), video.get_width())
+
+    assert np.array_equal(process(publish_depth(PIXELS, PACKED_STRIDE)), expected)
+    for index, stride in enumerate(PADDED_STRIDES, 2):
+        depth = publish_depth(PIXELS, stride, index)
+        assert np.array_equal(process(depth), expected), f"stride {stride}"

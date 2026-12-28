@@ -10,7 +10,6 @@
 #include "option.h"
 #include "colorizer.h"
 #include "disparity-transform.h"
-#include "frame-stride.h"
 
 namespace librealsense
 {
@@ -335,7 +334,7 @@ namespace librealsense
 
         rs2::frame ret;
 
-        auto vf = repack_padded_frame(source, f).as<rs2::video_frame>();
+        auto vf = f.as<rs2::video_frame>();
         ret = source.allocate_video_frame(_target_stream_profile, f, 3, vf.get_width(), vf.get_height(), vf.get_width() * 3, RS2_EXTENSION_VIDEO_FRAME);
 
         if( vf.get_profile().format() == RS2_FORMAT_Z16 )

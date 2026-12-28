@@ -10,4 +10,7 @@ namespace librealsense
 {
     // Processing blocks read packed rows, so padded inputs are copied once to a packed frame.
     rs2::frame repack_padded_frame( const rs2::frame_source & source, const rs2::frame & f );
+
+    // Copy a video frame's rows into a tightly packed destination of width * height * bpp bytes.
+    void copy_packed_rows( const rs2::frame & f, void * dst );
 }
