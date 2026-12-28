@@ -10,6 +10,7 @@
 #include "../../archive.h"
 #include "../../sensor.h"
 #include "playback_sensor.h"
+#include "playback-health-monitor.h"
 
 #include <rsutils/lazy.h>
 #include <rsutils/signal.h>
@@ -78,6 +79,8 @@ namespace librealsense
         void register_extrinsics(const device_serializer::device_snapshot& device_description);
         void update_extensions(const device_serializer::device_snapshot& device_description);
         bool prefetch_done();
+        void create_health_monitor();
+        void play_health_report(const device_serializer::serialized_health_report& data);
 
     private:
         rsutils::lazy< std::shared_ptr< dispatcher > > m_read_thread;
@@ -98,6 +101,9 @@ namespace librealsense
         device_serializer::nanoseconds m_last_published_timestamp;
         std::mutex m_last_published_timestamp_mutex;
         std::mutex _active_sensors_mutex;
+        std::shared_ptr< playback_health_monitor > m_health; // null when the file has no health reports
+        std::shared_ptr< device_serializer::serialized_health_report > m_next_health_report; // was read, but its time didn't come
+        bool m_has_streams = false; // without any, the health monitor starts the playback
     };
 
     MAP_EXTENSION(RS2_EXTENSION_PLAYBACK, playback_device);

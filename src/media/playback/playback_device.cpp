@@ -67,8 +67,37 @@ playback_device::playback_device( std::shared_ptr< const device_info > const & d
     {
         auto profiles = sensor_pair.second->get_stream_profiles();
         tag_profiles(profiles);
+        m_has_streams = m_has_streams || !profiles.empty();
     }
     register_extrinsics(m_device_description);
+    create_health_monitor();
+}
+
+void playback_device::create_health_monitor()
+{
+    auto channels = m_reader->get_health_channels();
+    if (channels.empty())
+        return;
+
+    m_health = std::make_shared<playback_health_monitor>(std::move(channels),
+        [this]() { return get_current_status() == RS2_PLAYBACK_STATUS_PLAYING; },
+        [this](bool is_any_on)
+        {
+            if (m_has_streams)
+                return; //The sensors start and stop the playback
+            (*m_read_thread)->invoke([this, is_any_on](dispatcher::cancellable_timer c)
+            {
+                if (!is_any_on)
+                {
+                    stop_internal();
+                }
+                else if (!m_is_started)
+                {
+                    m_reader->enable_stream({});
+                    start();
+                }
+            });
+        });
 }
 
 std::map<uint32_t, std::shared_ptr<playback_sensor>> playback_device::create_playback_sensors(const device_snapshot& device_description)
@@ -232,6 +261,11 @@ void playback_device::hardware_reset()
 
 bool playback_device::extend_to(rs2_extension extension_type, void** ext)
 {
+    if (extension_type == RS2_EXTENSION_HEALTH_MONITOR)
+    {
+        *ext = static_cast<health_monitor_interface*>(m_health.get());
+        return m_health != nullptr;
+    }
     std::shared_ptr<extension_snapshot> e = m_device_description.get_device_extensions_snapshots().find(extension_type);
     return try_extend_snapshot(e, extension_type, ext);
 }
@@ -290,6 +324,8 @@ void playback_device::seek_to_time(std::chrono::nanoseconds time)
         m_reader->seek_to_time(time);
         m_device_description = m_reader->query_device_description(time);
         update_extensions(m_device_description);
+        if (m_health)
+            m_health->rewind();
         m_prev_timestamp = time; //Updating prev timestamp to make get_position return true indication even when playbakc is paused
         catch_up();
         if (m_is_paused)
@@ -392,7 +428,15 @@ void playback_device::resume()
                 m_last_published_timestamp = device_serializer::nanoseconds(0);
             m_reader->reset();
             m_reader->seek_to_time(m_last_published_timestamp);
-            while (m_last_published_timestamp != device_serializer::nanoseconds(0) && !m_reader->read_next_data()->is<serialized_frame>());
+            //Skip the last frame that was published
+            while (m_has_streams && m_last_published_timestamp != device_serializer::nanoseconds(0))
+            {
+                auto data = m_reader->read_next_data();
+                if (data->is<serialized_frame>() || data->is<serialized_end_of_file>())
+                    break;
+                if (auto health_report = data->as<serialized_health_report>())
+                    play_health_report(*health_report);
+            }
         }
         m_is_paused = false;
         catch_up();
@@ -527,6 +571,8 @@ void playback_device::stop_internal()
     m_is_paused = false;
 
     m_reader->reset();
+    if (m_health)
+        m_health->rewind();
     m_prev_timestamp = std::chrono::nanoseconds(0);
     catch_up();
     playback_status_changed.raise( RS2_PLAYBACK_STATUS_STOPPED );
@@ -573,8 +619,12 @@ void playback_device::do_loop(T action)
                 }
             }
 
-            std::lock_guard<std::mutex> locker(m_last_published_timestamp_mutex);
-            m_last_published_timestamp = device_serializer::nanoseconds(0);
+            {
+                std::lock_guard<std::mutex> locker(m_last_published_timestamp_mutex);
+                m_last_published_timestamp = device_serializer::nanoseconds(0);
+            }
+            if (!m_has_streams)
+                stop_internal(); //There is no sensor to do it
         }
 
         //Continue looping?
@@ -596,6 +646,12 @@ bool playback_device::prefetch_done()
             return true;
     }
     return false;
+}
+
+void playback_device::play_health_report(const serialized_health_report& data)
+{
+    if (m_health)
+        m_health->play(data.get_timestamp(), data.report);
 }
 
 void playback_device::try_looping()
@@ -620,7 +676,9 @@ void playback_device::try_looping()
 
         //Read next data from the serializer, on success: 'obj' will be a valid object that came from
         // sensor number 'sensor_index' with a timestamp equal to 'timestamp'
-        std::shared_ptr<serialized_data> data = m_reader->read_next_data();
+        std::shared_ptr<serialized_data> data = std::move(m_next_health_report);
+        if (!data)
+            data = m_reader->read_next_data();
         if (data->as<serialized_end_of_file>())
         {
             LOG_INFO("End of file reached");
@@ -628,6 +686,18 @@ void playback_device::try_looping()
         }
 
         auto timestamp = data->get_timestamp();
+        auto health_report = data->as<serialized_health_report>();
+        if (health_report && m_real_time && m_sample_rate > 0 && m_base_timestamp.count() != 0)
+        {
+            //Reports can be minutes apart: wait in short steps, or the playback couldn't be stopped or paused meanwhile
+            auto sleep_time = calc_sleep_time(timestamp);
+            if (sleep_time.count() > 0)
+            {
+                m_next_health_report = health_report;
+                std::this_thread::sleep_for(std::min<nanoseconds>(sleep_time, std::chrono::milliseconds(10)));
+                return true;
+            }
+        }
         m_prev_timestamp = timestamp;
         //Objects with timestamp of 0 are non streams.
         if (m_base_timestamp.count() == 0)
@@ -706,6 +776,19 @@ void playback_device::try_looping()
             m_sensors.at(notification_data->sensor_id.sensor_index)->raise_notification(notification_data->notif);
             return true;
         }
+
+        if (health_report)
+        {
+            if (m_is_paused)
+                return true; //resume() reads it again
+            play_health_report(*health_report);
+            if (!m_has_streams)
+            {
+                std::lock_guard<std::mutex> locker(m_last_published_timestamp_mutex);
+                m_last_published_timestamp = timestamp;
+            }
+            return true;
+        }
         return false;
     };
     do_loop(read_action);
@@ -723,6 +806,7 @@ uint64_t playback_device::get_position() const
 void playback_device::catch_up()
 {
     m_base_timestamp = std::chrono::microseconds(0);
+    m_next_health_report.reset(); //The reader moves
     LOG_DEBUG("Catching up");
 }
 

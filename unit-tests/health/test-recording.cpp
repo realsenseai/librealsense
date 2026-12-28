@@ -1,0 +1,585 @@
+// License: Apache 2.0. See LICENSE file in root directory.
+// Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
+
+//#cmake: static!
+
+#include "../catch.h"
+#include "health-test-reports.h"
+
+#include <src/api.h>
+#include <src/context.h>
+#include <src/health/health-monitor.h>
+#include <src/software-device.h>
+#include <src/software-device-info.h>
+#include <librealsense2/rs.hpp>
+#include <librealsense2/hpp/rs_internal.hpp>
+
+#include <cstdio>
+#include <mutex>
+#include <thread>
+
+using namespace librealsense;
+using namespace librealsense::health;
+using std::chrono::milliseconds;
+using std::chrono::steady_clock;
+
+
+namespace {
+
+
+constexpr auto ERRORS = RS2_HEALTH_CHANNEL_ERRORS;
+constexpr auto LOGS = RS2_HEALTH_CHANNEL_LOGS;
+constexpr auto TEMPERATURES = RS2_HEALTH_CHANNEL_TEMPERATURES;
+constexpr int WIDTH = 16, HEIGHT = 8;
+
+
+class fake_transport : public health_transport
+{
+public:
+    void open( callbacks c ) override { _callbacks = std::move( c ); }
+    void close() noexcept override { _callbacks = {}; }
+    void enable( rs2_health_channel, unsigned, fw_log_severity ) override {}
+    void disable( rs2_health_channel ) override {}
+
+    void send( report_builder const & builder )
+    {
+        auto const raw = builder.build();
+        _callbacks.on_report( raw.data(), raw.size() );
+    }
+
+private:
+    callbacks _callbacks;
+};
+
+
+class camera_with_health : public software_device, public extendable_interface
+{
+public:
+    explicit camera_with_health( std::shared_ptr< const device_info > const & info )
+        : software_device( info )
+    {
+        auto t = std::make_unique< fake_transport >();
+        transport = t.get();
+        _monitor = std::make_shared< health_monitor >( std::move( t ), []( int code ) { return "a \"name\"; of=" + std::to_string( code ); } );
+    }
+
+    bool extend_to( rs2_extension type, void ** ext ) override
+    {
+        if( type != RS2_EXTENSION_HEALTH_MONITOR )
+            return false;
+        *ext = static_cast< health_monitor_interface * >( _monitor.get() );
+        return true;
+    }
+
+    fake_transport * transport;
+
+private:
+    std::shared_ptr< health_monitor > _monitor;
+};
+
+
+struct received
+{
+    std::vector< uint8_t > data;
+    unsigned sequence, report_time, lost_items, lost_reports;
+    double timestamp;
+    std::vector< std::string > errors;
+    std::vector< std::vector< uint8_t > > logs;
+
+    explicit received( rs2::health_report const & r )
+        : data( r.get_data(), r.get_data() + r.get_data_size() )
+        , sequence( r.get_sequence_number() )
+        , report_time( r.get_report_time() )
+        , lost_items( r.get_lost_items() )
+        , lost_reports( r.get_lost_reports() )
+        , timestamp( r.get_timestamp() )
+    {
+        for( auto && e : r.get_errors() )
+            errors.push_back( std::to_string( e.code ) + " " + e.description + " " + std::to_string( e.timestamp ) );
+        for( auto && l : r.get_logs() )
+            logs.push_back( l.data() );
+    }
+
+    bool operator==( received const & o ) const
+    {
+        return data == o.data && sequence == o.sequence && report_time == o.report_time && lost_items == o.lost_items
+            && lost_reports == o.lost_reports && timestamp == o.timestamp && errors == o.errors && logs == o.logs;
+    }
+};
+
+
+// Keeps what the callback gets
+class collector
+{
+public:
+    void listen_to( rs2::health_monitor const & health )
+    {
+        health.set_callback(
+            [state = _state]( rs2::health_report report )
+            {
+                std::lock_guard< std::mutex > lock( state->mutex );
+                state->reports.emplace_back( report );
+            } );
+    }
+
+    std::vector< received > get() const
+    {
+        std::lock_guard< std::mutex > lock( _state->mutex );
+        return _state->reports;
+    }
+
+    std::vector< unsigned > sequences() const
+    {
+        std::vector< unsigned > result;
+        for( auto const & r : get() )
+            result.push_back( r.sequence );
+        return result;
+    }
+
+    bool wait_for( size_t count ) const
+    {
+        auto const deadline = steady_clock::now() + std::chrono::seconds( 5 );
+        while( get().size() < count && steady_clock::now() < deadline )
+            std::this_thread::sleep_for( milliseconds( 1 ) );
+        return get().size() >= count;
+    }
+
+private:
+    struct state
+    {
+        std::mutex mutex;
+        std::vector< received > reports;
+    };
+    std::shared_ptr< state > _state = std::make_shared< state >();
+};
+
+
+report_builder temperatures( uint8_t sequence )
+{
+    return report_builder( TEMPERATURES, sequence, 4294900000u + sequence * 10000u ).temperatures( 40, 41, 42 );
+}
+
+
+// A camera, a recording of it, and what the application got meanwhile
+struct fixture
+{
+    std::string file;
+    rs2::context ctx;
+    std::shared_ptr< camera_with_health > camera;
+    std::shared_ptr< rs2_device > camera_handle;
+    std::shared_ptr< rs2_sensor > sensor;
+    std::shared_ptr< rs2_stream_profile > profile;
+    collector live;
+    int frame_number = 0;
+
+    fixture()
+    {
+        auto info = std::make_shared< software_device_info >( context::make( rsutils::json::object() ) );
+        camera = std::make_shared< camera_with_health >( info );
+        info->set_device( camera );
+        camera->register_info( RS2_CAMERA_INFO_NAME, "fake camera" );
+        camera_handle.reset( new rs2_device{ camera } );
+        rs2_error * e = nullptr;
+        sensor.reset( rs2_software_device_add_sensor( camera_handle.get(), "Stereo Module", &e ), rs2_delete_sensor );
+        rs2::error::handle( e );
+        rs2_video_stream const stream{ RS2_STREAM_DEPTH, 0, 0, WIDTH, HEIGHT, 30, 2, RS2_FORMAT_Z16,
+                                       { WIDTH, HEIGHT, 8, 4, 16, 16, RS2_DISTORTION_NONE, {} } };
+        profile.reset( rs2_software_sensor_add_video_stream( sensor.get(), stream, &e ), []( rs2_stream_profile * ) {} );
+        rs2::error::handle( e );
+    }
+
+    ~fixture() { std::remove( file.c_str() ); }
+
+    rs2::device device() const { return rs2::device( camera_handle ); }
+
+    std::unique_ptr< rs2::recorder > record()
+    {
+        // The SDK is built to write one of the formats
+        try
+        {
+            file = "health-recording.db3";
+            return std::make_unique< rs2::recorder >( file, device() );
+        }
+        catch( rs2::error const & )
+        {
+            file = "health-recording.bag";
+            return std::make_unique< rs2::recorder >( file, device() );
+        }
+    }
+
+    void send_frame()
+    {
+        rs2_error * e = nullptr;
+        rs2_software_sensor_on_video_frame( sensor.get(),
+                                            { new uint8_t[WIDTH * HEIGHT * 2](), []( void * p ) { delete[] static_cast< uint8_t * >( p ); },
+                                              WIDTH * 2, 2, rs2_time_t( frame_number * 33 ), RS2_TIMESTAMP_DOMAIN_HARDWARE_CLOCK,
+                                              frame_number, profile.get(), 0.001f },
+                                            &e );
+        rs2::error::handle( e );
+        ++frame_number;
+    }
+
+    // One frame each 20 ms, and after each one the reports that the caller sends
+    void stream( rs2::device recorder, int frames, std::function< void( int ) > after_frame )
+    {
+        auto recorded_sensor = recorder.query_sensors()[0];
+        recorded_sensor.open( recorded_sensor.get_stream_profiles()[0] );
+        recorded_sensor.start( []( rs2::frame ) {} );
+        for( int i = 0; i < frames; ++i )
+        {
+            send_frame();
+            after_frame( i );
+            std::this_thread::sleep_for( milliseconds( 20 ) );
+        }
+        recorded_sensor.stop();
+        recorded_sensor.close();
+    }
+
+    // 20 frames, with a temperatures report after each
+    void record_temperatures()
+    {
+        auto recorder = record();
+        rs2::health_monitor health( *recorder );
+        live.listen_to( health );
+        health.start( TEMPERATURES );
+        stream( *recorder, 20, [&]( int i ) { camera->transport->send( temperatures( uint8_t( i ) ) ); } );
+        REQUIRE( live.wait_for( 20 ) );
+        health.stop( TEMPERATURES );
+    }
+};
+
+
+struct player
+{
+    rs2::playback device;
+    rs2::health_monitor health;
+    rs2::sensor sensor;
+    std::shared_ptr< std::atomic< int > > frames = std::make_shared< std::atomic< int > >( 0 );
+    std::shared_ptr< std::atomic< int > > times_stopped = std::make_shared< std::atomic< int > >( 0 );
+    collector played;
+
+    player( rs2::context & ctx, std::string const & file, bool real_time = false )
+        : device( ctx.load_device( file ) )
+        , health( device )
+    {
+        device.set_real_time( real_time );
+        device.set_status_changed_callback(
+            [times_stopped = times_stopped]( rs2_playback_status status )
+            {
+                if( status == RS2_PLAYBACK_STATUS_STOPPED )
+                    ++*times_stopped;
+            } );
+        if( health )
+            played.listen_to( health );
+    }
+
+    void start()
+    {
+        sensor = device.query_sensors()[0];
+        sensor.open( sensor.get_stream_profiles()[0] );
+        sensor.start( [frames = frames]( rs2::frame ) { ++*frames; } );
+    }
+
+    void stop()
+    {
+        int const before = *times_stopped;
+        sensor.stop();
+        sensor.close();
+        wait_for_stop( before );
+    }
+
+    // Not by the status: a short file may be over before it is seen playing
+    void wait_for_stop( int before ) const
+    {
+        auto const deadline = steady_clock::now() + std::chrono::seconds( 10 );
+        while( *times_stopped == before && steady_clock::now() < deadline )
+            std::this_thread::sleep_for( milliseconds( 1 ) );
+        REQUIRE( *times_stopped > before );
+    }
+
+    void wait_for_status( rs2_playback_status status )
+    {
+        auto const deadline = steady_clock::now() + std::chrono::seconds( 10 );
+        while( device.current_status() != status && steady_clock::now() < deadline )
+            std::this_thread::sleep_for( milliseconds( 1 ) );
+        REQUIRE( device.current_status() == status );
+    }
+
+    void play_to_end()
+    {
+        int const before = *times_stopped;
+        start();
+        wait_for_stop( before );
+    }
+};
+
+
+}  // namespace
+
+
+TEST_CASE_METHOD( fixture, "Recorded health reports are played back as they were", "[health]" )
+{
+    bool const health_first = GENERATE( true, false );
+    CAPTURE( health_first );
+
+    // Channels are started before or after the recorder is created, on the camera itself, as the Viewer does
+    rs2::health_monitor health( device() );
+    auto start = [&]
+    {
+        live.listen_to( health );
+        for( auto channel : { ERRORS, LOGS, TEMPERATURES } )
+            health.start( channel );
+    };
+    std::unique_ptr< rs2::recorder > recorder;
+    if( health_first )
+    {
+        start();
+        recorder = record();
+    }
+    else
+    {
+        recorder = record();
+        start();
+    }
+    CHECK( rs2::health_monitor( *recorder ) );
+
+    auto & transport = *camera->transport;
+    transport.send( temperatures( 0 ) );  // before any frame
+    stream( *recorder, 10,
+            [&]( int i )
+            {
+                transport.send( temperatures( uint8_t( i < 5 ? i + 1 : i + 3 ) ) );  // two are lost, and the time wraps
+                if( i == 2 )
+                    transport.send( report_builder( ERRORS, 0, 2000000 ).error( 12, 1000000 ).error( 150, 1500000 ).lost( 3 ) );
+                if( i == 3 )
+                    transport.send( report_builder( ERRORS, 1, 2100000 ).lost( 2 ) );  // without data
+                if( i == 4 )
+                    transport.send( report_builder( LOGS, 255, 2200000 ).log( 0, 0 ).log( 10, 0x11 ) );
+                if( i == 6 )
+                    transport.send( report_builder( ERRORS, 2, 2300000 ).error( 12, 2250000 ) );
+            } );
+    REQUIRE( live.wait_for( 14 ) );
+    recorder.reset();
+    transport.send( temperatures( 100 ) );  // after the recording
+    REQUIRE( live.wait_for( 15 ) );
+
+    auto expected = live.get();
+    expected.pop_back();
+    CHECK( std::any_of( expected.begin(), expected.end(), []( received const & r ) { return r.lost_reports == 2; } ) );
+    CHECK( std::any_of( expected.begin(), expected.end(), []( received const & r ) { return r.lost_items == 2; } ) );
+
+    player p( ctx, file );
+    REQUIRE( p.health );
+    for( auto channel : { ERRORS, LOGS, TEMPERATURES } )
+        p.health.start( channel, 60000 );  // the period of the recording counts
+    p.play_to_end();
+    CHECK( *p.frames == 10 );
+    CHECK( p.played.get() == expected );
+}
+
+
+TEST_CASE_METHOD( fixture, "Recording without health reports", "[health]" )
+{
+    auto recorder = record();
+    stream( *recorder, 3, []( int ) {} );
+    recorder.reset();
+    player p( ctx, file );
+    CHECK_FALSE( p.health );
+    p.play_to_end();
+    CHECK( *p.frames == 3 );
+}
+
+
+TEST_CASE_METHOD( fixture, "Recording of health reports only", "[health]" )
+{
+    {
+        auto recorder = record();
+        rs2::health_monitor health( *recorder );
+        live.listen_to( health );
+        health.start( TEMPERATURES );
+        for( uint8_t i = 0; i < 5; ++i )
+        {
+            camera->transport->send( temperatures( i ) );
+            std::this_thread::sleep_for( milliseconds( 60 ) );
+        }
+        REQUIRE( live.wait_for( 5 ) );
+        health.stop( TEMPERATURES );
+    }
+
+    // No sensor can start the playback, so the channel does
+    player p( ctx, file, true );
+    REQUIRE( p.health );
+    for( size_t round = 1; round <= 2; ++round )
+    {
+        auto const start = steady_clock::now();
+        p.health.start( TEMPERATURES );
+        REQUIRE( p.played.wait_for( 5 * round ) );
+        CHECK( steady_clock::now() - start > milliseconds( 200 ) );
+        p.wait_for_status( RS2_PLAYBACK_STATUS_STOPPED );
+        CHECK( p.health.get_state( TEMPERATURES ) == RS2_HEALTH_CHANNEL_STATE_PAUSED );
+    }
+    auto expected = live.get();
+    auto const once = expected;
+    expected.insert( expected.end(), once.begin(), once.end() );
+    CHECK( p.played.get() == expected );
+
+    // Pause and go on
+    p.health.start( TEMPERATURES );
+    REQUIRE( p.played.wait_for( 12 ) );
+    p.device.pause();
+    auto const paused_at = p.played.get().size();
+    std::this_thread::sleep_for( milliseconds( 150 ) );
+    CHECK( p.played.get().size() == paused_at );
+    p.device.resume();
+    REQUIRE( p.played.wait_for( 15 ) );
+    p.wait_for_status( RS2_PLAYBACK_STATUS_STOPPED );
+    CHECK( p.played.get().size() == 15 );
+
+    // The last channel that stops, stops it
+    p.health.start( TEMPERATURES );
+    p.wait_for_status( RS2_PLAYBACK_STATUS_PLAYING );
+    p.health.stop( TEMPERATURES );
+    p.wait_for_status( RS2_PLAYBACK_STATUS_STOPPED );
+}
+
+
+TEST_CASE_METHOD( fixture, "Health reports sent while the recording is paused", "[health]" )
+{
+    auto recorder = record();
+    rs2::health_monitor health( device() );
+    live.listen_to( health );
+    health.start( TEMPERATURES );
+    stream( *recorder, 9,
+            [&]( int i )
+            {
+                if( i == 3 )
+                    recorder->pause();
+                if( i == 6 )
+                    recorder->resume();
+                camera->transport->send( temperatures( uint8_t( i ) ) );
+                REQUIRE( live.wait_for( i + 1 ) );
+            } );
+    recorder.reset();
+
+    player p( ctx, file );
+    p.health.start( TEMPERATURES );
+    p.play_to_end();
+    CHECK( p.played.sequences() == std::vector< unsigned >{ 0, 1, 2, 6, 7, 8 } );
+}
+
+
+TEST_CASE_METHOD( fixture, "Control of the health monitor of a played back file", "[health]" )
+{
+    record_temperatures();
+    player p( ctx, file );
+    REQUIRE( p.health );
+
+    CHECK_THROWS( p.health.start( TEMPERATURES, 150 ) );
+    CHECK( p.health.get_log_severity() == RS2_LOG_SEVERITY_WARN );
+    p.health.set_log_severity( RS2_LOG_SEVERITY_ERROR );
+    CHECK( p.health.get_log_severity() == RS2_LOG_SEVERITY_ERROR );
+    CHECK_THROWS( p.health.set_log_severity( RS2_LOG_SEVERITY_DEBUG ) );
+
+    CHECK( p.health.get_state( TEMPERATURES ) == RS2_HEALTH_CHANNEL_STATE_OFF );
+    p.play_to_end();
+    CHECK( p.played.get().empty() );  // no channel was started
+    CHECK( *p.frames == 20 );
+
+    p.health.start( TEMPERATURES );
+    p.health.start( ERRORS );
+    CHECK( p.health.get_state( TEMPERATURES ) == RS2_HEALTH_CHANNEL_STATE_PAUSED );
+    CHECK( p.health.get_state( ERRORS ) == RS2_HEALTH_CHANNEL_STATE_SILENT );  // not in the file
+    p.device.set_real_time( true );
+    p.start();
+    REQUIRE( p.played.wait_for( 5 ) );
+    CHECK( p.health.get_state( TEMPERATURES ) == RS2_HEALTH_CHANNEL_STATE_ACTIVE );
+    p.health.stop( TEMPERATURES );
+    auto const count = p.played.get().size();
+    CHECK( count < 20 );
+    std::this_thread::sleep_for( milliseconds( 100 ) );
+    CHECK( p.played.get().size() == count );
+    p.health.start( TEMPERATURES );  // goes on from where the file is now
+    p.wait_for_status( RS2_PLAYBACK_STATUS_STOPPED );
+    auto const sequences = p.played.sequences();
+    CHECK( sequences.back() == 19 );
+    CHECK( sequences.size() < 20 );
+}
+
+
+TEST_CASE_METHOD( fixture, "Health reports come at their time in the playback", "[health]" )
+{
+    record_temperatures();
+    player p( ctx, file, true );
+    p.health.start( TEMPERATURES );
+    std::vector< int > frames_before;  // each report
+    std::mutex mutex;
+    p.health.set_callback( [&]( rs2::health_report ) { std::lock_guard< std::mutex > lock( mutex ); frames_before.push_back( *p.frames ); } );
+    auto const start = steady_clock::now();
+    p.play_to_end();
+    CHECK( steady_clock::now() - start > milliseconds( 350 ) );
+    p.health.set_callback( []( rs2::health_report ) {} );
+    REQUIRE( frames_before.size() == 20 );
+    for( int i = 0; i < 20; ++i )
+        CHECK( std::abs( frames_before[i] - ( i + 1 ) ) <= 2 );
+}
+
+
+TEST_CASE_METHOD( fixture, "Health reports after a pause, a seek and a restart of the playback", "[health]" )
+{
+    record_temperatures();
+    std::vector< unsigned > all;
+    for( unsigned i = 0; i < 20; ++i )
+        all.push_back( i );
+
+    player p( ctx, file, true );
+    p.health.start( TEMPERATURES );
+
+    SECTION( "pause" )
+    {
+        p.start();
+        for( size_t count : { 4, 9, 14 } )
+        {
+            REQUIRE( p.played.wait_for( count ) );
+            p.device.pause();
+            CHECK( p.health.get_state( TEMPERATURES ) == RS2_HEALTH_CHANNEL_STATE_PAUSED );
+            auto const paused_at = p.played.get().size();
+            std::this_thread::sleep_for( milliseconds( 60 ) );
+            CHECK( p.played.get().size() == paused_at );
+            p.device.resume();
+        }
+        p.wait_for_status( RS2_PLAYBACK_STATUS_STOPPED );
+        CHECK( p.played.sequences() == all );  // each one once
+    }
+    SECTION( "seek back" )
+    {
+        p.start();
+        REQUIRE( p.played.wait_for( 10 ) );
+        p.device.seek( milliseconds( 0 ) );
+        p.wait_for_status( RS2_PLAYBACK_STATUS_STOPPED );
+        auto sequences = p.played.sequences();
+        REQUIRE( sequences.size() >= 30 );
+        CHECK( std::vector< unsigned >( sequences.end() - 20, sequences.end() ) == all );
+    }
+    SECTION( "seek forward" )
+    {
+        p.start();
+        REQUIRE( p.played.wait_for( 2 ) );
+        p.device.seek( milliseconds( 300 ) );
+        p.wait_for_status( RS2_PLAYBACK_STATUS_STOPPED );
+        auto const reports = p.played.get();
+        CHECK( reports.size() < 12 );
+        CHECK( reports.back().sequence == 19 );
+        for( auto const & report : reports )
+            CHECK( report.lost_reports == 0 );  // skipped, not lost
+    }
+    SECTION( "restart" )
+    {
+        p.start();
+        REQUIRE( p.played.wait_for( 5 ) );
+        p.stop();
+        auto const before = p.played.get().size();
+        p.play_to_end();
+        auto sequences = p.played.sequences();
+        CHECK( std::vector< unsigned >( sequences.begin() + before, sequences.end() ) == all );
+    }
+}

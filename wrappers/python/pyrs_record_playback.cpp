@@ -35,8 +35,9 @@ void init_record_playback(py::module &m) {
     // Stop?
 
     py::class_<rs2::recorder, rs2::device, py_holder<rs2::recorder>> recorder(m, "recorder", "Records the given device and saves it to the given file as rosbag format.");
-    recorder.def(py::init<const std::string&, rs2::device>())
-        .def(py::init<const std::string&, rs2::device, bool>())
+    // Without the GIL, because it waits for a running health monitor callback
+    recorder.def(py::init<const std::string&, rs2::device>(), py::call_guard<py::gil_scoped_release>())
+        .def(py::init<const std::string&, rs2::device, bool>(), py::call_guard<py::gil_scoped_release>())
         .def("pause", &rs2::recorder::pause, "Pause the recording device without stopping the actual device from streaming.")
         .def("resume", &rs2::recorder::resume, "Unpauses the recording device, making it resume recording.");
     // filename?

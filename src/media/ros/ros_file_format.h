@@ -477,6 +477,16 @@ namespace librealsense
         {
         }
     };
+
+    class HealthQuery : public RegexTopicQuery
+    {
+    public:
+        HealthQuery()
+            : RegexTopicQuery( R"RRR(/device_\d+/health/.*)RRR" )
+        {
+        }
+    };
+
     inline device_serializer::nanoseconds to_nanoseconds(const rs2rosinternal::Time& t)
     {
         if (t == rs2rosinternal::TIME_MIN)

@@ -5,6 +5,7 @@
 #include <chrono>
 #include <map>
 #include <memory>
+#include <set>
 #include <vector>
 #include "../types.h"
 #include "extension.h"
@@ -12,6 +13,7 @@
 #include "frame-holder.h"
 #include "stream-profile-interface.h"
 #include "notification.h"
+#include <src/health/health-report.h>
 
 
 namespace librealsense
@@ -62,6 +64,7 @@ namespace librealsense
                 option,
                 invalid_frame,
                 notificaion,
+                health,
                 max
             };
         public:
@@ -90,6 +93,7 @@ namespace librealsense
                     case frame:
                     case option:
                     case notificaion:
+                    case health:
                         return std::static_pointer_cast<T>(std::const_pointer_cast<serialized_data>(shared_from_this()));
                 }
                 return nullptr;
@@ -190,6 +194,24 @@ namespace librealsense
             serialized_data_type type() const override
             {
                 return serialized_notification::get_type();
+            }
+        };
+
+        class serialized_health_report : public serialized_data
+        {
+        public:
+            serialized_health_report(device_serializer::nanoseconds time, librealsense::health::health_report r) :
+                serialized_data(time),
+                report(std::move(r))
+            {}
+            librealsense::health::health_report report;
+            static serialized_data_type get_type()
+            {
+                return serialized_data_type::health;
+            }
+            serialized_data_type type() const override
+            {
+                return serialized_health_report::get_type();
             }
         };
 
@@ -335,6 +357,7 @@ namespace librealsense
             virtual void write_snapshot(uint32_t device_index, const nanoseconds& timestamp, rs2_extension type, const std::shared_ptr<extension_snapshot>& snapshot) = 0;
             virtual void write_snapshot(const sensor_identifier& sensor_id, const nanoseconds& timestamp, rs2_extension type, const std::shared_ptr<extension_snapshot>& snapshot) = 0;
             virtual void write_notification(const sensor_identifier& stream_id, const nanoseconds& timestamp, const notification& n) = 0;
+            virtual void write_health_report(uint32_t device_index, const nanoseconds& timestamp, const health::health_report& report) = 0;
             virtual void write_extrinsics(const stream_identifier& stream_id, uint32_t reference_id, const rs2_extrinsics& ext) {}
             // Write any frames still buffered by the writer.
             virtual void flush() {}
@@ -354,6 +377,8 @@ namespace librealsense
             virtual void enable_stream(const std::vector<device_serializer::stream_identifier>& stream_ids) = 0;
             virtual void disable_stream(const std::vector<device_serializer::stream_identifier>& stream_ids) = 0;
             virtual const std::string& get_file_name() const = 0;
+            // The channels that have reports in the file, once the device description was read
+            virtual std::set<rs2_health_channel> get_health_channels() const { return {}; }
             virtual std::vector<std::shared_ptr<serialized_data>> fetch_last_frames(const nanoseconds& seek_time) = 0;
         };
     }

@@ -43,6 +43,7 @@ namespace librealsense
         void ensure_topic( const std::string & name, const std::string & type, const std::string & offered_qos = "" );
 
         void write_notification(const sensor_identifier& sensor_id, const nanoseconds& timestamp, const notification& n) override;
+        void write_health_report(uint32_t device_index, const nanoseconds& timestamp, const health::health_report& report) override;
         void write_extrinsics(const stream_identifier& stream_id, uint32_t reference_id, const rs2_extrinsics& ext) override;
         void write_additional_frame_messages(const stream_identifier& stream_id, const nanoseconds& timestamp, frame_interface* frame);
         void write_stream_info(nanoseconds timestamp, const sensor_identifier& sensor_id, std::shared_ptr<stream_profile_interface> profile);
