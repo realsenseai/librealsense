@@ -190,9 +190,10 @@ namespace rs2
      * has no health reports. The channels an application started are turned off when its last handle of the device goes away.
      *
      * A rs2::recorder saves the reports of the started channels. In playback, start() lets the reports of a channel through:
-     * they come when they came in the recording, while a sensor streams (or at once, if the recording has no streams), and
-     * the period and the log severity change nothing. After a seek they go on from the new position. A callback in playback
-     * runs on the thread that reads the file: it must not control the playback.
+     * they come when they came in the recording, while a sensor streams, and the period and the log severity change nothing.
+     * If the recording has no streams, start() plays it: pause() before, and resume() after, to start several channels
+     * together. After a seek the reports go on from the new position. A callback in playback runs on the thread that reads
+     * the file: it must not control the playback.
      * \code{.cpp}
      * rs2::health_monitor health( dev );
      * if( health )

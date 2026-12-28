@@ -5,7 +5,8 @@
 * \brief Health monitor: errors, FW logs and temperatures that the camera sends on its own, with no polling
 *
 * A recorder (rs2_create_record_device) also saves the reports of the channels that are started, whether or not there is a
-* callback. A device read from such a file has a health monitor too, which gives the same reports while the file plays.
+* callback; reports from before the first frame are saved together with it. A device read from such a file has a health
+* monitor too, which gives the same reports while the file plays.
 */
 
 #ifndef LIBREALSENSE_RS2_HEALTH_H
@@ -83,7 +84,8 @@ void rs2_health_set_callback_cpp( const rs2_device * device, rs2_health_callback
 * Start a channel, or change the period of one that is started. Works before, during and after streaming.
 * When the camera refuses, the call fails and nothing changes. The channel is stopped when the device is destroyed.
 * For a device read from a file, the reports come when they came in the recording, whatever the period, while a sensor
-* streams. When nothing was streamed in the recording, starting a channel plays the file.
+* streams. When nothing was streamed in the recording, starting a channel plays the file: to start more than one from its
+* beginning, pause the playback (rs2_playback_device_pause) before, and resume it after.
 * \param[in] device     Device extendable to RS2_EXTENSION_HEALTH_MONITOR
 * \param[in] channel    Channel to start
 * \param[in] period_ms  Time between reports: 100 ms to 60 min, in steps of 100 ms. New errors do not wait for it

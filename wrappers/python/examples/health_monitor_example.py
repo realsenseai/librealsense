@@ -21,6 +21,8 @@ source = parser.add_mutually_exclusive_group()
 source.add_argument( "--record", metavar = "FILE.db3", help = "record the streams and the health reports" )
 source.add_argument( "--play", metavar = "FILE", help = "play a recording instead of using a camera, once" )
 args = parser.parse_args()
+if args.logs_xml and ( args.record or args.play ):
+    parser.error( "--logs-xml needs the camera itself, without --record or --play" )
 
 config = rs.config()
 if args.record:
@@ -44,8 +46,6 @@ if args.save:
     csv.write( "camera_time_ms,report_sequence,report_time_us,type,value,name\n" )
 if args.logs_xml:
     logger = rs.firmware_logger( dev )
-    if not logger:
-        raise SystemExit( "Only a connected camera can turn its FW logs into text" )
     with open( args.logs_xml ) as xml:
         logger.init_parser( xml.read() )
 

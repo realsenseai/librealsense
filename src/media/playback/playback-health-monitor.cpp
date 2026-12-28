@@ -59,12 +59,17 @@ void playback_health_monitor::set_log_severity( rs2_log_severity severity )
 void playback_health_monitor::play( device_serializer::nanoseconds time, health::health_report report )
 {
     std::lock_guard< std::recursive_mutex > lock( _mutex );
-    auto & next_time = _next_time[report.channel];
-    if( time < next_time )
+    if( ! _is_on[report.channel] || was_played( time, report.channel ) )
         return;
-    next_time = time + device_serializer::nanoseconds( 1 );
-    if( _is_on[report.channel] )
-        publish( std::move( report ) );
+    _next_time[report.channel] = time + device_serializer::nanoseconds( 1 );
+    publish( std::move( report ) );
+}
+
+
+bool playback_health_monitor::was_played( device_serializer::nanoseconds time, rs2_health_channel channel )
+{
+    std::lock_guard< std::recursive_mutex > lock( _mutex );
+    return time < _next_time[channel];
 }
 
 

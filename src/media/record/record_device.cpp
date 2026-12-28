@@ -95,6 +95,7 @@ librealsense::record_device::~record_device()
     {
         s->disable_recording();
     }
+    (*m_write_thread)->invoke([this](dispatcher::cancellable_timer) { write_early_health_reports(); });
     flush_write_thread( **m_write_thread );
     (*m_write_thread)->stop();
     //Just in case someone still holds a reference to the sensors,
@@ -183,6 +184,11 @@ void librealsense::record_device::write_data(size_t sensor_index, librealsense::
         if (m_is_recording == false)
         {
             return; //Recording is paused
+        }
+        if (!m_has_frames)
+        {
+            m_has_frames = true;
+            write_early_health_reports();
         }
         try
         {
@@ -343,27 +349,43 @@ void librealsense::record_device::write_notification(size_t sensor_index, const 
 
 void record_device::write_health_report(const health::health_report& report)
 {
-    // It may come before any frame, or with none
-    std::call_once(m_first_call_flag, [this]()
-    {
-        initialize_recording();
-    });
-    auto capture_time = get_capture_time();
-    (*m_write_thread)->invoke([this, capture_time, report](dispatcher::cancellable_timer t)
+    auto now = std::chrono::high_resolution_clock::now();
+    (*m_write_thread)->invoke([this, now, report](dispatcher::cancellable_timer t)
     {
         if (m_is_recording == false)
         {
             return; //Recording is paused
         }
-        try
-        {
-            m_ros_writer->write_health_report(0, capture_time, report);
-        }
-        catch (const std::exception& e)
-        {
-            LOG_ERROR("Failed to write a health report: " << e.what());
-        }
+        // The first frame starts the recording's clock: before it, options are part of the initial state
+        if (m_has_frames)
+            write_health_report(std::max(now - m_capture_time_base - m_record_total_pause_duration, now - now), report);
+        else
+            m_early_health_reports.emplace_back(now, report);
     });
+}
+
+void record_device::write_health_report(device_serializer::nanoseconds time, const health::health_report& report)
+{
+    m_last_health_time = std::max(time, m_last_health_time + device_serializer::nanoseconds(1));
+    try
+    {
+        m_ros_writer->write_health_report(0, m_last_health_time, report);
+    }
+    catch (const std::exception& e)
+    {
+        LOG_ERROR("Failed to write a health report: " << e.what());
+    }
+}
+
+// Together with the first frame, or as they came when there is none
+void record_device::write_early_health_reports()
+{
+    for (auto const& early : m_early_health_reports)
+    {
+        auto since_first = m_has_frames ? std::chrono::high_resolution_clock::duration(0) : early.first - m_early_health_reports.front().first;
+        write_health_report(since_first, early.second);
+    }
+    m_early_health_reports.clear();
 }
 
 template <rs2_extension E, typename P>
@@ -474,7 +496,6 @@ void librealsense::record_device::resume_recording()
         m_is_recording = true;
         LOG_INFO("Record resumed");
     });
-    flush_write_thread( **m_write_thread );  // what comes next is timed without the pause
 }
 
 const std::string& librealsense::record_device::get_filename() const

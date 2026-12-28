@@ -54,6 +54,22 @@ namespace librealsense
 
     std::shared_ptr<serialized_data> ros_reader::read_next_data()
     {
+        while (m_samples_view != nullptr && m_samples_itrator != m_samples_view->end()
+               && (*m_samples_itrator).getTopic().find("/health/") != std::string::npos)
+        {
+            rosbag::MessageInstance msg = *m_samples_itrator;
+            ++m_samples_itrator;
+            try
+            {
+                return std::make_shared<serialized_health_report>(to_nanoseconds(msg.getTime()),
+                                                                  health_report_from_message(instantiate_msg<std_msgs::String>(msg)->data));
+            }
+            catch (const std::exception& e)
+            {
+                LOG_WARNING(e.what());
+            }
+        }
+
         if (m_samples_view == nullptr || m_samples_itrator == m_samples_view->end())
         {
             LOG_DEBUG("End of file reached");
@@ -93,19 +109,6 @@ namespace librealsense
                 return std::make_shared<serialized_notification>(timestamp, sensor_id, notification);
             }
 
-            if (next_msg.getTopic().find("/health/") != std::string::npos)
-            {
-                try
-                {
-                    auto message = instantiate_msg<std_msgs::String>(next_msg)->data;
-                    return std::make_shared<serialized_health_report>(to_nanoseconds(next_msg.getTime()), health_report_from_message(message));
-                }
-                catch (const std::exception& e)
-                {
-                    LOG_WARNING(e.what());
-                    return read_next_data();
-                }
-            }
         }
 
         std::string err_msg = rsutils::string::from() << "Unknown message type: " << next_msg.getDataType()
@@ -134,6 +137,8 @@ namespace librealsense
         {
             m_samples_view->addQuery(m_file, rosbag::TopicQuery(topic), seek_time_as_rostime);
         }
+        if (m_enabled_streams_topics.empty()) //Before the first start
+            m_samples_view->addQuery(m_file, HealthQuery(), seek_time_as_rostime);
         m_samples_itrator = m_samples_view->begin();
     }
 
@@ -332,8 +337,7 @@ namespace librealsense
         else
             query = FrameQuery();
         rosbag::View all_frames_view(file, query);
-        if (all_frames_view.size() == 0)
-            all_frames_view.addQuery(file, HealthQuery());
+        all_frames_view.addQuery(file, HealthQuery());
         auto streaming_duration = all_frames_view.getEndTime() - all_frames_view.getBeginTime();
         return nanoseconds(streaming_duration.toNSec());
     }
