@@ -6,6 +6,7 @@
 //#cmake:add-file ../../src/health/health-monitor.cpp
 //#cmake:add-file ../../src/health/shared-imu-device.cpp
 //#cmake:add-file ../../src/health/gmsl-health-transport.cpp
+//#cmake:add-file ../../src/core/notification.cpp
 
 #include "../catch.h"
 #include "health-test-reports.h"
@@ -116,7 +117,8 @@ public:
     {
         if( ! has_health )
             throw not_implemented_exception( "no such control" );
-        return { 0, 1, 1, 0 };
+        using bytes = std::vector< uint8_t >;  // the other constructor is not exported on Windows
+        return { bytes{ 0 }, bytes{ 1 }, bytes{ 1 }, bytes{ 0 } };
     }
     bool get_pu( rs2_option, int32_t & ) const override { return false; }
     bool set_pu( rs2_option, int32_t ) override { return false; }
