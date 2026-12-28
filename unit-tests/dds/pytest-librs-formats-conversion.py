@@ -74,7 +74,7 @@ def test_yuyv_conversion(remote_and_sensors):
 #############################################################################################
 #
 @pytest.mark.parametrize( 'fmt', [rs.format.m420, rs.format.rgb8], ids=['m420', 'rgb8'] )
-@pytest.mark.parametrize( 'index,width', [(0, 16), (1, 18), (2, 18)] )
+@pytest.mark.parametrize( 'index,width', [(0, 16), (1, 24), (2, 24)] )
 def test_m420_conversion(remote_and_sensors, fmt, index, width):
     remote, _, sensors = remote_and_sensors
     sensor = sensors['M420-sensor']

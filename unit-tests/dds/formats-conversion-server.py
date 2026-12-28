@@ -52,7 +52,7 @@ def create_server():
     stream_servers.append( stream_server )
 
     # Two indexed streams have identical profiles and exercise the scalar tail.
-    for index, width in enumerate( (16, 18, 18) ):
+    for index, width in enumerate( (16, 24, 24) ):
         stream = dds.color_stream_server( f"Color_{index}", "M420-sensor" )
         stream.init_profiles( [dds.video_stream_profile( 60, dds.video_encoding( "M420" ), width, 4 )], 0 )
         reader = Event()
