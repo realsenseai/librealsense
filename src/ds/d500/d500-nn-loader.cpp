@@ -23,8 +23,7 @@ namespace librealsense
     {
     }
 
-    // A FW version alone can't tell the products sharing the FW apart, so the product ID decides first. Over GMSL the
-    // HW monitor goes over the XU, in the same 1024-byte commands as over USB
+    // A FW version alone can't tell the products sharing the FW apart, so the product ID decides first
     bool d500_nn_loader::supports_nn_upload() const
     {
         return ds::nn_upload_pids.count( get_pid() );
