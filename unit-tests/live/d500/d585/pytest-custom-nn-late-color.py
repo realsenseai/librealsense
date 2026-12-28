@@ -6,7 +6,7 @@
 
 import pytest
 import pyrealsense2 as rs
-from perception_helper import perception, stereo_profile
+from perception_helper import device, perception, stereo_profile, start, wait_for
 
 pytestmark = [
     pytest.mark.device_each( "D585" ),
@@ -16,30 +16,20 @@ pytestmark = [
 
 
 @pytest.mark.device_exclude( "Dual RGB" )   # no single Color sensor in dual RGB
-def test_late_color_refused_then_joins( test_device ):
-    dev, _ = test_device
-    nn_sensor, _ = perception( dev, rs.stream.custom_nn )   # skips when slot 2 holds no model
-    color = dev.first_color_sensor()
-    nn_queue, color_queue = rs.frame_queue( 10 ), rs.frame_queue( 10 )
-
-    nn_sensor.open( next( p for p in nn_sensor.get_stream_profiles()
-                          if p.stream_type() == rs.stream.custom_nn and p.fps() == 30 ) )
-    nn_sensor.start( nn_queue )
-    try:
-        nn_queue.wait_for_frame( 5000 )
-        with pytest.raises( RuntimeError, match="can't add Color 640x480 RGB8 @ 30 Hz to the running Custom NN stream; "
-                                                "start Color before Custom NN" ):
-            color.open( stereo_profile( dev, rs.stream.color, rs.format.rgb8, 640, 480, sensor=color ) )
-        # Custom NN keeps running, and a profile the running graph serves joins without a reset
-        color.open( stereo_profile( dev, rs.stream.color, rs.format.yuyv, 1280, 720, sensor=color ) )
-        color.start( color_queue )
-        color_queue.wait_for_frame( 5000 )
-        nn_queue.wait_for_frame( 5000 )
-        color.stop()
-        color.close()
-    finally:
-        nn_sensor.stop()
-        nn_sensor.close()
+def test_late_color_refused_then_joins( device ):
+    nn_sensor, nn_profile = perception( device, rs.stream.custom_nn, fps=30 )   # skips when slot 2 holds no model
+    color = device.first_color_sensor()
+    nn_frames, color_frames = [], []
+    start( nn_sensor, nn_profile, lambda f: nn_frames.append( f.get_frame_number() ) )
+    wait_for( nn_frames, 1 )
+    with pytest.raises( RuntimeError, match="can't add Color 640x480 RGB8 @ 30 Hz to the running Custom NN stream; "
+                                            "start Color before Custom NN" ):
+        color.open( stereo_profile( device, rs.stream.color, rs.format.rgb8, 640, 480, sensor=color ) )
+    # Custom NN keeps running, and a profile the running graph serves joins without a reset
+    start( color, stereo_profile( device, rs.stream.color, rs.format.yuyv, 1280, 720, sensor=color ),
+           lambda f: color_frames.append( f.get_frame_number() ) )
+    wait_for( color_frames, 1 )
+    wait_for( nn_frames, len( nn_frames ) + 1 )
 
 
 def test_pipeline_starts_color_first( test_device ):
