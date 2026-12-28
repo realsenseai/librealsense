@@ -358,7 +358,7 @@ void record_device::write_health_report(const health::health_report& report)
         }
         // The first frame starts the recording's clock: before it, options are part of the initial state
         if (m_has_frames)
-            write_health_report(std::max(now - m_capture_time_base - m_record_total_pause_duration, now - now), report);
+            write_health_report(std::max(now - m_capture_time_base - m_record_total_pause_duration, std::chrono::high_resolution_clock::duration::zero()), report);
         else
             m_early_health_reports.emplace_back(now, report);
     });
