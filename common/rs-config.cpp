@@ -6,6 +6,7 @@
 #include <librealsense2/rs.h>
 #include <rsutils/os/special-folder.h>
 #include <rsutils/os/atomic-write-file.h>
+#include <rsutils/os/file-exists.h>
 #include <rsutils/json.h>
 #include <rsutils/json-config.h>
 #include <sstream>
@@ -118,8 +119,10 @@ config_file::config_file( std::string const & filename )
     try
     {
         auto j = rsutils::json_config::load_from_file( filename );
-        if( j.exists() )
+        if( j.is_object() )
             _j = std::move( j );
+        else
+            _load_failed = rsutils::os::file_exists( filename );
     }
     catch(...)
     {

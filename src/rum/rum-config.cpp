@@ -8,13 +8,12 @@
 
 #include <rsutils/os/special-folder.h>
 #include <rsutils/os/atomic-write-file.h>
+#include <rsutils/os/file-exists.h>
 #include <rsutils/json.h>
 #include <rsutils/json-config.h>
 #include <rsutils/easylogging/easyloggingpp.h>
 
-#include <cerrno>
 #include <cstdlib>
-#include <fstream>
 
 using json = rsutils::json;
 
@@ -35,13 +34,6 @@ std::string default_config_path()
 bool parse_bool( std::string const & s )
 {
     return s == "1";   // anything else (incl. "0", empty, malformed) -> opt-out
-}
-
-
-bool file_exists( std::string const & filename )
-{
-    errno = 0;
-    return std::ifstream( filename ).good() || errno != ENOENT;
 }
 
 
@@ -92,7 +84,7 @@ bool rum_config::is_cloud_enabled() const
         if( j.exists() )
             config_str = j.nested( "rum_cloud_enabled", &json::is_string ).string_ref_or_empty();
         // A user file that can't be parsed may hold a choice, so it isn't the same as having none
-        if( j.exists() ? ! j.contains( "rum_cloud_enabled" ) : ! file_exists( _filename ) )
+        if( j.exists() ? ! j.contains( "rum_cloud_enabled" ) : ! rsutils::os::file_exists( _filename ) )
             config_str = read_machine_consent( _machine_filename );
     }
     bool const config_consent = ! config_str.empty() && parse_bool( config_str );

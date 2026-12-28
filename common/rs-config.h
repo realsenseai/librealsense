@@ -96,6 +96,9 @@ namespace rs2
 
         bool contains(const char* key) const;
 
+        // True if the file was there but held no readable settings. Saving replaces whatever the user had in it.
+        bool load_failed() const { return _load_failed; }
+
         void save(const char* filename);
 
         void reset();
@@ -207,6 +210,8 @@ namespace rs2
 
         void save();
         void save_loop();
+
+        bool _load_failed = false;  // set only on construction
 
         static constexpr std::chrono::milliseconds SAVE_INTERVAL{ 1000 };
 

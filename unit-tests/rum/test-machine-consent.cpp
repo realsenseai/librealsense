@@ -2,9 +2,11 @@
 // Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
 //#cmake:add-file ../../src/rum/rum-config.cpp
+//#cmake:add-file ../../common/rs-config.cpp
 
 #include <unit-tests/test.h>
 #include <src/rum/rum-config.h>
+#include <common/rs-config.h>
 
 #include <rsutils/json.h>
 #include <rsutils/json-config.h>
@@ -109,6 +111,21 @@ TEST_CASE( "env var against the machine answer", "[rum]" )
         config_files files( nullptr, nullptr );
         set_env( "1" );
         CHECK( files.enabled() );
+    }
+}
+
+TEST_CASE( "the Viewer knows when the user file can't be read", "[rum]" )
+{
+    for( auto contents : { "{ \"rum_cloud_enabled\": \"0\", }", "[]", "" } )
+    {
+        CAPTURE( contents );
+        config_files files( contents, YES );
+        CHECK( rs2::config_file( files.user ).load_failed() );
+    }
+    for( auto contents : { (char const *)nullptr, "{}", OTHER_SETTINGS, NO } )
+    {
+        config_files files( contents, YES );
+        CHECK_FALSE( rs2::config_file( files.user ).load_failed() );
     }
 }
 
