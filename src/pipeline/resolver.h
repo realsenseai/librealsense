@@ -168,8 +168,8 @@ namespace librealsense
                 template<class T>
                 void start(T callback)
                 {
-                    // USB starts the hardware at open(), DDS at start(). Keep the same
-                    // dependencies in both orders, with derived streams last.
+                    // Keep the open dependencies at start() too: Pose normally goes first to
+                    // enter tracker mode before video. DDS starts the hardware only here.
                     with_rollback( [&]
                     {
                         for( int index : ordered_sensor_indices( false ) )
@@ -254,32 +254,13 @@ namespace librealsense
                     }
                 }
 
-                // On D585 USB, opening Pose locks the stereo resolution. VGA and HD need a
-                // running Depth or IR stream to select the grid before the tracker starts.
-                bool stereo_before_pose( device_interface const & dev ) const
-                {
-                    if( ! dev.supports_info( RS2_CAMERA_INFO_PRODUCT_LINE )
-                        || dev.get_info( RS2_CAMERA_INFO_PRODUCT_LINE ) != "D500"
-                        || ! dev.supports_info( RS2_CAMERA_INFO_CONNECTION_TYPE )
-                        || dev.get_info( RS2_CAMERA_INFO_CONNECTION_TYPE ) != "USB" )
-                        return false;
-
-                    for( auto const & entry : _profiles )
-                    {
-                        if( entry.first.stream != RS2_STREAM_DEPTH && entry.first.stream != RS2_STREAM_INFRARED )
-                            continue;
-                        auto const profile = config::to_request( entry.second.get() );
-                        if( ( profile.width == 640 && profile.height == 480 )
-                            || ( profile.width == 1280 && profile.height == 720 ) )
-                            return true;
-                    }
-                    return false;
-                }
-
-                // Keep Pose separate from the rest of its sensor, which joins the derived streams last.
+                // Open Pose first when video needs tracker mode. A tracker that can join running
+                // stereo video needs its producers first to select the requested profile.
+                // The remaining streams on the Pose sensor still join the derived streams last.
                 std::vector< std::pair< int, stream_profiles > > ordered_opens( bool reverse ) const
                 {
                     std::vector< std::pair< int, stream_profiles > > pose, producers, derived;
+                    bool has_stereo = false;
                     auto add = [&]( int index )
                     {
                         stream_profiles rest;
@@ -287,7 +268,11 @@ namespace librealsense
                             if( p->get_stream_type() == RS2_STREAM_POSE )
                                 pose.emplace_back( index, stream_profiles{ p } );
                             else
+                            {
+                                if( p->get_stream_type() == RS2_STREAM_DEPTH || p->get_stream_type() == RS2_STREAM_INFRARED )
+                                    has_stereo = true;
                                 rest.push_back( p );
+                            }
                         bool const after_pose = rest.size() < _dev_to_profiles.at( index ).size();
                         if( ! rest.empty() )
                             ( after_pose || has_derived_stream( rest ) ? derived : producers ).emplace_back( index, rest );
@@ -298,8 +283,8 @@ namespace librealsense
                     else
                         for( auto & kvp : _dev_to_profiles )
                             add( kvp.first );
-                    bool const video_first = ! pose.empty()
-                        && stereo_before_pose( _results.at( pose.front().first )->get_device() );
+                    bool const video_first = has_stereo && ! pose.empty()
+                        && _results.at( pose.front().first )->get_device().open_pose_after_video();
                     producers.insert( video_first ? producers.end() : producers.begin(), pose.begin(), pose.end() );
                     producers.insert( producers.end(), derived.begin(), derived.end() );
                     return producers;

@@ -75,6 +75,9 @@ public:
 
     // True when the pipeline must start each sensor right after opening it, rather than opening all sensors first
     virtual bool start_sensors_when_opened() const { return false; }
+
+    // Some trackers select their stereo profile from video that is already running.
+    virtual bool open_pose_after_video() const { return false; }
 };
 
 

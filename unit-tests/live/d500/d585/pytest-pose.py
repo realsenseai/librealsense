@@ -255,8 +255,15 @@ def test_pipeline_pose_depth_occupancy(test_device, pose_sensor):
     assert seen == {rs.stream.pose, rs.stream.depth, rs.stream.occupancy}
 
 
+# Engineering builds with and without Depth grid selection share a version number.
+# Run the alternate sizes with --context pose-depth-grid on a supporting build
+# until the first released firmware with this capability is known.
 @pytest.mark.device_type_exclude("GMSL")
-@pytest.mark.parametrize("width,height", [(640, 480), (1280, 720), (848, 480)])
+@pytest.mark.parametrize("width,height", [
+    (848, 480),
+    pytest.param(640, 480, marks=pytest.mark.context("pose-depth-grid")),
+    pytest.param(1280, 720, marks=pytest.mark.context("pose-depth-grid")),
+])
 def test_pipeline_pose_depth_color(test_device, pose_sensor, width, height):
     """Start all three streams in one call without asking for IR to select the stereo grid."""
     dev, ctx = test_device

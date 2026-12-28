@@ -51,6 +51,7 @@ namespace librealsense
         bool compress_while_record() const override { return true; }
         bool contradicts(const stream_profile_interface* a, const std::vector<stream_profile>& others) const override { return m_device->contradicts(a, others); }
         bool start_sensors_when_opened() const override { return m_device->start_sensors_when_opened(); }
+        bool open_pose_after_video() const override { return m_device->open_pose_after_video(); }
 
     private:
         template <typename T> void write_device_extension_changes(const T& ext);

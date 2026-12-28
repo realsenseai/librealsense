@@ -30,6 +30,14 @@ namespace librealsense
     }
 
 
+    bool d500_pose::open_pose_after_video() const
+    {
+        // Starting the tracker alongside running video is supported from this USB FW.
+        // The firmware decides which active stereo profiles it can take over.
+        return ! _is_mipi_device && _fw_version >= firmware_version( "7.63.59017.0" );
+    }
+
+
     d500_pose::d500_pose( std::shared_ptr< const d500_info > const & dev_info )
         : device( dev_info )
         , d500_device( dev_info )
@@ -155,8 +163,8 @@ namespace librealsense
         if( requests.size() != 1 || requests.front()->get_stream_type() != RS2_STREAM_POSE )
             throw invalid_value_exception( "The pose sensor streams one pose profile" );
 
-        // Opening Pose starts the tracker and locks the stereo grid. The pipeline normally opens Pose
-        // first for older FW. On USB a non-default grid needs the matching stereo stream open first.
+        // Start the tracker at open(): USB firmware before 7.63.59017 refuses tracker startup
+        // if Color or Depth is already open. Waiting for start() would be too late.
         _sequence.reset();
         _bad_reports = 0;
         _got_report = false;
