@@ -29,7 +29,7 @@ namespace librealsense
         void check_flash_write_allowed() const override;
 
     private:
-        // Empty if this camera's product, connection and FW support the upload; otherwise why not
+        // Empty if this camera's product and FW support the upload; otherwise why not
         std::string unsupported_reason() const;
         std::string firmware_reason() const;
         bool is_locked_now() const;
