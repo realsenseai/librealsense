@@ -417,18 +417,10 @@ dds_device_proxy::dds_device_proxy( std::shared_ptr< const device_info > const &
         _metadata_subscription = _dds_dev->on_metadata_available(
             [this]( std::shared_ptr< const json > const & dds_md )
             {
-                // Other proxies of the same device are called after us: our failure must not keep the metadata from them
-                try
-                {
-                    auto & stream_name = dds_md->nested( realdds::topics::metadata::key::stream_name ).string_ref();
-                    auto it = _stream_name_to_owning_sensor.find( stream_name );
-                    if( it != _stream_name_to_owning_sensor.end() )
-                        it->second->handle_new_metadata( stream_name, dds_md );
-                }
-                catch( std::exception const & e )
-                {
-                    LOG_DEBUG( "[" << _dds_dev->debug_name() << "] metadata exception: " << e.what() );
-                }
+                auto & stream_name = dds_md->nested( realdds::topics::metadata::key::stream_name ).string_ref();
+                auto it = _stream_name_to_owning_sensor.find( stream_name );
+                if( it != _stream_name_to_owning_sensor.end() )
+                    it->second->handle_new_metadata( stream_name, dds_md );
             } );
     }
 

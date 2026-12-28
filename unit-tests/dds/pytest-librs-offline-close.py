@@ -19,6 +19,7 @@ pytestmark = [
 # the same device object across the outage, so state that survived the outage must not poison it.
 WIDTH = 1280
 HEIGHT = 800
+DEPTH_FPS = 15
 
 MOCK_SERIAL = "123456789013"
 
@@ -63,7 +64,7 @@ if rspy.log.nested is not None:
         color = video_stream( dds.color_stream_server( "Color", "RGB Camera" ), 30, dds.video_encoding.rgb )
         depth = dds.depth_stream_server( "Depth", "Stereo Module" )
         depth.enable_metadata()
-        video_stream( depth, 15, dds.video_encoding.z16 )
+        video_stream( depth, DEPTH_FPS, dds.video_encoding.z16 )
 
         extr = dds.extrinsics()
         extr.rotation = ( 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0 )
@@ -199,7 +200,7 @@ else:
         remote.run( 'start_depth()' )
         temperatures = []
         for i in range( 5 ):
-            remote.run( f'publish_depth( {first_timestamp_ns + i * 66_666_666} )' )
+            remote.run( f'publish_depth( {first_timestamp_ns + i * 1_000_000_000 // DEPTH_FPS} )' )
             try:
                 frame = queue.wait_for_frame( 1000 )
             except RuntimeError:
