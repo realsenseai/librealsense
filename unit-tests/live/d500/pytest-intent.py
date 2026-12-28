@@ -19,7 +19,7 @@ pytestmark = [
     pytest.mark.requires( fw="7.63.58809.19650" ),   # FW that takes native formats and control states
 ]
 
-declares_color = pytest.mark.known_issue( "RSDEV-17630", device_type="GMSL", reason="FW does not take Color in an Intent over GMSL yet" )
+declares_color = pytest.mark.known_issue( "RSDEV-17630", device_type="GMSL", fw_below="7.63.59017.20255", reason="FW does not take Color in an Intent over GMSL" )
 
 
 def depth_profile( dev ):   # at 30 fps
@@ -54,7 +54,7 @@ def intent_json( *streams, sensor="Stereo Module", **fields ):
     return json.dumps( { "sensors": [ { "sensor": sensor, "streams": streams, **fields } ] } )
 
 
-def set_with_depth( intent_dev, sensor, entry ):   # a Color entry, with Depth: a Dual RGB camera takes no Color 1 alone
+def set_with_depth( intent_dev, sensor, entry ):   # a Color entry, with Depth: on Dual RGB, older FW takes no Color 1 alone
     streams = { "Stereo Module": [ stream_entry( depth_profile( intent_dev ) ) ] }
     streams.setdefault( sensor.get_info( rs.camera_info.name ), [] ).append( entry )
     intent_dev.set_intent( json.dumps( { "sensors": [ { "sensor": k, "streams": v } for k, v in streams.items() ] } ) )
