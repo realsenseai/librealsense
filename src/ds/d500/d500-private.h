@@ -64,9 +64,9 @@ namespace librealsense
             SEGMENTATION_MODE           = 0x02,  // 1 = high speed (RGB), 2 = high accuracy (RGBD)
             SEGMENTATION_CLASS          = 0x03,  // bitmask of segmentation classes
             PCL_FORMAT                  = 0x04,  // Phase 2: 0 = XYZ, 1 = XYZRGB (SDK-internal)
-            OCCUPANCY_GRID_SEGMENTATION = 0x05,  // OccupancyGrid_Segmentation: 0 = off, 1 = on
-            LPCL_SEGMENTATION           = 0x06,  // LPCL Segmentation (Labeled PCL): 0 = off, 1 = on
-            PCL_OCCLUSION_REMOVAL       = 0x07,  // PCL Occlusion_Removal (XYZRGB): 0 = off, 1 = on
+            OCCUPANCY_GRID_SEGMENTATION = 0x05,  // Occupancy Grid Segmentation: 0 = off, 1 = on
+            LPCL_SEGMENTATION           = 0x06,  // LPCL Segmentation (Labeled Point Cloud): 0 = off, 1 = on
+            PCL_OCCLUSION_REMOVAL       = 0x07,  // PCL Occlusion Removal (XYZRGB): 0 = off, 1 = on
             GET_PROFILES                = 0x08,  // read-only: the profiles the camera runs
             DEPTH_MAPPING_PARAMS        = 0x0A,  // OG/LPCL params as JSON (D5x5 family only)
             PCL_SEGMENTATION            = 0x0C   // PCL Segmentation: 0 = off, 1 = on

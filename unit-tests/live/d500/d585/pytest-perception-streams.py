@@ -15,7 +15,7 @@ import re
 import struct
 import time
 import pyrsutils as rsutils
-from rspy.pytest.device_helpers import require_min_fw_version
+from rspy.pytest.device_helpers import require_min_driver_version, require_min_fw_version
 from perception_helper import FRAME_TIMEOUT_S, device, close_sensors, perception, stereo_profile, depth, start, stop, first_frames
 import logging
 log = logging.getLogger(__name__)
@@ -394,10 +394,25 @@ def occlusion_removal(device):
     sensor.set_option( rs.option.point_cloud_occlusion_removal, original )
 
 
+def segmented_pcl(dev):
+    """The Perception sensor and its 640x360 XYZ profile. Only FW or a driver older than the minimum may lack them: FW
+    versions don't follow content, so the control itself is checked first."""
+    sensor, _ = perception( dev, PCL )
+    if not sensor.supports( rs.option.point_cloud_segmentation ):
+        require_min_fw_version( dev, rsutils.version( "7.63.58994" ), "point cloud segmentation" )
+        if is_gmsl( dev ):
+            require_min_driver_version( dev, rsutils.version( "1.0.9.6" ), "point cloud segmentation" )
+        pytest.fail( "This FW and driver should have the Point Cloud Segmentation control" )
+    return sensor, next( p for p in sensor.get_stream_profiles() if p.stream_type() == PCL and p.format() == rs.format.xyz32f
+                         and p.as_video_stream_profile().height() == 360 )
+
+
 @pytest.fixture
 def mapping_option(device, option):
     """The Mapping control's value before the test, restored after it."""
     sensor, _ = perception( device, PD )
+    if option == rs.option.point_cloud_segmentation:
+        segmented_pcl( device )
     if not sensor.supports( option ):
         pytest.skip( "No such control on this camera or transport" )
     original = sensor.get_option( option )
@@ -425,11 +440,7 @@ def test_pcl_occlusion_removal(device, occlusion_removal):
 @pytest.fixture
 def pcl_segmentation(device):
     """The Perception sensor and its 640x360 XYZ profile, with the segmentation control restored after the test."""
-    sensor, _ = perception( device, rs.stream.point_cloud )
-    if not sensor.supports( rs.option.point_cloud_segmentation ):
-        pytest.skip( "No Point Cloud Segmentation on this FW or driver" )
-    profile = next( p for p in sensor.get_stream_profiles() if p.stream_type() == PCL and p.format() == rs.format.xyz32f
-                    and p.as_video_stream_profile().height() == 360 )   # FW with the control has the profile
+    sensor, profile = segmented_pcl( device )
     original = sensor.get_option( rs.option.point_cloud_segmentation )
     yield sensor, profile
     close_sensors( device )   # writable only before streaming, including after a failed test
@@ -481,7 +492,8 @@ def sensor_named(dev, name):
 def test_pcl_record_playback(device, tmp_path, fmt, height):
     """A recorded device point cloud plays back byte for byte, in its own frame class."""
     require_min_fw_version( device, rsutils.version( "7.61.47150" ), "device point cloud" )
-    sensor, profile = perception( device, rs.stream.point_cloud, getattr( rs.format, fmt ), 640, height=height )
+    sensor, profile = segmented_pcl( device ) if height == 360 else \
+        perception( device, rs.stream.point_cloud, getattr( rs.format, fmt ), 640, height=height )
     name, path = sensor.get_info( rs.camera_info.name ), str( tmp_path / 'pcl.db3' )
     kind = lambda f: 'colored_points' if f.is_colored_points() else 'points' if f.is_points() else 'frame'
     recorder = rs.recorder( path, device )
