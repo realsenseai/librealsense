@@ -5,7 +5,8 @@
 * \brief Health monitor: errors, FW logs and temperatures that the camera sends on its own, with no polling
 *
 * A recorder (rs2_create_record_device) also saves the reports of the channels that are started, whether or not there is a
-* callback; reports from before the first frame are saved together with it. A device read from such a file has a health
+* callback; reports from before the first frame are saved together with it, or when
+* the recorder is deleted if there is none. A device read from such a file has a health
 * monitor too, which gives the same reports while the file plays.
 */
 

@@ -137,8 +137,6 @@ namespace librealsense
         {
             m_samples_view->addQuery(m_file, rosbag::TopicQuery(topic), seek_time_as_rostime);
         }
-        if (m_enabled_streams_topics.empty()) //Before the first start
-            m_samples_view->addQuery(m_file, HealthQuery(), seek_time_as_rostime);
         m_samples_itrator = m_samples_view->begin();
     }
 
@@ -229,6 +227,9 @@ namespace librealsense
         {
             m_samples_view->addQuery(m_file, rosbag::TopicQuery(topic), start_time);
         }
+        if (std::none_of(currently_streaming.begin(), currently_streaming.end(),
+                         [](const std::string& topic) { return topic.find("/health/") != std::string::npos; })) //After a seek before the first start
+            m_samples_view->addQuery(m_file, HealthQuery(), start_time);
         m_samples_itrator = m_samples_view->begin();
         m_enabled_streams_topics = get_topics(m_samples_view);
     }

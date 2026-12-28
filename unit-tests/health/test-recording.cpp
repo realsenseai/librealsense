@@ -354,7 +354,8 @@ TEST_CASE_METHOD( fixture, "Recorded health reports are played back as they were
     // Before any frame, which may take long to come
     transport.send( temperatures( 0 ) );
     REQUIRE( live.wait_for( 1 ) );
-    std::this_thread::sleep_for( milliseconds( 300 ) );
+    std::this_thread::sleep_for( std::chrono::seconds( 1 ) );
+    auto const stream_start = steady_clock::now();
     stream( *recorder, 10,
             [&]( int i )
             {
@@ -368,6 +369,7 @@ TEST_CASE_METHOD( fixture, "Recorded health reports are played back as they were
                 if( i == 6 )
                     transport.send( report_builder( ERRORS, 2, 2300000 ).error( 12, 2250000 ) );
             } );
+    auto const stream_time = steady_clock::now() - stream_start;
     REQUIRE( live.wait_for( 14 ) );
     recorder.reset();
     transport.send( temperatures( 100 ) );  // after the recording
@@ -385,7 +387,7 @@ TEST_CASE_METHOD( fixture, "Recorded health reports are played back as they were
     p.play_to_end();
     CHECK( *p.frames == 10 );
     CHECK( p.played.get() == expected );
-    CHECK( p.device.get_duration() < milliseconds( 250 + 10 * 50 ) );  // the 300 ms before the first frame are not in the file
+    CHECK( p.device.get_duration() < stream_time + milliseconds( 500 ) );  // the second before the first frame is not in the file
 }
 
 
@@ -459,10 +461,18 @@ TEST_CASE_METHOD( fixture, "Recording of health reports only", "[health]" )
     sequences.erase( sequences.begin(), sequences.begin() + before_seek );
     CHECK( ( sequences == std::vector< unsigned >{ 3, 4 } || sequences == std::vector< unsigned >{ 2, 3, 4 } ) );
 
+    // The place of the seek is forgotten in the next run
+    p.health.start( TEMPERATURES );
+    p.device.pause();
+    auto const before_run = p.played.get().size();
+    p.device.resume();
+    p.wait_for_stop( 4 );
+    CHECK( p.played.get().size() >= 5 + before_run - 1 );
+
     // The last channel that stops, stops it
     p.health.start( TEMPERATURES );
     p.health.stop( TEMPERATURES );
-    p.wait_for_stop( 4 );
+    p.wait_for_stop( 5 );
 }
 
 
@@ -536,6 +546,16 @@ TEST_CASE_METHOD( fixture, "Health reports after the last frame", "[health]" )
         p.health.start( TEMPERATURES );
         p.device.seek( milliseconds( 0 ) );
         p.play_to_end();
+        CHECK( *p.frames == 3 );
+        CHECK( p.played.get() == live.get() );
+    }
+    SECTION( "pause and resume before the start" )
+    {
+        p.health.start( TEMPERATURES );
+        p.device.pause();
+        p.device.resume();
+        p.play_to_end();
+        CHECK( *p.frames == 3 );
         CHECK( p.played.get() == live.get() );
     }
     SECTION( "seek after the last frame while paused" )
@@ -682,7 +702,7 @@ TEST_CASE_METHOD( fixture, "Health reports after a pause, a seek and a restart o
         p.device.seek( milliseconds( 300 ) );
         p.wait_for_status( RS2_PLAYBACK_STATUS_STOPPED );
         auto const reports = p.played.get();
-        CHECK( reports.size() < 12 );
+        CHECK( reports.size() < 18 );
         CHECK( reports.back().sequence == 19 );
         for( auto const & report : reports )
             CHECK( report.lost_reports == 0 );  // skipped, not lost

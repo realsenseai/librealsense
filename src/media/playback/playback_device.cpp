@@ -325,16 +325,19 @@ void playback_device::seek_to_time(std::chrono::nanoseconds time)
         m_device_description = m_reader->query_device_description(time);
         update_extensions(m_device_description);
         if (m_health)
+        {
             m_health->rewind();
+            if (m_is_paused || !m_has_streams)
+            {
+                //There may be no frame to do it
+                std::lock_guard<std::mutex> locker(m_last_published_timestamp_mutex);
+                m_last_published_timestamp = time;
+            }
+        }
         m_prev_timestamp = time; //Updating prev timestamp to make get_position return true indication even when playbakc is paused
         catch_up();
         if (m_is_paused)
         {
-            if (!m_has_streams)
-            {
-                std::lock_guard<std::mutex> locker(m_last_published_timestamp_mutex);
-                m_last_published_timestamp = time;
-            }
             //raise_last_frames(time);
             auto current_frames = m_reader->fetch_last_frames(time);
             for (auto&& f : current_frames)
@@ -438,7 +441,19 @@ void playback_device::resume()
             m_reader->reset();
             m_reader->seek_to_time(m_last_published_timestamp);
             catch_up();
-            skip_played_data();
+            //Skip the last frame that was published
+            while (m_has_streams && m_last_published_timestamp != device_serializer::nanoseconds(0))
+            {
+                auto data = m_reader->read_next_data();
+                if (data->is<serialized_frame>() || data->is<serialized_end_of_file>())
+                    break;
+                auto health_report = data->as<serialized_health_report>();
+                if (health_report && is_expected(*health_report))
+                {
+                    m_next_data = data;
+                    break;
+                }
+            }
         }
         m_is_paused = false;
 
@@ -574,6 +589,11 @@ void playback_device::stop_internal()
     m_reader->reset();
     if (m_health)
         m_health->rewind();
+    if (!m_has_streams)
+    {
+        std::lock_guard<std::mutex> locker(m_last_published_timestamp_mutex);
+        m_last_published_timestamp = device_serializer::nanoseconds(0);
+    }
     m_prev_timestamp = std::chrono::nanoseconds(0);
     catch_up();
     playback_status_changed.raise( RS2_PLAYBACK_STATUS_STOPPED );
@@ -649,24 +669,9 @@ bool playback_device::prefetch_done()
     return false;
 }
 
-// After a pause the reader goes back to the last frame that was published
-void playback_device::skip_played_data()
+bool playback_device::is_expected(const serialized_health_report& data)
 {
-    bool is_frame_due = m_last_published_timestamp == device_serializer::nanoseconds(0);
-    while (m_health || !is_frame_due)
-    {
-        auto data = m_reader->read_next_data();
-        auto health_report = data->as<serialized_health_report>();
-        bool is_played = health_report ? !m_health || !m_health->is_on(health_report->report.channel)
-                                             || m_health->was_played(data->get_timestamp(), health_report->report.channel)
-                                       : !is_frame_due && !data->is<serialized_end_of_file>();
-        if (!is_played)
-        {
-            m_next_data = data;
-            return;
-        }
-        is_frame_due = is_frame_due || data->is<serialized_frame>();
-    }
+    return m_health && m_health->is_on(data.report.channel) && !m_health->was_played(data.get_timestamp(), data.report.channel);
 }
 
 void playback_device::try_looping()
@@ -702,7 +707,7 @@ void playback_device::try_looping()
 
         auto timestamp = data->get_timestamp();
         auto health_report = data->as<serialized_health_report>();
-        if (health_report && !(m_health && m_health->is_on(health_report->report.channel)))
+        if (health_report && !is_expected(*health_report))
             return true; //No one waits for it, so it doesn't take time
         if (health_report && m_real_time && m_sample_rate > 0 && m_base_timestamp.count() != 0)
         {
