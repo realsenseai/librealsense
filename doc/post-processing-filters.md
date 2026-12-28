@@ -69,7 +69,7 @@ The filter obtains the four immediate pixel "neighbors" (up, down, left, right),
 
 Controls | Operation |  Range | Default
 :------: | :-------- | :---- | :----:
-Hole Filling| Control the data that will be used to fill the invalid pixels | [0-2] enumerated:<br/>__*fill_from_left*__ - Use the value from the left neighbor pixel to fill the hole<br/>__*farest_from_around*__ - Use the value from the neighboring pixel which is furthest away from the sensor<br/>__*nearest_from_around*__ - - Use the value from the neighboring pixel closest to the sensor| 1 (Farest from around)
+Hole Filling| Control the data that will be used to fill the invalid pixels | [0-3] enumerated:<br/>__*fill_from_left*__ - Use the value from the left neighbor pixel to fill the hole<br/>__*farest_from_around*__ - Use the value from the neighboring pixel which is furthest away from the sensor<br/>__*nearest_from_around*__ - - Use the value from the neighboring pixel closest to the sensor<br/>__*farest_from_around_bounded*__ - Like farest_from_around, but a fill spreads at most 16 pixels from a measured pixel and measured pixels before the first run of 16 consecutive valid pixels in their row are never used as a fill source. Filled values are estimates and can differ significantly from the true depth; do not treat them as measurements| 1 (Farest from around)
 
 ### Rotation filter
 

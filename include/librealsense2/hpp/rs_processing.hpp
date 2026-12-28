@@ -1240,6 +1240,10 @@ namespace rs2
         * 0 - fill_from_left - Use the value from the left neighbor pixel to fill the hole
         * 1 - farest_from_around - Use the value from the neighboring pixel which is furthest away from the sensor
         * 2 - nearest_from_around - - Use the value from the neighboring pixel closest to the sensor
+        * 3 - farest_from_around_bounded - Use the value from the neighboring pixel furthest from the sensor,
+        *     spreading at most 16 pixels from a measured pixel and never using measured pixels before the
+        *     first run of 16 consecutive valid pixels in their row as a fill source. Filled values are
+        *     estimates and can differ significantly from the true depth; do not treat them as measurements.
         */
         hole_filling_filter(int mode) : filter(init(), 1)
         {
