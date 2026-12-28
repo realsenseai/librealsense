@@ -80,7 +80,7 @@ namespace librealsense
         void update_extensions(const device_serializer::device_snapshot& device_description);
         bool prefetch_done();
         void create_health_monitor();
-        void skip_played_data();
+        bool is_expected(const device_serializer::serialized_health_report& data);
 
     private:
         rsutils::lazy< std::shared_ptr< dispatcher > > m_read_thread;

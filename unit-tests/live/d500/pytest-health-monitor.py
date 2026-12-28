@@ -182,6 +182,8 @@ def test_record_and_playback(test_device, health, tmp_path, health_first):
 
     playback = rs.playback(ctx.load_device(filename))
     playback.set_real_time(False)
+    statuses = []
+    playback.set_status_changed_callback(statuses.append)
     played_monitor = rs.health_monitor(playback)
     assert played_monitor, "no health monitor in the file"
     played = report_collector()
@@ -192,7 +194,7 @@ def test_record_and_playback(test_device, health, tmp_path, health_first):
     sensor.start(lambda frame: None)
     # A report on its way while the recorder was created may be in the file and not in `recorded`: wait for the end
     deadline = time.monotonic() + 10
-    while playback.current_status() != rs.playback_status.stopped and time.monotonic() < deadline:
+    while rs.playback_status.stopped not in statuses and time.monotonic() < deadline:
         time.sleep(0.02)
     sensor.stop()
     sensor.close()
