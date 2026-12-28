@@ -241,7 +241,7 @@ describe('DevicePanel', () => {
 
   describe('Outdated SDK', () => {
     const connect = (sdk_version: string) => {
-      const devices = ['1', '2'].map((device_id) => createMockDevice({ device_id, info: { name: 'RealSense D585' } }))
+      const devices = ['D555', 'D585'].map((id) => createMockDevice({ device_id: id, info: { name: `RealSense ${id}` } }))
       server.use(
         http.get('/api/v1/health', () => HttpResponse.json({ sdk_version, warnings: [] })),
         http.get(VERSIONS_DB_URL, () => HttpResponse.json({ versions: [{ device_name: 'Intel RealSense D5*',
@@ -252,16 +252,26 @@ describe('DevicePanel', () => {
       return devices
     }
 
-    it('toasts once for all cameras, with a link to the recommended SDK', async () => {
+    it('checks and toasts once for all cameras, with a link to the recommended SDK', async () => {
+      const getHealth = vi.spyOn(apiClient, 'getHealth')
       const devices = connect('2.58.4.10922')
       await screen.findByText(/SDK 2\.58\.4\.10922 is outdated: 2\.59\.2 is recommended/)
       expect(screen.getByRole('link', { name: 'Get it' })).toHaveAttribute('href', 'https://example.test/release')
 
-      const getHealth = vi.spyOn(apiClient, 'getHealth')
       act(() => useAppStore.setState({ devices: [...devices] }))
-      await waitFor(() => expect(getHealth).toHaveBeenCalledTimes(2))
       await act(() => new Promise((r) => setTimeout(r, 50)))
+      expect(getHealth).toHaveBeenCalledTimes(1)
       expect(screen.getAllByText(/is outdated/)).toHaveLength(1)
+    })
+
+    it('tries again on the next device list after a failed check', async () => {
+      vi.spyOn(apiClient, 'getHealth').mockRejectedValueOnce(new Error('offline'))
+      const devices = connect('2.58.4.10922')
+      await act(() => new Promise((r) => setTimeout(r, 50)))
+      expect(screen.queryByText(/is outdated/)).not.toBeInTheDocument()
+
+      act(() => useAppStore.setState({ devices: [...devices] }))
+      expect(await screen.findByText(/is outdated/)).toBeInTheDocument()
     })
 
     it('does not toast on the recommended SDK, whose build number the list omits', async () => {

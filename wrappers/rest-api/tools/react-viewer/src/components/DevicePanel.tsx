@@ -4,7 +4,7 @@ import { useAppStore } from '../store'
 import { apiClient } from '../api/client'
 import { downloadFirmware, recommendedFirmware, recommendedSdk } from '../api/firmware'
 import type { ControlGroup, DeviceInfo, SensorInfo, OptionInfo, StreamConfig, DeviceState, FirmwareState, FirmwarePhase } from '../api/types'
-import { SECTIONS, firmwareStatus, isStreaming, optionLabel } from '../api/types'
+import { SECTIONS, versionStatus, isStreaming, optionLabel } from '../api/types'
 import {
   applyFormat, applyFps, applyResolution, applyToggle, withStream,
   formatOptions, fpsOptions, resolutionOptions, sharedFps, type Selection,
@@ -72,7 +72,7 @@ function showFirmwareUpdatePromptsIfNeeded(
   const live = new Set<string>()
   for (const ds of Object.values(deviceStates)) {
     const fw = ds.firmware
-    if (firmwareStatus(ds.device.info.firmware_version, fw?.recommended) !== 'outdated') continue
+    if (versionStatus(ds.device.info.firmware_version, fw?.recommended) !== 'outdated') continue
     const key = `${ds.device.device_id}:${fw?.recommended ?? ''}`
     live.add(key)
     if (promptedRef.current.has(key)) continue
@@ -247,7 +247,7 @@ startSensorStreaming,
       return
     }
     const device = deviceStates[deviceId]?.device ?? devices.find((d) => d.device_id === deviceId)
-    const status = firmwareStatus(device?.info.firmware_version, recommended)
+    const status = versionStatus(device?.info.firmware_version, recommended)
     if (status === 'up_to_date') addToast('success', 'Firmware is up to date.')
     else if (status === 'unknown') addToast('info', 'No firmware recommendation available for this device.')
   }
@@ -257,17 +257,26 @@ startSensorStreaming,
     showFirmwareUpdatePromptsIfNeeded(deviceStates, promptedFirmwareRef, addToast, removeToast, handleUpdateFromRecommended)
   }, [deviceStates, handleUpdateFromRecommended, addToast])
 
-  // Once per recommended version, not per camera: they all share the server's SDK
+  // All cameras share the server's SDK: its version is read once, each camera name looked up once, and each
+  // recommended version prompted once
+  const sdkVersionRef = useRef<Promise<string>>()
+  const checkedSdkNamesRef = useRef<Set<string>>(new Set())
   const promptedSdkRef = useRef<Set<string>>(new Set())
   useEffect(() => {
-    devices.forEach(async (d) => {
+    devices.forEach(async ({ info: { name } }) => {
+      if (checkedSdkNamesRef.current.has(name)) return
+      checkedSdkNamesRef.current.add(name)
       try {
-        const [{ sdk_version }, sdk] = await Promise.all([apiClient.getHealth(), recommendedSdk(d.info.name)])
-        if (!sdk || firmwareStatus(sdk_version, sdk.version) !== 'outdated' || promptedSdkRef.current.has(sdk.version)) return
+        sdkVersionRef.current ??= apiClient.getHealth().then((h) => h.sdk_version)
+        const [current, sdk] = await Promise.all([sdkVersionRef.current, recommendedSdk(name)])
+        if (!sdk || versionStatus(current, sdk.version) !== 'outdated' || promptedSdkRef.current.has(sdk.version)) return
         promptedSdkRef.current.add(sdk.version)
-        addToast('info', `The server's librealsense SDK ${sdk_version} is outdated: ${sdk.version} is recommended for ${d.info.name}.`,
+        addToast('info', `The server's librealsense SDK ${current} is outdated: ${sdk.version} is recommended for ${name}.`,
           { label: 'Get it', href: sdk.link })
-      } catch { /* best-effort, e.g. offline */ }
+      } catch { // e.g. offline: tried again on the next device list
+        sdkVersionRef.current = undefined
+        checkedSdkNamesRef.current.delete(name)
+      }
     })
   }, [devices, addToast])
 

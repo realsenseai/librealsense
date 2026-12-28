@@ -32,10 +32,10 @@ export function visibleOptions(options: OptionMap): OptionInfo[] {
       max_value: o.max_value!, default_value: o.default_value ?? undefined, step: o.step ?? undefined }))
 }
 
-export type FirmwareStatus = 'up_to_date' | 'outdated' | 'unknown'
+export type VersionStatus = 'up_to_date' | 'outdated' | 'unknown'
 
 /** Numeric compare of dotted firmware or SDK versions. */
-export function firmwareStatus(current?: string, recommended?: string): FirmwareStatus {
+export function versionStatus(current?: string, recommended?: string): VersionStatus {
   const parse = (v?: string) => v?.split('.').map(Number)
   const [cur, rec] = [parse(current), parse(recommended)]
   if (!cur || !rec || cur.some(isNaN) || rec.some(isNaN)) return 'unknown'
