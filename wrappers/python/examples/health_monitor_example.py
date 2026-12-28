@@ -7,22 +7,32 @@
 
 # Prints the errors, FW logs and temperatures that the camera sends on its own, next to a running pipeline, until Ctrl+C.
 # FW logs need a FW that sends them, and the XML file of that FW to turn them into text.
+# --record saves the streams and the health reports to a file, and --play gives the same reports from such a file.
 
 import argparse
+import datetime
 import time
 import pyrealsense2 as rs
 
 parser = argparse.ArgumentParser( description = "Print the health of a camera" )
 parser.add_argument( "--logs-xml", help = "XML file with the texts of the FW logs; no FW logs without it" )
 parser.add_argument( "--save", metavar = "NAME", help = "also write NAME.csv, to read, and NAME.bin, the reports as sent" )
+source = parser.add_mutually_exclusive_group()
+source.add_argument( "--record", metavar = "FILE.db3", help = "record the streams and the health reports" )
+source.add_argument( "--play", metavar = "FILE", help = "play a recording instead of using a camera, once" )
 args = parser.parse_args()
 
+config = rs.config()
+if args.record:
+    config.enable_record_to_file( args.record )
+if args.play:
+    config.enable_device_from_file( args.play, repeat_playback = False )
 pipe = rs.pipeline()
-dev = pipe.start().get_device()
+dev = pipe.start( config ).get_device()
 health = rs.health_monitor( dev )
 if not health:
     pipe.stop()
-    raise SystemExit( "The camera has no health monitor" )
+    raise SystemExit( "The recording has no health reports" if args.play else "The camera has no health monitor" )
 
 csv = raw = logger = None
 if args.save:
@@ -31,18 +41,22 @@ if args.save:
     # The reports carry neither the camera nor a date: their times are ms on the camera's clock
     csv.write( f"# {dev.get_info( rs.camera_info.name )}, serial number {dev.get_info( rs.camera_info.serial_number )}, "
                f"FW {dev.get_info( rs.camera_info.firmware_version )}, started at Unix time {time.time():.0f}\n" )
-    csv.write( "camera_time_ms,type,value,name\n" )
+    csv.write( "camera_time_ms,report_sequence,report_time_us,type,value,name\n" )
 if args.logs_xml:
     logger = rs.firmware_logger( dev )
+    if not logger:
+        raise SystemExit( "Only a connected camera can turn its FW logs into text" )
     with open( args.logs_xml ) as xml:
         logger.init_parser( xml.read() )
 
 
 def on_report( report ):   # called on an SDK thread
+    number, time_us = report.get_sequence_number(), report.get_report_time()   # as the camera sent them
+    print( report.get_channel().name, "report", number, "at", time_us, "us" )
     for error in report.get_errors():
         print( "Error", error.code, error.description )
         if csv:
-            csv.write( f'{error.timestamp:.3f},error,{error.code},"{error.description}"\n' )
+            csv.write( f'{error.timestamp:.3f},{number},{time_us},error,{error.code},"{error.description}"\n' )
     for log in report.get_logs():
         msg = logger.create_parsed_message()
         if logger.parse_log( log, msg ):
@@ -52,7 +66,7 @@ def on_report( report ):   # called on an SDK thread
         if celsius is not None:
             print( temperature.name, "temperature", celsius )
             if csv:
-                csv.write( f"{report.get_timestamp():.3f},temperature,{celsius},{temperature.name}\n" )
+                csv.write( f"{report.get_timestamp():.3f},{number},{time_us},temperature,{celsius},{temperature.name}\n" )
     if report.get_lost_items() or report.get_lost_reports():
         print( "Lost:", report.get_lost_items(), "items by the camera,", report.get_lost_reports(), "reports on the way" )
     if raw:
@@ -70,7 +84,11 @@ try:
         health.set_log_severity( rs.log_severity.warn )
         health.start( rs.health_channel.logs, 500 )
         started.append( rs.health_channel.logs )
-    while True:
+    if args.play:
+        dev.as_playback().seek( datetime.timedelta( 0 ) )   # it started to play before the channels
+        while pipe.try_wait_for_frames()[0]:
+            pass
+    while not args.play:
         pipe.wait_for_frames()
 except KeyboardInterrupt:
     pass

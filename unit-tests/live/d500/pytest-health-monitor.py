@@ -22,7 +22,8 @@ class report_collector:
 
     def __call__(self, report):
         self.reports.append({"arrival": time.monotonic(), "channel": report.get_channel(), "timestamp": report.get_timestamp(),
-                             "lost": report.get_lost_reports(), "soc": report.get_temperature(rs.health_temperature.soc),
+                             "lost": report.get_lost_reports(), "sequence": report.get_sequence_number(),
+                             "report_time": report.get_report_time(), "data": report.get_data(), "soc": report.get_temperature(rs.health_temperature.soc),
                              "size": len(report.get_data())})
 
     def wait_for(self, count, timeout):
@@ -68,6 +69,11 @@ def check_reports(collector, seconds):
     stamps = [r["timestamp"] for r in reports]
     check.is_true(all(a < b for a, b in zip(stamps, stamps[1:])), "timestamps increase")
     check.equal(sum(r["lost"] for r in reports), 0, "lost reports")
+    check.is_true(all((a["sequence"] + 1) % 256 == b["sequence"] for a, b in zip(reports, reports[1:])), "sequence numbers follow")
+    for r in reports:
+        check.equal(r["sequence"], r["data"][4])
+        check.equal(r["report_time"], int.from_bytes(r["data"][10:14], "little"))
+        check.equal(round(r["timestamp"] * 1000) % 2**32, r["report_time"], "the timestamp is the report time, extended")
 
 
 def test_temperatures(test_device, health):
@@ -147,3 +153,47 @@ def test_next_to_motion(test_device, health):
         motion_sensor.close()
     time.sleep(1)
     check_reports(collector, 2)   # health goes on after the IMU stops
+
+
+@pytest.mark.parametrize("health_first", [True, False])
+def test_record_and_playback(test_device, health, tmp_path, health_first):
+    dev, ctx = test_device
+    monitor, collector = health
+    filename = str(tmp_path / "health.db3")
+    depth_sensor = dev.first_depth_sensor()
+    profile = next(p for p in depth_sensor.get_stream_profiles() if p.is_default() and p.stream_type() == rs.stream.depth)
+
+    if health_first:
+        start_temperatures(monitor, collector)
+    recorder = rs.recorder(filename, dev)
+    first = len(collector.reports)
+    if not health_first:
+        start_temperatures(monitor, collector)
+    recorded_sensor = recorder.first_depth_sensor()
+    recorded_sensor.open(profile)
+    recorded_sensor.start(lambda frame: None)
+    time.sleep(3)
+    recorded_sensor.stop()
+    recorded_sensor.close()
+    monitor.stop(rs.health_channel.temperatures)
+    del recorded_sensor, recorder   # closes the file
+    recorded = [{k: v for k, v in r.items() if k != "arrival"} for r in collector.reports[first:]]
+    assert len(recorded) >= 10
+
+    playback = rs.playback(ctx.load_device(filename))
+    playback.set_real_time(False)
+    played_monitor = rs.health_monitor(playback)
+    assert played_monitor, "no health monitor in the file"
+    played = report_collector()
+    played_monitor.set_callback(played)
+    played_monitor.start(rs.health_channel.temperatures)
+    sensor = playback.query_sensors()[0]
+    sensor.open(sensor.get_stream_profiles()[0])
+    sensor.start(lambda frame: None)
+    played.wait_for(len(recorded), 10)
+    sensor.stop()
+    sensor.close()
+    played_reports = [{k: v for k, v in r.items() if k != "arrival"} for r in played.reports]
+    # A report on its way while the recorder was created may be in the file and not in `recorded`
+    check.is_true(played_reports[-len(recorded):] == recorded, "the same reports, byte for byte")
+    check.less_equal(len(played_reports), len(recorded) + 1)
