@@ -34,7 +34,7 @@ export function visibleOptions(options: OptionMap): OptionInfo[] {
 
 export type FirmwareStatus = 'up_to_date' | 'outdated' | 'unknown'
 
-/** Numeric compare of dotted firmware versions. */
+/** Numeric compare of dotted firmware or SDK versions. */
 export function firmwareStatus(current?: string, recommended?: string): FirmwareStatus {
   const parse = (v?: string) => v?.split('.').map(Number)
   const [cur, rec] = [parse(current), parse(recommended)]

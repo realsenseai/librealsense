@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { MutableRefObject, ReactElement } from 'react'
 import { useAppStore } from '../store'
 import { apiClient } from '../api/client'
-import { downloadFirmware, recommendedFirmware } from '../api/firmware'
+import { downloadFirmware, recommendedFirmware, recommendedSdk } from '../api/firmware'
 import type { ControlGroup, DeviceInfo, SensorInfo, OptionInfo, StreamConfig, DeviceState, FirmwareState, FirmwarePhase } from '../api/types'
 import { SECTIONS, firmwareStatus, isStreaming, optionLabel } from '../api/types'
 import {
@@ -256,6 +256,20 @@ startSensorStreaming,
   useEffect(() => {
     showFirmwareUpdatePromptsIfNeeded(deviceStates, promptedFirmwareRef, addToast, removeToast, handleUpdateFromRecommended)
   }, [deviceStates, handleUpdateFromRecommended, addToast])
+
+  // Once per recommended version, not per camera: they all share the server's SDK
+  const promptedSdkRef = useRef<Set<string>>(new Set())
+  useEffect(() => {
+    devices.forEach(async (d) => {
+      try {
+        const [{ sdk_version }, sdk] = await Promise.all([apiClient.getHealth(), recommendedSdk(d.info.name)])
+        if (!sdk || firmwareStatus(sdk_version, sdk.version) !== 'outdated' || promptedSdkRef.current.has(sdk.version)) return
+        promptedSdkRef.current.add(sdk.version)
+        addToast('info', `The server's librealsense SDK ${sdk_version} is outdated: ${sdk.version} is recommended for ${d.info.name}.`,
+          { label: 'Get it', href: sdk.link })
+      } catch { /* best-effort, e.g. offline */ }
+    })
+  }, [devices, addToast])
 
   return (
     <div className="p-4">

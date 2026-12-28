@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { render, createMockDevice, createMockDeviceState, createMockSensor, createMockOption } from '../../utils/test-utils'
 import { DevicePanel } from '@/components/DevicePanel'
@@ -236,6 +236,40 @@ describe('DevicePanel', () => {
 
       expect(screen.queryByText(/up to date/i)).not.toBeInTheDocument()
       expect(screen.queryByText(/Download firmware/)).not.toBeInTheDocument()
+    })
+  })
+
+  describe('Outdated SDK', () => {
+    const connect = (sdk_version: string) => {
+      const devices = ['1', '2'].map((device_id) => createMockDevice({ device_id, info: { name: 'RealSense D585' } }))
+      server.use(
+        http.get('/api/v1/health', () => HttpResponse.json({ sdk_version, warnings: [] })),
+        http.get(VERSIONS_DB_URL, () => HttpResponse.json({ versions: [{ device_name: 'Intel RealSense D5*',
+          policy_type: 'RECOMMENDED', component: 'LIBREALSENSE', version: '2.59.2', platform: '*',
+          link: 'https://example.test/release' }] })),
+      )
+      render(<DevicePanel />, { initialStoreState: { devices } })
+      return devices
+    }
+
+    it('toasts once for all cameras, with a link to the recommended SDK', async () => {
+      const devices = connect('2.58.4.10922')
+      await screen.findByText(/SDK 2\.58\.4\.10922 is outdated: 2\.59\.2 is recommended/)
+      expect(screen.getByRole('link', { name: 'Get it' })).toHaveAttribute('href', 'https://example.test/release')
+
+      const getHealth = vi.spyOn(apiClient, 'getHealth')
+      act(() => useAppStore.setState({ devices: [...devices] }))
+      await waitFor(() => expect(getHealth).toHaveBeenCalledTimes(2))
+      await act(() => new Promise((r) => setTimeout(r, 50)))
+      expect(screen.getAllByText(/is outdated/)).toHaveLength(1)
+    })
+
+    it('does not toast on the recommended SDK, whose build number the list omits', async () => {
+      const getHealth = vi.spyOn(apiClient, 'getHealth')
+      connect('2.59.2.11152')
+      await waitFor(() => expect(getHealth).toHaveBeenCalled())
+      await act(() => new Promise((r) => setTimeout(r, 50)))
+      expect(screen.queryByText(/is outdated/)).not.toBeInTheDocument()
     })
   })
 
