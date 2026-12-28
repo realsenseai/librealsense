@@ -36,8 +36,9 @@ class sensor:
     def __exit__( self, *args ):
         self.stop()
 
-    def video_stream( self, stream_name:str, type:rs.stream, format:rs.format, bpp:int = 2 ):
-        return video_stream( self, stream_name, type, format, bpp )
+    def video_stream( self, stream_name:str, type:rs.stream, format:rs.format, bpp:int = 2,
+                      width:int = w, height:int = h ):
+        return video_stream( self, stream_name, type, format, bpp, width, height )
 
     def start( self, *streams ):
         """
@@ -99,15 +100,16 @@ class sensor:
 
 
 class video_stream:
-    def __init__( self, sensor:sensor, stream_name:str, type:rs.stream, format:rs.format, bpp:int = 2 ):
+    def __init__( self, sensor:sensor, stream_name:str, type:rs.stream, format:rs.format, bpp:int = 2,
+                  width:int = w, height:int = h ):
         self._sensor = sensor
         self._bpp = bpp
-        self._pixels = bytearray( b'\x69' * ( w * h * self._bpp ) )
+        self._pixels = bytearray( b'\x69' * ( width * height * self._bpp ) )
         self._handle = rs.video_stream()
         self._handle.type = type
         self._handle.uid = 0
-        self._handle.width = w
-        self._handle.height = h
+        self._handle.width = width
+        self._handle.height = height
         self._handle.bpp = bpp
         self._handle.fmt = format
         self._handle.fps = fps
@@ -115,7 +117,7 @@ class video_stream:
     def frame( self, frame_number = None, timestamp = None ):
         f = rs.software_video_frame()
         f.pixels = self._pixels
-        f.stride = w * self._bpp
+        f.stride = self._handle.width * self._bpp
         f.bpp = self._bpp
         if frame_number is not None:
             f.frame_number = frame_number

@@ -641,8 +641,8 @@ namespace librealsense
                     for (int i = 0; i < 2 * line_length; ++i)
                     {
                         auto y = _mm_loadu_si128(first_y + i);
-                        _mm_storeu_si128(out + 2 * i, _mm_unpacklo_epi8(zero, y));
-                        _mm_storeu_si128(out + 2 * i + 1, _mm_unpackhi_epi8(zero, y));
+                        _mm_storeu_si128(out + 2 * i, _mm_slli_epi16(_mm_unpacklo_epi8(y, zero), 8));
+                        _mm_storeu_si128(out + 2 * i + 1, _mm_slli_epi16(_mm_unpackhi_epi8(y, zero), 8));
                     }
                 }
                 else

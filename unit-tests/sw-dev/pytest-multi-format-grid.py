@@ -13,7 +13,7 @@ import sw_device as sw
 log = logging.getLogger(__name__)
 pytestmark = [pytest.mark.timeout(60)]
 
-W, H = 640, 480
+W, H = sw.w, sw.h
 # average per-channel pixel diff between SDK and cv2 outputs on the same input.
 # observed ~0.58-0.77; tight tolerance to flag any change.
 TOL_MEAN = 1
@@ -57,19 +57,19 @@ def cv2_convert(raw, in_fmt, out_fmt):
     raise ValueError(f"unsupported output format {out_fmt}")
 
 
-def sdk_convert(raw, in_fmt, out_fmt):
+def sdk_convert(raw, in_fmt, out_fmt, width=W, height=H):
     """Inject `raw` (in_fmt wire bytes) through sw_device, run the SDK's converter
     for in_fmt -> out_fmt, return decoded RGB/BGR(A) array."""
     bpp = 2 if in_fmt in _FOUR_TWO_TWO else 1
     channels = 4 if out_fmt in _WITH_ALPHA else 3
     with sw.sensor("test") as s:
-        stream = s.video_stream("Color", rs.stream.color, in_fmt, bpp)
+        stream = s.video_stream("Color", rs.stream.color, in_fmt, bpp, width, height)
         s.start(stream)
         f = stream.frame()
         f.pixels = raw
         received = s.publish(f)
         out_frame = _CONVERTERS[in_fmt](out_fmt).process(received)
-        return np.asanyarray(out_frame.get_data()).reshape(sw.h, sw.w, channels).copy()
+        return np.asanyarray(out_frame.get_data()).reshape(height, width, channels).copy()
 
 
 INPUTS  = [rs.format.yuyv, rs.format.uyvy, rs.format.nv12, rs.format.m420]
@@ -91,12 +91,10 @@ def test_sdk_vs_cv2(in_fmt, out_fmt):
 
 
 @pytest.mark.parametrize("width", [16, 18])
-def test_m420_row_pairs(monkeypatch, width):
-    # Exercise the SSSE3 row pairs and the scalar tail with distinct luma and chroma.
-    monkeypatch.setattr(sw, "w", width)
-    monkeypatch.setattr(sw, "h", 4)
+def test_m420_row_pairs(width):
+    # On SSSE3 builds, width 16 uses SIMD and width 18 uses scalar conversion for the entire frame.
     raw = bytes([16] * width + [235] * width + [128] * width + [81] * (2 * width) + [90, 240] * (width // 2))
-    rgb = sdk_convert(raw, rs.format.m420, rs.format.rgb8)
+    rgb = sdk_convert(raw, rs.format.m420, rs.format.rgb8, width=width, height=4)
     rows = np.array([[0, 0, 0], [255, 255, 255], [255, 0, 0], [255, 0, 0]])
     np.testing.assert_allclose(rgb, np.repeat(rows[:, None, :], width, axis=1), atol=2)
 
