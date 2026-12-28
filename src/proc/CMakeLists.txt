@@ -24,6 +24,7 @@ endif()
 target_sources(${LRS_TARGET}
     PRIVATE
         "${CMAKE_CURRENT_LIST_DIR}/processing-blocks-factory.cpp"
+        "${CMAKE_CURRENT_LIST_DIR}/frame-stride.cpp"
         "${CMAKE_CURRENT_LIST_DIR}/align.cpp"
         "${CMAKE_CURRENT_LIST_DIR}/colorizer.cpp"
         "${CMAKE_CURRENT_LIST_DIR}/pointcloud.cpp"
@@ -63,6 +64,7 @@ target_sources(${LRS_TARGET}
         "${CMAKE_CURRENT_LIST_DIR}/formats-converter.cpp"
 
         "${CMAKE_CURRENT_LIST_DIR}/processing-blocks-factory.h"
+        "${CMAKE_CURRENT_LIST_DIR}/frame-stride.h"
         "${CMAKE_CURRENT_LIST_DIR}/align.h"
         "${CMAKE_CURRENT_LIST_DIR}/colorizer.h"
         "${CMAKE_CURRENT_LIST_DIR}/pointcloud.h"

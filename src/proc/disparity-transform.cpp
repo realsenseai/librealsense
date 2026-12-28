@@ -10,6 +10,7 @@
 #include "core/video.h"
 #include "proc/synthetic-stream.h"
 #include "proc/disparity-transform.h"
+#include "proc/frame-stride.h"
 #include "software-device.h"
 #include "environment.h"
 
@@ -55,7 +56,7 @@ namespace librealsense
 
         if (_stereoscopic_depth && (tgt = prepare_target_frame(f, source)))
         {
-            auto src = f.as<rs2::video_frame>();
+            auto src = repack_padded_frame(source, f).as<rs2::video_frame>();
 
             if (_transform_to_disparity)
                 convert<uint16_t, float>(src.get_data(), const_cast<void*>(tgt.get_data()));

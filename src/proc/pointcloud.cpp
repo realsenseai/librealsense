@@ -3,13 +3,13 @@
 
 #include "pointcloud.h"
 #include "occlusion-filter.h"
+#include "frame-stride.h"
 #include <src/environment.h>
 #include <src/core/depth-frame.h>
 #include <src/option.h>
 #include <src/device.h>
 #include <src/stream.h>
 #include <src/points.h>
-#include <cstring>
 
 #include <librealsense2/rs.hpp>
 
@@ -182,31 +182,11 @@ namespace librealsense
         return source.allocate_points(_output_stream, depth);
     }
 
-    // Backends read packed rows, so copy a padded input once to keep them unchanged.
-    static rs2::depth_frame repack_depth_frame(const rs2::frame_source& source, const rs2::depth_frame& depth)
-    {
-        const auto width = depth.get_width();
-        const auto height = depth.get_height();
-        const auto bpp = depth.get_bytes_per_pixel();
-        const auto row_bytes = width * bpp;
-        const auto stride = depth.get_stride_in_bytes();
-        if (stride == row_bytes)
-            return depth;
-
-        auto packed = source.allocate_video_frame(depth.get_profile(), depth, bpp, width, height, row_bytes,
-                                                  RS2_EXTENSION_DEPTH_FRAME).as<rs2::depth_frame>();
-        const auto src = static_cast<const uint8_t*>(depth.get_data());
-        auto dst = static_cast<uint8_t*>(const_cast<void*>(packed.get_data()));
-        for (int y = 0; y < height; ++y)
-            std::memcpy(dst + y * row_bytes, src + static_cast<size_t>(y) * stride, row_bytes);
-        return packed;
-    }
-
     rs2::frame pointcloud::process_depth_frame(const rs2::frame_source& source, const rs2::depth_frame& depth)
     {
         auto res = allocate_points(source, depth);
         auto pframe = (librealsense::points*)(res.get());
-        auto depth_data = repack_depth_frame(source, depth);
+        auto depth_data = repack_padded_frame(source, depth).as<rs2::depth_frame>();
         const float3* points = depth_to_points(res, *_depth_intrinsics, depth_data);
 
         auto vid_frame = depth.as<rs2::video_frame>();

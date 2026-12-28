@@ -8,6 +8,7 @@
 #include "environment.h"
 #include "proc/synthetic-stream.h"
 #include "proc/temporal-filter.h"
+#include "proc/frame-stride.h"
 #include "stream.h"
 #include "core/video.h"
 
@@ -254,9 +255,10 @@ namespace librealsense
     rs2::frame temporal_filter::prepare_target_frame(const rs2::frame& f, const rs2::frame_source& source)
     {
         // Allocate and copy the content of the original Depth data to the target
+        auto packed = repack_padded_frame(source, f);
         rs2::frame tgt = source.allocate_video_frame(_target_stream_profile, f, (int)_bpp, (int)_width, (int)_height, (int)_stride, _extension_type);
 
-        memmove(const_cast<void*>(tgt.get_data()), f.get_data(), _current_frm_size_pixels * _bpp);
+        memmove(const_cast<void*>(tgt.get_data()), packed.get_data(), _current_frm_size_pixels * _bpp);
         return tgt;
     }
 

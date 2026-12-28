@@ -10,6 +10,7 @@
 #include "option.h"
 #include "colorizer.h"
 #include "disparity-transform.h"
+#include "frame-stride.h"
 
 namespace librealsense
 {
@@ -271,7 +272,7 @@ namespace librealsense
         std::vector< int > hist( MAX_DEPTH );
         if( equalize )
             update_histogram( hist.data(), reinterpret_cast< const uint16_t * >( depth.get_data() ),
-                              depth.get_width(), depth.get_height() );
+                              depth.get_width(), depth.get_height(), depth.get_stride_in_bytes() );
         auto pixels = (float)hist.back();
         for( int d = 0; d < MAX_DEPTH; ++d )
             colorize_pixel( table, d, cm, d, [&]( int data ) {
@@ -305,7 +306,7 @@ namespace librealsense
             if (depth_format == RS2_FORMAT_DISPARITY32)
             {
                 auto depth_data = reinterpret_cast<const float*>(depth.get_data());
-                update_histogram(_hist_data, depth_data, w, h);
+                update_histogram(_hist_data, depth_data, w, h, depth.get_stride_in_bytes());
                 make_rgb_data<float>(depth_data, rgb_data, w, h, coloring_function);
             }
         };
@@ -334,21 +335,21 @@ namespace librealsense
 
         rs2::frame ret;
 
-        auto vf = f.as<rs2::video_frame>();
+        auto vf = repack_padded_frame(source, f).as<rs2::video_frame>();
         ret = source.allocate_video_frame(_target_stream_profile, f, 3, vf.get_width(), vf.get_height(), vf.get_width() * 3, RS2_EXTENSION_VIDEO_FRAME);
 
         if( vf.get_profile().format() == RS2_FORMAT_Z16 )
         {
-            get_color_table( f, _z16_table.data() );
+            get_color_table( vf, _z16_table.data() );
             auto depth_data = reinterpret_cast< const uint16_t * >( vf.get_data() );
             auto rgb_data = reinterpret_cast< uint8_t * >( const_cast< void * >( ret.get_data() ) );
             for( int i = 0, n = vf.get_width() * vf.get_height(); i < n; ++i )
                 memcpy( rgb_data + i * 3, &_z16_table[depth_data[i] * 3], 3 );
         }
         else if (_equalize)
-            make_equalized_histogram(f, ret);
+            make_equalized_histogram(vf, ret);
         else
-            make_value_cropped_frame(f, ret);
+            make_value_cropped_frame(vf, ret);
 
         return ret;
     }

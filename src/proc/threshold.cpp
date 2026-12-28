@@ -10,6 +10,7 @@
 #include "environment.h"
 #include "option.h"
 #include "threshold.h"
+#include "frame-stride.h"
 #include "image.h"
 
 namespace librealsense
@@ -44,7 +45,8 @@ namespace librealsense
             _target_stream_profile = f.get_profile().clone(RS2_STREAM_DEPTH, f.get_profile().stream_index(), RS2_FORMAT_Z16);
         }
 
-        auto vf = f.as<rs2::depth_frame>();
+        auto packed = repack_padded_frame(source, f).as<rs2::depth_frame>();
+        auto vf = packed;
         auto width = vf.get_width();
         auto height = vf.get_height();
         auto new_f = source.allocate_video_frame(_target_stream_profile, f,
@@ -60,7 +62,7 @@ namespace librealsense
             if (!orig)
                 throw std::runtime_error("Frame is not depth frame");
 
-            auto depth_data = (uint16_t*)orig->get_frame_data();
+            auto depth_data = (const uint16_t*)packed.get_data();
             auto new_data = (uint16_t*)ptr->get_frame_data();
 
             ptr->set_sensor(orig->get_sensor());

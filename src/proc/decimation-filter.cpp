@@ -12,6 +12,7 @@
 #include "core/video.h"
 #include "proc/synthetic-stream.h"
 #include "proc/decimation-filter.h"
+#include "proc/frame-stride.h"
 
 #include <rsutils/string/from.h>
 
@@ -252,7 +253,7 @@ namespace librealsense
     {
         update_output_profile(f);
 
-        auto src = f.as<rs2::video_frame>();
+        auto src = repack_padded_frame(source, f).as<rs2::video_frame>();
         rs2::stream_profile profile = f.get_profile();
         rs2_format format = profile.format();
         rs2_stream type = profile.stream_type();
