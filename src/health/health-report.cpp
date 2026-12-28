@@ -120,15 +120,6 @@ health_report make_report( const raw_report & data, int64_t report_time_us, erro
 }
 
 
-void check_period( unsigned period_ms )
-{
-    if( period_ms < PERIOD_MIN_MS || period_ms > PERIOD_MAX_MS || period_ms % PERIOD_STEP_MS )
-        throw invalid_value_exception( rsutils::string::from()
-                                       << "health period of " << period_ms << " ms is not " << PERIOD_MIN_MS << " to "
-                                       << PERIOD_MAX_MS << " ms in steps of " << PERIOD_STEP_MS << " ms" );
-}
-
-
 fw_log_severity to_fw_log_severity( rs2_log_severity severity )
 {
     switch( severity )

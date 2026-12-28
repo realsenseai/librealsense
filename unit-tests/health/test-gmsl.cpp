@@ -14,6 +14,7 @@
 #include <src/core/notification.h>
 #include <src/librealsense-exception.h>
 
+#include <algorithm>
 #include <map>
 
 using namespace librealsense;
@@ -40,6 +41,7 @@ public:
     std::vector< stream_profile > profiles{ imu_profile( 38, 100 ), imu_profile( 256, 200 ), imu_profile( 256, 100 ) };
     std::map< uint8_t, int32_t > controls;
     int refused_control = -1;
+    bool has_health = true;
     int refused_fps = 0;
     bool fail_commit = false;
 
@@ -99,7 +101,8 @@ public:
             return false;
         int32_t value = 0;
         std::memcpy( &value, data, size );
-        controls[control] = value;
+        // As the driver does it
+        controls[control] = control >= 5 && control <= 8 ? std::min( std::max( ( value + 50 ) / 100 * 100, 100 ), 3600000 ) : value;
         return true;
     }
     bool get_xu( platform::extension_unit const &, uint8_t control, uint8_t * data, int size ) const override
@@ -111,7 +114,7 @@ public:
     }
     platform::control_range get_xu_range( platform::extension_unit const &, uint8_t, int ) const override
     {
-        if( refused_control == 0 )
+        if( ! has_health )
             throw not_implemented_exception( "no such control" );
         return { 0, 1, 1, 0 };
     }
@@ -138,8 +141,7 @@ struct fixture
     std::shared_ptr< fake_node > node = std::make_shared< fake_node >();
     std::shared_ptr< shared_imu_device > imu
         = std::make_shared< shared_imu_device >( std::vector< std::shared_ptr< platform::uvc_device > >{ node } );
-    bool is_paused = false;
-    gmsl_health_transport transport{ imu, [this] { return is_paused; } };
+    gmsl_health_transport transport{ imu };
     int reports = 0, link_restarts = 0, imu_frames = 0, errors = 0;
 
     void open_health()
@@ -173,16 +175,11 @@ struct fixture
 }  // namespace
 
 
-TEST_CASE_METHOD( fixture, "Health support over GMSL", "[health]" )
-{
-    CHECK( gmsl_health_transport::is_supported( *node ) );
-    node->refused_control = 0;
-    CHECK_FALSE( gmsl_health_transport::is_supported( *node ) );
-}
-
-
 TEST_CASE_METHOD( fixture, "IMU profiles that carry health reports", "[health]" )
 {
+    node->has_health = false;
+    CHECK( imu->get_profiles().size() == 3 );
+    node->has_health = true;
     CHECK( imu->get_profiles().size() == 2 );
     for( auto const & profile : imu->get_profiles() )
         CHECK( profile.width == 256 );
@@ -324,26 +321,16 @@ TEST_CASE_METHOD( fixture, "Health controls over GMSL", "[health]" )
     CHECK( node->controls[6] == 200 );
     CHECK( node->controls[9] == FW_LOG_ERROR );
     node->refused_control = -1;
+    for( unsigned period : { 0u, 50u, 150u, 3600100u } )
+    {
+        CHECK_THROWS( transport.enable( LOGS, period, FW_LOG_WARNING ) );
+        CHECK( node->controls[2] == 1 );
+        CHECK( node->controls[6] == 200 );
+        CHECK( node->controls[9] == FW_LOG_ERROR );
+    }
 
     transport.disable( LOGS );
     CHECK( node->controls[2] == 0 );
     CHECK( node->controls[1] == 1 );
     transport.close();
-}
-
-
-TEST_CASE_METHOD( fixture, "Health paused by the video rates", "[health]" )
-{
-    health_monitor monitor( std::make_unique< gmsl_health_transport >( imu, [this] { return is_paused; } ),
-                            []( int ) { return ""; },
-                            { std::chrono::milliseconds( 10 ), std::chrono::milliseconds( 1000 ), std::chrono::milliseconds( 0 ) } );
-    is_paused = true;
-    monitor.start( ERRORS, 100 );
-    CHECK( monitor.get_state( ERRORS ) == RS2_HEALTH_CHANNEL_STATE_ACTIVE );  // not overdue yet
-    std::this_thread::sleep_for( std::chrono::milliseconds( 350 ) );
-    CHECK( monitor.get_state( ERRORS ) == RS2_HEALTH_CHANNEL_STATE_PAUSED );
-    is_paused = false;
-    CHECK( monitor.get_state( ERRORS ) == RS2_HEALTH_CHANNEL_STATE_PAUSED );  // time to send again
-    std::this_thread::sleep_for( std::chrono::milliseconds( 350 ) );
-    CHECK( monitor.get_state( ERRORS ) == RS2_HEALTH_CHANNEL_STATE_SILENT );
 }

@@ -199,27 +199,17 @@ namespace librealsense
         auto enable_global_time_option = std::shared_ptr<global_time_option>(new global_time_option());
 
         // The node also carries the health reports, on a camera that has them
-        std::shared_ptr< platform::uvc_device > imu_device = std::make_shared< platform::multi_pins_uvc_device >( imu_devices );
-        bool has_health = false;
-        try
-        {
-            imu_device->set_power_state( platform::D0 );
-            has_health = health::gmsl_health_transport::is_supported( *imu_device );
-            imu_device->set_power_state( platform::D3 );
-        }
-        catch( std::exception const & e )
-        {
-            LOG_WARNING( "No health monitor, the IMU node can't be opened: " << e.what() );
-        }
-        if( has_health )
-        {
-            auto shared_imu = std::make_shared< health::shared_imu_device >( imu_devices );
-            _health_monitor = [this, shared_imu] { return create_gmsl_health_monitor( shared_imu, *this ); };
-            imu_device = shared_imu;
-        }
+        auto imu_device = std::make_shared< health::shared_imu_device >( imu_devices );
 
         auto raw_motion_ep = std::make_shared<uvc_sensor>("Raw IMU Sensor", imu_device,
              std::unique_ptr<frame_timestamp_reader>(new global_timestamp_reader(std::move(timestamp_reader_metadata), _tf_keeper, enable_global_time_option)), this);
+
+        _health_monitor = [imu_device, raw_motion_ep]
+        {
+            return is_xu_published( raw_motion_ep, health::GMSL_HEALTH_XU, health::GMSL_HEALTH_ENABLE, sizeof( uint8_t ) )
+                     ? create_gmsl_health_monitor( imu_device )
+                     : nullptr;
+        };
 
         auto motion_ep = std::make_shared<ds_motion_sensor>("Motion Module", raw_motion_ep, this,
                                                             d500_motion_fourcc_to_rs2_format, d500_motion_fourcc_to_rs2_stream);

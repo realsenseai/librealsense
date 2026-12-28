@@ -36,9 +36,6 @@ public:
 
     // Whether the camera turned the channel off by itself, for a link where it does so
     virtual bool was_turned_off( rs2_health_channel ) { return false; }
-
-    // Whether the running streams leave the camera no room for reports
-    virtual bool is_paused() const { return false; }
 };
 
 

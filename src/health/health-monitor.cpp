@@ -82,8 +82,6 @@ void health_monitor::open_transport()
 
 void health_monitor::start( rs2_health_channel channel, unsigned period_ms )
 {
-    check_period( period_ms );
-
     std::lock_guard< std::recursive_mutex > lock( _mutex );
     bool const is_first = ! is_any_channel_on();
     // Before this channel is on, or the camera's reset is not recognized
@@ -153,20 +151,14 @@ void health_monitor::stop( rs2_health_channel channel )
 
 rs2_health_channel_state health_monitor::get_state( rs2_health_channel channel )
 {
-    bool const is_paused = _transport->is_paused();
     std::lock_guard< std::mutex > lock( _state_mutex );
     auto const & state = _channels[channel];
     if( ! state.is_on )
         return RS2_HEALTH_CHANNEL_STATE_OFF;
 
     auto const now = std::chrono::steady_clock::now();
-    auto const timeout = 3 * ( std::chrono::milliseconds( state.period_ms ) + _timing.report_margin );
-    if( now - state.last_report <= timeout )
-        return RS2_HEALTH_CHANNEL_STATE_ACTIVE;
-    // Reports are not due at once after a pause
-    if( is_paused || ( _was_paused && now - _last_pause <= timeout ) )
-        return RS2_HEALTH_CHANNEL_STATE_PAUSED;
-    return RS2_HEALTH_CHANNEL_STATE_SILENT;
+    auto const timeout = _timing.missed_reports * ( std::chrono::milliseconds( state.period_ms ) + _timing.report_margin );
+    return now - state.last_report <= timeout ? RS2_HEALTH_CHANNEL_STATE_ACTIVE : RS2_HEALTH_CHANNEL_STATE_SILENT;
 }
 
 
@@ -267,13 +259,6 @@ void health_monitor::deliver( queued_report const & queued )
 
 void health_monitor::on_tick()
 {
-    if( _transport->is_paused() )
-    {
-        std::lock_guard< std::mutex > lock( _state_mutex );
-        _last_pause = std::chrono::steady_clock::now();
-        _was_paused = true;
-    }
-
     std::lock_guard< std::recursive_mutex > lock( _mutex );
     host_time const now = std::chrono::steady_clock::now();
     if( now < _next_channels_check )

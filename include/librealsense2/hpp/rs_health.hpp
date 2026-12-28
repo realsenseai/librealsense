@@ -234,7 +234,7 @@ namespace rs2
             error::handle( e );
         }
 
-        // Start a channel, or change the period of one that is started: 100 ms to 60 min, in steps of 100 ms. New errors
+        // Start a channel, or change the period of one that is started. A D585 takes 100 ms to 60 min, in steps of 100 ms. New errors
         // do not wait for the period. When it throws, nothing has changed on the camera
         void start( rs2_health_channel channel, unsigned period_ms = default_period_ms ) const
         {

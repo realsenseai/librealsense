@@ -21,9 +21,8 @@ playback_health_monitor::playback_health_monitor( std::set< rs2_health_channel >
 }
 
 
-void playback_health_monitor::start( rs2_health_channel channel, unsigned period_ms )
+void playback_health_monitor::start( rs2_health_channel channel, unsigned )
 {
-    health::check_period( period_ms );
     std::lock_guard< std::recursive_mutex > lock( _mutex );
     _is_on[channel] = true;
     _on_change( true );

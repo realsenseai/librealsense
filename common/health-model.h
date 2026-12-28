@@ -6,10 +6,7 @@
 #include <librealsense2/rs.hpp>
 
 #include <functional>
-#include <map>
 #include <memory>
-#include <mutex>
-#include <set>
 #include <string>
 #include <vector>
 
@@ -18,48 +15,6 @@ namespace rs2
     class ux_window;
     class viewer_model;
     class stream_dashboard;
-
-    // The errors that health already showed, so that their copies from the error polling are not shown. From any thread.
-    class shown_health_errors
-    {
-    public:
-        // Returns whether it is the first time
-        bool add( const std::string & serial, const std::string & error )
-        {
-            std::lock_guard< std::mutex > lock( _mutex );
-            return _devices[serial].errors.insert( error ).second;
-        }
-
-        bool contains( const std::string & serial, const std::string & error ) const
-        {
-            std::lock_guard< std::mutex > lock( _mutex );
-            auto it = _devices.find( serial );
-            return it != _devices.end() && it->second.is_active && it->second.errors.count( error );
-        }
-
-        // While reports don't arrive, the polled errors are all there is
-        void set_active( const std::string & serial, bool is_active )
-        {
-            std::lock_guard< std::mutex > lock( _mutex );
-            _devices[serial].is_active = is_active;
-        }
-
-        void clear( const std::string & serial )
-        {
-            std::lock_guard< std::mutex > lock( _mutex );
-            _devices.erase( serial );
-        }
-
-    private:
-        struct shown
-        {
-            bool is_active = false;
-            std::set< std::string > errors;
-        };
-
-        mutable std::mutex _mutex;
-        std::map< std::string, shown > _devices;  // by serial number
-    };
 
     // The device panel's Health Monitor section: the camera's errors and FW logs go to the Output window, and its
     // temperature to a bar and a graph
@@ -90,6 +45,7 @@ namespace rs2
         void stop( channel & c );
         void switch_on( viewer_model & viewer );
         void switch_off();
+        void pause_error_polling( bool pause );
         const char * status() const;  // of the section's header; empty when all is well
         void draw_switch( ux_window & window, viewer_model & viewer, const std::string & id, float right, float y,
                           std::string & error_message );
@@ -103,10 +59,11 @@ namespace rs2
         health_monitor _monitor;
         bool _is_playback;
         std::string _serial;
-        std::shared_ptr< shown_health_errors > _shown_errors;
         std::shared_ptr< shared_state > _state;
         std::vector< channel > _channels;
         bool _on = false;
+        bool _pauses_error_polling = false;
+        float _error_polling = 0;  // before the pause
         std::string _unavailable;  // why the camera can't send health reports over this connection
         int _severity;
         int _period_ms;

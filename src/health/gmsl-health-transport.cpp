@@ -22,21 +22,6 @@ constexpr int PERIOD_SIZE = sizeof( int32_t );
 }  // namespace
 
 
-bool gmsl_health_transport::is_supported( platform::uvc_device & device )
-{
-    try
-    {
-        device.get_xu_range( GMSL_HEALTH_XU, GMSL_HEALTH_ENABLE, SWITCH_SIZE );
-        return true;
-    }
-    catch( std::exception const & e )
-    {
-        LOG_DEBUG( "No health monitor over GMSL: " << e.what() );
-        return false;
-    }
-}
-
-
 int32_t gmsl_health_transport::get( uint8_t control, int size )
 {
     int32_t value = 0;
@@ -63,6 +48,9 @@ void gmsl_health_transport::enable( rs2_health_channel channel, unsigned period_
     try
     {
         set( period_control, PERIOD_SIZE, period_ms );
+        // The driver changes a period that is out of its range to the nearest one in it
+        if( get( period_control, PERIOD_SIZE ) != int32_t( period_ms ) )
+            throw invalid_value_exception( rsutils::string::from() << "the camera can't send health reports every " << period_ms << " ms" );
         if( has_severity )
             set( GMSL_HEALTH_LOG_SEVERITY, SWITCH_SIZE, severity );
         set( GMSL_HEALTH_ENABLE + channel, SWITCH_SIZE, 1 );

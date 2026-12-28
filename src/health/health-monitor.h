@@ -23,6 +23,7 @@ struct monitor_timing
     std::chrono::milliseconds tick{ 500 };
     std::chrono::milliseconds check_channels{ 2000 };  // for channels that the camera turned off
     std::chrono::milliseconds report_margin{ 300 };    // how late a report may be
+    int missed_reports{ 3 };                           // before a channel counts as silent
 };
 
 
@@ -79,8 +80,6 @@ private:
     std::condition_variable _wake;
     bool _is_stopping = false;
     bool _link_restarted = false;
-    bool _was_paused = false;
-    host_time _last_pause;
     rs2_log_severity _log_severity = RS2_LOG_SEVERITY_WARN;
     channel_state _channels[CHANNEL_COUNT];
     std::deque< queued_report > _queue;

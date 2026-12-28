@@ -26,13 +26,28 @@ bool carries_health( platform::stream_profile const & profile )
 }
 
 
+bool has_health_controls( platform::uvc_device const & node )
+{
+    try
+    {
+        auto const max = node.get_xu_range( GMSL_HEALTH_XU, GMSL_HEALTH_ENABLE, sizeof( uint8_t ) ).max;
+        return std::any_of( max.begin(), max.end(), []( uint8_t byte ) { return byte != 0; } );
+    }
+    catch( std::exception const & e )
+    {
+        LOG_DEBUG( "No health controls on the IMU node: " << e.what() );
+        return false;
+    }
+}
+
+
 }  // namespace
 
 
 std::vector< platform::stream_profile > shared_imu_device::get_profiles() const
 {
     auto profiles = super::get_profiles();
-    if( std::any_of( profiles.begin(), profiles.end(), carries_health ) )
+    if( std::any_of( profiles.begin(), profiles.end(), carries_health ) && has_health_controls( *this ) )
         profiles.erase( std::remove_if( profiles.begin(),
                                         profiles.end(),
                                         []( platform::stream_profile const & p ) { return ! carries_health( p ); } ),

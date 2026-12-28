@@ -15,6 +15,7 @@
 #include <atomic>
 #include <deque>
 #include <mutex>
+#include <set>
 
 namespace rs2
 {
@@ -26,6 +27,7 @@ namespace rs2
         std::deque< std::pair< double, float > > temperatures;  // camera time in seconds, degrees Celsius
         unsigned lost_items = 0;
         unsigned lost_reports = 0;
+        std::set< int > shown_errors;  // got a pop-up since health was turned on
         std::atomic< bool > can_parse_logs{ false };
     };
 
@@ -86,7 +88,6 @@ namespace rs2
         : _monitor( dev )
         , _is_playback( dev.is< playback >() )
         , _serial( get_device_name( dev ).second )
-        , _shown_errors( viewer.health_errors )
         , _state( std::make_shared< shared_state >() )
         , _channels{ { RS2_HEALTH_CHANNEL_ERRORS, "Errors", "Every error the camera detects, in the Output window", true, false },
                      { RS2_HEALTH_CHANNEL_LOGS, "FW Logs",
@@ -101,7 +102,7 @@ namespace rs2
         // On an SDK thread. It holds no device, which would keep it from closing.
         std::weak_ptr< rs2_device > const weak_device = _monitor.get();
         _monitor.set_callback(
-            [state = _state, shown_errors = _shown_errors, serial = _serial, not_model = viewer.not_model, weak_device]( health_report report )
+            [state = _state, not_model = viewer.not_model, weak_device]( health_report report )
             {
                 {
                     std::lock_guard< std::mutex > lock( state->mutex );
@@ -120,8 +121,13 @@ namespace rs2
                 }
                 for( auto const & error : report.get_errors() )
                 {
+                    bool is_new;
+                    {
+                        std::lock_guard< std::mutex > lock( state->mutex );
+                        is_new = state->shown_errors.insert( error.code ).second;
+                    }
                     std::string const line = rsutils::string::from() << "Health: Error " << error.code << ": " << error.description;
-                    if( shown_errors->add( serial, error.description ) )  // a pop-up, and a line
+                    if( is_new )  // a pop-up, and a line
                         not_model->add_notification( { line + '\n', RS2_LOG_SEVERITY_ERROR, RS2_NOTIFICATION_CATEGORY_HARDWARE_ERROR } );
                     else
                         not_model->add_log( line, RS2_LOG_SEVERITY_ERROR );
@@ -191,8 +197,8 @@ namespace rs2
         {
             std::lock_guard< std::mutex > lock( _state->mutex );
             _state->lost_items = _state->lost_reports = 0;
+            _state->shown_errors.clear();
         }
-        _shown_errors->clear( _serial );
         int count = 0;
         try
         {
@@ -223,7 +229,23 @@ namespace rs2
         _on = false;
         for( auto & c : _channels )
             stop( c );
-        _shown_errors->clear( _serial );
+        pause_error_polling( false );
+    }
+
+    void health_model::pause_error_polling( bool pause )
+    {
+        if( pause == _pauses_error_polling || _is_playback )
+            return;
+        _pauses_error_polling = pause;
+        for( auto && s : _monitor.query_sensors() )
+        {
+            if( ! s.supports( RS2_OPTION_ERROR_POLLING_ENABLED ) )
+                continue;
+            if( pause )
+                _error_polling = s.get_option( RS2_OPTION_ERROR_POLLING_ENABLED );
+            if( _error_polling )  // else the user turned it off
+                s.set_option( RS2_OPTION_ERROR_POLLING_ENABLED, pause ? 0 : _error_polling );
+        }
     }
 
     const char * health_model::status() const
@@ -272,9 +294,7 @@ namespace rs2
                 RsImGui::CustomTooltip( "%s", ! _unavailable.empty() ? _unavailable.c_str()
                                             : _is_playback ? ( text == "paused" ? "The recording is not playing"
                                                                                 : "The recording has no reports of a selected channel" )
-                                            : text == "paused" ? "The camera has no room for health reports while its video streams "
-                                                                 "run at different rates"
-                                                               : "The camera's health reports are overdue" );
+                                            : "The camera's health reports are overdue" );
         }
 
         ImGui::SetCursorPos( { right, y } );
@@ -408,7 +428,8 @@ namespace rs2
     void health_model::draw( ux_window & window, viewer_model & viewer, const std::string & id, float windows_width,
                              std::vector< std::function< void() > > & draw_later, std::string & error_message )
     {
-        _shown_errors->set_active( _serial, _monitor.get_state( RS2_HEALTH_CHANNEL_ERRORS ) == RS2_HEALTH_CHANNEL_STATE_ACTIVE );
+        // The polling gives the same errors, and is all there is while the reports don't arrive
+        pause_error_polling( _monitor.get_state( RS2_HEALTH_CHANNEL_ERRORS ) == RS2_HEALTH_CHANNEL_STATE_ACTIVE );
 
         float const y = ImGui::GetCursorPosY();
         draw_later.push_back( [this, &window, &viewer, id, windows_width, y, &error_message]

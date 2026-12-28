@@ -16,6 +16,17 @@ namespace librealsense {
 namespace health {
 
 
+// The driver has a control for each health setting and no XU; this unit is how the backend tells them from other controls
+const platform::extension_unit GMSL_HEALTH_XU = { 0, 0xF0, 0, {} };
+
+enum gmsl_health_control : uint8_t
+{
+    GMSL_HEALTH_ENABLE = 1,  // and one more for each channel, in the order of rs2_health_channel
+    GMSL_HEALTH_PERIOD = 5,  // the same
+    GMSL_HEALTH_LOG_SEVERITY = 9
+};
+
+
 // The IMU node of a GMSL camera, which also carries the health reports. The IMU sensor uses it as a device of its own,
 // and the node streams for as long as the sensor or the health monitor needs it.
 class shared_imu_device : public platform::multi_pins_uvc_device
@@ -41,7 +52,7 @@ public:
     void close_pin( platform::stream_profile profile ) override { close( profile ); }
     void set_power_state( platform::power_state ) override;
     platform::power_state get_power_state() const override;
-    // Only the profiles that can carry a health report, if there are any
+    // Only the profiles that can carry a health report, on a camera that sends them. The node must be powered.
     std::vector< platform::stream_profile > get_profiles() const override;
 
 private:

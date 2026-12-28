@@ -35,10 +35,6 @@ constexpr uint8_t REPORT_VERSION_D500 = 2;
 constexpr uint8_t REPORT_VERSION = 3;
 constexpr uint8_t CONTROL_VERSION = 1;
 
-constexpr unsigned PERIOD_STEP_MS = 100;
-constexpr unsigned PERIOD_MIN_MS = 100;
-constexpr unsigned PERIOD_MAX_MS = 60 * 60 * 1000;
-
 enum report_status : uint8_t
 {
     STATUS_NO_DATA = 0x01,
