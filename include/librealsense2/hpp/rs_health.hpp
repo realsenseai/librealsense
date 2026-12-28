@@ -111,6 +111,8 @@ namespace rs2
      * \brief The sensor of the errors, FW logs, temperatures and metrics that the camera reports on its own. A camera, or a
      * FW, without a health monitor has no such sensor. Each channel is a stream, and can be opened and closed while the
      * others run. The period of each channel, and the lowest severity of the logs, are options: they can be set at any time.
+     * In a pipeline each health frame comes once, with the next frameset, and never delays the other streams. If framesets are
+     * not read for long, only the last 8 health frames are kept. Without other streams every health frame is a frameset.
      * With RS2_OPTION_ERROR_POLLING_ENABLED also on, an error arrives both as a notification and in a frame.
      * \code{.cpp}
      * auto health = dev.first< rs2::health_sensor >();
