@@ -215,6 +215,7 @@ def test_pipeline(test_device, health):
     config = rs.config()
     config.enable_device(dev.get_info(rs.camera_info.serial_number))
     config.enable_stream(rs.stream.depth, rs.format.z16, 30)
+    config.enable_stream(rs.stream.color, rs.format.rgb8, 30)
     config.enable_stream(rs.stream.health, int(TEMPERATURES), rs.format.health_report)
     pipeline = rs.pipeline(ctx)
     pipeline.start(config)
