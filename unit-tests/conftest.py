@@ -488,7 +488,7 @@ def _test_log_banner(request):
 
 
 @pytest.fixture(autouse=True)
-def _known_issue(request, module_device_setup, _test_device_serial):
+def _known_issue(request, module_device_setup, _test_device_serial, _test_log_banner):
     """Apply the test's matching ``known_issue`` marker on its camera as a non-strict xfail."""
     markers = list(request.node.iter_markers("known_issue"))
     sn = _test_device_serial if isinstance(module_device_setup, str) else None  # keeps the dual RGB suffix
