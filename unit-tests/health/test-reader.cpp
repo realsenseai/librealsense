@@ -13,6 +13,7 @@ using namespace librealsense;
 using namespace librealsense::health;
 using std::chrono::hours;
 using std::chrono::microseconds;
+using std::chrono::milliseconds;
 using std::chrono::seconds;
 
 
@@ -106,6 +107,18 @@ TEST_CASE( "Health report fields", "[health]" )
         CHECK( celsius == -5 );
         CHECK_FALSE( report->get_temperature( RS2_HEALTH_TEMPERATURE_IMU, celsius ) );
         CHECK( celsius == -5 );
+    }
+    SECTION( "sequence number and time are those of the camera" )
+    {
+        auto report = reader.read( report_builder( TEMPERATURES, 255, 4294967295u ).temperatures( 1, 2, 3 ).build(), START );
+        REQUIRE( report );
+        CHECK( report->sequence() == 255 );
+        CHECK( report->time_us() == 4294967295u );
+        report = reader.read( report_builder( TEMPERATURES, 0, 999 ).temperatures( 1, 2, 3 ).build(), START + milliseconds( 1 ) );
+        REQUIRE( report );
+        CHECK( report->sequence() == 0 );
+        CHECK( report->time_us() == 999 );
+        CHECK( report->timestamp == Catch::Approx( 4294968.295 ).epsilon( 1e-9 ) );
     }
     SECTION( "metrics are raw" )
     {
@@ -215,10 +228,16 @@ TEST_CASE( "Health report without data", "[health]" )
 {
     auto reader = make_reader();
     REQUIRE( reader.read( report_builder( ERRORS, 0 ).error( 1, 1 ).build(), START ) );
-    CHECK_FALSE( reader.read( report_builder( ERRORS, 3 ).lost( 4 ).build(), START ) );
-    CHECK_FALSE( reader.read( report_builder( ERRORS, 5 ).lost( 1 ).build(), START ) );
+    for( auto const & empty : { report_builder( ERRORS, 3 ).lost( 4 ), report_builder( ERRORS, 5 ).lost( 1 ) } )
+    {
+        auto report = reader.read( empty.build(), START );
+        REQUIRE( report );
+        CHECK( report->is_empty() );
+        CHECK( report->lost_items == 0 );
+        CHECK( report->lost_reports == 0 );
+    }
 
-    // What was lost is told with the next report that is delivered, once
+    // What was lost is told with the next report that has data, once
     auto report = reader.read( report_builder( ERRORS, 6 ).error( 1, 1 ).lost( 2 ).build(), START );
     REQUIRE( report );
     CHECK( report->lost_items == 7 );

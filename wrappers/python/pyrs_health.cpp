@@ -22,6 +22,11 @@ void init_health( py::module & m )
         .def( "get_channel", &rs2::health_report::get_channel, "The channel that the report belongs to" )
         .def( "get_timestamp", &rs2::health_report::get_timestamp,
               "When the camera sent the report: ms on the camera's clock, one clock for all the channels" )
+        .def( "get_sequence_number", &rs2::health_report::get_sequence_number,
+              "The camera's number of the report in its channel: 0 to 255, and then 0 again. Reports without data are counted but "
+              "not passed on, so a gap does not mean that a report was lost: get_lost_reports() tells that" )
+        .def( "get_report_time", &rs2::health_report::get_report_time,
+              "The time of get_timestamp() as the camera sent it: microseconds, starting again from 0 every 71.6 minutes" )
         .def( "get_lost_items", &rs2::health_report::get_lost_items,
               "Errors or log records the camera dropped since the previous report of the channel" )
         .def( "get_lost_reports", &rs2::health_report::get_lost_reports,
@@ -42,12 +47,14 @@ void init_health( py::module & m )
     using release_gil = py::call_guard< py::gil_scoped_release >;
     py::class_< rs2::health_monitor, rs2::device, py_holder< rs2::health_monitor > > health_monitor( m, "health_monitor",
         "Errors, FW logs and temperatures that the camera sends on its own, with no polling and no stream to open. False when "
-        "the camera or its FW has no health monitor" );
+        "the camera or its FW has no health monitor. A device read from a file has one when health reports were recorded: they "
+        "come when they came in the recording, while a sensor streams" );
     health_monitor.def( py::init< rs2::device >(), "device"_a )
         .def( "set_callback", []( rs2::health_monitor const & self, std::function< void( rs2::health_report ) > callback ) {
             self.set_callback( rsutils::py::gated( std::move( callback ) ) );
         }, "Set the callback that receives each health_report that has data, of every channel. It is called on an SDK thread, "
-           "one report at a time. With error polling also on, an error arrives both as a notification and here: count only one",
+           "one report at a time. With error polling also on, an error arrives both as a notification and here: count only one. "
+           "In playback it runs on the thread that reads the file, so it must not control the playback",
               "callback"_a, release_gil() )
         .def( "start", &rs2::health_monitor::start, "Start a channel, or change the period of one that is started: 100 ms to "
               "60 min, in steps of 100 ms. New errors do not wait for the period. When it raises, nothing has changed on the camera",

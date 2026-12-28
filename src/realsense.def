@@ -570,6 +570,8 @@ EXPORTS
     rs2_delete_health_report
     rs2_health_report_get_channel
     rs2_health_report_get_timestamp
+    rs2_health_report_get_sequence_number
+    rs2_health_report_get_report_time
     rs2_health_report_get_lost
     rs2_health_report_get_errors_count
     rs2_health_report_get_error

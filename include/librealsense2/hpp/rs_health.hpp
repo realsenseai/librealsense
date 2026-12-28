@@ -60,6 +60,25 @@ namespace rs2
             return timestamp;
         }
 
+        // The camera's number of the report in its channel: 0 to 255, and then 0 again. Reports without data are counted but
+        // not passed on, so a gap does not mean that a report was lost: get_lost_reports() tells that
+        unsigned get_sequence_number() const
+        {
+            rs2_error * e = nullptr;
+            auto number = rs2_health_report_get_sequence_number( _report.get(), &e );
+            error::handle( e );
+            return number;
+        }
+
+        // The time of get_timestamp() as the camera sent it: microseconds, starting again from 0 every 71.6 minutes
+        unsigned get_report_time() const
+        {
+            rs2_error * e = nullptr;
+            auto time = rs2_health_report_get_report_time( _report.get(), &e );
+            error::handle( e );
+            return time;
+        }
+
         // Errors or log records the camera dropped since the previous report of the channel
         unsigned get_lost_items() const
         {
@@ -167,8 +186,13 @@ namespace rs2
 
     /**
      * \brief Errors, FW logs and temperatures that the camera sends on its own, with no polling and no stream to open.
-     * Empty (false in a condition) when the camera or its FW has no health monitor, and for a device read from a file.
-     * The channels an application started are turned off when its last handle of the device goes away.
+     * Empty (false in a condition) when the camera or its FW has no health monitor, and for a device read from a file that
+     * has no health reports. The channels an application started are turned off when its last handle of the device goes away.
+     *
+     * A rs2::recorder saves the reports of the started channels. In playback, start() lets the reports of a channel through:
+     * they come when they came in the recording, while a sensor streams (or at once, if the recording has no streams), and
+     * the period and the log severity change nothing. After a seek they go on from the new position. A callback in playback
+     * runs on the thread that reads the file: it must not control the playback.
      * \code{.cpp}
      * rs2::health_monitor health( dev );
      * if( health )
