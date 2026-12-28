@@ -36,15 +36,14 @@ HKRP_HEADER = struct.Struct( "<4sHHIHHII" )
 HKRP_FORMAT_1_0 = 0x0100
 HKRP_TYPE_NN = 1
 HKRP_ENTRY_SIZE = 24
-HKRP_CRC_OFFSET = 20   # the header CRC, last field of HKRP_HEADER
 
 
 def unsigned_header():
     """An unsigned package header with one empty entry: valid up to the FW's signature check, refused after it"""
     size = HKRP_HEADER.size + HKRP_ENTRY_SIZE
-    header = HKRP_HEADER.pack( b"HKRP", HKRP_FORMAT_1_0, size, 0, 1, HKRP_TYPE_NN, size, 0 ) + bytes( HKRP_ENTRY_SIZE )
-    crc = struct.pack( "<I", zlib.crc32( header ) )   # computed with the CRC field zeroed
-    return header[:HKRP_CRC_OFFSET] + crc + header[HKRP_CRC_OFFSET + len( crc ):]
+    entry = bytes( HKRP_ENTRY_SIZE )
+    pack = lambda crc: HKRP_HEADER.pack( b"HKRP", HKRP_FORMAT_1_0, size, 0, 1, HKRP_TYPE_NN, size, crc ) + entry
+    return pack( zlib.crc32( pack( 0 ) ) )   # the CRC is computed with its own field zeroed
 
 
 UNSIGNED_HEADER = unsigned_header()

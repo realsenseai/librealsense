@@ -138,11 +138,11 @@ std::string error_message( int32_t code, int slot )
                "other upload to finish, then try again";
     case -65:
         return "this model package is not signed. NN model packages must be signed with the camera's key in the "
-               "Perception service";
-    case -66: return "the model package's signature does not verify. Sign it again with the Perception service";
+               "Perception Service";
+    case -66: return "the model package's signature does not verify. Sign it again with the Perception Service";
     case -67:
         return "the model package is signed with a key this camera does not hold. Sign it with this camera's key (release "
-               "or debug) in the Perception service";
+               "or debug) in the Perception Service";
     default: return rsutils::string::from() << "device error " << code;
     }
 }
