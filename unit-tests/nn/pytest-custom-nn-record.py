@@ -11,6 +11,7 @@ from rspy import repo
 
 # Downloaded by CMake (see nn/CMakeLists.txt)
 FRAME = os.path.join( repo.build, 'unit-tests', 'nn', 'v3_04_ok_small_unaligned_1024x1.bin' )
+pytestmark = pytest.mark.skipif( not os.path.exists( FRAME ), reason=f'{FRAME} is missing: CMake downloads it' )
 
 
 def custom_nn_stream():
@@ -24,8 +25,6 @@ def custom_nn_stream():
 
 
 def test_custom_nn_record_and_playback( tmp_path ):
-    if not os.path.exists( FRAME ):
-        pytest.skip( f'{FRAME} is missing: CMake downloads it' )
     raw = open( FRAME, 'rb' ).read()
     filename = str( tmp_path / 'custom-nn.db3' )
 

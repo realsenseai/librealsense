@@ -8,6 +8,7 @@
 #include <src/core/stream-profile-interface.h>
 #include <src/uvc-sensor.h>
 #include <src/nn/nn-transport-hwm.h>
+#include <src/nn/nn-info.h>
 
 #include <rsutils/string/from.h>
 
@@ -15,13 +16,6 @@ namespace librealsense
 {
     // First FW line that always has the NN package tables: 7.60 builds (such as r58.6) may not
     static const firmware_version NN_UPLOAD_MIN_FW( "7.61.0.0" );
-
-    // The FW answers the status read with -1 / -12 / -19 when it is built without the NN upload
-    static bool is_unsupported_firmware( int32_t err )
-    {
-        return err == ds::d500_hwmon_response::INVALID_COMMAND || err == ds::d500_hwmon_response::PARAMS_TABLE_ID_NOT_VALID
-            || err == ds::d500_hwmon_response::COMMAND_NOT_SUPPORTED;
-    }
 
     d500_nn_loader::d500_nn_loader( std::shared_ptr< const d500_info > const & dev_info )
         : device( dev_info )
@@ -69,6 +63,15 @@ namespace librealsense
             << _fw_version << ")";
     }
 
+    std::string d500_nn_loader::get_model_info( int slot )
+    {
+        auto const unsupported = unsupported_reason();
+        if( ! unsupported.empty() )
+            throw not_implemented_exception( unsupported );
+        auto power = get_raw_depth_sensor()->bulk_operation();
+        return nn::to_json( nn_transport_hwm( _hw_monitor ).read_info( slot ) );
+    }
+
     void d500_nn_loader::nn_upload( const uint8_t * file, size_t size, rs2_nn_target target, int slot, bool activate,
                                     rs2_update_progress_callback_sptr callback )
     {
@@ -93,7 +96,7 @@ namespace librealsense
             auto power = get_raw_depth_sensor()->bulk_operation();
             nn_transport_hwm transport( _hw_monitor );
             nn::status status;
-            if( is_unsupported_firmware( transport.read_status( status ) ) )
+            if( nn::is_unsupported_firmware( transport.read_status( status ) ) )
                 throw not_implemented_exception( firmware_reason() );
             transport.send_table( nn::PACKAGE_TABLE_ID, nn::target_param( target ), slot, activate,
                                   nn::build_table( nn::PACKAGE_TABLE_ID, file, size ),
@@ -149,7 +152,7 @@ namespace librealsense
             if( is_locked_now() )
                 reason = locked_reason();
             else if( auto const err = nn_transport_hwm( _hw_monitor ).read_status( status ) )
-                reason = is_unsupported_firmware( err ) ? firmware_reason()
+                reason = nn::is_unsupported_firmware( err ) ? firmware_reason()
                                                         : nn::error_message( err, nn::DETECTION_SLOT );
         }
         catch( std::exception const & e )

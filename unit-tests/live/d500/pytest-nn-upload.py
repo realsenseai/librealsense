@@ -1,14 +1,15 @@
 # License: Apache 2.0. See LICENSE file in root directory.
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
-# NN model upload (nn_loader), on the D585 over USB: reported (and not on the D535), the checks done before any transfer,
-# and the device rejecting a bad package.
+# NN model upload (nn_loader), on the D585 over USB: reported (and not on the D535), the stored model's info, the checks
+# done before any transfer, and the device rejecting a bad package.
 # Uploads of a real model package (then detecting with it) need a valid model package and are not covered yet.
 
 import pytest
 import pyrealsense2 as rs
 import pyrsutils as rsutils
 import time
+import json
 from rspy.pytest.device_helpers import require_min_fw_version
 import logging
 log = logging.getLogger(__name__)
@@ -23,6 +24,7 @@ pytestmark = [
 nn_upload_cameras = pytest.mark.device_each( "D585" )   # LibCI has no D555 on USB: its D555s run over DDS, excluded above
 
 NN_UPLOAD_MIN_FW = rsutils.version( 7, 61, 0, 0 )   # as in d500-nn-loader.cpp
+NN_INFO_MIN_FW = rsutils.version( 7, 63, 0, 0 )     # the model description table; every 7.63 build has it
 MAX_FILE_SIZE = ( 1 << 16 ) * 1000 - 16
 GARBAGE = bytes( range( 256 ) ) * 16                 # not a package: no package magic
 
@@ -111,6 +113,15 @@ def test_is_upload_supported( loader ):
         assert not supported and "locked" in reason
     else:
         assert supported and reason == ""
+
+
+@nn_upload_cameras
+def test_model_info( loader ):
+    require_min_fw_version( loader, NN_INFO_MIN_FW, "NN_INFO" )
+    info = json.loads( loader.get_model_info( 2 ) )
+    log.debug( f"model info: {info}" )
+    assert { 'present', 'generation', 'frame_size', 'frame_height' } <= info.keys()
+    assert ( 'metadata' in info ) == info['present']
 
 
 @nn_upload_cameras

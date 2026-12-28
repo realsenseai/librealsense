@@ -272,5 +272,14 @@ namespace librealsense
             size_t pos = driver_str.find("tegra");
             return pos != std::string::npos;
         }
+
+        bool v4l_mipi_device::is_platform_camss() const
+        {
+            v4l2_capability cap = get_dev_capabilities(_name);
+
+            // The driver string is "qcom-camss"
+            std::string driver_str = reinterpret_cast<char*>(cap.driver);
+            return driver_str.find("camss") != std::string::npos;
+        }
     }  // namespace platform
 }  // namespace librealsense
