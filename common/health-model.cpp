@@ -84,6 +84,7 @@ namespace rs2
 
     health_model::health_model( const device & dev, viewer_model & viewer )
         : _monitor( dev )
+        , _is_playback( dev.is< playback >() )
         , _serial( get_device_name( dev ).second )
         , _shown_errors( viewer.health_errors )
         , _state( std::make_shared< shared_state >() )
@@ -109,7 +110,10 @@ namespace rs2
                     float celsius;
                     if( report.get_temperature( RS2_HEALTH_TEMPERATURE_SOC, celsius ) )
                     {
-                        state->temperatures.emplace_back( report.get_timestamp() / 1000, celsius );
+                        double const time = report.get_timestamp() / 1000;
+                        if( ! state->temperatures.empty() && time < state->temperatures.back().first )
+                            state->temperatures.clear();  // e.g. a playback that starts over
+                        state->temperatures.emplace_back( time, celsius );
                         if( state->temperatures.size() > MAX_GRAPH_POINTS )
                             state->temperatures.pop_front();
                     }
@@ -266,6 +270,8 @@ namespace rs2
             ImGui::TextColored( yellow, "%s", text.c_str() );
             if( ImGui::IsItemHovered() )
                 RsImGui::CustomTooltip( "%s", ! _unavailable.empty() ? _unavailable.c_str()
+                                            : _is_playback ? ( text == "paused" ? "The recording is not playing"
+                                                                                : "The recording has no reports of a selected channel" )
                                             : text == "paused" ? "The camera has no room for health reports while its video streams "
                                                                  "run at different rates"
                                                                : "The camera's health reports are overdue" );
@@ -422,8 +428,11 @@ namespace rs2
             try
             {
                 draw_channels( viewer, id );
-                draw_severity( id );
-                draw_period( viewer, id );
+                if( ! _is_playback )  // they are as recorded
+                {
+                    draw_severity( id );
+                    draw_period( viewer, id );
+                }
                 draw_temperature( windows_width - 41 );
                 draw_lost();
             }

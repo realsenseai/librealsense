@@ -101,6 +101,7 @@ namespace rs2
         void show_graph( viewer_model & viewer );
 
         health_monitor _monitor;
+        bool _is_playback;
         std::string _serial;
         std::shared_ptr< shown_health_errors > _shown_errors;
         std::shared_ptr< shared_state > _state;
