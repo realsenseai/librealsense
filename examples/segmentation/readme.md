@@ -8,7 +8,7 @@ Each mask pixel holds 0 for no class, or its `rs2_segmentation_class` + 1: floor
 ## Requirements
 
 - A D585 over USB.
-- FW that offers the mask (`RS2_STREAM_SEGMENTATION` profiles): 7.63.59102.19930 or later.
+- FW that produces the mask (`RS2_STREAM_SEGMENTATION`).
 - The camera segments only the classes its FW supports; asking for another one stops the example with a message that names the supported ones.
 
 ## Usage
@@ -24,7 +24,7 @@ rs-segmentation --floor --person    # floor and people
 
 A window shows the color stream with the segmented labels blended on top of it.
 
-If no frames arrive for 10 seconds, the example stops with a message. This happens when the FW does not produce the mask, or does not stream it together with color in dual RGB configuration; for the second case, use the dedicated color sensor configuration (`RS2_OPTION_SENSORS_CONFIG_MODE` 0, then a hardware reset).
+If no frames arrive for 10 seconds, the example stops with a message.
 
 ## Code Overview
 
