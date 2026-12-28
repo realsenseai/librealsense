@@ -5,7 +5,7 @@ import { useAppStore } from '../store'
 /**
  * Dismissible banner for server-side environment warnings reported by
  * GET /health (e.g. the server is running a Debug SDK build with degraded
- * streaming performance).
+ * streaming performance). Stores its SDK version too, for DevicePanel's outdated-SDK prompt.
  */
 export function ServerWarnings() {
   const [warnings, setWarnings] = useState<string[]>([])
@@ -18,7 +18,9 @@ export function ServerWarnings() {
     apiClient
       .getHealth()
       .then((h) => {
-        if (!cancelled && h.warnings?.length) setWarnings(h.warnings)
+        if (cancelled) return
+        useAppStore.setState({ sdkVersion: h.sdk_version })
+        if (h.warnings?.length) setWarnings(h.warnings)
       })
       .catch(() => {})
     return () => {

@@ -124,6 +124,7 @@ export function DevicePanel() {
   const {
     devices,
     deviceStates,
+    sdkVersion,
     isLoadingDevices,
     fetchDevices,
     enableMetadata,
@@ -257,28 +258,25 @@ startSensorStreaming,
     showFirmwareUpdatePromptsIfNeeded(deviceStates, promptedFirmwareRef, addToast, removeToast, handleUpdateFromRecommended)
   }, [deviceStates, handleUpdateFromRecommended, addToast])
 
-  // All cameras share the server's SDK: its version is read once, each camera name looked up once, and each
-  // recommended version prompted once
-  const sdkVersionRef = useRef<Promise<string>>()
+  // Each camera name is looked up once, and each recommended version prompted once: all cameras share the server's SDK
   const checkedSdkNamesRef = useRef<Set<string>>(new Set())
   const promptedSdkRef = useRef<Set<string>>(new Set())
   useEffect(() => {
+    if (!sdkVersion) return
     devices.forEach(async ({ info: { name } }) => {
       if (checkedSdkNamesRef.current.has(name)) return
       checkedSdkNamesRef.current.add(name)
       try {
-        sdkVersionRef.current ??= apiClient.getHealth().then((h) => h.sdk_version)
-        const [current, sdk] = await Promise.all([sdkVersionRef.current, recommendedSdk(name)])
-        if (!sdk || versionStatus(current, sdk.version) !== 'outdated' || promptedSdkRef.current.has(sdk.version)) return
+        const sdk = await recommendedSdk(name)
+        if (!sdk || versionStatus(sdkVersion, sdk.version) !== 'outdated' || promptedSdkRef.current.has(sdk.version)) return
         promptedSdkRef.current.add(sdk.version)
-        addToast('info', `The server's librealsense SDK ${current} is outdated: ${sdk.version} is recommended for ${name}.`,
+        addToast('info', `The server's librealsense SDK ${sdkVersion} is outdated: ${sdk.version} is recommended for ${name}.`,
           { label: 'Get it', href: sdk.link })
       } catch { // e.g. offline: tried again on the next device list
-        sdkVersionRef.current = undefined
         checkedSdkNamesRef.current.delete(name)
       }
     })
-  }, [devices, addToast])
+  }, [devices, sdkVersion, addToast])
 
   return (
     <div className="p-4">

@@ -130,6 +130,8 @@ interface AppState {
   // Connection state
   // The socket retries forever, so a lost connection is always being re-established.
   connection: 'starting' | 'connected' | 'reconnecting'
+  /** The server's librealsense version, read on each connection (ServerWarnings) */
+  sdkVersion?: string
   setConnected: (connected: boolean) => void
 
   // Devices - multi-camera support
