@@ -31,7 +31,7 @@ MAX_FILE_SIZE = ( 1 << 16 ) * 1000 - 16
 GARBAGE = bytes( range( 256 ) ) * 16                 # not a package: no package magic
 
 
-def require_nn_fw( dev ):
+def require_gmsl_nn_fw( dev ):
     if is_d585_on_gmsl( dev ):
         require_min_fw_version( dev, NN_GMSL_MIN_FW, "NN tables over GMSL" )
 
@@ -126,14 +126,14 @@ def test_old_firmware_refused( test_device ):
 
 @nn_upload_cameras
 def test_is_upload_supported( loader ):
-    require_nn_fw( loader )
+    require_gmsl_nn_fw( loader )
     assert loader.is_upload_supported() == ( True, "" )   # a locked camera too: its FW checks the package
 
 
 @nn_upload_cameras
 def test_model_info( loader ):
     require_min_fw_version( loader, NN_INFO_MIN_FW, "NN_INFO" )
-    require_nn_fw( loader )
+    require_gmsl_nn_fw( loader )
     info = json.loads( loader.get_model_info( 2 ) )
     log.debug( f"model info: {info}" )
     assert { 'present', 'generation', 'frame_size', 'frame_height' } <= info.keys()
@@ -172,7 +172,7 @@ def test_refused_while_streaming( loader, perception ):
 def test_locked_camera_refuses_unsigned_package( loader ):
     if not is_locked( loader ):
         pytest.skip( "Camera is not locked" )
-    require_nn_fw( loader )
+    require_gmsl_nn_fw( loader )
     # FW with the package signature check answers -65; FW before it refuses any upload to a locked camera (-4)
     with pytest.raises( RuntimeError, match=r"\((-65|-4)\)" ):
         loader.nn_upload( UNSIGNED_HEADER )
@@ -180,7 +180,7 @@ def test_locked_camera_refuses_unsigned_package( loader ):
 
 @nn_upload_cameras
 def test_bad_package_rejected( loader ):
-    require_nn_fw( loader )
+    require_gmsl_nn_fw( loader )
     progress = []
     with pytest.raises( RuntimeError, match="NN upload failed" ):
         loader.nn_upload( GARBAGE, callback=progress.append )
