@@ -327,12 +327,10 @@ void playback_device::seek_to_time(std::chrono::nanoseconds time)
         if (m_health)
         {
             m_health->rewind();
-            if (m_is_paused || !m_has_streams)
-            {
-                //There may be no frame to do it
-                std::lock_guard<std::mutex> locker(m_last_published_timestamp_mutex);
-                m_last_published_timestamp = time;
-            }
+            m_health_time_base = time;
+            //There may be no frame to do it
+            std::lock_guard<std::mutex> locker(m_last_published_timestamp_mutex);
+            m_last_published_timestamp = time;
         }
         m_prev_timestamp = time; //Updating prev timestamp to make get_position return true indication even when playbakc is paused
         catch_up();
@@ -430,11 +428,13 @@ void playback_device::resume()
             return;
 
         auto total_duration = m_reader->query_duration();
+        m_health_time_base = m_prev_timestamp;
         {
             std::lock_guard< std::mutex > locker( m_last_published_timestamp_mutex );
             if( m_last_published_timestamp >= total_duration )
             {
                 m_last_published_timestamp = device_serializer::nanoseconds(0);
+                m_health_time_base = nanoseconds(0);
                 if (m_health)
                     m_health->rewind();
             }
@@ -589,6 +589,7 @@ void playback_device::stop_internal()
     m_reader->reset();
     if (m_health)
         m_health->rewind();
+    m_health_time_base = nanoseconds(0);
     if (!m_has_streams)
     {
         std::lock_guard<std::mutex> locker(m_last_published_timestamp_mutex);
@@ -709,8 +710,12 @@ void playback_device::try_looping()
         auto health_report = data->as<serialized_health_report>();
         if (health_report && !is_expected(*health_report))
             return true; //No one waits for it, so it doesn't take time
-        if (health_report && m_base_timestamp.count() == 0 && m_prev_timestamp.load().count() != 0)
-            update_time_base(m_prev_timestamp); //It may be far from where the file was resumed or moved to
+        if (m_health_time_base.count() != 0 && timestamp >= m_health_time_base)
+        {
+            if (health_report)
+                update_time_base(m_health_time_base);
+            m_health_time_base = nanoseconds(0);
+        }
         if (health_report && m_real_time && m_sample_rate > 0 && m_base_timestamp.count() != 0)
         {
             //Reports can be minutes apart: wait in short steps, or the playback couldn't be stopped or paused meanwhile

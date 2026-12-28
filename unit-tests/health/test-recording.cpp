@@ -573,6 +573,20 @@ TEST_CASE_METHOD( fixture, "Health reports after the last frame", "[health]" )
         REQUIRE( p.played.wait_for( count + 1 ) );
         CHECK( steady_clock::now() - start > milliseconds( 100 ) );  // of the 200
     }
+    SECTION( "pause after a seek while it plays" )
+    {
+        p.health.start( TEMPERATURES );
+        p.play_slowly();
+        p.start();
+        p.device.seek( milliseconds( 250 ) );
+        int const frames = *p.frames;
+        p.device.pause();
+        p.device.resume();
+        p.wait_for_stop( 0 );
+        CHECK( *p.frames == frames );
+        CHECK( p.played.get().size() < 8 );
+        CHECK( p.played.sequences().back() == 7 );
+    }
     SECTION( "seek after the last frame while paused" )
     {
         p.health.start( TEMPERATURES );
