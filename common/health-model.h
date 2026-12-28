@@ -70,7 +70,7 @@ namespace rs2
         health_model( const device & dev, viewer_model & viewer );
         ~health_model();
 
-        bool supported() const { return bool( _sensor ); }
+        bool supported() const { return ! _channels.empty(); }
         bool is_on() const { return _on; }
 
         // For a file, from any thread: play the recorded channels, again if they were on; the file was stopped
@@ -118,6 +118,7 @@ namespace rs2
         std::shared_ptr< shared_state > _state;
         std::vector< channel > _channels;
         std::atomic< bool > _on{ false };
+        bool _graph_requested = false;  // the dashboards belong to the UI thread
         std::string _unavailable;  // why the camera can't send health reports over this connection
         int _severity;
         int _period_ms;

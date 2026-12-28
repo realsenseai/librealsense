@@ -113,6 +113,7 @@ void health_monitor::start( rs2_health_channel channel, unsigned period_ms )
     // Before this channel is on, or the camera's reset is not recognized
     restore_channels();
     bool const was_on = _channels[channel].is_on && ! _channels[channel].needs_restore;
+    host_time const started = was_on ? _channels[channel].started : std::chrono::steady_clock::now();
     if( is_first )
         open_transport();
     try
@@ -135,6 +136,7 @@ void health_monitor::start( rs2_health_channel channel, unsigned period_ms )
         auto & state = _channels[channel];
         state.is_on = true;
         state.period_ms = period_ms;
+        state.started = started;
         state.needs_restore = false;
     }
     if( ! _worker.joinable() )
@@ -249,8 +251,9 @@ void health_monitor::deliver( queued_report const & queued )
     std::lock_guard< std::recursive_mutex > lock( _mutex );
     if( queued.link_restarted )
         _reader.on_link_restarted();
-    // Another application may have turned on channels that this one did not
-    if( ! _channels[queued.data[0] - FIRST_REPORT_ID].is_on )
+    // Another application may have turned on channels that this one did not, and a report may be from before a restart
+    auto const & channel = _channels[queued.data[0] - FIRST_REPORT_ID];
+    if( ! channel.is_on || queued.arrival < channel.started )
         return;
     try
     {

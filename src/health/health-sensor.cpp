@@ -37,11 +37,7 @@ public:
         _recording_function( *this );
     }
 
-    float query() const override
-    {
-        auto lock = _sensor._monitor.lock();
-        return float( _sensor._periods_ms[_channel] );
-    }
+    float query() const override { return float( _sensor._periods_ms[_channel] ); }
 
     bool is_enabled() const override { return true; }
     const char * get_description() const override { return _description.c_str(); }

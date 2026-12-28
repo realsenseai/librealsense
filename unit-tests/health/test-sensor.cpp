@@ -334,6 +334,35 @@ TEST_CASE_METHOD( fixture, "Health frame content and metadata", "[health]" )
 }
 
 
+TEST_CASE_METHOD( fixture, "Health options are read while a callback runs", "[health]" )
+{
+    std::atomic< bool > in_callback{ false }, leave{ false };
+    health.open( health.get_profile( TEMPERATURES ) );
+    health.start(
+        [&]( rs2::frame )
+        {
+            in_callback = true;
+            wait_for( [&] { return leave.load(); } );
+        } );
+    hid->send( temperatures( 0 ) );
+    REQUIRE( wait_for( [&] { return in_callback.load(); } ) );
+    std::atomic< bool > done{ false };
+    std::thread reader(
+        [&]
+        {
+            health.get_option( RS2_OPTION_HEALTH_TEMPERATURES_PERIOD );
+            health.get_option( RS2_OPTION_HEALTH_LOG_SEVERITY );
+            done = true;
+        } );
+    bool const read_in_time = wait_for( [&] { return done.load(); } );
+    leave = true;
+    reader.join();
+    CHECK( read_in_time );
+    health.stop();
+    health.close();
+}
+
+
 TEST_CASE_METHOD( fixture, "Health record and playback", "[health]" )
 {
     bool const compress = GENERATE( false, true );
@@ -416,6 +445,22 @@ TEST_CASE_METHOD( fixture, "Health record and playback", "[health]" )
         CHECK_FALSE( descriptions.empty() );
         CHECK( played_descriptions == descriptions );
         sensor.close();
+    }
+    SECTION( "real time, with a slow callback" )
+    {
+        auto playback = ctx.load_device( file.path );
+        auto sensor = find_health( playback );
+        sensor.open( sensor.get_profile( TEMPERATURES ) );
+        sensor.start(
+            [&]( rs2::frame f )
+            {
+                std::this_thread::sleep_for( milliseconds( 15 ) );  // the reports are 5 ms apart
+                played( f );
+            } );
+        CHECK( played.wait( received.of( TEMPERATURES ).size() ) );
+        sensor.stop();
+        sensor.close();
+        CHECK( played.of( TEMPERATURES ) == received.of( TEMPERATURES ) );
     }
     SECTION( "some of the channels" )
     {

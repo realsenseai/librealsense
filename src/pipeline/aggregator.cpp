@@ -147,6 +147,8 @@ namespace librealsense
             if (!result)
             {
                 LOG_ERROR("Failed to allocate composite frame");
+                if (unread)
+                    _queue->enqueue(std::move(unread));
                 return;
             }
             _queue->enqueue(std::move(result));

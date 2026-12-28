@@ -110,7 +110,10 @@ namespace rs2
         , _period_ms( 1000 )
     {
         if( ! _sensor )
+        {
+            _channels.clear();
             return;
+        }
         for( auto && profile : _sensor.get_stream_profiles() )
             for( auto & c : _channels )
                 if( profile.stream_index() == c.id )
@@ -205,7 +208,7 @@ namespace rs2
             }
         }
         if( c.id == RS2_HEALTH_CHANNEL_TEMPERATURES )
-            show_graph( viewer );
+            _graph_requested = true;
         c.started = true;
     }
 
@@ -254,17 +257,22 @@ namespace rs2
 
     void health_model::play( viewer_model & viewer )
     {
-        if( ! _sensor || ! _is_playback )
+        if( ! supported() || ! _is_playback )
             return;
         std::lock_guard< std::recursive_mutex > lock( _mutex );
-        if( _on )
-            switch_off();  // the end of the file stopped the sensor, and left it open
-        switch_on( viewer );
+        if( ! _on )
+            return switch_on( viewer );
+        // The end of the file stopped the sensor, and left it open. The errors were shown already.
+        for( auto & c : _channels )
+            stop( c );
+        for( auto & c : _channels )
+            if( c.ticked )
+                start( c, viewer );
     }
 
     void health_model::on_playback_stopped()
     {
-        if( ! _sensor )
+        if( ! supported() )
             return;
         std::lock_guard< std::recursive_mutex > lock( _mutex );
         switch_off();
@@ -451,6 +459,10 @@ namespace rs2
         _shown_errors->set_active( _serial, std::any_of( _channels.begin(), _channels.end(),
                                                          [this]( channel const & c )
                                                          { return c.id == RS2_HEALTH_CHANNEL_ERRORS && c.started && ! is_overdue( c ); } ) );
+
+        if( _graph_requested )
+            show_graph( viewer );
+        _graph_requested = false;
 
         float const y = ImGui::GetCursorPosY();
         draw_later.push_back( [this, &window, &viewer, id, windows_width, y, &error_message]

@@ -25,7 +25,7 @@ void init_health( py::module & m )
         .def( "get_lost_items", &rs2::health_frame::get_lost_items,
               "Errors or log records the camera dropped since the previous frame of the channel" )
         .def( "get_lost_reports", &rs2::health_frame::get_lost_reports,
-              "Reports of the channel that did not reach the application since the previous frame" )
+              "Reports of the channel that were lost on their way from the camera since the previous frame" )
         .def( "get_errors", &rs2::health_frame::get_errors, "The errors, the oldest first" )
         .def( "get_logs", &rs2::health_frame::get_logs, "The FW log records, for firmware_logger.parse_log(), the oldest first" )
         .def( "get_temperature", []( rs2::health_frame const & self, rs2_health_temperature temperature ) -> py::object {

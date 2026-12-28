@@ -52,7 +52,7 @@ namespace rs2
             return items;
         }
 
-        // Reports of the channel that did not reach the application since the previous frame
+        // Reports of the channel that were lost on their way from the camera since the previous frame
         unsigned get_lost_reports() const
         {
             rs2_error * e = nullptr;

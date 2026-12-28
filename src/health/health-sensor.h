@@ -8,6 +8,7 @@
 
 #include <src/sensor.h>
 
+#include <atomic>
 #include <memory>
 #include <vector>
 
@@ -49,7 +50,7 @@ private:
     void on_report( health::health_report const & report );
 
     std::vector< std::shared_ptr< stream_interface > > _streams;  // by channel
-    unsigned _periods_ms[health::CHANNEL_COUNT];
+    std::atomic< unsigned > _periods_ms[health::CHANNEL_COUNT];  // read without the lock, which a callback may hold for long
     unsigned _unpublished[health::CHANNEL_COUNT] = {};  // reports lost here since the last frame
     health::health_monitor _monitor;                    // its lock guards all the state
 };

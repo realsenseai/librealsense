@@ -47,7 +47,7 @@ const char * rs2_health_temperature_to_string( rs2_health_temperature temperatur
 * What was lost since the previous frame of the channel
 * \param[in] frame      Frame extendable to RS2_EXTENSION_HEALTH_FRAME
 * \param[out] items     Errors or log records that the camera dropped; can be null
-* \param[out] reports   Reports that did not reach the application, also in RS2_FRAME_METADATA_HEALTH_LOST_REPORTS; can be null
+* \param[out] reports   Reports that were lost on their way from the camera, also in RS2_FRAME_METADATA_HEALTH_LOST_REPORTS; can be null
 * \param[out] error     If non-null, receives any error that occurs during this call, otherwise, errors are ignored
 */
 void rs2_health_frame_get_lost( const rs2_frame * frame, unsigned int * items, unsigned int * reports, rs2_error ** error );

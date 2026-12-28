@@ -53,6 +53,7 @@ private:
     {
         bool is_on = false;
         unsigned period_ms = 0;
+        host_time started;
         bool needs_restore = false;  // the camera turned it off
     };
 

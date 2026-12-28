@@ -512,20 +512,22 @@ namespace librealsense
             write_streaming_info(timestamp, { device_id, sensor_id }, profile);
             break;
         }
-        case RS2_EXTENSION_PERCEPTION_PROFILE:
-        {
-            auto profile = SnapshotAs<RS2_EXTENSION_PERCEPTION_PROFILE>(snapshot);
-            // The reader knows only the health ones
-            if (profile->get_stream_type() == RS2_STREAM_HEALTH)
-                write_stream_info(timestamp, { device_id, sensor_id }, profile);
-            break;
-        }
         case RS2_EXTENSION_RECOMMENDED_FILTERS:
         {
             auto filters = SnapshotAs<RS2_EXTENSION_RECOMMENDED_FILTERS>(snapshot);
             write_sensor_processing_blocks({ device_id, sensor_id }, timestamp, filters);
             break;
         }
+        case RS2_EXTENSION_PERCEPTION_PROFILE:
+        {
+            auto profile = SnapshotAs<RS2_EXTENSION_PERCEPTION_PROFILE>(snapshot);
+            if (profile->get_stream_type() == RS2_STREAM_HEALTH)
+            {
+                write_stream_info(timestamp, { device_id, sensor_id }, profile);
+                break;
+            }
+        }
+        //[[fallthrough]] the reader knows no other perception profile
         default:
             throw invalid_value_exception( rsutils::string::from() << "Failed to Write Extension Snapshot: Unsupported extension \"" << librealsense::get_string(type) << "\"");
         }

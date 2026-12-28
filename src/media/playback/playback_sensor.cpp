@@ -95,9 +95,11 @@ void playback_sensor::open(const stream_profiles& requests)
             LOG_DEBUG( "Dropping frame from dispatcher " << profile_to_string( profile ) );
         };
 
+        // Unlike an image, a health report is not replaced by the next one
+        constexpr unsigned HEALTH_QUEUE_SIZE = 8;
         m_dispatchers.emplace( std::make_pair(
             profile->get_unique_id(),
-            std::make_shared< dispatcher >( _default_queue_size,
+            std::make_shared< dispatcher >( profile->get_stream_type() == RS2_STREAM_HEALTH ? HEALTH_QUEUE_SIZE : _default_queue_size,
                                             rsutils::string::from() << "playback-" << profile_to_string( profile ),
                                             on_drop_callback ) ) );
 
