@@ -5,6 +5,12 @@ export interface DeviceInfo {
   info: Record<string, string>  // every camera info it reports, by its SDK name: name, serial_number, product_line...
 }
 
+/** The server's SDK version and environment warnings */
+export interface Health {
+  sdk_version: string
+  warnings: string[]
+}
+
 /** Display label for an SDK name: "deepSeaMedianThreshold" -> "Deep Sea Median Threshold". */
 export function optionLabel(id: string): string {
   return id

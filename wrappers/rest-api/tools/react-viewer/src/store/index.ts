@@ -11,6 +11,7 @@ import type {
   SensorFilters,
 SensorStreamStatus,
   SupportedStreamProfile,
+  Health,
 } from '../api/types'
 
 // Tracks the in-flight legacy-chatbot request so `stopChatMessage` can abort it.
@@ -131,8 +132,8 @@ interface AppState {
   // The socket retries forever, so a lost connection is always being re-established.
   connection: 'starting' | 'connected' | 'reconnecting'
   setConnected: (connected: boolean) => void
-  /** The server's SDK version and environment warnings, read on each connection */
-  health?: { sdk_version: string; warnings: string[] }
+  /** Read on each connection */
+  health?: Health
   fetchHealth: () => Promise<void>
 
   // Devices - multi-camera support
