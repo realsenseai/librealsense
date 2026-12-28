@@ -18,6 +18,8 @@ static const rs2_health_temperature TEMPERATURES[]
 
 static void print( rs2::health_report const & report )
 {
+    std::cout << rs2_health_channel_to_string( report.get_channel() ) << " report " << report.get_sequence_number() << " at "
+              << report.get_report_time() << " us" << std::endl;
     for( auto && error : report.get_errors() )
         std::cout << "Error " << error.code << ": " << error.description << std::endl;
     for( auto temperature : TEMPERATURES )
@@ -33,13 +35,14 @@ static void print( rs2::health_report const & report )
 
 static void save( rs2::health_report const & report, std::ostream & csv, std::ostream & raw )
 {
+    auto const sequence_and_time = std::to_string( report.get_sequence_number() ) + "," + std::to_string( report.get_report_time() );
     for( auto && error : report.get_errors() )
-        csv << error.timestamp << ",error," << error.code << ",\"" << error.description << "\"\n";
+        csv << error.timestamp << "," << sequence_and_time << ",error," << error.code << ",\"" << error.description << "\"\n";
     for( auto temperature : TEMPERATURES )
     {
         float celsius;
         if( report.get_temperature( temperature, celsius ) )
-            csv << report.get_timestamp() << ",temperature," << celsius << ","
+            csv << report.get_timestamp() << "," << sequence_and_time << ",temperature," << celsius << ","
                 << rs2_health_temperature_to_string( temperature ) << "\n";
     }
     csv.flush();
@@ -85,7 +88,7 @@ int main( int argc, char * argv[] ) try
         }
         // The reports carry neither the camera nor a date: their times are ms on the camera's clock
         csv << std::fixed << "# " << camera << ", started at Unix time " << std::time( nullptr ) << "\n"
-            << "camera_time_ms,type,value,name\n";
+            << "camera_time_ms,report_sequence,report_time_us,type,value,name\n";
     }
 
     // Called on an SDK thread
