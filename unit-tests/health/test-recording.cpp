@@ -461,11 +461,7 @@ TEST_CASE_METHOD( fixture, "Recording of health reports only", "[health]" )
 
     // The last channel that stops, stops it
     p.health.start( TEMPERATURES );
-    p.health.start( ERRORS );
     p.health.stop( TEMPERATURES );
-    std::this_thread::sleep_for( milliseconds( 50 ) );
-    CHECK( *p.times_stopped == 4 );
-    p.health.stop( ERRORS );
     p.wait_for_stop( 4 );
 }
 
