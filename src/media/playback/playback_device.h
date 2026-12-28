@@ -103,6 +103,7 @@ namespace librealsense
         std::mutex _active_sensors_mutex;
         std::shared_ptr< playback_health_monitor > m_health; // null when the file has no health reports
         std::shared_ptr< device_serializer::serialized_data > m_next_data; // was read, but its time didn't come
+        device_serializer::nanoseconds m_health_time_base{ 0 }; // where the file was resumed or moved to: the next report may be far from it
         bool m_has_streams = false; // without any, the health monitor starts the playback
     };
 
