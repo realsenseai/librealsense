@@ -3,6 +3,7 @@
 
 #include "stream-model.h"
 #include "subdevice-model.h"
+#include "labeled-point-cloud-utilities.h"
 #include "viewer.h"
 #include "os.h"
 #include <imgui_internal.h>
@@ -1759,7 +1760,7 @@ namespace rs2
                 }
                 else if (profile.stream_type() == RS2_STREAM_SEGMENTATION)
                 {
-                    ss << " " << ( val ? rs2_segmentation_class_to_string( rs2_segmentation_class( int( val ) - 1 ) ) : "None" );
+                    ss << " " << ( val ? rs2_segmentation_class_to_string( labeled_point_cloud_utilities::get_segmentation_pixel_class( int( val ) ) ) : "None" );
                 }
                 else
                 {

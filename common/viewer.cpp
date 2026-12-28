@@ -2424,7 +2424,7 @@ namespace rs2
                     if (s.second.profile.stream_type() == RS2_STREAM_SEGMENTATION && s.second.overlay_on_color
                         && s.second.dev && s.second.dev->streaming && s.second.dev->dev_model == stream_mv.dev->dev_model
                         && s.second.texture->get_last_frame())
-                        s.second.texture->show_over(stream_rect, stream_model::overlay_alpha, stream_mv._normalized_zoom);
+                        s.second.texture->show(stream_rect, stream_model::overlay_alpha, stream_mv._normalized_zoom, true);
 
             auto p = stream_mv.dev->dev.as<playback>();
             float posX = stream_rect.x + 9;

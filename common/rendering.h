@@ -397,6 +397,7 @@ namespace rs2
         rs2::frame_queue last_queue[2];
         mutable rs2::frame last[2];
         std::vector< uint8_t > raw16_preview;
+        std::vector< uint8_t > segmentation_rgba;
         std::vector< uint8_t > blank_preview;  // never written, stays zeroed
     public:
         pose_renderer tracker_pose;  // on-device tracker pose (D585)
@@ -804,7 +805,7 @@ namespace rs2
         }
 
         void upload_occupancy_frame(const rs2::frame &frame, const void *data);
-        // Segmentation mask: each label in its color, NONE transparent so the mask can be drawn over color
+        // Segmentation mask: each class in its color, no class (0) transparent so the mask can be drawn over color
         void upload_segmentation_mask(const video_frame& mask);
         // Labeled point cloud tile: each point drawn in its label color, as in the 3D view
         void upload_label_colors(const labeled_points& lpc);
@@ -1140,13 +1141,17 @@ namespace rs2
             glEnd();
         }
 
-        void show(const rect& r, float alpha, const rect& normalized_zoom = rect{0, 0, 1, 1}) const
+        // use_texture_alpha: transparent texture pixels keep what is already drawn under them
+        void show(const rect& r, float alpha, const rect& normalized_zoom = rect{0, 0, 1, 1}, bool use_texture_alpha = false) const
         {
             glEnable(GL_BLEND);
 
-            glBlendFunc(GL_ONE_MINUS_SRC_ALPHA, GL_SRC_ALPHA);
+            if (use_texture_alpha)
+                glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            else
+                glBlendFunc(GL_ONE_MINUS_SRC_ALPHA, GL_SRC_ALPHA);
             glBegin(GL_QUADS);
-            glColor4f(1.0f, 1.0f, 1.0f, 1 - alpha);
+            glColor4f(1.0f, 1.0f, 1.0f, use_texture_alpha ? alpha : 1 - alpha);
             glEnd();
 
             glBindTexture(GL_TEXTURE_2D, get_gl_handle());
@@ -1157,21 +1162,6 @@ namespace rs2
             glDisable(GL_TEXTURE_2D);
             glBindTexture(GL_TEXTURE_2D, 0);
 
-            glDisable(GL_BLEND);
-        }
-
-        // Blends the texture over what is drawn, by its own alpha times alpha
-        void show_over(const rect& r, float alpha, const rect& normalized_zoom) const
-        {
-            glEnable(GL_BLEND);
-            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-            glColor4f(1.f, 1.f, 1.f, alpha);
-            glBindTexture(GL_TEXTURE_2D, get_gl_handle());
-            glEnable(GL_TEXTURE_2D);
-            draw_texture(normalized_zoom, r);
-            glDisable(GL_TEXTURE_2D);
-            glBindTexture(GL_TEXTURE_2D, 0);
-            glColor4f(1.f, 1.f, 1.f, 1.f);
             glDisable(GL_BLEND);
         }
 
