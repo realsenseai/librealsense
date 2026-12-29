@@ -63,8 +63,9 @@ typedef void ( *rs2_health_callback_ptr )( rs2_health_report * report, void * us
 * It is called on an SDK thread, one report at a time, and does not delay the streams of a camera; for a device read from a
 * file it is the thread that reads the file, so the callback must not control the playback. Reports without data are not
 * passed to it. While the errors channel is active, the error polling (RS2_OPTION_ERROR_POLLING_ENABLED) pauses: errors arrive
-* in reports, not as notifications. When the channel stops, the last error may come once more, as a notification. The callback
-* must not release the last handle of the device.
+* in reports, not as notifications. If the polling is on, an error from just before the channel started still comes as a
+* notification. An error soon after the start, and the last error when the channel stops, may come both ways. The callback must
+* not release the last handle of the device.
 * The call waits for a running callback to return, so that then the previous `user` can be freed. To stop receiving reports,
 * stop the channels: a null callback is an error.
 * \param[in] device     Device extendable to RS2_EXTENSION_HEALTH_MONITOR

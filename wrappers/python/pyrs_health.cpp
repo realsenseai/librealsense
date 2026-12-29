@@ -54,6 +54,7 @@ void init_health( py::module & m )
             self.set_callback( rsutils::py::gated( std::move( callback ) ) );
         }, "Set the callback that receives each health_report that has data, of every channel. It is called on an SDK thread, "
            "one report at a time. While the errors channel is active, errors arrive here and not as notifications. "
+           "One soon after the start, and the last one when the channel stops, may come both ways. "
            "In playback it runs on the thread that reads the file, so it must not control the playback",
               "callback"_a, release_gil() )
         .def( "start", &rs2::health_monitor::start, "Start a channel, or change the period of one that is started. New errors do "

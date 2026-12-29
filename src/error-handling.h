@@ -52,6 +52,7 @@ namespace librealsense
         std::weak_ptr<notifications_processor> _notifications_processor;
         std::shared_ptr<notification_decoder> _decoder;
         std::function<bool()> _is_paused;  // while the errors arrive in another way
+        std::atomic<bool> _read_since_paused{ false };
     };
 
 

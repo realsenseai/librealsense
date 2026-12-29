@@ -225,7 +225,8 @@ namespace rs2
          * Set the callback, void( rs2::health_report ), that receives each report that has data, of every channel.
          * It is called on an SDK thread, one report at a time. A callback that holds this device keeps it from being
          * destroyed, and it must not release the device's last handle. While the errors channel is active,
-         * errors arrive here and not as notifications.
+         * errors arrive here and not as notifications. One soon after the start, and the last one when the channel stops,
+         * may come both ways.
          */
         template< class T >
         void set_callback( T on_report ) const
