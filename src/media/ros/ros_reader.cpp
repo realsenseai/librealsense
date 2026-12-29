@@ -54,22 +54,6 @@ namespace librealsense
 
     std::shared_ptr<serialized_data> ros_reader::read_next_data()
     {
-        while (m_samples_view != nullptr && m_samples_itrator != m_samples_view->end()
-               && is_health_topic((*m_samples_itrator).getTopic()))
-        {
-            rosbag::MessageInstance msg = *m_samples_itrator;
-            ++m_samples_itrator;
-            try
-            {
-                return std::make_shared<serialized_health_report>(to_nanoseconds(msg.getTime()),
-                                                                  health_report_from_message(instantiate_msg<std_msgs::String>(msg)->data));
-            }
-            catch (const std::exception& e)
-            {
-                LOG_WARNING(e.what());
-            }
-        }
-
         if (m_samples_view == nullptr || m_samples_itrator == m_samples_view->end())
         {
             LOG_DEBUG("End of file reached");
@@ -109,6 +93,20 @@ namespace librealsense
                 return std::make_shared<serialized_notification>(timestamp, sensor_id, notification);
             }
 
+            if (is_health_topic(next_msg.getTopic()))
+            {
+                LOG_DEBUG("Next message is a health report");
+                try
+                {
+                    return std::make_shared<serialized_health_report>(to_nanoseconds(next_msg.getTime()),
+                                                                      health_report_from_message(instantiate_msg<std_msgs::String>(next_msg)->data));
+                }
+                catch (const std::exception& e)
+                {
+                    LOG_WARNING(e.what());
+                }
+                return read_next_data(); //Skip the bad report
+            }
         }
 
         std::string err_msg = rsutils::string::from() << "Unknown message type: " << next_msg.getDataType()
