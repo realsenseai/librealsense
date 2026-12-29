@@ -239,12 +239,12 @@ namespace librealsense
             // Single top-to-bottom, left-to-right pass at/after each row's
             // start. Distance is -1 for ineligible/unfilled, 0 for a measured
             // source, and the chosen neighbor's distance + 1 for a fill.
-            _bounded_distance.assign(count, int8_t(-1));
+            _bounded_distance.assign(count, int16_t(-1));
             for (size_t j = 0; j < height; ++j)
             {
                 const size_t start = _bounded_row_start[j];
                 T* row = image_data + j * width;
-                int8_t* distance_row = _bounded_distance.data() + j * width;
+                int16_t* distance_row = _bounded_distance.data() + j * width;
                 for (size_t i = start; i < width; ++i)
                 {
                     if (row[i] > T(0))
@@ -257,7 +257,7 @@ namespace librealsense
                     if (j > 0)
                     {
                         const T* above = row - width;
-                        const int8_t* distance_above = distance_row - width;
+                        const int16_t* distance_above = distance_row - width;
                         if (i > 0 && distance_above[i - 1] >= 0)
                             consider(above[i - 1], distance_above[i - 1], best, best_distance);
                         if (distance_above[i] >= 0)
@@ -279,7 +279,7 @@ namespace librealsense
                     if (best != T(0))
                     {
                         row[i] = best;
-                        distance_row[i] = int8_t(best_distance + 1);
+                        distance_row[i] = int16_t(best_distance + 1);
                     }
                 }
             }
@@ -296,13 +296,13 @@ namespace librealsense
             const size_t region = std::min(width, max_start + MAX_SPREAD_PIXELS);
             if (_bounded_left_distance.size() != count)
             {
-                _bounded_left_distance.assign(count, int8_t(-1));
+                _bounded_left_distance.assign(count, int16_t(-1));
                 _bounded_left_filled.assign(count, char(0));
             }
-            const int8_t beyond_spread = int8_t(MAX_SPREAD_PIXELS + 1);
+            const int16_t beyond_spread = int16_t(MAX_SPREAD_PIXELS + 1);
             for (size_t j = 0; j < height; ++j)
             {
-                int8_t* distance_row = _bounded_left_distance.data() + j * width;
+                int16_t* distance_row = _bounded_left_distance.data() + j * width;
                 std::fill(distance_row, distance_row + region, beyond_spread);
                 std::fill(_bounded_left_filled.data() + j * width,
                           _bounded_left_filled.data() + j * width + region, char(0));
@@ -320,7 +320,7 @@ namespace librealsense
             {
                 const int candidate = _bounded_left_distance[neighbor] + 1;
                 if (candidate < _bounded_left_distance[idx])
-                    _bounded_left_distance[idx] = int8_t(std::min(candidate, int(beyond_spread)));
+                    _bounded_left_distance[idx] = int16_t(std::min(candidate, int(beyond_spread)));
             };
             for (size_t j = 0; j < height; ++j)
             {
@@ -420,8 +420,8 @@ namespace librealsense
         uint8_t                 _hole_filling_mode;
         // Scratch buffers for the bounded mode, reused across frames.
         std::vector<size_t>     _bounded_row_start;
-        std::vector<int8_t>     _bounded_distance;
-        std::vector<int8_t>     _bounded_left_distance;
+        std::vector<int16_t>     _bounded_distance;
+        std::vector<int16_t>     _bounded_left_distance;
         std::vector<char>       _bounded_left_filled;
         std::array<std::vector<size_t>, 17> _bounded_buckets;  // left-edge holes by distance 1..16
     };
