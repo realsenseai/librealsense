@@ -23,6 +23,7 @@ pytestmark = [
 
 TIMEOUT = 10        # [sec]
 STREAM_TIME = 3     # [sec]
+FPS = 15            # the only rate the mask is offered at
 FLOOR = 1 << int( rs.segmentation_class.floor )             # as the Class option and the metadata hold it
 MASK_LABELS = { 0, int( rs.segmentation_class.floor ) + 1 }  # no class, floor
 
@@ -35,15 +36,13 @@ def mask_profiles( sensor ):
     return [p for p in sensor.profiles if p.stream_type() == rs.stream.segmentation]
 
 
-def mask_profile( sensor, fps ):
+def mask_profile( sensor ):
     """Skips on FW without the mask. Not by version: FW numbers don't tell which builds have it"""
     profiles = mask_profiles( sensor )
     if not profiles:
         pytest.skip( "This FW offers no segmentation mask (STREAM_SELECT < 4)" )
-    for p in profiles:
-        if p.fps() == fps and p.stream_index() == int( rs.segmentation_output.rgb_mask ):
-            return p
-    pytest.fail( f"The mask is offered, but not the RGB mask at {fps} fps" )
+    assert [( p.stream_index(), p.fps() ) for p in profiles] == [( int( rs.segmentation_output.rgb_mask ), FPS )]
+    return profiles[0]
 
 
 def select_floor( sensor ):
@@ -87,9 +86,8 @@ def test_class_option( sensor ):
             sensor.set_option( rs.option.segmentation_class, unsupported & -unsupported )
 
 
-@pytest.mark.parametrize( "fps", [30, 15] )
-def test_rgb_mask_streams( sensor, fps ):
-    profile = mask_profile( sensor, fps )
+def test_rgb_mask_streams( sensor ):
+    profile = mask_profile( sensor )
     vsp = profile.as_video_stream_profile()
     assert ( vsp.width(), vsp.height(), profile.format() ) == ( 640, 360, rs.format.y8 )
     select_floor( sensor )
@@ -124,7 +122,7 @@ def test_rgb_mask_streams( sensor, fps ):
 
     check.equal( errors, [], "reading a mask frame threw" )
     assert frames, f"no mask frame within {TIMEOUT}s"
-    check.greater( count, fps * STREAM_TIME * 0.8, f"{count} frames in {STREAM_TIME}s at {fps} fps" )
+    check.greater( count, FPS * STREAM_TIME * 0.8, f"{count} frames in {STREAM_TIME}s at {FPS} fps" )
     for i, ( stream, index, shape, size, labels, md ) in enumerate( frames ):
         check.equal( ( stream, index ), ( rs.stream.segmentation, int( rs.segmentation_output.rgb_mask ) ), f"frame {i}" )
         check.equal( shape, ( 640, 360 ), f"frame {i} is not a 640x360 video frame" )
@@ -133,18 +131,18 @@ def test_rgb_mask_streams( sensor, fps ):
         check.equal( md[rs.frame_metadata_value.segmentation_mode], 1, f"frame {i} mode" )
         check.equal( md[rs.frame_metadata_value.segmentation_classes], FLOOR, f"frame {i} classes" )
         check.is_not_none( md[rs.frame_metadata_value.color_frame_counter], f"frame {i} color frame counter" )
-    log.info( f"{count} mask frames in {STREAM_TIME}s at {fps} fps" )
+    log.info( f"{count} mask frames in {STREAM_TIME}s at {FPS} fps" )
 
 
 def test_rgb_mask_with_color( test_device, sensor ):
     """The mask beside the color image it is built from. Color streams first: in dual RGB the FW refuses
     Color after the mask, and sends no mask frame when the mask opens before the first color frame"""
-    mask = mask_profile( sensor, 30 )
+    mask = mask_profile( sensor )
     dev, _ = test_device
     color_sensor = find_color_sensor( dev ) or dev.first_depth_sensor()
     color = next( p for p in color_sensor.profiles
                   if p.stream_type() == rs.stream.color and p.stream_index() in ( 0, 1 )
-                  and p.format() == rs.format.rgb8 and p.fps() == 30
+                  and p.format() == rs.format.rgb8 and p.fps() == FPS
                   and ( p.as_video_stream_profile().width(), p.as_video_stream_profile().height() ) == ( 640, 360 ) )
     select_floor( sensor )
 
@@ -168,7 +166,7 @@ def test_rgb_mask_with_color( test_device, sensor ):
             s.stop()
             s.close()
     for stream, count in streamed.items():
-        check.greater( count, 30 * STREAM_TIME * 0.8, f"{count} {stream} frames in {STREAM_TIME}s at 30 fps" )
+        check.greater( count, FPS * STREAM_TIME * 0.8, f"{count} {stream} frames in {STREAM_TIME}s at {FPS} fps" )
 
 
 @pytest.mark.parametrize( "with_color", [
@@ -176,16 +174,16 @@ def test_rgb_mask_with_color( test_device, sensor ):
     pytest.param( True, id="mask-color", marks=pytest.mark.known_issue( "RSDEV-18103", device="Dual RGB",
         reason="no frames when the mask and Color start together" ) ) ] )
 def test_rgb_mask_pipeline( test_device, sensor, with_color ):
-    mask_profile( sensor, 30 )  # skips on FW without the mask
+    mask_profile( sensor )  # skips on FW without the mask
     dev, ctx = test_device
     select_floor( sensor )
 
     cfg = rs.config()
     cfg.enable_device( dev.get_info( rs.camera_info.serial_number ) )
-    cfg.enable_stream( rs.stream.segmentation, int( rs.segmentation_output.rgb_mask ), 640, 360, rs.format.y8, 30 )
+    cfg.enable_stream( rs.stream.segmentation, int( rs.segmentation_output.rgb_mask ), 640, 360, rs.format.y8, FPS )
     expected = { rs.stream.segmentation }
     if with_color:
-        cfg.enable_stream( rs.stream.color, 0 if find_color_sensor( dev ) else 1, 640, 360, rs.format.rgb8, 30 )
+        cfg.enable_stream( rs.stream.color, 0 if find_color_sensor( dev ) else 1, 640, 360, rs.format.rgb8, FPS )
         expected.add( rs.stream.color )
 
     pipe = rs.pipeline( ctx )
@@ -204,11 +202,11 @@ def test_rgb_mask_pipeline( test_device, sensor, with_color ):
     finally:
         pipe.stop()
     log.info( f"{complete} complete framesets in {STREAM_TIME}s" )
-    assert complete > 30 * STREAM_TIME * 0.8, f"{complete} framesets with {expected} in {STREAM_TIME}s at 30 fps"
+    assert complete > FPS * STREAM_TIME * 0.8, f"{complete} framesets with {expected} in {STREAM_TIME}s at {FPS} fps"
 
 
 def test_rgb_mask_is_alone_on_ep12( sensor ):
-    profile = mask_profile( sensor, 30 )
+    profile = mask_profile( sensor )
     others = [p for p in sensor.profiles if p.stream_type() in
               ( rs.stream.occupancy, rs.stream.labeled_point_cloud, rs.stream.point_cloud )]
     assert others, "no other Mapping stream to combine with"
@@ -220,7 +218,7 @@ def test_rgb_mask_is_alone_on_ep12( sensor ):
 def test_rgb_mask_and_xyz_cloud_switch( sensor ):
     """The mask and the 640x360 XYZ cloud share the Labeled PCL transport, told apart only by STREAM_SELECT: they don't
     open together, and one after the other on one sensor, each start delivers its own frames"""
-    mask = mask_profile( sensor, 30 )
+    mask = mask_profile( sensor )
     if not sensor.supports( rs.option.point_cloud_segmentation ):
         pytest.skip( "This FW has no 640x360 XYZ point cloud" )
     cloud = next( p for p in sensor.profiles if p.stream_type() == rs.stream.point_cloud

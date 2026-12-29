@@ -58,13 +58,13 @@ The camera builds the depth mapping streams from its depth, and the RGB segmenta
 
 #### Segmentation mask
 
-The stream index is an `rs2_segmentation_output`. `RS2_SEGMENTATION_OUTPUT_RGB_MASK` lines up pixel for pixel with the color image of the RGB camera the mask is built from, at 640x360@30 or 640x360@15, over USB. Each pixel holds 0 for no class, or its `rs2_segmentation_class` + 1: 1 for floor, 2 for person, 3 for forklift. The mask comes from the camera's RGB-D segmentation model. `RS2_OPTION_SEGMENTATION_CLASS`, the only control, sets the classes, and each frame reports them in `RS2_FRAME_METADATA_SEGMENTATION_CLASSES`. `RS2_FRAME_METADATA_SEGMENTATION_MODE` is 1 (segmentation applied); `RS2_FRAME_METADATA_COLOR_FRAME_COUNTER` is the color frame it was built from.
+The stream index is an `rs2_segmentation_output`. `RS2_SEGMENTATION_OUTPUT_RGB_MASK` lines up pixel for pixel with the color image of the RGB camera the mask is built from, at 640x360@15, over USB. Each pixel holds 0 for no class, or its `rs2_segmentation_class` + 1: 1 for floor, 2 for person, 3 for forklift. The mask comes from the camera's RGB-D segmentation model. `RS2_OPTION_SEGMENTATION_CLASS`, the only control, sets the classes, and each frame reports them in `RS2_FRAME_METADATA_SEGMENTATION_CLASSES`. `RS2_FRAME_METADATA_SEGMENTATION_MODE` is 1 (segmentation applied); `RS2_FRAME_METADATA_COLOR_FRAME_COUNTER` is the color frame it was built from.
 
 The mask profiles are offered only on FW that can select the mask; frames whose size, profile or CRC don't match the opened profile are dropped.
 
 ```python
 perception_sensor.set_option( rs.option.segmentation_class, 1 << int( rs.segmentation_class.floor ) )
-cfg.enable_stream( rs.stream.segmentation, int( rs.segmentation_output.rgb_mask ), 640, 360, rs.format.y8, 30 )
+cfg.enable_stream( rs.stream.segmentation, int( rs.segmentation_output.rgb_mask ), 640, 360, rs.format.y8, 15 )
 ```
 
 #### Point labels

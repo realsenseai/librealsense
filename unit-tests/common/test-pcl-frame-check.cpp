@@ -177,7 +177,7 @@ TEST_CASE( "pcl frame check: segmentation mask" )
     pcl_expected e;
     e.width = W;
     e.height = H;
-    e.profile_id = 0x0301;
+    e.profile_id = 0x0302;
     e.point_stride = 1;
     e.points = false;
 
@@ -186,7 +186,7 @@ TEST_CASE( "pcl frame check: segmentation mask" )
     auto m = make_md( payload, true );  // its point count, stride and format are of a point cloud: not checked
     m.number_of_3d_vertices = 1;
     m.point_format = 1;
-    m.profile_id = 0x0301;
+    m.profile_id = 0x0302;
     auto check_mask = [&]( std::vector< uint8_t > const & p, md_point_cloud const & md )
     {
         return check_pcl_frame( p.data(), p.size(), reinterpret_cast< const uint8_t * >( &md ), sizeof( md ), e, s );
@@ -194,7 +194,7 @@ TEST_CASE( "pcl frame check: segmentation mask" )
     CHECK( check_mask( payload, m ) == pcl_frame_check::ok );
 
     auto bad = m;
-    bad.profile_id = 0x0201;  // Labeled PCL at the same resolution and rate
+    bad.profile_id = 0x0102;  // Labeled PCL at the same resolution and rate
     CHECK( check_mask( payload, bad ) == pcl_frame_check::profile_mismatch );
 
     bad = m;
