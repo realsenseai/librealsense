@@ -22,6 +22,9 @@ health::health_report health_report_from_message( std::string const & );
 
 std::string health_topic( uint32_t device_index, rs2_health_channel );
 
+constexpr char const * HEALTH_TOPICS_REGEX = R"RRR(/device_\d+/health/.*)RRR";
+bool is_health_topic( std::string const & topic );
+
 std::set< rs2_health_channel > find_health_channels( uint32_t device_index,
                                                      std::function< bool( std::string const & topic ) > const & has_topic );
 

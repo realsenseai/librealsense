@@ -55,7 +55,7 @@ namespace librealsense
     std::shared_ptr<serialized_data> ros_reader::read_next_data()
     {
         while (m_samples_view != nullptr && m_samples_itrator != m_samples_view->end()
-               && (*m_samples_itrator).getTopic().find("/health/") != std::string::npos)
+               && is_health_topic((*m_samples_itrator).getTopic()))
         {
             rosbag::MessageInstance msg = *m_samples_itrator;
             ++m_samples_itrator;
@@ -227,8 +227,7 @@ namespace librealsense
         {
             m_samples_view->addQuery(m_file, rosbag::TopicQuery(topic), start_time);
         }
-        if (std::none_of(currently_streaming.begin(), currently_streaming.end(),
-                         [](const std::string& topic) { return topic.find("/health/") != std::string::npos; })) //After a seek before the first start
+        if (std::none_of(currently_streaming.begin(), currently_streaming.end(), is_health_topic)) //After a seek before the first start
             m_samples_view->addQuery(m_file, HealthQuery(), start_time);
         m_samples_itrator = m_samples_view->begin();
         m_enabled_streams_topics = get_topics(m_samples_view);

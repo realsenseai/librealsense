@@ -21,6 +21,15 @@ using rsutils::json;
 using rsutils::string::hexarray;
 
 
+namespace {
+
+
+constexpr char const * HEALTH_FOLDER = "/health/";
+
+
+}  // namespace
+
+
 std::string health_report_to_message( health::health_report const & report )
 {
     json j;
@@ -68,7 +77,13 @@ health::health_report health_report_from_message( std::string const & message )
 
 std::string health_topic( uint32_t device_index, rs2_health_channel channel )
 {
-    return rsutils::string::from() << "/device_" << device_index << "/health/" << get_string( channel );
+    return rsutils::string::from() << "/device_" << device_index << HEALTH_FOLDER << get_string( channel );
+}
+
+
+bool is_health_topic( std::string const & topic )
+{
+    return topic.find( HEALTH_FOLDER ) != std::string::npos;
 }
 
 

@@ -159,7 +159,7 @@ namespace librealsense
             }
 
             // 4. Health reports
-            if (topic.find("/health/") != std::string::npos)
+            if (is_health_topic(topic))
             {
                 try
                 {
