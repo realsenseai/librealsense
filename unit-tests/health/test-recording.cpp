@@ -15,6 +15,8 @@
 #include <librealsense2/hpp/rs_internal.hpp>
 
 #include <cstdio>
+#include <fstream>
+#include <iterator>
 #include <mutex>
 #include <thread>
 
@@ -193,18 +195,18 @@ struct fixture
 
     rs2::device device() const { return rs2::device( camera_handle ); }
 
-    std::unique_ptr< rs2::recorder > record()
+    std::unique_ptr< rs2::recorder > record( bool compressed = true )
     {
         // The SDK is built to write one of the formats
         try
         {
             file = "health-recording.db3";
-            return std::make_unique< rs2::recorder >( file, device() );
+            return std::make_unique< rs2::recorder >( file, device(), compressed );
         }
         catch( rs2::error const & )
         {
             file = "health-recording.bag";
-            return std::make_unique< rs2::recorder >( file, device() );
+            return std::make_unique< rs2::recorder >( file, device(), compressed );
         }
     }
 
@@ -237,9 +239,9 @@ struct fixture
     }
 
     // 20 frames, with a temperatures report after each
-    void record_temperatures()
+    void record_temperatures( bool compressed = true )
     {
-        auto recorder = record();
+        auto recorder = record( compressed );
         rs2::health_monitor health( *recorder );
         live.listen_to( health );
         health.start( TEMPERATURES );
@@ -406,6 +408,33 @@ TEST_CASE_METHOD( fixture, "Recording without health reports", "[health]" )
     CHECK_FALSE( p.health );
     p.play_to_end();
     CHECK( *p.frames == 3 );
+}
+
+
+TEST_CASE_METHOD( fixture, "A recorded health report that can't be read is skipped", "[health]" )
+{
+    record_temperatures( false );  // so that the text of the reports is in the file
+    {
+        std::fstream recording( file, std::ios::in | std::ios::out | std::ios::binary );
+        std::string const content{ std::istreambuf_iterator< char >( recording ), {} };
+        auto position = content.find( "\"time_us\"" );
+        REQUIRE( position != std::string::npos );
+        auto const time = content.substr( position, content.find( '}', position ) - position );
+        // A .db3 file may also hold old copies of a report
+        for( ; position != std::string::npos; position = content.find( time, position + 1 ) )
+        {
+            recording.clear();
+            recording.seekp( position + 1 );
+            recording.put( 'x' );
+        }
+    }
+
+    player p( ctx, file );
+    REQUIRE( p.health );
+    p.health.start( TEMPERATURES );
+    p.play_to_end();
+    CHECK( *p.frames == 20 );
+    CHECK( p.played.get().size() == 19 );
 }
 
 
