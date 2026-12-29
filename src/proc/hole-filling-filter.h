@@ -5,6 +5,9 @@
 
 #include <rsutils/string/from.h>
 
+#include <algorithm>
+#include <array>
+#include <cstdint>
 #include <vector>
 
 namespace librealsense
@@ -164,17 +167,29 @@ namespace librealsense
             }
         }
 
-        // Bounded farest-from-around: like hf_farest_from_around, but a fill may
-        // spread at most MAX_SPREAD_PIXELS from a measured pixel, and measured
-        // pixels before the first run of MIN_SOURCE_RUN_PIXELS consecutive valid
-        // pixels in their row are kept but never used as a fill source (they are
-        // typically left-edge noise where the other imager has no view). The
-        // constants were tuned at 1280x720 and do not scale with resolution,
-        // so after decimation they cover a larger part of the image. Filled
-        // values are estimates, not measurements, and can differ significantly
-        // from the true depth. (Accuracy figures from the single-pass
-        // five-neighbor prototype this mode is based on do not carry over
-        // directly to this eight-direction, distance-ordered version.)
+        // Bounded farest-from-around (combined rule): each row's start is the
+        // first pixel of its first run of MIN_SOURCE_RUN_PIXELS consecutive
+        // valid pixels; measured pixels before the start are kept but never
+        // used as a fill source (typically left-edge noise where the other
+        // imager has no view). At and after the start, holes are filled in a
+        // single top-to-bottom, left-to-right pass from the same five
+        // neighbors as modes 1 and 2 (top-left, top, left, bottom-left,
+        // bottom), farthest wins: a measured source has distance 0, a filled
+        // pixel gets its chosen neighbor's distance + 1, and only neighbors
+        // with distance below MAX_SPREAD_PIXELS can be used, so a fill spreads
+        // at most MAX_SPREAD_PIXELS from a measured pixel. Holes still left
+        // of their row's start are then filled from all eight directions,
+        // computed from the original input (not from the pass above), within
+        // the same spread limit; a row with no such run is filled this way
+        // across its whole width. The left-edge rule is based on valid
+        // pixels, not on camera geometry, and was tuned on a D415 at
+        // 1280x720; the constants do not scale with resolution, so on other
+        // cameras it may skip some good depth, and after decimation the
+        // limits cover a larger part of the image. Some smearing near depth
+        // edges remains, and this mode should not be combined with the
+        // spatial filter's hole filling, because the two spread limits add
+        // up. Filled values are estimates, not measurements, and can differ
+        // significantly from the true depth.
         template<typename T>
         inline void holes_fill_farest_bounded(T* image_data, size_t width, size_t height, size_t stride)
         {
@@ -185,91 +200,210 @@ namespace librealsense
                 return;
 
             const size_t count = width * height;
-            std::vector<char> is_source(count, 0);
-            std::vector<char> is_filled(count, 0);
-            std::vector<int> distance(count, -1);
-            std::vector<std::vector<size_t>> by_distance(MAX_SPREAD_PIXELS + 1);
+            const bool disparity = std::is_floating_point<T>::value;
 
+            // Scratch buffers are members, reused across frames: assign()
+            // keeps the capacity, so steady-state frames do not allocate.
+            _bounded_row_start.assign(height, width);
+            size_t max_start = 0;
             for (size_t j = 0; j < height; ++j)
             {
                 size_t run = 0;
-                size_t eligible_from = width;
                 for (size_t i = 0; i < width; ++i)
                 {
                     run = (image_data[j * width + i] > T(0)) ? run + 1 : 0;
                     if (run >= MIN_SOURCE_RUN_PIXELS)
                     {
-                        eligible_from = i + 1 - MIN_SOURCE_RUN_PIXELS;
+                        _bounded_row_start[j] = i + 1 - MIN_SOURCE_RUN_PIXELS;
                         break;
                     }
                 }
-                for (size_t i = eligible_from; i < width; ++i)
-                {
-                    if (image_data[j * width + i] > T(0))
-                    {
-                        is_source[j * width + i] = 1;
-                        distance[j * width + i] = 0;
-                        by_distance[0].push_back(j * width + i);
-                    }
-                }
+                if (_bounded_row_start[j] > max_start)
+                    max_start = _bounded_row_start[j];
             }
 
-            auto for_each_neighbor = [&](size_t idx, auto&& visit)
+            // Farthest wins: the largest depth, or the smallest disparity.
+            // On a tie the nearer source wins, leaving more spread budget.
+            auto consider = [&](T candidate, int candidate_distance, T& best, int& best_distance)
             {
-                const size_t x = idx % width;
-                const size_t y = idx / width;
-                for (int dy = -1; dy <= 1; ++dy)
+                if (candidate <= T(0) || candidate_distance >= MAX_SPREAD_PIXELS)
+                    return;
+                if (best == T(0) || (disparity ? candidate < best : candidate > best)
+                    || (candidate == best && candidate_distance < best_distance))
                 {
-                    for (int dx = -1; dx <= 1; ++dx)
-                    {
-                        const long nx = static_cast<long>(x) + dx;
-                        const long ny = static_cast<long>(y) + dy;
-                        if (nx < 0 || ny < 0 || nx >= static_cast<long>(width) || ny >= static_cast<long>(height))
-                            continue;
-                        visit(static_cast<size_t>(ny) * width + static_cast<size_t>(nx));
-                    }
+                    best = candidate;
+                    best_distance = candidate_distance;
                 }
             };
 
-            // Chebyshev distance from the nearest source pixel, capped at the spread limit
-            for (int d = 0; d < MAX_SPREAD_PIXELS; ++d)
+            // Single top-to-bottom, left-to-right pass at/after each row's
+            // start. Distance is -1 for ineligible/unfilled, 0 for a measured
+            // source, and the chosen neighbor's distance + 1 for a fill.
+            _bounded_distance.assign(count, int8_t(-1));
+            for (size_t j = 0; j < height; ++j)
             {
-                for (size_t idx : by_distance[d])
+                const size_t start = _bounded_row_start[j];
+                T* row = image_data + j * width;
+                int8_t* distance_row = _bounded_distance.data() + j * width;
+                for (size_t i = start; i < width; ++i)
                 {
-                    for_each_neighbor(idx, [&](size_t nidx)
+                    if (row[i] > T(0))
                     {
-                        if (distance[nidx] < 0)
-                        {
-                            distance[nidx] = d + 1;
-                            by_distance[d + 1].push_back(nidx);
-                        }
-                    });
+                        distance_row[i] = 0;
+                        continue;
+                    }
+                    T best = T(0);
+                    int best_distance = MAX_SPREAD_PIXELS;
+                    if (j > 0)
+                    {
+                        const T* above = row - width;
+                        const int8_t* distance_above = distance_row - width;
+                        if (i > 0 && distance_above[i - 1] >= 0)
+                            consider(above[i - 1], distance_above[i - 1], best, best_distance);
+                        if (distance_above[i] >= 0)
+                            consider(above[i], distance_above[i], best, best_distance);
+                    }
+                    if (i > 0 && distance_row[i - 1] >= 0)
+                        consider(row[i - 1], distance_row[i - 1], best, best_distance);
+                    if (j + 1 < height)
+                    {
+                        // The row below is not processed yet: its measured
+                        // pixels at/after its own start are sources (0).
+                        const T* below = row + width;
+                        const size_t below_start = _bounded_row_start[j + 1];
+                        if (i > 0 && i - 1 >= below_start)
+                            consider(below[i - 1], 0, best, best_distance);
+                        if (i >= below_start)
+                            consider(below[i], 0, best, best_distance);
+                    }
+                    if (best != T(0))
+                    {
+                        row[i] = best;
+                        distance_row[i] = int8_t(best_distance + 1);
+                    }
                 }
             }
 
-            // Fill in order of increasing distance so a filled pixel can only
-            // propagate a value that came from a source within the spread limit.
-            // Farthest wins: the largest depth, or the smallest disparity.
-            const bool disparity = std::is_floating_point<T>::value;
+            if (!max_start)
+                return;  // No left-edge area in any row.
+
+            // Eight-direction fill of the holes left of each row's start,
+            // from the original input: the pass above only wrote at/after
+            // each row's start, and only measured sources (left distance 0)
+            // or pixels filled here are used as neighbors, never pass fills.
+            // Sources at column >= max_start + MAX_SPREAD_PIXELS cannot reach
+            // a left-edge hole, so the search stays in those columns.
+            const size_t region = std::min(width, max_start + MAX_SPREAD_PIXELS);
+            if (_bounded_left_distance.size() != count)
+            {
+                _bounded_left_distance.assign(count, int8_t(-1));
+                _bounded_left_filled.assign(count, char(0));
+            }
+            const int8_t beyond_spread = int8_t(MAX_SPREAD_PIXELS + 1);
+            for (size_t j = 0; j < height; ++j)
+            {
+                int8_t* distance_row = _bounded_left_distance.data() + j * width;
+                std::fill(distance_row, distance_row + region, beyond_spread);
+                std::fill(_bounded_left_filled.data() + j * width,
+                          _bounded_left_filled.data() + j * width + region, char(0));
+                for (size_t i = _bounded_row_start[j]; i < region; ++i)
+                    // Measured sources only: the pass above marked them 0,
+                    // while its own fills are > 0 and must not seed this
+                    // fill, which is computed from the original input.
+                    if (_bounded_distance[j * width + i] == 0)
+                        distance_row[i] = 0;
+            }
+            // Chebyshev distance from the nearest source, capped just past
+            // the spread limit, by a forward/backward chamfer pass over the
+            // region columns only.
+            auto relax = [&](size_t idx, size_t neighbor)
+            {
+                const int candidate = _bounded_left_distance[neighbor] + 1;
+                if (candidate < _bounded_left_distance[idx])
+                    _bounded_left_distance[idx] = int8_t(std::min(candidate, int(beyond_spread)));
+            };
+            for (size_t j = 0; j < height; ++j)
+            {
+                for (size_t i = 0; i < region; ++i)
+                {
+                    const size_t idx = j * width + i;
+                    if (!_bounded_left_distance[idx])
+                        continue;
+                    if (j > 0)
+                    {
+                        if (i > 0)
+                            relax(idx, idx - width - 1);
+                        relax(idx, idx - width);
+                        if (i + 1 < region)
+                            relax(idx, idx - width + 1);
+                    }
+                    if (i > 0)
+                        relax(idx, idx - 1);
+                }
+            }
+            for (size_t j = height; j-- > 0;)
+            {
+                for (size_t i = region; i-- > 0;)
+                {
+                    const size_t idx = j * width + i;
+                    if (!_bounded_left_distance[idx])
+                        continue;
+                    if (j + 1 < height)
+                    {
+                        if (i + 1 < region)
+                            relax(idx, idx + width + 1);
+                        relax(idx, idx + width);
+                        if (i > 0)
+                            relax(idx, idx + width - 1);
+                    }
+                    if (i + 1 < region)
+                        relax(idx, idx + 1);
+                }
+            }
+            // Fill left-edge holes in order of increasing distance so a
+            // filled pixel only propagates a value from a source within the
+            // spread limit.
+            for (auto& bucket : _bounded_buckets)
+                bucket.clear();
+            for (size_t j = 0; j < height; ++j)
+            {
+                const size_t start = _bounded_row_start[j];
+                for (size_t i = 0; i < start && i < region; ++i)
+                {
+                    const size_t idx = j * width + i;
+                    const int d = _bounded_left_distance[idx];
+                    if (image_data[idx] == T(0) && d > 0 && d <= MAX_SPREAD_PIXELS)
+                        _bounded_buckets[d].push_back(idx);
+                }
+            }
             for (int d = 1; d <= MAX_SPREAD_PIXELS; ++d)
             {
-                for (size_t idx : by_distance[d])
+                for (size_t idx : _bounded_buckets[d])
                 {
-                    if (image_data[idx] != T(0))
-                        continue;
+                    const size_t x = idx % width;
+                    const size_t y = idx / width;
                     T best = T(0);
-                    for_each_neighbor(idx, [&](size_t nidx)
+                    int best_distance = MAX_SPREAD_PIXELS;
+                    for (int dy = -1; dy <= 1; ++dy)
                     {
-                        if (distance[nidx] < 0 || distance[nidx] >= d || (!is_source[nidx] && !is_filled[nidx]))
-                            return;
-                        const T candidate = image_data[nidx];
-                        if (candidate > T(0) && (best == T(0) || (disparity ? candidate < best : candidate > best)))
-                            best = candidate;
-                    });
+                        const long ny = static_cast<long>(y) + dy;
+                        if (ny < 0 || ny >= static_cast<long>(height))
+                            continue;
+                        for (int dx = -1; dx <= 1; ++dx)
+                        {
+                            const long nx = static_cast<long>(x) + dx;
+                            if (nx < 0 || nx >= static_cast<long>(width))
+                                continue;
+                            const size_t nidx = static_cast<size_t>(ny) * width + static_cast<size_t>(nx);
+                            const int nd = _bounded_left_distance[nidx];
+                            if (nd == 0 || (_bounded_left_filled[nidx] && nd < d))
+                                consider(image_data[nidx], nd, best, best_distance);
+                        }
+                    }
                     if (best != T(0))
                     {
                         image_data[idx] = best;
-                        is_filled[idx] = 1;
+                        _bounded_left_filled[idx] = 1;
                     }
                 }
             }
@@ -284,6 +418,12 @@ namespace librealsense
         rs2::stream_profile     _source_stream_profile;
         rs2::stream_profile     _target_stream_profile;
         uint8_t                 _hole_filling_mode;
+        // Scratch buffers for the bounded mode, reused across frames.
+        std::vector<size_t>     _bounded_row_start;
+        std::vector<int8_t>     _bounded_distance;
+        std::vector<int8_t>     _bounded_left_distance;
+        std::vector<char>       _bounded_left_filled;
+        std::array<std::vector<size_t>, 17> _bounded_buckets;  // left-edge holes by distance 1..16
     };
     MAP_EXTENSION(RS2_EXTENSION_HOLE_FILLING_FILTER, librealsense::hole_filling_filter);
 }

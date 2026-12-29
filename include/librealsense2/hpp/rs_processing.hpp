@@ -1240,10 +1240,17 @@ namespace rs2
         * 0 - fill_from_left - Use the value from the left neighbor pixel to fill the hole
         * 1 - farest_from_around - Use the value from the neighboring pixel which is furthest away from the sensor
         * 2 - nearest_from_around - - Use the value from the neighboring pixel closest to the sensor
-        * 3 - farest_from_around_bounded - Use the value from the neighboring pixel furthest from the sensor,
-        *     spreading at most 16 pixels from a measured pixel and never using measured pixels before the
-        *     first run of 16 consecutive valid pixels in their row as a fill source. Filled values are
-        *     estimates and can differ significantly from the true depth; do not treat them as measurements.
+        * 3 - farest_from_around_bounded - Bounded farest-from-around fill: away from the left edge, a
+        *     single top-to-bottom, left-to-right pass from the same five neighbors as modes 1 and 2
+        *     (top-left, top, left, bottom-left, bottom), farthest wins; holes left of the first run of
+        *     16 consecutive valid pixels in their row are filled from all eight directions, computed
+        *     from the original input. A fill spreads at most 16 pixels from a measured pixel, and
+        *     measured pixels before that run are never used as a fill source. The left-edge rule is
+        *     based on valid pixels, not camera geometry, and was tuned on a D415 at 1280x720, so on
+        *     other cameras it may skip some good depth; some smearing near depth edges remains. Do not
+        *     combine with the spatial filter's hole filling, because the two spread limits add up.
+        *     Filled values are estimates and can differ significantly from the true depth; do not
+        *     treat them as measurements.
         */
         hole_filling_filter(int mode) : filter(init(), 1)
         {

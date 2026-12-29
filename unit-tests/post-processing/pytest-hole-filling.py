@@ -84,15 +84,17 @@ def test_hole_filling_nearest_unchanged():
 ################################################################################################
 def test_hole_filling_bounded_farest():
     # Mode 3 (farest from around, bounded) fills a hole even when the pixel
-    # above it is also a hole, taking the farthest valid neighbor.
+    # above it is also a hole, taking the farthest of the five neighbors
+    # modes 1 and 2 use (top-left, top, left, bottom-left, bottom). The
+    # farther pixel to the right is not one of them, so it is not used.
     pixels = np.full((5, 40), 1000, dtype=np.uint16)
     pixels[1, 20] = 0
     pixels[2, 20] = 0
     pixels[2, 21] = 2000
 
     result = _fill(pixels, 3)
-    assert result[2, 20] == 2000
-    assert result[1, 20] == 2000
+    assert result[2, 20] == 1000
+    assert result[1, 20] == 1000
 
 
 def test_hole_filling_bounded_spread_limit():
@@ -136,7 +138,7 @@ def test_hole_filling_bounded_disparity():
 
     disparity = np.full((5, 40), 64.0, dtype=np.float32)
     disparity[2, 20] = 0.0
-    disparity[2, 21] = 32.0  # farther than its 64.0 neighbors
+    disparity[2, 19] = 32.0  # farther than its 64.0 neighbors (left neighbor)
 
     captured = {}
 
@@ -180,3 +182,39 @@ def test_hole_filling_bounded_after_decimation():
     result = np.asarray(filtered.get_data(), dtype=np.uint16).reshape(4, 64)
     assert result[1, 31] == 1000  # 16 decimated pixels past the last measured
     assert result[1, 32] == 0     # 17 away: out of reach
+
+
+################################################################################################
+def test_hole_filling_bounded_foreground_beside_gap():
+    # A foreground object beside a gap must not grow into it: away from the
+    # left edge the fill comes from the five neighbors modes 1 and 2 use,
+    # farthest wins, so the background fills the gap.
+    pixels = np.full((7, 60), 2000, dtype=np.uint16)  # background
+    pixels[:, 33] = 700                               # foreground object
+    pixels[2:5, 30:33] = 0                            # gap beside it
+
+    result = _fill(pixels, 3)
+    assert np.all(result[2:5, 30:33] == 2000)
+
+
+################################################################################################
+def test_hole_filling_bounded_left_edge_widths_and_noise():
+    # The left-edge start follows each row's first run of 16 valid pixels,
+    # so rows with wider gaps start filling further right. Noise inside a
+    # gap is kept but never used as a fill source. The two measured rows are
+    # more than 16 rows apart so neither can fill the other's gap.
+    pixels = np.zeros((40, 80), dtype=np.uint16)
+    pixels[0, 20:] = 1000    # narrow gap: start at column 20
+    pixels[0, 2] = 500       # noise inside the gap
+    pixels[39, 40:] = 1000   # wide gap: start at column 40
+    pixels[39, 10] = 600     # noise inside the gap
+
+    result = _fill(pixels, 3)
+    assert result[0, 4] == 1000    # 16 pixels left of the start: filled
+    assert result[0, 3] == 0       # 17 away, and the noise must not seed it
+    assert result[0, 2] == 500     # noise kept as measured
+    assert result[39, 24] == 1000  # 16 pixels left of this row's start
+    assert result[39, 23] == 0
+    assert result[39, 11] == 0     # not filled from the adjacent noise
+    assert result[39, 10] == 600   # noise kept as measured
+    assert result[20, 30] == 0     # out of reach of both measured rows
