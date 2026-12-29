@@ -116,6 +116,7 @@ namespace librealsense
         register_color_metadata();
         register_passive_depth_option();
         register_ae_policy_option();
+        register_rectification_option();
         register_color_options( dev_info );
 
         // The firmware refuses it ("SW Not Ready") while color shares the imagers
@@ -229,6 +230,23 @@ namespace librealsense
 
         if( _passive_depth_mode )
             _passive_depth_mode->set_ae_policy_option( ae_policy );
+    }
+
+    // Depth and both color streams share the depth sensor, so its streaming state locks the option.
+    void d500_dual_color::register_rectification_option()
+    {
+        if( ! is_xu_published( get_raw_depth_sensor(), ds::depth_xu, ds::d500_xu_id::DUAL_RGB_RECTIFICATION,
+                               sizeof( uint8_t ), RS2_OPTION_DUAL_RGB_RECTIFICATION ) )
+            return;
+
+        auto rectification = std::make_shared< uvc_xu_option< uint8_t > >(
+            get_raw_depth_sensor(), ds::depth_xu, ds::d500_xu_id::DUAL_RGB_RECTIFICATION,
+            "Enable/disable FW rectification of the dual-RGB pair", false );
+        std::weak_ptr< uvc_sensor > raw_depth = get_raw_depth_sensor();
+        get_depth_sensor().register_option( RS2_OPTION_DUAL_RGB_RECTIFICATION,
+            std::make_shared< locked_option >( rectification,
+                [raw_depth] { auto sensor = raw_depth.lock(); return sensor && sensor->is_streaming(); },
+                "Dual RGB rectification cannot be changed while streaming" ) );
     }
 
     // Selects which exposure classes produce depth. Reaching here means a dual-RGB device.
