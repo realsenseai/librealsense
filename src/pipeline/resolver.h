@@ -293,9 +293,9 @@ namespace librealsense
                     return indices;
                 }
 
-                // Streams the device computes from another stream it produces: object detection
-                // runs on color; the RGB segmentation mask on color and depth; the other D5xx mapping streams
-                // (occupancy, labeled and device point cloud) are built from depth. When the producer is
+                // Streams the device computes from another stream it produces: object detection and
+                // Custom NN run on color; the RGB segmentation mask on color and depth; the other D5xx mapping
+                // streams (occupancy, labeled and device point cloud) are built from depth. When the producer is
                 // requested too, it must be streaming first.
                 static bool has_derived_stream( stream_profiles const & profiles )
                 {
@@ -304,6 +304,7 @@ namespace librealsense
                         switch( profile->get_stream_type() )
                         {
                         case RS2_STREAM_OBJECT_DETECTION:
+                        case RS2_STREAM_CUSTOM_NN:
                         case RS2_STREAM_OCCUPANCY:
                         case RS2_STREAM_LABELED_POINT_CLOUD:
                         case RS2_STREAM_POINT_CLOUD:
