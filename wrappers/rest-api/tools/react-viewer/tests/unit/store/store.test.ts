@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { http, HttpResponse } from 'msw'
 import { server } from '../../mocks/server'
 import { useAppStore } from '@/store'
-import { versionStatus, isStreaming, type OptionMap, type SupportedStreamProfile } from '@/api/types'
+import { versionStatus, isStreaming, type OptionMap, type StreamConfig, type SupportedStreamProfile } from '@/api/types'
 import { resetStore, createMockDevice, createMockDeviceState, createMockSensor, createMockOption, createMockStreamConfig, streamName } from '../../utils/test-utils'
 import { mockDevice } from '../../mocks/fixtures/devices'
 import { mockDepthSensorProfiles, mockSensors } from '../../mocks/fixtures/sensors'
@@ -180,6 +180,20 @@ describe('AppStore', () => {
       useAppStore.setState({
         deviceStates: { [mockDevice.device_id]: createMockDeviceState(mockDevice, { streamConfigs: [ir(1), ir(2)] }) },
         pendingSettings: { deviceId: mockDevice.device_id, streamConfigs: [{ ...ir(1), enable: true }] },
+      })
+
+      await useAppStore.getState().applyProposedSettings()
+
+      expect(useAppStore.getState().deviceStates[mockDevice.device_id].streamConfigs.map(c => c.enable)).toEqual([true, false])
+    })
+
+    it('turns on the stream of a proposal without a stream_name by its stream_type', async () => {
+      const off = (stream_type: string) => createMockStreamConfig({ stream_type, stream_name: streamName(stream_type), enable: false })
+      const depth: Partial<StreamConfig> = createMockStreamConfig({ enable: true })
+      delete depth.stream_name // as an AI answer without one
+      useAppStore.setState({
+        deviceStates: { [mockDevice.device_id]: createMockDeviceState(mockDevice, { streamConfigs: [off('depth'), off('color')] }) },
+        pendingSettings: { deviceId: mockDevice.device_id, streamConfigs: [depth as StreamConfig] },
       })
 
       await useAppStore.getState().applyProposedSettings()
