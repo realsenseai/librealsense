@@ -89,7 +89,7 @@ void rs2_health_set_callback_cpp( const rs2_device * device, rs2_health_callback
 * beginning, pause the playback (rs2_playback_device_pause) before, and resume it after.
 * \param[in] device     Device extendable to RS2_EXTENSION_HEALTH_MONITOR
 * \param[in] channel    Channel to start
-* \param[in] period_ms  Time between reports: a D585 takes 100 ms to 60 min, in steps of 100 ms. New errors do not wait for it
+* \param[in] period_ms  Time between reports. The camera refuses a period that it does not support. New errors do not wait for it
 * \param[out] error     If non-null, receives any error that occurs during this call, otherwise, errors are ignored
 */
 void rs2_health_start( const rs2_device * device, rs2_health_channel channel, unsigned int period_ms, rs2_error ** error );
