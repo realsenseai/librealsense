@@ -402,14 +402,14 @@ TEST_CASE( "og and point cloud metadata parsers: color frame and sync delta" )
         CHECK( value == -32767 );
     }
 
-    SECTION( "point cloud, only the 32-bit delta (XYZRGB)" )
+    SECTION( "point cloud, only the 32-bit delta (LPCL)" )
     {
         set_pcl( delta32 );
         REQUIRE( delta.find( f, &value ) );
         CHECK( value == -33333 );
     }
 
-    SECTION( "point cloud, both (LPCL): the 32-bit delta wins" )
+    SECTION( "point cloud, both (XYZRGB): the 32-bit delta wins" )
     {
         set_pcl( delta16 | delta32 );
         REQUIRE( delta.find( f, &value ) );
