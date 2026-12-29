@@ -2,7 +2,7 @@
 // Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
 import type { DeviceState, OptionInfo, SensorInfo } from '../api/types'
-import { optionLabel } from '../api/types'
+import { optionLabel, runningProfiles } from '../api/types'
 
 /** The streams that are 3D points, one per pixel of their profile */
 export const CLOUD_STREAMS = ['point_cloud', 'labeled_point_cloud']
@@ -32,7 +32,7 @@ export const addsStreams = (ds: DeviceState) => ds.device.info.connection_type !
 
 /** Whether any sensor of the device streams it */
 export const isStreamActive = (ds: DeviceState, streamType: string) =>
-  Object.values(ds.sensorStreamingStatus).some(s => s.is_streaming && s.profiles?.some(p => p.stream_type === streamType))
+  runningProfiles(ds).some(p => p.stream_type === streamType)
 
 /** Why a Perception stream can't start now, as the legacy viewer's stream_blocker; undefined if it can */
 export function streamBlocker(ds: DeviceState, stream: string): string | undefined {

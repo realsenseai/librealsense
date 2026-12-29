@@ -29,6 +29,11 @@ describe('API Client', () => {
     apiClient = module.apiClient
   })
 
+  it("fails with the server's reason", async () => {
+    server.use(http.get('/api/v1/devices/', () => HttpResponse.json({ detail: 'Device or resource busy' }, { status: 400 })))
+    await expect(apiClient.getDevices()).rejects.toThrow('Device or resource busy')
+  })
+
   describe('getDevices', () => {
     it('fetches devices from the API', async () => {
       const devices = await apiClient.getDevices()

@@ -4,7 +4,7 @@ import { OrbitControls, PerspectiveCamera } from '@react-three/drei'
 import * as THREE from 'three'
 import { useAppStore } from '../store'
 import { apiClient } from '../api/client'
-import type { DeviceState, Extrinsics, SupportedStreamProfile } from '../api/types'
+import { runningProfiles, type DeviceState, type Extrinsics, type SupportedStreamProfile } from '../api/types'
 import { buildCloud, deprojectionRays, gridIndex, MESH, POINT } from '../utils/pointCloud'
 import { CLOUD_STREAMS } from '../utils/perception'
 import { buildDeviceCloud, cloudSize } from '../utils/perceptionFrames'
@@ -52,8 +52,7 @@ interface CloudSource {
 
 function cloudSource(deviceStates: Record<string, DeviceState>): CloudSource | null {
   for (const ds of Object.values(deviceStates)) {
-    const started = Object.values(ds.sensorStreamingStatus).filter(s => s.is_streaming)
-    const profiles = started.flatMap(s => s.profiles ?? [])
+    const profiles = runningProfiles(ds)
     const cloud = profiles.find(p => CLOUD_STREAMS.includes(p.stream_type))
     if (cloud) {
       const depth = cloud.stream_type === 'labeled_point_cloud'

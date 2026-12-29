@@ -146,7 +146,7 @@ export function buildDeviceCloud(frame: Frame, profile: SupportedStreamProfile, 
 }
 
 /** Whether the camera's occupancy grid has forward along its rows: all but the D585S and the legacy D585 */
-export const gridIsForwardFirst = (productId?: string) => productId !== '0B6B' && productId !== '0B6A'
+const gridIsForwardFirst = (productId?: string) => productId !== '0B6B' && productId !== '0B6A'
 
 /** The occupancy grid from above, forward up and left on the left: free white, occupied black, unknown gray. Undefined if its size is unknown */
 function occupancyPicture(frame: Frame, forwardFirst: boolean): Frame | undefined {
@@ -177,6 +177,9 @@ export function asPicture(frame: Frame, profile: SupportedStreamProfile, product
            pixels: cloudColors(frame, profile).buffer as ArrayBuffer }
 }
 
+/** The shape of the picture asPicture makes */
+export const pictureAspect = ({ stream_type, width, height }: SupportedStreamProfile, productId?: string) =>
+  !width || !height ? 4 / 3 : stream_type === 'occupancy' && gridIsForwardFirst(productId) ? height / width : width / height
 
 const MIN_SCORE = 45
 const MAX_OVERLAP = 0.55 // of two boxes' union

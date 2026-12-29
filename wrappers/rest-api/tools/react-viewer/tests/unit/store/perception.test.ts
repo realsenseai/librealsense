@@ -134,6 +134,18 @@ describe('Perception streams', () => {
       .toMatchObject({ format: 'y8', resolution: { width: 1280, height: 720 }, enable: true })
   })
 
+  it('leaves nothing behind when the camera is gone by the time its start fails', async () => {
+    const ds = perceptionDevice()
+    ds.streamConfigs[1].enable = true
+    load(ds)
+    server.use(http.post('/api/v1/devices/:deviceId/sensors/:sensorIndex/open', () => {
+      useAppStore.setState({ deviceStates: {} })
+      return HttpResponse.json({ detail: 'gone' }, { status: 404 })
+    }))
+    await useAppStore.getState().startSensorStreaming(ID, 1)
+    expect(useAppStore.getState().deviceStates).toEqual({})
+  })
+
   it('says what blocks a stream', () => {
     const infrared = { ...DEPTH, stream_type: 'infrared' }
     expect(streamBlocker(perceptionDevice(), 'object_detection')).toMatch(/needs a Color stream/)
