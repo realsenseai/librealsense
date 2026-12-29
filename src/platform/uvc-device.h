@@ -209,6 +209,7 @@ public:
 
     virtual bool is_platform_jetson() const = 0;
     virtual bool is_platform_camss() const { return false; }  // Qualcomm's camera subsystem
+    virtual bool is_platform_ipu7() const { return false; }  // Intel's IPU7 and IPU8
 
     // The device of a stream multiplexed on this node's capture, or nullptr when it carries none
     virtual std::shared_ptr< uvc_device > create_muxed_stream_device( const muxed_stream &, muxed_stream_enable )
@@ -350,6 +351,7 @@ public:
 
     bool is_platform_jetson() const override { return _dev->is_platform_jetson(); }
     bool is_platform_camss() const override { return _dev->is_platform_camss(); }
+    bool is_platform_ipu7() const override { return _dev->is_platform_ipu7(); }
 
     std::shared_ptr< uvc_device > create_muxed_stream_device( const muxed_stream & stream,
                                                               muxed_stream_enable enable ) override
@@ -556,6 +558,13 @@ public:
     {
         if( _dev.size() > 0 && _dev[0] )
             return _dev[0]->is_platform_camss();
+        return false;
+    }
+
+    bool is_platform_ipu7() const override
+    {
+        if( _dev.size() > 0 && _dev[0] )
+            return _dev[0]->is_platform_ipu7();
         return false;
     }
 

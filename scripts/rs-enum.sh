@@ -1,6 +1,6 @@
 #!/bin/bash
 # Create symbolic links for video nodes and for metadata nodes - /dev/video-rs-[<sensor>|<sensor>-md]-[camera-index]
-# This script intended for mipi devices on Jetson, IPU6 and Qualcomm CAMSS (RB3 Gen 2).
+# This script intended for mipi devices on Jetson, IPU6, IPU7 and Qualcomm CAMSS (RB3 Gen 2).
 # After running this script in enumeration mode, it will create links as follow for example:
 # Example of the output:
 #
@@ -44,6 +44,18 @@
 # mipi	0	color	Metadata	/dev/video24	/dev/video-rs-color-md-0
 # mipi	0	ir	Metadata	/dev/video25	/dev/video-rs-ir-md-0
 #  i2c 	0	d4xx   	Firmware 	/dev/d4xx-dfu-17-0012	/dev/d4xx-dfu-0
+#
+# Intel IPU7 (Panther Lake):
+# $ ./rs-enum.sh
+# Bus	Camera	Sensor	Node Type	Video Node	RS Link
+#  i2c 	0	d4xx   	Firmware 	/dev/d4xx-dfu-14-0010	/dev/d4xx-dfu-0
+# mipi	0	depth	Streaming	/dev/video0	/dev/video-rs-depth-0
+# mipi	0	depth	Metadata	/dev/video24	/dev/video-rs-depth-md-0
+# mipi	0	color	Streaming	/dev/video1	/dev/video-rs-color-0
+# mipi	0	color	Metadata	/dev/video25	/dev/video-rs-color-md-0
+# mipi	0	ir	Streaming	/dev/video2	/dev/video-rs-ir-0
+# mipi	0	ir	Metadata	/dev/video26	/dev/video-rs-ir-md-0
+# mipi	0	imu	Streaming	/dev/video3	/dev/video-rs-imu-0
 
 # Dependency: v4l-utils
 v4l2_util=$(which v4l2-ctl)
@@ -406,6 +418,22 @@ camss_media_device() {
   done
 }
 
+# Helper function: the media graph, one tab-separated line per device node ("NODE entity node"),
+# enabled link ("LINK src pad sink pad") and active route ("ROUTE entity sink-pad/stream source-pad/stream")
+media_topology() {
+  ${media_util} -d "$1" -p | awk '
+    /^- entity [0-9]+: / { e = $0; sub(/^- entity [0-9]+: /, "", e); sub(/ \([0-9]+ pads?,.*$/, "", e) }
+    /device node name/ { print "NODE\t" e "\t" $NF }
+    /^[[:space:]]+[0-9]+\/[0-9]+ -> [0-9]+\/[0-9]+ .*ACTIVE/ { print "ROUTE\t" e "\t" $1 "\t" $3 }
+    /^[[:space:]]+pad[0-9]+:/ { p = $1; gsub(/[^0-9]/, "", p) }
+    /^[[:space:]]+-> "/ && /ENABLED/ {
+      l = $0; sub(/^[[:space:]]+-> "/, "", l)
+      s = l; sub(/".*$/, "", s)
+      sp = l; sub(/^[^"]*":/, "", sp); sub(/[^0-9].*$/, "", sp)
+      print "LINK\t" e "\t" p "\t" s "\t" sp
+    }'
+}
+
 # Helper functions on process_camss_device()'s ${topo}: an entity's device node; the entity feeding entity $1, pad $2
 camss_node() { echo "${topo}" | awk -F'\t' -v e="$1" '$1 == "NODE" && $2 == e { print $3 }'; }
 camss_src() { echo "${topo}" | awk -F'\t' -v e="$1" -v p="$2" '$1 == "LINK" && $4 == e && $5 == p { print $2; exit }'; }
@@ -421,17 +449,7 @@ process_camss_device() {
     return 1
   fi
   [[ $quiet -eq 0 ]] && printf "Bus\tCamera\tSensor\tNode Type\tVideo Node\tRS Link\n"
-  # One line per device node ("NODE entity node") and enabled link ("LINK src pad sink pad")
-  topo=$(${media_util} -d "${mdev}" -p | awk '
-    /^- entity [0-9]+: / { e = $0; sub(/^- entity [0-9]+: /, "", e); sub(/ \([0-9]+ pads?,.*$/, "", e) }
-    /device node name/ { print "NODE\t" e "\t" $NF }
-    /^[[:space:]]+pad[0-9]+:/ { p = $1; gsub(/[^0-9]/, "", p) }
-    /^[[:space:]]+-> "/ && /ENABLED/ {
-      l = $0; sub(/^[[:space:]]+-> "/, "", l)
-      s = l; sub(/".*$/, "", s)
-      sp = l; sub(/^[^"]*":/, "", sp); sub(/[^0-9].*$/, "", sp)
-      print "LINK\t" e "\t" p "\t" s "\t" sp
-    }')
+  topo=$(media_topology "${mdev}")
 
   # The CSID control rdiN_stream names the d4xx stream its RDI captures: the image
   # streams in this order (0..3), then the embedded data of every sensor but the IMU
@@ -471,6 +489,59 @@ process_camss_device() {
   done
 }
 
+# Helper function: the Intel IPU7/IPU8 media device, if any (e.g. /dev/media0)
+ipu7_media_device() {
+  local m
+  for m in /dev/media*; do
+    [[ -c "${m}" && "$(cat "/sys/bus/media/devices/${m##*/}/model" 2>/dev/null)" == "ipu7" ]] && echo "${m}" && return
+  done
+}
+
+# Helper function: link each capture node to the D4XX sensor its links and routes lead back to, and the
+# metadata node of the same number to that sensor's metadata; cameras are numbered by I2C address
+# Input: IPU7 media device (e.g. /dev/media0)
+process_ipu7_device() {
+  local mdev=$1 paths i2c sensor vid md_vid name cam=-1 last=""
+  if [ -z "${media_util}" ]; then
+    echo "Error: media-ctl not found, install with: sudo apt install v4l-utils" >&2
+    return 1
+  fi
+  [[ $quiet -eq 0 ]] && printf "Bus\tCamera\tSensor\tNode Type\tVideo Node\tRS Link\n"
+  # One line per path: I2C address, sensor, video node, metadata node
+  paths=$(media_topology "${mdev}" | awk -F'\t' '
+    $1 == "NODE" { node[$2] = $3 }
+    $1 == "ROUTE" { route[$2, $4] = $3 }
+    $1 == "LINK" { src[$4, $5] = $2; src_pad[$4, $5] = $3 }
+    END {
+      for (n in node) {
+        if (n !~ /^Intel IPU7 ISYS Capture [0-9]+$/) continue
+        e = src[n, 0]; at = src_pad[n, 0] "/0"
+        for (hops = 0; hops < 16 && (e, at) in route; hops++) {
+          split(route[e, at], in_at, "/")
+          at = src_pad[e, in_at[1]] "/" in_at[2]
+          e = src[e, in_at[1]]
+        }
+        if (split(e, sensor, " ") != 3 || sensor[1] != "D4XX") continue
+        md = n; sub(/Capture/, "Meta", md)
+        print sensor[3] "\t" sensor[2] "\t" node[n] "\t" node[md]
+      }
+    }' | sort -t $'\t' -k1,1 -k3,3V)
+
+  while IFS=$'\t' read -r i2c sensor vid md_vid; do
+    name=${camera_names[${sensor:-none}]}
+    [[ -z "${name}" ]] && continue
+    if [[ "${i2c}" != "${last}" ]]; then
+      last=${i2c}
+      cam=$((cam + 1))
+      create_dfu_link "${cam}" "${i2c}"
+    fi
+    create_video_link "${vid}" "/dev/video-rs-${name}-${cam}" "mipi" "${cam}" "${name}" "Streaming"
+    if [[ -n "${md_vid}" && ${metadata_enabled} -eq 1 ]]; then
+      create_video_link "${md_vid}" "/dev/video-rs-${name}-md-${cam}" "mipi" "${cam}" "${name}" "Metadata"
+    fi
+  done <<< "${paths}"
+}
+
 # Check for Tegra devices by looking for RS mux in v4l2-ctl output
 rs_devices=$(detect_rs_devices)
 
@@ -504,6 +575,13 @@ mdev=$(camss_media_device)
 if [ -n "${mdev}" ]; then
   process_camss_device "${mdev}"
   exit 0 # exit for CAMSS
+fi
+
+# Intel IPU7/IPU8
+mdev=$(ipu7_media_device)
+if [ -n "${mdev}" ]; then
+  process_ipu7_device "${mdev}"
+  exit 0 # exit for IPU7
 fi
 
 #ADL-P IPU6
