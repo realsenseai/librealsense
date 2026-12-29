@@ -8,7 +8,7 @@
 #include <imgui_internal.h>
 #include "device-model.h"
 #include "subdevice-model.h"
-#include "viewer.h"
+#include "stream-model.h"
 #include "labeled-point-cloud-utilities.h"
 #include <os.h>
 
@@ -755,14 +755,7 @@ void option_model::draw_class_color( rs2_segmentation_class c, const char * name
     float3 color = get_segmentation_color( c );
     if( ImGui::ColorEdit3( ( std::string( name ) + "##color" ).c_str(), &color.x,
                            ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoLabel | ImGuiColorEditFlags_NoTooltip ) )
-    {
         set_segmentation_color( c, color );
-        // A paused mask gets no new frame to show the color on
-        for( auto & s : dev->viewer.streams )
-            if( s.second.dev && s.second.profile.stream_type() == RS2_STREAM_SEGMENTATION )
-                if( auto f = s.second.texture->get_last_frame() )
-                    s.second.texture->upload( f );
-    }
     if( ImGui::IsItemHovered() )
         RsImGui::CustomTooltip( "Choose the color of %s in the mask", name );
 }

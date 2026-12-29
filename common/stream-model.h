@@ -67,6 +67,8 @@ namespace rs2
         std::shared_ptr<texture_buffer> upload_frame(frame&& f);
         bool is_stream_visible() const;
         void update_ae_roi_rect(const rect& stream_rect, const mouse_info& mouse, std::string& error_message);
+        // Redraws the last mask when a class color changed: a paused one gets no new frame to show it on
+        void refresh_segmentation_colors();
         void show_frame(const rect& stream_rect, const mouse_info& g, std::string& error_message);
         rect get_normalized_zoom(const rect& stream_rect, const mouse_info& g, bool is_middle_clicked, float zoom_val);
 

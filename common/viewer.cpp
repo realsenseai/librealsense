@@ -2399,6 +2399,9 @@ namespace rs2
         }
         const mouse_info& active_mouse = reorder_mode ? neutral_mouse : mouse;
 
+        for (auto&& s : streams)
+            s.second.refresh_segmentation_colors();
+
         for (auto &&kvp : layout)
         {
             auto&& view_rect = kvp.second;

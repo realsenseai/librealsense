@@ -22,7 +22,6 @@
 
 #include <vector>
 #include <algorithm>
-#include <functional>
 #include <cstring>
 #include <ctype.h>
 #include <memory>
@@ -402,7 +401,7 @@ namespace rs2
         std::vector< uint8_t > blank_preview;  // never written, stays zeroed
     public:
         pose_renderer tracker_pose;  // on-device tracker pose (D585)
-        std::function< float3( rs2_segmentation_class ) > segmentation_color;  // mask color of a class; unset = the default one
+        std::array< float3, RS2_SEGMENTATION_CLASS_COUNT > segmentation_colors{};  // mask color of each class
         std::shared_ptr<colorizer> colorize;
         std::shared_ptr<yuy_decoder> yuy2rgb;
         std::shared_ptr<m420_decoder> m420_to_rgb;

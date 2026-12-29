@@ -217,9 +217,9 @@ namespace rs2
         for( int i = 1; i < 256; ++i )
         {
             auto const cls = labeled_point_cloud_utilities::get_segmentation_pixel_class( i );
-            auto const c = segmentation_color ? segmentation_color( cls )
-                                              : labeled_point_cloud_utilities::get_segmentation_class_color3f( cls );
-            lut[i] = { uint8_t( c.x * 255.f + .5f ), uint8_t( c.y * 255.f + .5f ), uint8_t( c.z * 255.f + .5f ), 255 };
+            auto const c = cls < RS2_SEGMENTATION_CLASS_COUNT ? segmentation_colors[cls]
+                                                              : labeled_point_cloud_utilities::get_segmentation_class_color3f( cls );
+            lut[i] = { to_color_byte( c.x ), to_color_byte( c.y ), to_color_byte( c.z ), 255 };
         }
 
         const int w = mask.get_width(), h = mask.get_height(), stride = mask.get_stride_in_bytes();

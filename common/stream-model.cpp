@@ -42,7 +42,7 @@ namespace rs2
     void set_segmentation_color( rs2_segmentation_class segmentation_class, const float3 & color )
     {
         char value[8];
-        snprintf( value, sizeof( value ), "#%02X%02X%02X", uint8_t( color.x * 255.f + .5f ), uint8_t( color.y * 255.f + .5f ), uint8_t( color.z * 255.f + .5f ) );
+        snprintf( value, sizeof( value ), "#%02X%02X%02X", to_color_byte( color.x ), to_color_byte( color.y ), to_color_byte( color.z ) );
         config_file::instance().set( segmentation_color_key( segmentation_class ).c_str(), value );
     }
 
@@ -51,7 +51,6 @@ namespace rs2
         _stream_not_alive(std::chrono::milliseconds(1500)),
         _stabilized_reflectivity(10)
     {
-        texture->segmentation_color = get_segmentation_color;
         show_map_ruler = config_file::instance().get_or_default(
             configurations::viewer::show_map_ruler, true);
         // Ruler mode / fixed range are loaded per-device in begin_stream once
@@ -2358,6 +2357,20 @@ namespace rs2
             dev->normalized_zoom = zoomed_rect.normalize(stream_rect);
         }
         return dev->normalized_zoom;
+    }
+
+    void stream_model::refresh_segmentation_colors()
+    {
+        if( profile.stream_type() != RS2_STREAM_SEGMENTATION )
+            return;
+        auto colors = texture->segmentation_colors;
+        for( int c = 0; c < RS2_SEGMENTATION_CLASS_COUNT; ++c )
+            colors[c] = get_segmentation_color( rs2_segmentation_class( c ) );
+        if( colors == texture->segmentation_colors )
+            return;
+        texture->segmentation_colors = colors;
+        if( auto f = texture->get_last_frame() )
+            texture->upload( f );
     }
 
     void stream_model::show_frame(const rect& stream_rect, const mouse_info& g, std::string& error_message)
