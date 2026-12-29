@@ -9,6 +9,9 @@ macro(tools_target_config _target)
     target_link_libraries(${_target} OpenGL::GL)
     using_easyloggingpp(${_target} SHARED)
     target_include_directories(${_target} PRIVATE ${CMAKE_SOURCE_DIR}/src)
+    if(BUILD_ROSBAG2)
+        target_compile_definitions(${_target} PRIVATE BUILD_ROSBAG2)
+    endif()
     if(WIN32)
         target_sources(${_target} PRIVATE
             ${CMAKE_CURRENT_SOURCE_DIR}/res/resource.h
