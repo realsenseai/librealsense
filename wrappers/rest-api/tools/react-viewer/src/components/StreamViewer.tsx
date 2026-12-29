@@ -33,7 +33,8 @@ ds.streamConfigs.filter(c => c.enable).forEach(config => {
         // The profile this stream runs with on its sensor, if it runs
         const sensorStatus = ds.sensorStreamingStatus?.[config.sensor_index]
         const profile = sensorStatus?.is_streaming ? sensorStatus.profiles?.find(p => streamKey(p) === config.stream_type) : undefined
-        if (!profile) return
+        // Detections are no picture: as in the legacy viewer, they get no tile
+        if (!profile || profile.stream_type === 'object_detection') return
 
         streams.push({
           deviceId: ds.device.device_id,
