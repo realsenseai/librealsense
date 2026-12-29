@@ -14,7 +14,7 @@ namespace rs2
     {
     public:
         static std::map<rs2_point_cloud_label, float3> get_label_to_color3f();
-        // Segmentation mask color of a class; white for one the SDK doesn't know
+        // Default segmentation mask color of a class; white for one the SDK doesn't know
         static float3 get_segmentation_class_color3f( rs2_segmentation_class segmentation_class );
         // The class of a segmentation mask pixel other than 0 (no class)
         static rs2_segmentation_class get_segmentation_pixel_class( int pixel ) { return rs2_segmentation_class( pixel - 1 ); }

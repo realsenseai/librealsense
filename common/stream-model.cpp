@@ -24,11 +24,34 @@ namespace {
 
 namespace rs2
 {
+    static std::string segmentation_color_key( rs2_segmentation_class segmentation_class )
+    {
+        return configurations::viewer::segmentation_color_root
+             + rsutils::string::to_lower( rs2_segmentation_class_to_string( segmentation_class ) );
+    }
+
+    float3 get_segmentation_color( rs2_segmentation_class segmentation_class )
+    {
+        unsigned r, g, b;
+        if( segmentation_class >= 0 && segmentation_class < RS2_SEGMENTATION_CLASS_COUNT
+            && 3 == sscanf( config_file::instance().get( segmentation_color_key( segmentation_class ).c_str(), "" ).c_str(), "#%2x%2x%2x", &r, &g, &b ) )
+            return { r / 255.f, g / 255.f, b / 255.f };
+        return labeled_point_cloud_utilities::get_segmentation_class_color3f( segmentation_class );
+    }
+
+    void set_segmentation_color( rs2_segmentation_class segmentation_class, const float3 & color )
+    {
+        char value[8];
+        snprintf( value, sizeof( value ), "#%02X%02X%02X", uint8_t( color.x * 255.f + .5f ), uint8_t( color.y * 255.f + .5f ), uint8_t( color.z * 255.f + .5f ) );
+        config_file::instance().set( segmentation_color_key( segmentation_class ).c_str(), value );
+    }
+
     stream_model::stream_model()
         : texture(std::unique_ptr<texture_buffer>(new texture_buffer())),
         _stream_not_alive(std::chrono::milliseconds(1500)),
         _stabilized_reflectivity(10)
     {
+        texture->segmentation_color = get_segmentation_color;
         show_map_ruler = config_file::instance().get_or_default(
             configurations::viewer::show_map_ruler, true);
         // Ruler mode / fixed range are loaded per-device in begin_stream once

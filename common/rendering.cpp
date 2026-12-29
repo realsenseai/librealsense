@@ -212,18 +212,15 @@ namespace rs2
 
     void texture_buffer::upload_segmentation_mask( const video_frame & mask )
     {
-        static const auto lut = []()
+        std::array< std::array< uint8_t, 4 >, 256 > lut;
+        lut[0] = { 0, 0, 0, 0 };  // no class
+        for( int i = 1; i < 256; ++i )
         {
-            std::array< std::array< uint8_t, 4 >, 256 > res;
-            res[0] = { 0, 0, 0, 0 };  // no class
-            for( int i = 1; i < 256; ++i )
-            {
-                auto c = labeled_point_cloud_utilities::get_segmentation_class_color3f(
-                    labeled_point_cloud_utilities::get_segmentation_pixel_class( i ) );
-                res[i] = { uint8_t( c.x * 255.f + .5f ), uint8_t( c.y * 255.f + .5f ), uint8_t( c.z * 255.f + .5f ), 255 };
-            }
-            return res;
-        }();
+            auto const cls = labeled_point_cloud_utilities::get_segmentation_pixel_class( i );
+            auto const c = segmentation_color ? segmentation_color( cls )
+                                              : labeled_point_cloud_utilities::get_segmentation_class_color3f( cls );
+            lut[i] = { uint8_t( c.x * 255.f + .5f ), uint8_t( c.y * 255.f + .5f ), uint8_t( c.z * 255.f + .5f ), 255 };
+        }
 
         const int w = mask.get_width(), h = mask.get_height(), stride = mask.get_stride_in_bytes();
         auto labels = static_cast< const uint8_t * >( mask.get_data() );

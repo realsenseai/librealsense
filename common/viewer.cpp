@@ -5002,7 +5002,7 @@ namespace rs2
     {
         label_legend res;
         for( auto c : labeled_point_cloud_utilities::get_segmentation_classes( classes ) )
-            res.emplace_back( rs2_segmentation_class_to_string( c ), labeled_point_cloud_utilities::get_segmentation_class_color3f( c ) );
+            res.emplace_back( rs2_segmentation_class_to_string( c ), get_segmentation_color( c ) );
         return res;
     }
 
