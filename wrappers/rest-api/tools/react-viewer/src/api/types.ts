@@ -5,6 +5,12 @@ export interface DeviceInfo {
   info: Record<string, string>  // every camera info it reports, by its SDK name: name, serial_number, product_line...
 }
 
+/** The server's SDK version and environment warnings */
+export interface Health {
+  sdk_version: string
+  warnings: string[]
+}
+
 /** Display label for an SDK name: "deepSeaMedianThreshold" -> "Deep Sea Median Threshold". */
 export function optionLabel(id: string): string {
   return id
@@ -32,10 +38,10 @@ export function visibleOptions(options: OptionMap): OptionInfo[] {
       max_value: o.max_value!, default_value: o.default_value ?? undefined, step: o.step ?? undefined }))
 }
 
-export type FirmwareStatus = 'up_to_date' | 'outdated' | 'unknown'
+export type VersionStatus = 'up_to_date' | 'outdated' | 'unknown'
 
-/** Numeric compare of dotted firmware versions. */
-export function firmwareStatus(current?: string, recommended?: string): FirmwareStatus {
+/** Numeric compare of dotted firmware or SDK versions. */
+export function versionStatus(current?: string, recommended?: string): VersionStatus {
   const parse = (v?: string) => v?.split('.').map(Number)
   const [cur, rec] = [parse(current), parse(recommended)]
   if (!cur || !rec || cur.some(isNaN) || rec.some(isNaN)) return 'unknown'

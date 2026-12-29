@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { http, HttpResponse } from 'msw'
 import { server } from '../../mocks/server'
 import { useAppStore } from '@/store'
-import { firmwareStatus, isStreaming, type OptionMap, type SupportedStreamProfile } from '@/api/types'
+import { versionStatus, isStreaming, type OptionMap, type SupportedStreamProfile } from '@/api/types'
 import { resetStore, createMockDevice, createMockDeviceState, createMockSensor, createMockOption } from '../../utils/test-utils'
 import { mockDevice } from '../../mocks/fixtures/devices'
 import { mockDepthSensorProfiles, mockSensors } from '../../mocks/fixtures/sensors'
@@ -42,11 +42,11 @@ describe('AppStore', () => {
     })
 
     it('the verdict follows the installed version without being recomputed', async () => {
-      expect(firmwareStatus('5.17.0.10', '5.17.3.10')).toBe('outdated')
-      expect(firmwareStatus('5.17.3.10', '5.17.3.10')).toBe('up_to_date')
-      expect(firmwareStatus('5.17.3.25', '5.17.3.10')).toBe('up_to_date')
-      expect(firmwareStatus(undefined, '5.17.3.10')).toBe('unknown')
-      expect(firmwareStatus('5.17.3.10', undefined)).toBe('unknown')
+      expect(versionStatus('5.17.0.10', '5.17.3.10')).toBe('outdated')
+      expect(versionStatus('5.17.3.10', '5.17.3.10')).toBe('up_to_date')
+      expect(versionStatus('5.17.3.25', '5.17.3.10')).toBe('up_to_date')
+      expect(versionStatus(undefined, '5.17.3.10')).toBe('unknown')
+      expect(versionStatus('5.17.3.10', undefined)).toBe('unknown')
     })
   })
 
@@ -85,6 +85,17 @@ describe('AppStore', () => {
       useAppStore.getState().setConnected(false)
       
       expect(useAppStore.getState().connection).toBe('reconnecting')
+    })
+
+    it('keeps the last known server health when reading it fails', async () => {
+      const health = { sdk_version: '2.59.2.11152', warnings: ['Debug SDK build'] }
+      server.use(http.get('/api/v1/health', () => HttpResponse.json(health)))
+      await useAppStore.getState().fetchHealth()
+      expect(useAppStore.getState().health).toEqual(health)
+
+      server.use(http.get('/api/v1/health', () => HttpResponse.error()))
+      await useAppStore.getState().fetchHealth()
+      expect(useAppStore.getState().health).toEqual(health)
     })
   })
 

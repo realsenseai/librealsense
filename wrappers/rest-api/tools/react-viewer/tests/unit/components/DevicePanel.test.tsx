@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { render, createMockDevice, createMockDeviceState, createMockSensor, createMockOption } from '../../utils/test-utils'
 import { DevicePanel } from '@/components/DevicePanel'
@@ -236,6 +236,52 @@ describe('DevicePanel', () => {
 
       expect(screen.queryByText(/up to date/i)).not.toBeInTheDocument()
       expect(screen.queryByText(/Download firmware/)).not.toBeInTheDocument()
+    })
+  })
+
+  describe('Outdated SDK', () => {
+    const connect = (sdk_version: string) => {
+      const devices = ['D555', 'D585'].map((id) => createMockDevice({ device_id: id, info: { name: `RealSense ${id}` } }))
+      const versionsList = vi.fn(() => HttpResponse.json({ versions: [{ device_name: 'Intel RealSense D5*',
+        policy_type: 'RECOMMENDED', component: 'LIBREALSENSE', version: '2.59.2', platform: '*',
+        link: 'https://example.test/release' }] }))
+      server.use(http.get(VERSIONS_DB_URL, versionsList))
+      const show = () => render(<DevicePanel />, { initialStoreState: { devices, health: { sdk_version, warnings: [] } } })
+      const relist = () => act(async () => {
+        useAppStore.setState({ devices: [...devices] })
+        await new Promise((r) => setTimeout(r, 50))
+      })
+      return { versionsList, show, relist }
+    }
+
+    it('looks up each camera and toasts once, with a link to the recommended SDK', async () => {
+      const { versionsList, show, relist } = connect('2.58.4.10922')
+      show()
+      await screen.findByText(/SDK 2\.58\.4\.10922 is outdated: 2\.59\.2 is recommended/)
+      expect(screen.getByRole('link', { name: 'Get it' })).toHaveAttribute('href', 'https://example.test/release')
+
+      await relist()
+      expect(versionsList).toHaveBeenCalledTimes(2)
+      expect(screen.getAllByText(/is outdated/)).toHaveLength(1)
+    })
+
+    it('tries again on the next device list after a failed lookup', async () => {
+      const { versionsList, show, relist } = connect('2.58.4.10922')
+      versionsList.mockImplementationOnce(() => HttpResponse.error() as never).mockImplementationOnce(() => HttpResponse.error() as never)
+      show()
+      await waitFor(() => expect(versionsList).toHaveBeenCalledTimes(2))
+      expect(screen.queryByText(/is outdated/)).not.toBeInTheDocument()
+
+      await relist()
+      expect(screen.getByText(/is outdated/)).toBeInTheDocument()
+    })
+
+    it('does not toast on the recommended SDK, whose build number the list omits', async () => {
+      const { versionsList, show, relist } = connect('2.59.2.11152')
+      show()
+      await waitFor(() => expect(versionsList).toHaveBeenCalledTimes(2))
+      await relist()
+      expect(screen.queryByText(/is outdated/)).not.toBeInTheDocument()
     })
   })
 

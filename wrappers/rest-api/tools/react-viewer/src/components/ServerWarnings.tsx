@@ -1,5 +1,4 @@
-import { useEffect, useState } from 'react'
-import { apiClient } from '../api'
+import { useState } from 'react'
 import { useAppStore } from '../store'
 
 /**
@@ -8,23 +7,8 @@ import { useAppStore } from '../store'
  * streaming performance).
  */
 export function ServerWarnings() {
-  const [warnings, setWarnings] = useState<string[]>([])
+  const warnings = useAppStore((s) => s.health?.warnings) ?? []
   const [dismissed, setDismissed] = useState(false)
-  const isConnected = useAppStore((s) => s.connection === 'connected')
-
-  useEffect(() => {
-    if (!isConnected) return
-    let cancelled = false
-    apiClient
-      .getHealth()
-      .then((h) => {
-        if (!cancelled && h.warnings?.length) setWarnings(h.warnings)
-      })
-      .catch(() => {})
-    return () => {
-      cancelled = true
-    }
-  }, [isConnected])
 
   if (dismissed || warnings.length === 0) return null
 
