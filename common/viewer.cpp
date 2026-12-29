@@ -986,6 +986,7 @@ namespace rs2
     {
         if (new_cfg)
             config_file::instance() = *new_cfg;
+        load_segmentation_colors();
         rs2_error* e = nullptr;
         auto version = rs2_get_api_version(&e);
         if (e) rs2::error::handle(e);
@@ -5005,7 +5006,7 @@ namespace rs2
     {
         label_legend res;
         for( auto c : labeled_point_cloud_utilities::get_segmentation_classes( classes ) )
-            res.emplace_back( rs2_segmentation_class_to_string( c ), get_segmentation_color( c ) );
+            res.emplace_back( rs2_segmentation_class_to_string( c ), get_segmentation_colors()[c] );
         return res;
     }
 

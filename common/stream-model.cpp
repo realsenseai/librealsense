@@ -30,13 +30,21 @@ namespace rs2
              + rsutils::string::to_lower( rs2_segmentation_class_to_string( segmentation_class ) );
     }
 
-    float3 get_segmentation_color( rs2_segmentation_class segmentation_class )
+    static segmentation_class_colors segmentation_colors;
+
+    segmentation_class_colors const & get_segmentation_colors() { return segmentation_colors; }
+
+    void load_segmentation_colors()
     {
-        unsigned r, g, b;
-        if( segmentation_class >= 0 && segmentation_class < RS2_SEGMENTATION_CLASS_COUNT
-            && 3 == sscanf( config_file::instance().get( segmentation_color_key( segmentation_class ).c_str(), "" ).c_str(), "#%2x%2x%2x", &r, &g, &b ) )
-            return { r / 255.f, g / 255.f, b / 255.f };
-        return labeled_point_cloud_utilities::get_segmentation_class_color3f( segmentation_class );
+        for( int i = 0; i < RS2_SEGMENTATION_CLASS_COUNT; ++i )
+        {
+            auto const c = rs2_segmentation_class( i );
+            unsigned r, g, b;
+            if( 3 == sscanf( config_file::instance().get( segmentation_color_key( c ).c_str(), "" ).c_str(), "#%2x%2x%2x", &r, &g, &b ) )
+                segmentation_colors[i] = { r / 255.f, g / 255.f, b / 255.f };
+            else
+                segmentation_colors[i] = labeled_point_cloud_utilities::get_segmentation_class_color3f( c );
+        }
     }
 
     void set_segmentation_color( rs2_segmentation_class segmentation_class, const float3 & color )
@@ -44,6 +52,7 @@ namespace rs2
         char value[8];
         snprintf( value, sizeof( value ), "#%02X%02X%02X", to_color_byte( color.x ), to_color_byte( color.y ), to_color_byte( color.z ) );
         config_file::instance().set( segmentation_color_key( segmentation_class ).c_str(), value );
+        segmentation_colors[segmentation_class] = color;
     }
 
     stream_model::stream_model()
@@ -2361,14 +2370,9 @@ namespace rs2
 
     void stream_model::refresh_segmentation_colors()
     {
-        if( profile.stream_type() != RS2_STREAM_SEGMENTATION )
+        if( profile.stream_type() != RS2_STREAM_SEGMENTATION || texture->segmentation_colors == segmentation_colors )
             return;
-        auto colors = texture->segmentation_colors;
-        for( int c = 0; c < RS2_SEGMENTATION_CLASS_COUNT; ++c )
-            colors[c] = get_segmentation_color( rs2_segmentation_class( c ) );
-        if( colors == texture->segmentation_colors )
-            return;
-        texture->segmentation_colors = colors;
+        texture->segmentation_colors = segmentation_colors;
         if( auto f = texture->get_last_frame() )
             texture->upload( f );
     }

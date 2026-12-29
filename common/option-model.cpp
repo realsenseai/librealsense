@@ -752,7 +752,7 @@ bool option_model::draw_class_checkboxes( notifications_model & model,
 // Swatch that opens a color picker; the choice is saved in the Viewer's config file
 void option_model::draw_class_color( rs2_segmentation_class c, const char * name )
 {
-    float3 color = get_segmentation_color( c );
+    float3 color = get_segmentation_colors()[c];
     if( ImGui::ColorEdit3( ( std::string( name ) + "##color" ).c_str(), &color.x,
                            ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoLabel | ImGuiColorEditFlags_NoTooltip ) )
         set_segmentation_color( c, color );
