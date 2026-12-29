@@ -4,6 +4,7 @@
 //#cmake: static!
 
 #include "../catch.h"
+#include "health-test-reports.h"
 #include <src/error-handling.h>
 #include <src/core/notification.h>
 
@@ -67,14 +68,6 @@ public:
 };
 
 
-bool wait_for( std::atomic< int > const & value, int expected )
-{
-    for( int i = 0; i < 200 && value < expected; ++i )
-        std::this_thread::sleep_for( std::chrono::milliseconds( 10 ) );
-    return value == expected;
-}
-
-
 struct fixture
 {
     std::shared_ptr< last_error > error = std::make_shared< last_error >();
@@ -117,7 +110,7 @@ TEST_CASE_METHOD( fixture, "error polling pauses while the errors arrive in anot
     CHECK( notified.count == 0 );
 
     is_paused = false;
-    CHECK( wait_for( notified.count, 1 ) );
+    CHECK( wait_for( [&] { return notified.count == 1; } ) );
     pause();
     error->value = ERROR_CODE;
     check_no_query();
@@ -130,7 +123,7 @@ TEST_CASE_METHOD( fixture, "an error from just before the pause is notified once
     error->value = ERROR_CODE;
     is_paused = true;  // before the first poll
     poller.start();
-    CHECK( wait_for( notified.count, 1 ) );
+    CHECK( wait_for( [&] { return notified.count == 1; } ) );
     check_no_query();
     CHECK( error->queries == 2 );  // the error, and that it is cleared
 
@@ -149,7 +142,7 @@ TEST_CASE_METHOD( fixture, "a query that fails when the pause begins is repeated
     error->value = ERROR_CODE;
     is_paused = true;
     poller.start();
-    CHECK( wait_for( notified.count, 1 ) );
+    CHECK( wait_for( [&] { return notified.count == 1; } ) );
     check_no_query();
 }
 

@@ -130,20 +130,6 @@ private:
 };
 
 
-template< class Condition >
-bool wait_for( Condition condition )
-{
-    auto const deadline = std::chrono::steady_clock::now() + std::chrono::seconds( 5 );
-    while( ! condition() )
-    {
-        if( std::chrono::steady_clock::now() > deadline )
-            return false;
-        std::this_thread::sleep_for( milliseconds( 1 ) );
-    }
-    return true;
-}
-
-
 struct fixture
 {
     std::shared_ptr< fake_hid > hid = std::make_shared< fake_hid >();

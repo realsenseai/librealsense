@@ -6,7 +6,10 @@
 #include <src/health/health-report.h>
 #include <src/fw-logs/fw-log-data.h>
 
+#include <algorithm>
+#include <chrono>
 #include <cstring>
+#include <thread>
 #include <vector>
 
 
@@ -79,3 +82,17 @@ struct report_builder
         return raw;
     }
 };
+
+
+template< class Condition >
+bool wait_for( Condition condition )
+{
+    auto const deadline = std::chrono::steady_clock::now() + std::chrono::seconds( 5 );
+    while( ! condition() )
+    {
+        if( std::chrono::steady_clock::now() > deadline )
+            return false;
+        std::this_thread::sleep_for( std::chrono::milliseconds( 1 ) );
+    }
+    return true;
+}
