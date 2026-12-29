@@ -30,8 +30,8 @@ If no frames arrive for 10 seconds, the example stops with a message.
 
 The mask is a stream of the Perception sensor. Its stream index is an `rs2_segmentation_output`: `RS2_SEGMENTATION_OUTPUT_RGB_MASK` lines up with the color image of the RGB camera, at 640x360 Y8. The camera runs it next to color at 640x360 only:
 ```cpp
-cfg.enable_stream( RS2_STREAM_COLOR, 640, 360, RS2_FORMAT_RGB8, 30 );
-cfg.enable_stream( RS2_STREAM_SEGMENTATION, RS2_SEGMENTATION_OUTPUT_RGB_MASK, 640, 360, RS2_FORMAT_Y8, 30 );
+cfg.enable_stream( RS2_STREAM_COLOR, 640, 360, RS2_FORMAT_RGB8, 15 );
+cfg.enable_stream( RS2_STREAM_SEGMENTATION, RS2_SEGMENTATION_OUTPUT_RGB_MASK, 640, 360, RS2_FORMAT_Y8, 15 );
 ```
 
 `RS2_OPTION_SEGMENTATION_CLASS` cannot change while the mask streams, so it is set before `pipe.start()`.

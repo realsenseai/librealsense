@@ -63,8 +63,8 @@ int main( int argc, char * argv[] ) try
     rs2::config cfg;
     cfg.enable_device( serial );
     // The camera runs the mask next to color at 640x360 only
-    cfg.enable_stream( RS2_STREAM_COLOR, 640, 360, RS2_FORMAT_RGB8, 30 );
-    cfg.enable_stream( RS2_STREAM_SEGMENTATION, RS2_SEGMENTATION_OUTPUT_RGB_MASK, 640, 360, RS2_FORMAT_Y8, 30 );
+    cfg.enable_stream( RS2_STREAM_COLOR, 640, 360, RS2_FORMAT_RGB8, 15 );
+    cfg.enable_stream( RS2_STREAM_SEGMENTATION, RS2_SEGMENTATION_OUTPUT_RGB_MASK, 640, 360, RS2_FORMAT_Y8, 15 );
 
     // The class option is locked while the mask streams: set it first, on the Perception sensor
     for( auto && sensor : cfg.resolve( pipe ).get_device().query_sensors() )
