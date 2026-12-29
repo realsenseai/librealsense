@@ -56,8 +56,9 @@ def test_accel_sensitivity_range(test_device):
         assert r.default == 1
 
     before = ms.get_option(rs.option.accel_sensitivity)
-    with pytest.raises(RuntimeError):
-        ms.set_option(rs.option.accel_sensitivity, r.max + 1)
+    for invalid in (r.max + 1, 1.5):
+        with pytest.raises(RuntimeError):
+            ms.set_option(rs.option.accel_sensitivity, invalid)
     assert ms.get_option(rs.option.accel_sensitivity) == before
 
 

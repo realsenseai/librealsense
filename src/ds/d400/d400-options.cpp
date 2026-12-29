@@ -505,7 +505,7 @@ namespace librealsense
             throw invalid_value_exception( "Hid sensor is not alive for setting" );
         if( sensor->is_opened() )
             throw invalid_value_exception( "setting this option while the sensor is open is not allowed!" );
-        (void)get_value_description( value );  // throws on an invalid level
+        (void)get_value_description( value );  // throws on a level like 1.5, which passes the min/max check and would be cut to 1
 
         uvc_xu_option< uint8_t >::set( value );
     }

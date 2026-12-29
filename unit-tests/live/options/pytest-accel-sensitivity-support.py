@@ -5,8 +5,6 @@ import pytest
 import pyrealsense2 as rs
 import pyrsutils as rsutils
 from imu_sensitivity_helpers import D400_ACCEL_SENSITIVITY_MIN_FW
-import logging
-log = logging.getLogger(__name__)
 
 # Separate from the levels test, which is skipped below the minimum FW
 pytestmark = [
