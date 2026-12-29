@@ -229,23 +229,6 @@ namespace rs2
         _on = false;
         for( auto & c : _channels )
             stop( c );
-        pause_error_polling( false );
-    }
-
-    void health_model::pause_error_polling( bool pause )
-    {
-        if( pause == _pauses_error_polling || _is_playback )
-            return;
-        _pauses_error_polling = pause;
-        for( auto && s : _monitor.query_sensors() )
-        {
-            if( ! s.supports( RS2_OPTION_ERROR_POLLING_ENABLED ) )
-                continue;
-            if( pause )
-                _error_polling = s.get_option( RS2_OPTION_ERROR_POLLING_ENABLED );
-            if( _error_polling )  // else the user turned it off
-                s.set_option( RS2_OPTION_ERROR_POLLING_ENABLED, pause ? 0 : _error_polling );
-        }
     }
 
     const char * health_model::status() const
@@ -428,9 +411,6 @@ namespace rs2
     void health_model::draw( ux_window & window, viewer_model & viewer, const std::string & id, float windows_width,
                              std::vector< std::function< void() > > & draw_later, std::string & error_message )
     {
-        // The polling gives the same errors, and is all there is while the reports don't arrive
-        pause_error_polling( _monitor.get_state( RS2_HEALTH_CHANNEL_ERRORS ) == RS2_HEALTH_CHANNEL_STATE_ACTIVE );
-
         float const y = ImGui::GetCursorPosY();
         draw_later.push_back( [this, &window, &viewer, id, windows_width, y, &error_message]
                               { draw_switch( window, viewer, id, windows_width - 60, y + 7, error_message ); } );

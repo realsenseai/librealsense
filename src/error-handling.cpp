@@ -14,12 +14,14 @@ namespace librealsense
 {
     polling_error_handler::polling_error_handler(unsigned int poll_intervals_ms, std::shared_ptr<option> option,
         std::weak_ptr<std::atomic<bool>> device_alive,
-        std::shared_ptr <notifications_processor> processor, std::shared_ptr<notification_decoder> decoder)
+        std::shared_ptr <notifications_processor> processor, std::shared_ptr<notification_decoder> decoder,
+        std::function<bool()> is_paused)
         :_poll_intervals_ms(poll_intervals_ms),
         _option(std::move(option)),
         _device_alive(std::move(device_alive)),
         _notifications_processor(std::move(processor)),
-        _decoder(std::move(decoder))
+        _decoder(std::move(decoder)),
+        _is_paused(std::move(is_paused))
     {
         _active_object = std::make_shared<active_object<>>([this](dispatcher::cancellable_timer cancellable_timer)
             {  polling(cancellable_timer);  }, "error-polling");
@@ -61,6 +63,8 @@ namespace librealsense
                     _silenced = true;
                     return;
                 }
+                if( _is_paused && _is_paused() )
+                    return;  // without a query: it would clear an error in the FW
                 try
                 {
                     auto val = static_cast< uint8_t >( _option->query() );

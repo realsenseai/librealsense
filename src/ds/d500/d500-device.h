@@ -223,5 +223,6 @@ namespace librealsense
 
         // Null when the camera has none. Over USB the camera is asked on first use.
         rsutils::lazy< std::shared_ptr< health_monitor_interface > > _health_monitor;
+        std::atomic< health_monitor_interface * > _used_health_monitor{ nullptr };  // unlike the lazy one, doesn't ask the camera
     };
 }
