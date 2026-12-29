@@ -50,7 +50,7 @@ The API now mirrors the SDK's own objects and calls. Breaking changes:
 *   **Options:**
     *   Sensor, colorizer and filter options are a map by option ID instead of a list; `OptionInfo` loses `option_id` (it is the key) and `units`.
     *   An option the camera supports but can't read now is listed with a null `current_value`; one whose range the SDK can't read has null `min_value`, `max_value`, `step` and `default_value`.
-    *   `OptionInfo` has `stream`, the stream the option belongs to, as `get_option_stream`.
+    *   `OptionInfo` has `name`, the SDK's name for the option, and `stream`, the stream it belongs to, as `get_option_stream`; `StreamProfile` has the SDK's `unique_id` and `stream_name`.
     *   A write (option, filter, advanced-mode control or toggle) answers nothing: read the value back with its GET; sensor option changes reach every client as `options_changed`.
     *   A route to one option has no trailing slash: `.../options/{option_id}`, `.../filters/{name}/{field}`, `.../advanced_mode/controls/{group}/{field}`.
     *   Advanced-mode controls are `AdvancedControl` (`current_value`, `min_value`, `max_value`, `integer`) by group, instead of `OptionInfo` lists.
