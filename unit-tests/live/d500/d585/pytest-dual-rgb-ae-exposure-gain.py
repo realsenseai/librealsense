@@ -90,6 +90,22 @@ def test_rgb_values_set_get(depth_sensor):
         assert depth_sensor.get_option( RGB_GAIN ) == value
 
 
+def test_d535_usb_power_line_frequency_range(test_device):
+    dev, _ = test_device
+    if dev.get_info( rs.camera_info.product_id ) != "0C0A" or dev.get_info( rs.camera_info.connection_type ) != "USB":
+        pytest.skip( "requires a D535 Passive Dual RGB over USB" )
+
+    sensor = dev.first_depth_sensor()
+    option = rs.option.power_line_frequency
+    assert sensor.supports( option )
+    r = sensor.get_option_range( option )
+    assert (r.min, r.max) == (0, 2)
+    assert r.min <= r.default <= r.max
+    assert [sensor.get_option_value_description( option, value ) for value in (0, 1, 2)] == [
+        "Disabled", "50Hz", "60Hz"
+    ]
+
+
 def test_rgb_values_out_of_range_rejected(depth_sensor):
     depth_sensor.set_option( RGB_AE, 0 )
     exposure = depth_sensor.get_option_range( RGB_EXPOSURE )

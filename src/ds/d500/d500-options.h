@@ -285,8 +285,7 @@ namespace librealsense
     class power_line_freq_option : public uvc_pu_option
     {
     public:
-        explicit power_line_freq_option(const std::weak_ptr< uvc_sensor >& ep, rs2_option id,
-            const std::map< float, std::string >& description_per_value);
+        using uvc_pu_option::uvc_pu_option;
 
         virtual option_range get_range() const override
         {
