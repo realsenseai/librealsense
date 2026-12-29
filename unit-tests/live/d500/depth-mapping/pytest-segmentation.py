@@ -1,8 +1,8 @@
 # License: Apache 2.0. See LICENSE file in root directory.
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
-# D585 segmentation over USB: the Class option, and the RGB mask stream (RS2_STREAM_SEGMENTATION,
-# index RGB_MASK). The mask tests skip on FW that offers no mask (STREAM_SELECT below 4). The mask content depends on
+# D585 segmentation over USB: the Class option, and the RGB mask stream (RS2_STREAM_SEGMENTATION).
+# The mask tests skip on FW that offers no mask (STREAM_SELECT below 4). The mask content depends on
 # the scene: only its values are checked.
 
 import pytest
@@ -41,7 +41,7 @@ def mask_profile( sensor ):
     profiles = mask_profiles( sensor )
     if not profiles:
         pytest.skip( "This FW offers no segmentation mask (STREAM_SELECT < 4)" )
-    assert [( p.stream_index(), p.fps() ) for p in profiles] == [( int( rs.segmentation_output.rgb_mask ), FPS )]
+    assert [( p.stream_index(), p.fps() ) for p in profiles] == [( 0, FPS )]
     return profiles[0]
 
 
@@ -124,7 +124,7 @@ def test_rgb_mask_streams( sensor ):
     assert frames, f"no mask frame within {TIMEOUT}s"
     check.greater( count, FPS * STREAM_TIME * 0.8, f"{count} frames in {STREAM_TIME}s at {FPS} fps" )
     for i, ( stream, index, shape, size, labels, md ) in enumerate( frames ):
-        check.equal( ( stream, index ), ( rs.stream.segmentation, int( rs.segmentation_output.rgb_mask ) ), f"frame {i}" )
+        check.equal( ( stream, index ), ( rs.stream.segmentation, 0 ), f"frame {i}" )
         check.equal( shape, ( 640, 360 ), f"frame {i} is not a 640x360 video frame" )
         check.equal( size, 640 * 360, f"frame {i} size" )
         check.is_true( labels <= MASK_LABELS, f"frame {i}: labels {labels}" )
@@ -180,7 +180,7 @@ def test_rgb_mask_pipeline( test_device, sensor, with_color ):
 
     cfg = rs.config()
     cfg.enable_device( dev.get_info( rs.camera_info.serial_number ) )
-    cfg.enable_stream( rs.stream.segmentation, int( rs.segmentation_output.rgb_mask ), 640, 360, rs.format.y8, FPS )
+    cfg.enable_stream( rs.stream.segmentation, 640, 360, rs.format.y8, FPS )
     expected = { rs.stream.segmentation }
     if with_color:
         cfg.enable_stream( rs.stream.color, 0 if find_color_sensor( dev ) else 1, 640, 360, rs.format.rgb8, FPS )

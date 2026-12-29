@@ -106,16 +106,16 @@ namespace librealsense
     // Segmentation masks: Y8, each pixel rs2_segmentation_class + 1 or 0 for no class, no in-band header; checked with
     // check_pcl_frame() against the point-cloud metadata block they share with PCL and LPCL.
     // The FW lists no mask profiles, so the SDK keeps them
-    struct segmentation_profile { rs2_segmentation_output output; uint32_t width, height, fps; uint16_t profile_id; };
+    struct segmentation_profile { uint32_t width, height, fps; uint16_t profile_id; };
     // The FW also has the RGB mask at 30 fps (0x0301), not offered for now: with the RGB-D model it reaches only 22-24 fps
     // (FW 7.63.59132.20323)
-    const segmentation_profile segmentation_profiles[] = { { RS2_SEGMENTATION_OUTPUT_RGB_MASK, 640, 360, 15, 0x0302 } };
+    const segmentation_profile segmentation_profiles[] = { { 640, 360, 15, 0x0302 } };
 
-    const segmentation_profile * find_segmentation_profile( int index, uint32_t width, uint32_t height, uint32_t fps )
+    const segmentation_profile * find_segmentation_profile( uint32_t width, uint32_t height, uint32_t fps )
     {
         auto const it = std::find_if( std::begin( segmentation_profiles ), std::end( segmentation_profiles ),
                                       [&]( const segmentation_profile & p ) {
-            return int( p.output ) == index && p.width == width && p.height == height && p.fps == fps;
+            return p.width == width && p.height == height && p.fps == fps;
         } );
         return it == std::end( segmentation_profiles ) ? nullptr : it;
     }
@@ -151,7 +151,6 @@ namespace librealsense
     {
         rs2_format _format;
         rs2_stream _stream;
-        int _index;  // the target stream index; -1 keeps the source's
         std::shared_ptr< stream_profile_interface > _source;
         std::shared_ptr< stream_profile_interface > _target;
         pcl_expected _expected;
@@ -162,11 +161,10 @@ namespace librealsense
         bool _warned_unknown_layout = false;
 
     public:
-        mapping_relabel_block( rs2_format format, rs2_stream stream = RS2_STREAM_POINT_CLOUD, int index = -1 )
+        mapping_relabel_block( rs2_format format, rs2_stream stream = RS2_STREAM_POINT_CLOUD )
             : stream_filter_processing_block( stream == RS2_STREAM_SEGMENTATION ? "Segmentation passthrough" : "PCL passthrough" )
             , _format( format )
             , _stream( stream )
-            , _index( index )
         {
         }
 
@@ -181,7 +179,7 @@ namespace librealsense
                 _target = source->clone();
                 _target->set_format( _format );
                 _target->set_stream_type( _stream );
-                _target->set_stream_index( _index < 0 ? source->get_stream_index() : _index );  // clone() does not copy the index
+                _target->set_stream_index( source->get_stream_index() );  // clone() does not copy the index
 
                 _expected = pcl_expected();
                 if( auto vsp = dynamic_cast< video_stream_profile_interface * >( source.get() ) )
@@ -192,8 +190,7 @@ namespace librealsense
                     {
                         _expected.points = false;
                         _expected.point_stride = 1;
-                        if( auto p = find_segmentation_profile( _target->get_stream_index(), _expected.width,
-                                                                _expected.height, source->get_framerate() ) )
+                        if( auto p = find_segmentation_profile( _expected.width, _expected.height, source->get_framerate() ) )
                             _expected.profile_id = p->profile_id;
                     }
                     else if( auto p = find_pcl_profile( *_target ) )
@@ -1043,9 +1040,8 @@ void d500_depth_mapping::register_processing_blocks( std::shared_ptr< d500_depth
         if( rgb_mask )
             mapping_ep->register_processing_block(
                 { { { RS2_FORMAT_Y8, RS2_STREAM_LABELED_POINT_CLOUD } },
-                  { { RS2_FORMAT_Y8, RS2_STREAM_SEGMENTATION, RS2_SEGMENTATION_OUTPUT_RGB_MASK } },
-                  []() { return std::make_shared< mapping_relabel_block >( RS2_FORMAT_Y8, RS2_STREAM_SEGMENTATION,
-                                                                           RS2_SEGMENTATION_OUTPUT_RGB_MASK ); } } );
+                  { { RS2_FORMAT_Y8, RS2_STREAM_SEGMENTATION } },
+                  []() { return std::make_shared< mapping_relabel_block >( RS2_FORMAT_Y8, RS2_STREAM_SEGMENTATION ); } } );
     }
 
     stream_profiles d500_depth_mapping_sensor::init_stream_profiles()
@@ -1083,7 +1079,7 @@ void d500_depth_mapping::register_processing_blocks( std::shared_ptr< d500_depth
             else if (p->get_stream_type() == RS2_STREAM_SEGMENTATION)
             {
                 const auto&& profile = to_profile(p.get());
-                if (! find_segmentation_profile(profile.index, profile.width, profile.height, profile.fps))
+                if (! find_segmentation_profile(profile.width, profile.height, profile.fps))
                     continue;
                 relevant_results.push_back(std::move(p));
             }
