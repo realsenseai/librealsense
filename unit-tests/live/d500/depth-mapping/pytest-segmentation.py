@@ -215,3 +215,35 @@ def test_rgb_mask_is_alone_on_ep12( sensor ):
     for other in others[:1] + others[-1:]:
         with pytest.raises( RuntimeError, match="Segmentation" ):
             sensor.open( [profile, other] )
+
+
+def test_rgb_mask_and_xyz_cloud_switch( sensor ):
+    """The mask and the 640x360 XYZ cloud share the Labeled PCL transport, told apart only by STREAM_SELECT: they don't
+    open together, and one after the other on one sensor, each start delivers its own frames"""
+    mask = mask_profile( sensor, 30 )
+    if not sensor.supports( rs.option.point_cloud_segmentation ):
+        pytest.skip( "This FW has no 640x360 XYZ point cloud" )
+    cloud = next( p for p in sensor.profiles if p.stream_type() == rs.stream.point_cloud
+                  and p.format() == rs.format.xyz32f and p.as_video_stream_profile().height() == 360 )
+    with pytest.raises( RuntimeError, match="Segmentation" ):
+        sensor.open( [mask, cloud] )
+
+    mask_frame = ( rs.stream.segmentation, rs.format.y8, "video", 640 * 360 )
+    cloud_frame = ( rs.stream.point_cloud, rs.format.xyz32f, "points", 640 * 360 * 12 )
+    for profile, expected in ( ( mask, mask_frame ), ( cloud, cloud_frame ), ( mask, mask_frame ) ):
+        frames = []
+
+        def on_frame( f ):
+            kind = "points" if f.is_points() else "video" if f.is_video_frame() else "other"
+            frames.append( ( f.get_profile().stream_type(), f.get_profile().format(), kind, f.get_data_size() ) )
+
+        sensor.open( profile )
+        try:
+            sensor.start( on_frame )
+            try:
+                assert wait_for( lambda: len( frames ) >= 10 ), f"{len( frames )} frames of {profile} within {TIMEOUT}s"
+            finally:
+                sensor.stop()
+        finally:
+            sensor.close()
+        assert set( frames ) == { expected }, f"frames of {profile}"
