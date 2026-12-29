@@ -89,7 +89,7 @@ namespace rs2
         , _is_playback( dev.is< playback >() )
         , _serial( get_device_name( dev ).second )
         , _state( std::make_shared< shared_state >() )
-        , _channels{ { RS2_HEALTH_CHANNEL_ERRORS, "Errors", "Every error the camera detects, in the Output window", true, false },
+        , _channels{ { RS2_HEALTH_CHANNEL_ERRORS, "Errors", "Errors the camera reports, in the Output window", true, false },
                      { RS2_HEALTH_CHANNEL_LOGS, "FW Logs",
                        "FW logs, in the Output window. Not every FW sends them, and turning them into text takes the Hardware "
                        "Logger XML file that the Viewer's settings point to", false, false },
