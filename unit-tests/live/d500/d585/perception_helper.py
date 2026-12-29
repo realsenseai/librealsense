@@ -41,13 +41,14 @@ def wait_until(check, timeout=3):
     return check()
 
 
-def perception(dev, stream_type, fmt=None, width=None, fps=None):
+def perception(dev, stream_type, fmt=None, width=None, fps=None, height=None):
     """(sensor, profile) of a Perception sensor stream, skipping when the device does not expose it there."""
     for s in dev.query_sensors():
         if not s.is_perception_sensor():
             continue   # D585 legacy keeps its Mapping streams on a Depth Mapping Camera
         p = next( ( p for p in s.get_stream_profiles() if p.stream_type() == stream_type and fmt in ( None, p.format() )
-                    and fps in ( None, p.fps() ) and width in ( None, p.as_video_stream_profile().width() ) ), None )
+                    and fps in ( None, p.fps() ) and width in ( None, p.as_video_stream_profile().width() )
+                    and height in ( None, p.as_video_stream_profile().height() ) ), None )
         if p is not None:
             return s, p
     pytest.skip( f"Device has no {stream_type} {fmt or ''} {width or ''} stream" )

@@ -9,6 +9,7 @@
 #include "proc/synthetic-stream.h"
 #include "environment.h"
 #include "align.h"
+#include "frame-stride.h"
 #include "stream.h"
 #include <rsutils/easylogging/easyloggingpp.h>
 
@@ -361,20 +362,23 @@ namespace librealsense
         else
             frames.foreach_rs([this, &other_frames](const rs2::frame& f) {if (f.get_profile().stream_type() == _to_stream_type) other_frames.push_back(f); });
 
+        auto packed_depth = repack_padded_frame(source, depth).as<rs2::depth_frame>();
+
         if (_to_stream_type == RS2_STREAM_DEPTH)
         {
             for (auto from : other_frames)
             {
-                auto aligned_frame = allocate_aligned_frame(source, from, depth);
-                align_frames(aligned_frame, from, depth);
+                auto packed_from = repack_padded_frame(source, from).as<rs2::video_frame>();
+                auto aligned_frame = allocate_aligned_frame(source, packed_from, packed_depth);
+                align_frames(aligned_frame, packed_from, packed_depth);
                 output_frames.push_back(aligned_frame);
             }
         }
         else
         {
-            auto to = other_frames.front();
-            auto aligned_frame = allocate_aligned_frame(source, depth, to);
-            align_frames(aligned_frame, depth, to);
+            auto packed_to = repack_padded_frame(source, other_frames.front()).as<rs2::video_frame>();
+            auto aligned_frame = allocate_aligned_frame(source, packed_depth, packed_to);
+            align_frames(aligned_frame, packed_depth, packed_to);
             output_frames.push_back(aligned_frame);
         }
 

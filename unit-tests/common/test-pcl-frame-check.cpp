@@ -171,6 +171,40 @@ TEST_CASE( "pcl frame check: extended fields" )
     CHECK( check( payload, &bad, s ) == pcl_frame_check::ok );
 }
 
+TEST_CASE( "pcl frame check: segmentation mask" )
+{
+    // A mask shares the point-cloud metadata block, but has one byte per pixel and no point fields
+    pcl_expected e;
+    e.width = W;
+    e.height = H;
+    e.profile_id = 0x0302;
+    e.point_stride = 1;
+    e.points = false;
+
+    pcl_session s;
+    std::vector< uint8_t > payload( W * H, 1 );
+    auto m = make_md( payload, true );  // its point count, stride and format are of a point cloud: not checked
+    m.number_of_3d_vertices = 1;
+    m.point_format = 1;
+    m.profile_id = 0x0302;
+    auto check_mask = [&]( std::vector< uint8_t > const & p, md_point_cloud const & md )
+    {
+        return check_pcl_frame( p.data(), p.size(), reinterpret_cast< const uint8_t * >( &md ), sizeof( md ), e, s );
+    };
+    CHECK( check_mask( payload, m ) == pcl_frame_check::ok );
+
+    auto bad = m;
+    bad.profile_id = 0x0102;  // Labeled PCL at the same resolution and rate
+    CHECK( check_mask( payload, bad ) == pcl_frame_check::profile_mismatch );
+
+    bad = m;
+    bad.payload_crc32 ^= 1;
+    CHECK( check_mask( payload, bad ) == pcl_frame_check::crc_mismatch );
+
+    payload.push_back( 0 );
+    CHECK( check_mask( payload, m ) == pcl_frame_check::size_mismatch );
+}
+
 TEST_CASE( "pcl frame check: stream generation" )
 {
     pcl_session s;
@@ -198,7 +232,7 @@ TEST_CASE( "pcl metadata parsers: 0x00020002 fields" )
     m.version = 0x00020002;
     m.color_frame_counter = 1000;
     m.color_sync_delta_us = -1234;
-    m.segmentation_mode = 2;
+    m.segmentation_mode = 1;
     m.segmentation_classes = 0x05;
     m.occlusion_removal = 1;
 
@@ -212,7 +246,7 @@ TEST_CASE( "pcl metadata parsers: 0x00020002 fields" )
     std::vector< entry > entries = {
         { make_attribute_parser( &md_point_cloud::color_frame_counter, md_point_cloud_attributes::color_frame_counter_attribute, offset ), 1000 },
         { make_attribute_parser( &md_point_cloud::color_sync_delta_us, md_point_cloud_attributes::color_sync_delta_attribute, offset ), -1234 },
-        { make_attribute_parser( &md_point_cloud::segmentation_mode, md_point_cloud_attributes::segmentation_mode_attribute, offset ), 2 },
+        { make_attribute_parser( &md_point_cloud::segmentation_mode, md_point_cloud_attributes::segmentation_mode_attribute, offset ), 1 },
         { make_attribute_parser( &md_point_cloud::segmentation_classes, md_point_cloud_attributes::segmentation_classes_attribute, offset ), 5 },
         { make_attribute_parser( &md_point_cloud::occlusion_removal, md_point_cloud_attributes::occlusion_removal_attribute, offset ), 1 } };
 
@@ -271,7 +305,7 @@ TEST_CASE( "og and lpcl metadata parsers: segmentation fields share one key" )
     pcl.header.md_type_id = md_type::META_DATA_INTEL_POINT_CLOUD_ID;
     pcl.header.md_size = sizeof( pcl );
     pcl.version = 0x00020002;
-    pcl.segmentation_mode = 2;
+    pcl.segmentation_mode = 2;  // FW sends 0 or 1: 2 only tells this block from the OG one
     pcl.segmentation_classes = 0x05;
 
     librealsense::frame f;

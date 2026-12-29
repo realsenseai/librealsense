@@ -1515,8 +1515,8 @@ namespace rs2
         descriptions[RS2_FRAME_METADATA_NUMBER_OF_3D_VERTICES] = "W x H of the organized cloud";
         descriptions[RS2_FRAME_METADATA_COLOR_FRAME_COUNTER] = "Counter of the color frame this frame was computed from";
         descriptions[RS2_FRAME_METADATA_COLOR_SYNC_DELTA] = "Signed Depth - RGB capture timestamp delta, in microseconds";
-        descriptions[RS2_FRAME_METADATA_SEGMENTATION_MODE] = "0 - segmentation not applied, otherwise the mode applied";
-        descriptions[RS2_FRAME_METADATA_SEGMENTATION_CLASSES] = "Bitmask of the segmentation classes applied";
+        descriptions[RS2_FRAME_METADATA_SEGMENTATION_MODE] = "Occupancy grid, labeled and XYZ point cloud, segmentation mask: 0 - segmentation not applied, 1 - applied";
+        descriptions[RS2_FRAME_METADATA_SEGMENTATION_CLASSES] = "Occupancy grid, labeled and XYZ point cloud, segmentation mask: bitmask of the segmentation classes applied";
         descriptions[RS2_FRAME_METADATA_PCL_OCCLUSION_REMOVAL] = "0 - occlusion removal off, 1 - on";
         descriptions[RS2_FRAME_METADATA_AE_POLICY] = "AE policy applied by the FW: 1 - depth priority, 2 - color priority, 3 - hybrid";
         descriptions[RS2_FRAME_METADATA_NN_SOURCE_FRAME_ID] = "The camera's number of the RGB frame the network ran on, counted from the Custom NN start";

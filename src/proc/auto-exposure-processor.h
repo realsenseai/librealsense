@@ -20,6 +20,8 @@ namespace librealsense
 
         bool should_process(const rs2::frame& frame) override;
         rs2::frame process_frame(const rs2::frame_source& source, const rs2::frame& f) override;
+        // Inspects metadata/options and returns the original frame unchanged.
+        bool needs_packed_input() const override { return false; }
 
         enable_auto_exposure_option&    _enable_ae_option;
         rs2_stream                      _stream;

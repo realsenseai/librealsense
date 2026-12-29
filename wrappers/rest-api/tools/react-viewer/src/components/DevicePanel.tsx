@@ -2,9 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { MutableRefObject, ReactElement } from 'react'
 import { useAppStore } from '../store'
 import { apiClient } from '../api/client'
-import { downloadFirmware, recommendedFirmware } from '../api/firmware'
+import { downloadFirmware, recommendedFirmware, recommendedSdk } from '../api/firmware'
 import type { ControlGroup, DeviceInfo, SensorInfo, OptionInfo, StreamConfig, DeviceState, FirmwareState, FirmwarePhase } from '../api/types'
-import { SECTIONS, firmwareStatus, isStreaming, optionLabel } from '../api/types'
+import { SECTIONS, versionStatus, isStreaming, optionLabel } from '../api/types'
 import {
   applyFormat, applyFps, applyResolution, applyToggle, withStream,
   formatOptions, fpsOptions, resolutionOptions, sharedFps, type Selection,
@@ -72,7 +72,7 @@ function showFirmwareUpdatePromptsIfNeeded(
   const live = new Set<string>()
   for (const ds of Object.values(deviceStates)) {
     const fw = ds.firmware
-    if (firmwareStatus(ds.device.info.firmware_version, fw?.recommended) !== 'outdated') continue
+    if (versionStatus(ds.device.info.firmware_version, fw?.recommended) !== 'outdated') continue
     const key = `${ds.device.device_id}:${fw?.recommended ?? ''}`
     live.add(key)
     if (promptedRef.current.has(key)) continue
@@ -124,6 +124,7 @@ export function DevicePanel() {
   const {
     devices,
     deviceStates,
+    health,
     isLoadingDevices,
     fetchDevices,
     enableMetadata,
@@ -247,7 +248,7 @@ startSensorStreaming,
       return
     }
     const device = deviceStates[deviceId]?.device ?? devices.find((d) => d.device_id === deviceId)
-    const status = firmwareStatus(device?.info.firmware_version, recommended)
+    const status = versionStatus(device?.info.firmware_version, recommended)
     if (status === 'up_to_date') addToast('success', 'Firmware is up to date.')
     else if (status === 'unknown') addToast('info', 'No firmware recommendation available for this device.')
   }
@@ -256,6 +257,27 @@ startSensorStreaming,
   useEffect(() => {
     showFirmwareUpdatePromptsIfNeeded(deviceStates, promptedFirmwareRef, addToast, removeToast, handleUpdateFromRecommended)
   }, [deviceStates, handleUpdateFromRecommended, addToast])
+
+  // Each camera name is looked up once, and each recommended version prompted once: all cameras share the server's SDK
+  const checkedSdkNamesRef = useRef<Set<string>>(new Set())
+  const promptedSdkRef = useRef<Set<string>>(new Set())
+  const sdkVersion = health?.sdk_version
+  useEffect(() => {
+    if (!sdkVersion) return
+    devices.forEach(async ({ info: { name } }) => {
+      if (checkedSdkNamesRef.current.has(name)) return
+      checkedSdkNamesRef.current.add(name)
+      try {
+        const sdk = await recommendedSdk(name)
+        if (!sdk || versionStatus(sdkVersion, sdk.version) !== 'outdated' || promptedSdkRef.current.has(sdk.version)) return
+        promptedSdkRef.current.add(sdk.version)
+        addToast('info', `The server's librealsense SDK ${sdkVersion} is outdated: ${sdk.version} is recommended for ${name}.`,
+          { label: 'Get it', href: sdk.link })
+      } catch { // e.g. offline: tried again on the next device list
+        checkedSdkNamesRef.current.delete(name)
+      }
+    })
+  }, [devices, sdkVersion, addToast])
 
   return (
     <div className="p-4">

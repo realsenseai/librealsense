@@ -91,7 +91,11 @@ bool option_model::draw( std::string & error_message,
         if( ! new_line )
             ImGui::SameLine();
 
-        if( is_enum() )
+        if( opt == RS2_OPTION_SEGMENTATION_CLASS )
+        {
+            res = draw_class_checkboxes( model, error_message, desc );
+        }
+        else if( is_enum() )
         {
             res = draw_combobox( model, error_message, desc, new_line );
         }
@@ -698,6 +702,39 @@ bool option_model::draw_checkbox( notifications_model & model,
         RsImGui::CustomTooltip( "%s", description );
     }
     return checkbox_was_clicked;
+}
+
+// One checkbox per flag in the range maximum, named by its value description
+bool option_model::draw_class_checkboxes( notifications_model & model,
+                                          std::string & error_message,
+                                          const char * description )
+{
+    int const supported = int( range.max );
+    int const current = int( value_as_float() );
+    bool clicked = false;
+    ImGui::Text( "%s", shown_name.c_str() );
+    if( description && ImGui::IsItemHovered() )
+        RsImGui::CustomTooltip( "%s", description );
+    if( read_only )
+        ImGui::BeginDisabled();
+    for( int flag = 1; flag <= supported; flag <<= 1 )
+    {
+        auto const name = endpoint->get_option_value_description( opt, float( flag ) );
+        if( ! ( supported & flag ) || ! name )
+            continue;
+        bool checked = ( current & flag ) != 0;
+        ImGui::SameLine();
+        if( ImGui::Checkbox( ( std::string( name ) + "##" + id ).c_str(), &checked ) )
+        {
+            clicked = true;
+            int const classes = checked ? ( current | flag ) : ( current & ~flag );
+            model.add_log( rsutils::string::from() << "Setting " << opt << " to " << classes );
+            write_value( float( classes ), error_message );
+        }
+    }
+    if( read_only )
+        ImGui::EndDisabled();
+    return clicked;
 }
 
 bool option_model::slider_selected( rs2_option opt,

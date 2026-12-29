@@ -17,6 +17,8 @@ namespace librealsense
     protected:
         bool should_process(const rs2::frame& frame) override;
         rs2::frame process_frame(const rs2::frame_source& source, const rs2::frame& f) override;
+        // Selects frames by metadata and returns original frames unchanged.
+        bool needs_packed_input() const override { return false; }
 
     private:
         bool is_selected_id(int stream_index) const;

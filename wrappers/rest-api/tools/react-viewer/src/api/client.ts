@@ -12,6 +12,7 @@ import type {
   Extrinsics,
   SupportedStreamProfile,
   FirmwarePhase,
+  Health,
 } from './types'
 
 const API_BASE = `${BACKEND_ORIGIN}/api/v1`
@@ -30,7 +31,7 @@ class ApiClient {
 
   // ============ Health ============
 
-  async getHealth(): Promise<{ sdk_version: string; warnings: string[] }> {
+  async getHealth(): Promise<Health> {
     return (await this.client.get('/health')).data
   }
 

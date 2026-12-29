@@ -44,6 +44,7 @@ namespace librealsense
         void register_color_metadata();
         void register_passive_depth_option();
         void register_ae_policy_option();
+        void register_rectification_option();
         void register_color_options( std::shared_ptr< const d500_info > const & dev_info );
         std::shared_ptr< uvc_sensor > pick_rgb_pu_raw_endpoint(
             std::shared_ptr< const d500_info > const & dev_info,
