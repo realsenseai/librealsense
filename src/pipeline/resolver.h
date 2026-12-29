@@ -168,8 +168,7 @@ namespace librealsense
                 template<class T>
                 void start(T callback)
                 {
-                    // Keep the open dependencies at start() too: Pose normally goes first to
-                    // enter tracker mode before video. DDS starts the hardware only here.
+                    // Follow the device's Pose and video open order at start() too. DDS starts the hardware only here.
                     with_rollback( [&]
                     {
                         for( int index : ordered_sensor_indices( false ) )
@@ -254,13 +253,11 @@ namespace librealsense
                     }
                 }
 
-                // Open Pose first when video needs tracker mode. A tracker that can join running
-                // stereo video needs its producers first to select the requested profile.
+                // Open Pose first so video opens in tracker mode, unless the device needs video first.
                 // The remaining streams on the Pose sensor still join the derived streams last.
                 std::vector< std::pair< int, stream_profiles > > ordered_opens( bool reverse ) const
                 {
                     std::vector< std::pair< int, stream_profiles > > pose, producers, derived;
-                    bool has_stereo = false;
                     auto add = [&]( int index )
                     {
                         stream_profiles rest;
@@ -268,11 +265,7 @@ namespace librealsense
                             if( p->get_stream_type() == RS2_STREAM_POSE )
                                 pose.emplace_back( index, stream_profiles{ p } );
                             else
-                            {
-                                if( p->get_stream_type() == RS2_STREAM_DEPTH || p->get_stream_type() == RS2_STREAM_INFRARED )
-                                    has_stereo = true;
                                 rest.push_back( p );
-                            }
                         bool const after_pose = rest.size() < _dev_to_profiles.at( index ).size();
                         if( ! rest.empty() )
                             ( after_pose || has_derived_stream( rest ) ? derived : producers ).emplace_back( index, rest );
@@ -283,8 +276,8 @@ namespace librealsense
                     else
                         for( auto & kvp : _dev_to_profiles )
                             add( kvp.first );
-                    bool const video_first = has_stereo && ! pose.empty()
-                        && _results.at( pose.front().first )->get_device().open_pose_after_video();
+                    bool const video_first = ! pose.empty()
+                        && _results.at( pose.front().first )->get_device().open_pose_after_video( _dev_to_profiles );
                     producers.insert( video_first ? producers.end() : producers.begin(), pose.begin(), pose.end() );
                     producers.insert( producers.end(), derived.begin(), derived.end() );
                     return producers;

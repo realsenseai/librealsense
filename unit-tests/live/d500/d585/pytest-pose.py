@@ -256,13 +256,15 @@ def test_pipeline_pose_depth_occupancy(test_device, pose_sensor):
 
 
 # Engineering builds with and without Depth grid selection share a version number.
-# Run the alternate sizes with --context pose-depth-grid on a supporting build
-# until the first released firmware with this capability is known.
+_DEPTH_GRID = pytest.mark.known_issue("RSDEV-17207", device_type="USB",
+                                      reason="FW may refuse Pose with non-default Depth resolutions")
+
+
 @pytest.mark.device_type_exclude("GMSL")
 @pytest.mark.parametrize("width,height", [
     (848, 480),
-    pytest.param(640, 480, marks=pytest.mark.context("pose-depth-grid")),
-    pytest.param(1280, 720, marks=pytest.mark.context("pose-depth-grid")),
+    pytest.param(640, 480, marks=_DEPTH_GRID),
+    pytest.param(1280, 720, marks=_DEPTH_GRID),
 ])
 def test_pipeline_pose_depth_color(test_device, pose_sensor, width, height):
     """Start all three streams in one call without asking for IR to select the stereo grid."""

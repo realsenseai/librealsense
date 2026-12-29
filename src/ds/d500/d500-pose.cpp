@@ -25,16 +25,24 @@ namespace librealsense
         constexpr uint16_t POSE_HID_USAGE_PAGE = 0xFF00;
         constexpr uint16_t POSE_HID_USAGE = 0x04;
 
+        const firmware_version MIN_FW_TRACKER_JOINS_VIDEO( "7.63.59017.0" );
+
         // The firmware sends a report per gyro sample from the start of tracker mode, state-only until RUNNING
         constexpr std::chrono::milliseconds FIRST_REPORT_TIMEOUT( 3000 );
     }
 
 
-    bool d500_pose::open_pose_after_video() const
+    bool d500_pose::open_pose_after_video( std::map< int, stream_profiles > const & profiles ) const
     {
-        // Starting the tracker alongside running video is supported from this USB FW.
-        // The firmware decides which active stereo profiles it can take over.
-        return ! _is_mipi_device && _fw_version >= firmware_version( "7.63.59017.0" );
+        if( _is_mipi_device || _fw_version < MIN_FW_TRACKER_JOINS_VIDEO )
+            return false;
+
+        // Let the tracker select its stereo grid from active Depth or IR instead of locking in the default.
+        for( auto const & sensor : profiles )
+            for( auto const & profile : sensor.second )
+                if( profile->get_stream_type() == RS2_STREAM_DEPTH || profile->get_stream_type() == RS2_STREAM_INFRARED )
+                    return true;
+        return false;
     }
 
 
@@ -163,7 +171,7 @@ namespace librealsense
         if( requests.size() != 1 || requests.front()->get_stream_type() != RS2_STREAM_POSE )
             throw invalid_value_exception( "The pose sensor streams one pose profile" );
 
-        // Start the tracker at open(): USB firmware before 7.63.59017 refuses tracker startup
+        // Start the tracker at open(): USB firmware before MIN_FW_TRACKER_JOINS_VIDEO refuses tracker startup
         // if Color or Depth is already open. Waiting for start() would be too late.
         _sequence.reset();
         _bad_reports = 0;
