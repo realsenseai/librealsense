@@ -33,6 +33,7 @@
 
 #include <rsutils/string/from.h>
 #include "media/ros_common.h"
+#include "media/health-report-message.h"
 
 
 namespace librealsense
@@ -483,7 +484,7 @@ namespace librealsense
     {
     public:
         HealthQuery()
-            : RegexTopicQuery( R"RRR(/device_\d+/health/.*)RRR" )
+            : RegexTopicQuery( HEALTH_TOPICS_REGEX )
         {
         }
     };
