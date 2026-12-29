@@ -179,7 +179,7 @@ describe('AppStore', () => {
       const ir = (index: number) => createMockStreamConfig({ stream_type: 'infrared', stream_name: streamName('infrared', index), enable: false })
       useAppStore.setState({
         deviceStates: { [mockDevice.device_id]: createMockDeviceState(mockDevice, { streamConfigs: [ir(1), ir(2)] }) },
-        pendingSettings: { deviceId: mockDevice.device_id, streamConfigs: [{ ...ir(1), stream_type: 'Infrared 1', enable: true }] },
+        pendingSettings: { deviceId: mockDevice.device_id, streamConfigs: [{ ...ir(1), enable: true }] },
       })
 
       await useAppStore.getState().applyProposedSettings()

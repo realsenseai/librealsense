@@ -46,6 +46,12 @@ function patchGroup(state: States, deviceId: string, key: string, patch: (g: Con
     ds.controls[key] ? { controls: { ...ds.controls, [key]: patch(ds.controls[key]) } } : {})
 }
 
+/** Show the streams the server has one sensor running, after a request that may have left it changed */
+async function showServerStreams(get: () => AppState, deviceId: string, index: number) {
+  const sensors = await apiClient.getSensors(deviceId).catch(() => [])
+  get().applyStreaming(deviceId, { [index]: sensors.find(s => s.sensor_index === index)?.active_streams ?? [] })
+}
+
 /** The group with these options' values replaced */
 const withValues = (g: ControlGroup, values: Record<string, OptionInfo['current_value']>): ControlGroup =>
   ({ ...g, options: g.options.map(o => o.option_id in values ? { ...o, current_value: values[o.option_id] } : o) })
@@ -615,9 +621,8 @@ const profile = profileOf(sensor, c)
     } catch (error) {
       set({ error: `Failed to stop sensor: ${error instanceof Error ? error.message : 'Unknown error'}` })
       // Still held, or the device is gone: show what the server has
-      const sensors = await apiClient.getSensors(deviceId).catch(() => [])
       set((s) => patchSensor(s, deviceId, sensorIndex, { pendingOp: null }))
-      get().applyStreaming(deviceId, { [sensorIndex]: sensors.find(s => s.sensor_index === sensorIndex)?.active_streams ?? [] })
+      await showServerStreams(get, deviceId, sensorIndex)
     }
   },
 
@@ -640,8 +645,7 @@ const profile = profileOf(sensor, c)
     if (!enable && !staying.length) {
       await get().stopSensorStreaming(deviceId, index)
       // Stopping keeps the selection; this stream was turned off
-      set((s) => patchDevice(s, deviceId, (ds) => (ds.sensorStreamingStatus[index]?.is_streaming ? {} : {
-        streamConfigs: ds.streamConfigs.map(c => c.sensor_index === index && c.stream_name === name ? { ...c, enable: false } : c) })))
+      if (!get().deviceStates[deviceId]?.sensorStreamingStatus[index]?.is_streaming) get().updateStreamConfig(deviceId, { ...config, enable: false })
       return
     }
     const patchStatus = (patch: Partial<SensorStreamStatus>) => set((s) => patchSensor(s, deviceId, index, patch))
@@ -653,8 +657,7 @@ const profile = profileOf(sensor, c)
       if (enable) await (staying.length ? apiClient.openStreams(deviceId, index, opening) : apiClient.startSensor(deviceId, index, opening))
       get().applyStreaming(deviceId, { [index]: [...staying, ...opening] })
     } catch (error) {
-      const sensors = await apiClient.getSensors(deviceId).catch(() => [])
-      get().applyStreaming(deviceId, { [index]: sensors.find(s => s.sensor_index === index)?.active_streams ?? [] })
+      await showServerStreams(get, deviceId, index)
       patchStatus({ error: error instanceof Error ? error.message : `Failed to ${enable ? 'start' : 'stop'} the stream` })
     } finally {
       patchStatus({ pendingOp: null })
@@ -755,17 +758,17 @@ const profile = profileOf(sensor, c)
         throw new Error(`Device ${deviceId} not found`)
       }
       
-      // Apply stream configurations to local state first
-      // Apply stream configurations - match by stream_name ("Infrared 1"), as the prompt lists them, else by stream_type
+      // Apply stream configurations to local state first, matched by stream_name ("Infrared 1"), else by stream_type
       if (settings.streamConfigs && settings.streamConfigs.length > 0) {
         set((state) => {
           const deviceState = state.deviceStates[deviceId]
           if (!deviceState) return state
-          const proposed = (name: string) => settings.streamConfigs!.find(pc => pc.stream_type.toLowerCase() === name.toLowerCase())
+          const same = (a: string | undefined, b: string) => a?.toLowerCase() === b.toLowerCase()
 
           // Create updated stream configs
           const updatedConfigs = deviceState.streamConfigs.map(existingConfig => {
-            const proposedConfig = proposed(existingConfig.stream_name) ?? proposed(existingConfig.stream_type)
+            const proposedConfig = settings.streamConfigs!.find(pc => pc.stream_name
+              ? same(pc.stream_name, existingConfig.stream_name) : same(pc.stream_type, existingConfig.stream_type))
             
             if (proposedConfig) {
               // Merge proposed config with existing, keeping sensor_index from existing
