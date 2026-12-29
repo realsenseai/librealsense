@@ -63,8 +63,6 @@ namespace rs2
         void draw_title( const char * title, const char * tooltip )
         {
             ImGui::Text( "%s", title );
-            ImGui::SameLine();
-            ImGui::TextDisabled( "(?)" );
             if( ImGui::IsItemHovered() )
                 RsImGui::CustomTooltip( "%s", tooltip );
         }
@@ -335,8 +333,6 @@ namespace rs2
                 if( std::none_of( _channels.begin(), _channels.end(), []( channel const & c ) { return c.started; } ) )
                     _on = false;
             }
-            ImGui::SameLine();
-            ImGui::TextDisabled( "(?)" );
             if( ImGui::IsItemHovered() )
                 RsImGui::CustomTooltip( "%s", c.tooltip );
         }
