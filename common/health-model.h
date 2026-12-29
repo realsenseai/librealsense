@@ -45,7 +45,6 @@ namespace rs2
         void stop( channel & c );
         void switch_on( viewer_model & viewer );
         void switch_off();
-        void pause_error_polling( bool pause );
         const char * status() const;  // of the section's header; empty when all is well
         void draw_switch( ux_window & window, viewer_model & viewer, const std::string & id, float right, float y,
                           std::string & error_message );
@@ -62,8 +61,6 @@ namespace rs2
         std::shared_ptr< shared_state > _state;
         std::vector< channel > _channels;
         bool _on = false;
-        bool _pauses_error_polling = false;
-        float _error_polling = 0;  // before the pause
         std::string _unavailable;  // why the camera can't send health reports over this connection
         int _severity;
         int _period_ms;
