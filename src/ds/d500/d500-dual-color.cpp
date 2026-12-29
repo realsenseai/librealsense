@@ -328,7 +328,7 @@ namespace librealsense
                 { 2.f, "60Hz" }
             };
             color_ep.register_option( RS2_OPTION_POWER_LINE_FREQUENCY,
-                                      std::make_shared<uvc_pu_option>(raw_ep,
+                                      std::make_shared<power_line_freq_option>(raw_ep,
                                                                       RS2_OPTION_POWER_LINE_FREQUENCY,
                                                                       rgb_pu,
                                                                       power_line_descriptions));
