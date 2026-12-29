@@ -35,6 +35,8 @@ more than once (e.g. a manual upload followed by the next-boot upload).
 
 - **Opt-in**: nothing is uploaded until you agree. The viewer shows a one-time consent prompt
   on first run; you can change the choice any time in **Settings → Online Services**.
+  On Linux, installing the `librealsense2` Debian package from a terminal for the first time may ask the same question.
+  That answer applies only to the user who installs; without one, nothing is uploaded.
 - **Disable upload at runtime**: turn it off in Settings → Online Services, or via the environment
   variable `RS2_RUM_CLOUD_ENABLED`. The override is asymmetric: `=0` always disables (a kill switch),
   while `=1` only enables when you have not explicitly opted out — the env var can never turn upload

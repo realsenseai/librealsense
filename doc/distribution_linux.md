@@ -49,6 +49,8 @@ sudo apt-get update
   `sudo apt-get install librealsense2-dbg`  
   With `dev` package installed, you can compile an application with **librealsense** using `g++ -std=c++11 filename.cpp -lrealsense2` or an IDE of your choice.
 
+Installing `librealsense2` from a terminal for the first time may ask whether to share anonymous usage data (see [what is collected](./rum.md)). With `-y`, or without a terminal, it doesn't ask. Without an answer, the installation continues after 30 seconds and nothing is shared. You can change your choice any time in the RealSense Viewer, under **Settings → Online Services**.
+
 Reconnect the RealSense depth camera and run: `realsense-viewer` to verify the installation.
 
 Verify that the kernel is updated :    
