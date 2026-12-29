@@ -384,8 +384,9 @@ namespace librealsense
                     LOG_WARNING("MIPI DFU: no openable chardev owned by i2c id " << cam_i2c_id
                                 << " for camera " << dev_name << ", DFU not available for it");
                 }
-                else if (!fallback_dfu_path.empty() && can_open(fallback_dfu_path))
+                else if (!cam_i2c_id.empty() && !fallback_dfu_path.empty() && can_open(fallback_dfu_path))
                 {
+                    // Without an i2c id it was already tried above
                     info.dfu_device_path = fallback_dfu_path;
                 }
                 else if (!first_available_dfu.empty())
