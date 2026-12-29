@@ -738,20 +738,6 @@ def test_left_mjpeg_with_mapping_2c(device, mapping):
         stop( first[0] )
 
 
-def test_od_refused_with_rectification(device):
-    """Object Detection is an SDK refusal while dual RGB rectification is on."""
-    stereo = device.first_depth_sensor()
-    if not stereo.supports( rs.option.dual_rgb_rectification ):
-        pytest.skip( "No dual RGB rectification" )
-    sensor, od_profile = perception( device, rs.stream.object_detection )
-    original = stereo.get_option( rs.option.dual_rgb_rectification )
-    stereo.set_option( rs.option.dual_rgb_rectification, 1 )
-    try:
-        assert rejected( sensor, od_profile, Collector(), match="Object detection is not supported while dual RGB rectification is on" )
-    finally:
-        stereo.set_option( rs.option.dual_rgb_rectification, original )
-
-
 PERCEPTION_OPTIONS = { rs.option.object_detection_distance: ( 'Object Detection Distance', PD ),
                        rs.option.occupancy_grid_segmentation: ( 'Occupancy Grid Segmentation', OCC ),
                        rs.option.labeled_point_cloud_segmentation: ( 'Labeled Point Cloud Segmentation', LPCL ),
