@@ -202,6 +202,8 @@ def run_advanced_occ_calibration_test(host_assistance, config, pipeline, calib_d
 
     return calib_dev, saved_table
 
+# FW: D455 OCC can report success yet leave the table unchanged, on the first run after power-on and streaming
+@pytest.mark.known_issue("RSDEV-17768", device="D455", reason="OCC reports success but leaves the table unchanged")
 def test_advanced_occ_calibration(test_device):
     dev, _ = test_device
     # mipi devices do not support OCC calibration without host assistance; D555 excluded separately
