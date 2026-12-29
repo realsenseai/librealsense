@@ -93,8 +93,10 @@ class Sensor:
     # ---- streaming, through the sensor API ---------------------------------
 
     def _profiles(self, rows: List[StreamProfile]) -> List[rs.stream_profile]:
-        listed = {profile_row(p).model_dump_json(): p for p in self._sensor.get_stream_profiles()}
-        return [listed[r.model_dump_json()] for r in rows]
+        """The profiles the rows name, by the fields each sends: a client of an older release sends fewer"""
+        listed = [(profile_row(p).model_dump(exclude={"default"}).items(), p) for p in self._sensor.get_stream_profiles()]
+        return [[p for fields, p in listed if fields >= r.model_dump(exclude_unset=True, exclude={"default"}).items()][0]
+                for r in rows]
 
     def open(self, rows: List[StreamProfile]) -> None:
         """Open it with profiles of its stream_profiles, several if wanted (e.g. depth + IR)"""

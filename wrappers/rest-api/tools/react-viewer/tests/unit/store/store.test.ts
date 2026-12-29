@@ -3,7 +3,7 @@ import { http, HttpResponse } from 'msw'
 import { server } from '../../mocks/server'
 import { useAppStore } from '@/store'
 import { versionStatus, isStreaming, type OptionMap, type SupportedStreamProfile } from '@/api/types'
-import { resetStore, createMockDevice, createMockDeviceState, createMockSensor, createMockOption } from '../../utils/test-utils'
+import { resetStore, createMockDevice, createMockDeviceState, createMockSensor, createMockOption, createMockStreamConfig, streamName } from '../../utils/test-utils'
 import { mockDevice } from '../../mocks/fixtures/devices'
 import { mockDepthSensorProfiles, mockSensors } from '../../mocks/fixtures/sensors'
 
@@ -173,6 +173,18 @@ describe('AppStore', () => {
       await useAppStore.getState().applyProposedSettings()
 
       expect(fields).toEqual(['laser_power'])
+    })
+
+    it('turns on the stream the chatbot names as the prompt lists it, "Infrared 1", not its namesake', async () => {
+      const ir = (index: number) => createMockStreamConfig({ stream_type: 'infrared', stream_name: streamName('infrared', index), enable: false })
+      useAppStore.setState({
+        deviceStates: { [mockDevice.device_id]: createMockDeviceState(mockDevice, { streamConfigs: [ir(1), ir(2)] }) },
+        pendingSettings: { deviceId: mockDevice.device_id, streamConfigs: [{ ...ir(1), stream_type: 'Infrared 1', enable: true }] },
+      })
+
+      await useAppStore.getState().applyProposedSettings()
+
+      expect(useAppStore.getState().deviceStates[mockDevice.device_id].streamConfigs.map(c => c.enable)).toEqual([true, false])
     })
   })
 

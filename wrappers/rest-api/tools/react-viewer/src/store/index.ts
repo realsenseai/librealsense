@@ -756,18 +756,16 @@ const profile = profileOf(sensor, c)
       }
       
       // Apply stream configurations to local state first
-      // Apply stream configurations - match by stream_type (case-insensitive)
+      // Apply stream configurations - match by stream_name ("Infrared 1"), as the prompt lists them, else by stream_type
       if (settings.streamConfigs && settings.streamConfigs.length > 0) {
         set((state) => {
           const deviceState = state.deviceStates[deviceId]
           if (!deviceState) return state
-          
+          const proposed = (name: string) => settings.streamConfigs!.find(pc => pc.stream_type.toLowerCase() === name.toLowerCase())
+
           // Create updated stream configs
           const updatedConfigs = deviceState.streamConfigs.map(existingConfig => {
-            // Find matching proposed config by stream_type (case-insensitive)
-            const proposedConfig = settings.streamConfigs!.find(
-              pc => pc.stream_type.toLowerCase() === existingConfig.stream_type.toLowerCase()
-            )
+            const proposedConfig = proposed(existingConfig.stream_name) ?? proposed(existingConfig.stream_type)
             
             if (proposedConfig) {
               // Merge proposed config with existing, keeping sensor_index from existing

@@ -48,7 +48,7 @@ When proposing settings changes, include them in a JSON block that can be parsed
   "streamConfigs": [
     {
       "sensor_id": "sensor_name",
-      "stream_type": "Depth|Color|Infrared|...",
+      "stream_type": "Depth|Color|Infrared 1|...",
       "format": "Z16|RGB8|...",
       "resolution": { "width": 640, "height": 480 },
       "framerate": 30,

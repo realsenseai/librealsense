@@ -125,7 +125,8 @@ def test_streams_join_and_leave_a_running_sensor(setup_mock_managers, monkeypatc
 def test_the_old_profiles_object_still_opens_but_is_deprecated(setup_mock_managers):
     url = "/api/v1/devices/device1/sensors/0"
     profile = client.get(url).json()["stream_profiles"][0]
-    old = client.post(f"{url}/open", json={"profiles": [profile]})
+    r2_60 = {k: profile[k] for k in ("stream_type", "stream_index", "format", "width", "height", "fps")}
+    old = client.post(f"{url}/open", json={"profiles": [r2_60]})
     assert old.status_code == 200 and old.headers["Deprecation"] == "@1797724800"
     client.post(f"{url}/close")
     assert "Deprecation" not in client.post(f"{url}/open", json=[profile]).headers
