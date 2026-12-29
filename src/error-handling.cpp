@@ -39,6 +39,7 @@ namespace librealsense
         // An explicit re-enable is a request to try again, even if a previous run gave up
         _silenced = false;
         _consecutive_failures = 0;
+        _read_since_paused = false;
         _active_object->start();
     }
     void polling_error_handler::stop()
@@ -63,12 +64,16 @@ namespace librealsense
                     _silenced = true;
                     return;
                 }
-                if( _is_paused && _is_paused() )
-                    return;  // without a query: it would clear an error in the FW
+                // One more query after the pause begins, for an error from just before it that nothing else reports.
+                // Then none: a query would clear an error in the FW
+                bool const is_paused = _is_paused && _is_paused();
+                if( is_paused && _read_since_paused )
+                    return;
                 try
                 {
                     auto val = static_cast< uint8_t >( _option->query() );
                     _consecutive_failures = 0;
+                    _read_since_paused = is_paused;
 
                     if( val != 0 )
                     {
