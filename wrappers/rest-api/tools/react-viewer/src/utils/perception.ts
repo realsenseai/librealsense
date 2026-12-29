@@ -4,8 +4,11 @@
 import type { DeviceState, OptionInfo, SensorInfo } from '../api/types'
 import { optionLabel } from '../api/types'
 
+/** The streams that are 3D points, one per pixel of their profile */
+export const CLOUD_STREAMS = ['point_cloud', 'labeled_point_cloud']
+
 /** Streams that run one at a time: turning one on turns the others off (legacy exclusive_streams) */
-export const EXCLUSIVE_STREAMS = ['occupancy', 'labeled_point_cloud', 'point_cloud']
+export const EXCLUSIVE_STREAMS = ['occupancy', ...CLOUD_STREAMS]
 
 /** Still maturing, as the legacy viewer's is_beta_stream */
 export const BETA_STREAMS = [...EXCLUSIVE_STREAMS, 'object_detection', 'pose']

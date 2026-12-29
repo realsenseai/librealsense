@@ -6,6 +6,9 @@ import { useAppStore } from '../store'
 import { apiClient } from '../api/client'
 import type { DeviceState, Extrinsics, SupportedStreamProfile } from '../api/types'
 import { buildCloud, deprojectionRays, gridIndex, MESH, POINT } from '../utils/pointCloud'
+import { CLOUD_STREAMS } from '../utils/perception'
+import { buildDeviceCloud, cloudSize } from '../utils/perceptionFrames'
+import { LabelLegend } from './PerceptionOverlays'
 import type { Frame } from '../api/frames'
 import { useFrameStream } from '../api/useFrameStream'
 
@@ -39,21 +42,28 @@ void main() {
 
 type Shading = 'mesh' | 'points'
 
-/** What the cloud is built from: the first device streaming depth, and its color stream if it runs. */
+/** What the cloud is built from: the first device streaming one of its own, or depth with its color stream if it runs. */
 interface CloudSource {
   deviceId: string
-  depth: SupportedStreamProfile
-  color?: SupportedStreamProfile
+  source: SupportedStreamProfile
+  color?: SupportedStreamProfile // textures depth
+  depth?: SupportedStreamProfile // what a labeled cloud is moved to
 }
 
 function cloudSource(deviceStates: Record<string, DeviceState>): CloudSource | null {
   for (const ds of Object.values(deviceStates)) {
     const started = Object.values(ds.sensorStreamingStatus).filter(s => s.is_streaming)
     const profiles = started.flatMap(s => s.profiles ?? [])
+    const cloud = profiles.find(p => CLOUD_STREAMS.includes(p.stream_type))
+    if (cloud) {
+      const depth = cloud.stream_type === 'labeled_point_cloud'
+        ? ds.sensors.flatMap(s => s.stream_profiles).find(p => p.stream_type === 'depth') : undefined
+      return { deviceId: ds.device.device_id, source: cloud, depth }
+    }
     const depth = profiles.find(p => p.stream_type === 'depth')
     if (!depth) continue
     const color = profiles.find(p => p.stream_type === 'color')
-    return { deviceId: ds.device.device_id, depth, color }
+    return { deviceId: ds.device.device_id, source: depth, color }
   }
   return null
 }
@@ -91,7 +101,8 @@ export function PointCloudViewer() {
       </div>
 
       {/* 3D Canvas */}
-      <div className="flex-1 bg-black rounded-b-lg overflow-hidden">
+      <div className="relative flex-1 bg-black rounded-b-lg overflow-hidden">
+        {source?.source.stream_type === 'labeled_point_cloud' && <LabelLegend className="bottom-2 left-2 z-10" />}
         {source ? (
           // flat + linear: no tone mapping or sRGB re-encoding of the axes and grid, as the cloud's shader has none
           <Canvas flat linear frameloop={viewMode === '3d' ? 'always' : 'never'}>
@@ -120,7 +131,7 @@ export function PointCloudViewer() {
                 />
               </svg>
               <p className="text-lg">3D Point Cloud View</p>
-              <p className="text-sm mt-1">Start streaming depth to see points</p>
+              <p className="text-sm mt-1">Start streaming depth or a point cloud to see points</p>
             </div>
           </div>
         )}
@@ -135,16 +146,18 @@ interface PointCloudProps extends CloudSource {
   onPoints: (points: Points | null) => void // the same object while the resolution stays
 }
 
-function PointCloud({ deviceId, depth, color, shading, active, onPoints }: PointCloudProps) {
-  // Calibration, so asked once per pair of streams; the cloud is drawn untextured until it comes
-  const [depthToColor, setDepthToColor] = useState<Extrinsics>()
+function PointCloud({ deviceId, source, color, depth, shading, active, onPoints }: PointCloudProps) {
+  // Calibration, so asked once per pair of streams: depth to its color, a labeled cloud to depth; the cloud is drawn
+  // untextured or unmoved until it comes
+  const other = color ?? depth
+  const [extrinsics, setExtrinsics] = useState<Extrinsics>()
   useEffect(() => {
-    setDepthToColor(undefined)
-    if (!color) return
+    setExtrinsics(undefined)
+    if (!other) return
     let stale = false
-    apiClient.getExtrinsics(deviceId, depth, color).then((e) => stale || setDepthToColor(e)).catch(() => {})
+    apiClient.getExtrinsics(deviceId, source, other).then((e) => stale || setExtrinsics(e)).catch(() => {})
     return () => { stale = true }
-  }, [deviceId, depth.stream_index, color?.stream_index])
+  }, [deviceId, source.stream_type, source.stream_index, other?.stream_type, other?.stream_index])
   // Per-pixel attributes rewritten in place every frame, like the C++ viewer's upload_points, shared by
   // the mesh (with the pixel grid's triangles, built once per resolution) and the points
   const geometries = useMemo(() => ({ mesh: new THREE.BufferGeometry(), points: new THREE.BufferGeometry() }), [])
@@ -155,9 +168,9 @@ function PointCloud({ deviceId, depth, color, shading, active, onPoints }: Point
     uniforms: { pointSize: { value: 1 }, minValid: { value: MESH - 0.001 } },
   }), [])
   useEffect(() => () => material.dispose(), [material])
-  // The legacy viewer's point size: grows as the view is wider than the depth frame
+  // The legacy viewer's point size: grows as the view is wider than the source's frame
   const { size, viewport } = useThree()
-  material.uniforms.pointSize.value = Math.max(1, Math.sqrt(size.width / depth.width)) * viewport.dpr
+  material.uniforms.pointSize.value = Math.max(1, Math.sqrt(size.width / source.width)) * viewport.dpr
   material.uniforms.minValid.value = shading === 'mesh' ? MESH - 0.001 : POINT - 0.5
 
   const points = useRef<Points | null>(null)
@@ -167,11 +180,10 @@ function PointCloud({ deviceId, depth, color, shading, active, onPoints }: Point
   useEffect(() => { latestColor.current = null }, [color, active])
 
   const draw = useCallback((frame: Frame) => {
-    const intrinsics = frame.header.intrinsics
-    if (!intrinsics) return
-    const key = JSON.stringify(intrinsics) // a filter such as decimation changes them
-    if (rays.current?.key !== key) rays.current = { key, rays: deprojectionRays(intrinsics) }
-    const { width, height } = intrinsics
+    const fromCamera = CLOUD_STREAMS.includes(source.stream_type)
+    const intrinsics = fromCamera ? undefined : frame.header.intrinsics
+    if (!fromCamera && !intrinsics) return
+    const { width, height } = intrinsics ?? cloudSize(frame, source)
     let pos = geometries.points.getAttribute('position') as THREE.BufferAttribute | undefined
     if (!pos || pos.count !== width * height) {
       pos = new THREE.BufferAttribute(new Float32Array(width * height * 3), 3)
@@ -188,18 +200,24 @@ function PointCloud({ deviceId, depth, color, shading, active, onPoints }: Point
     }
     const col = geometries.points.getAttribute('color') as THREE.BufferAttribute
     const val = geometries.points.getAttribute('valid') as THREE.BufferAttribute
-    const c = latestColor.current
-    const texture = c?.header.intrinsics && depthToColor
-      ? { frame: c, intrinsics: c.header.intrinsics, depthToColor } : undefined
     const { positions, valid } = points.current!
-    const count = buildCloud(frame, rays.current.rays, positions, col.array as Float32Array, valid, texture)
+    const colors = col.array as Float32Array
+    let count
+    if (intrinsics) {
+      const key = JSON.stringify(intrinsics) // a filter such as decimation changes them
+      if (rays.current?.key !== key) rays.current = { key, rays: deprojectionRays(intrinsics) }
+      const c = latestColor.current
+      const texture = c?.header.intrinsics && extrinsics
+        ? { frame: c, intrinsics: c.header.intrinsics, depthToColor: extrinsics } : undefined
+      count = buildCloud(frame, rays.current.rays, positions, colors, valid, texture)
+    } else count = buildDeviceCloud(frame, source, positions, colors, valid, extrinsics)
     pos.needsUpdate = col.needsUpdate = val.needsUpdate = true
     onPoints(count ? points.current : null)
-  }, [geometries, depthToColor, onPoints])
+  }, [geometries, source, extrinsics, onPoints])
 
   return (
     <>
-      {active && <FrameSource deviceId={deviceId} profile={depth} onFrame={draw} />}
+      {active && <FrameSource deviceId={deviceId} profile={source} onFrame={draw} />}
       {active && color && <FrameSource deviceId={deviceId} profile={color} onFrame={(f) => { latestColor.current = f }} />}
       {/* No bounding sphere: pixels without depth keep stale positions, hidden by `valid` */}
       {shading === 'mesh'

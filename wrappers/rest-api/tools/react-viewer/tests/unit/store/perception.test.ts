@@ -38,6 +38,7 @@ describe('Perception streams', () => {
       http.get('/api/v1/devices/:deviceId/sensors/', () => HttpResponse.json([{ ...perceptionSensor, stream_profiles: profiles }])))
     await useAppStore.getState().fetchDevices()
     await vi.waitFor(() => expect(device()?.streamConfigs).toHaveLength(3))
+    expect(device().streamConfigs.map(c => c.stream_type)).toEqual(['occupancy', 'point_cloud', 'object_detection']) // the legacy order
     expect(enabled()).toEqual(['object_detection'])
     expect(device().streamConfigs.map(c => c.framerate)).toEqual([30, 30, 30])
   })
