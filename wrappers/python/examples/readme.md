@@ -15,6 +15,7 @@ These Examples demonstrate how to use the python wrapper of the SDK.
 9. [Numpy To Frame](./numpy_to_frame.py) - Example of how to convert a numpy array to a pyrealsense frame using a software device.
 10. [Stream alignment using SW device](./align-with-software-device.py) - Demonstrates how to align depth and RGB images using a software device.
 11. [Pose Tracking](./pose-tracking-example.py) - Streams the pose of the D585 on-device tracker with its state and covariance.
+12. [Global Intent](./d500-intent.py) - Declares the streams and control values an intent capable device (D585, D535) will be used with, streams under the Intent, and runs a pipeline under one.
 ## Pointcloud Visualization
 
 1. [OpenCV software renderer](https://github.com/realsenseai/librealsense/blob/development/wrappers/python/examples/opencv_pointcloud_viewer.py)

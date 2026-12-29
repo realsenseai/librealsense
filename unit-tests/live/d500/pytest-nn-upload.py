@@ -1,14 +1,17 @@
 # License: Apache 2.0. See LICENSE file in root directory.
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
-# NN model upload (nn_loader), on the D585 over USB: reported (and not on the D535), the checks done before any transfer,
-# and the device rejecting a bad package.
+# NN model upload (nn_loader), on the D585 over USB: reported (and not on the D535), the stored model's info, the checks
+# done before any transfer, and the device rejecting a bad package.
 # Uploads of a real model package (then detecting with it) need a valid model package and are not covered yet.
 
 import pytest
 import pyrealsense2 as rs
 import pyrsutils as rsutils
 import time
+import json
+import struct
+import zlib
 from rspy.pytest.device_helpers import require_min_fw_version
 import logging
 log = logging.getLogger(__name__)
@@ -23,8 +26,27 @@ pytestmark = [
 nn_upload_cameras = pytest.mark.device_each( "D585" )   # LibCI has no D555 on USB: its D555s run over DDS, excluded above
 
 NN_UPLOAD_MIN_FW = rsutils.version( 7, 61, 0, 0 )   # as in d500-nn-loader.cpp
+NN_INFO_MIN_FW = rsutils.version( 7, 63, 0, 0 )     # the model description table; every 7.63 build has it
 MAX_FILE_SIZE = ( 1 << 16 ) * 1000 - 16
 GARBAGE = bytes( range( 256 ) ) * 16                 # not a package: no package magic
+
+
+# HKR package header: magic, format version, header size, flags, entry count, package type, total size, header CRC
+HKRP_HEADER = struct.Struct( "<4sHHIHHII" )
+HKRP_FORMAT_1_0 = 0x0100
+HKRP_TYPE_NN = 1
+HKRP_ENTRY_SIZE = 24
+
+
+def unsigned_header():
+    """An unsigned package header with one empty entry: valid up to the FW's signature check, refused after it"""
+    size = HKRP_HEADER.size + HKRP_ENTRY_SIZE
+    entry = bytes( HKRP_ENTRY_SIZE )
+    pack = lambda crc: HKRP_HEADER.pack( b"HKRP", HKRP_FORMAT_1_0, size, 0, 1, HKRP_TYPE_NN, size, crc ) + entry
+    return pack( zlib.crc32( pack( 0 ) ) )   # the CRC is computed with its own field zeroed
+
+
+UNSIGNED_HEADER = unsigned_header()
 
 
 def is_locked( dev ):
@@ -37,13 +59,6 @@ def loader( test_device ):
     require_min_fw_version( dev, NN_UPLOAD_MIN_FW, "NN upload" )
     assert dev.is_nn_loader()
     return dev.as_nn_loader()
-
-
-@pytest.fixture
-def unlocked_loader( loader ):
-    if is_locked( loader ):
-        pytest.skip( "Camera is locked" )
-    return loader
 
 
 @pytest.fixture
@@ -106,11 +121,16 @@ def test_old_firmware_refused( test_device ):
 
 @nn_upload_cameras
 def test_is_upload_supported( loader ):
-    supported, reason = loader.is_upload_supported()
-    if is_locked( loader ):
-        assert not supported and "locked" in reason
-    else:
-        assert supported and reason == ""
+    assert loader.is_upload_supported() == ( True, "" )   # a locked camera too: its FW checks the package
+
+
+@nn_upload_cameras
+def test_model_info( loader ):
+    require_min_fw_version( loader, NN_INFO_MIN_FW, "NN_INFO" )
+    info = json.loads( loader.get_model_info( 2 ) )
+    log.debug( f"model info: {info}" )
+    assert { 'present', 'generation', 'frame_size', 'frame_height' } <= info.keys()
+    assert ( 'metadata' in info ) == info['present']
 
 
 @nn_upload_cameras
@@ -133,31 +153,32 @@ def test_size_limits( loader ):
 
 
 @nn_upload_cameras
-def test_refused_while_streaming( unlocked_loader, perception ):
+def test_refused_while_streaming( loader, perception ):
     sensor, profile = perception
     def upload():
         with pytest.raises( RuntimeError, match="stop the Object Detection stream" ):
-            unlocked_loader.nn_upload( GARBAGE )
+            loader.nn_upload( GARBAGE )
     assert frames_for( sensor, profile, 2, upload ) > 0
 
 
 @nn_upload_cameras
-def test_refused_when_locked( loader ):
+def test_locked_camera_refuses_unsigned_package( loader ):
     if not is_locked( loader ):
         pytest.skip( "Camera is not locked" )
-    with pytest.raises( RuntimeError, match="locked" ):
-        loader.nn_upload( GARBAGE )
+    # FW with the package signature check answers -65; FW before it refuses any upload to a locked camera (-4)
+    with pytest.raises( RuntimeError, match=r"\((-65|-4)\)" ):
+        loader.nn_upload( UNSIGNED_HEADER )
 
 
 @nn_upload_cameras
-def test_bad_package_rejected( unlocked_loader ):
+def test_bad_package_rejected( loader ):
     progress = []
     with pytest.raises( RuntimeError, match="NN upload failed" ):
-        unlocked_loader.nn_upload( GARBAGE, callback=progress.append )
+        loader.nn_upload( GARBAGE, callback=progress.append )
     log.debug( f"progress: {progress}" )
     assert all( 0 <= p < 1 for p in progress )   # never reports completion
     assert progress == sorted( progress )
 
     # The device is ready for the next upload. GARBAGE has no package magic, so the FW rejects it before the commit: the
     # stored model survives (checked on a D585, FW 7.61.47203: its detections on a DDT-injected scene unchanged after).
-    assert unlocked_loader.is_upload_supported() == ( True, "" )
+    assert loader.is_upload_supported() == ( True, "" )

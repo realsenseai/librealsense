@@ -183,15 +183,15 @@ const char* rs2_nn_status_to_string(rs2_nn_status status);
 /** \brief One output tensor of a Custom NN frame. Pointers stay valid while the frame is held. */
 typedef struct rs2_nn_tensor
 {
-    const char* name;       /**< Output name from the model description; empty when the description is not available */
+    const char* name;       /**< Output name from the model description; empty only when the tensor is exposed raw: the camera's description of its model is missing or another model's, or the tensor doesn't match its output */
     rs2_nn_dtype dtype;     /**< Element type */
     int output_index;       /**< Index of the output in the model description */
     int rank;               /**< Number of dimensions in shape */
-    const int* shape;       /**< Dimensions; the element count when the description is not available */
-    const char* layout;     /**< Order of the dimensions after a leading N (e.g. "NHWC"); empty when not available */
+    const int* shape;       /**< Dimensions; just the element count when the tensor is exposed raw */
+    const char* layout;     /**< Order of the dimensions after a leading N (e.g. "NHWC"); empty when the tensor is exposed raw */
     const void* data;       /**< Raw tensor data, dense in row-major order */
     unsigned int size;      /**< Size of data in bytes, without padding */
-    float dequant_scale;    /**< The raw value divided by it gives the real value; 0 when not available */
+    float dequant_scale;    /**< The raw value divided by it gives the real value; 0 when the tensor is exposed raw */
 } rs2_nn_tensor;
 
 /** \brief Severity of the librealsense logger. */

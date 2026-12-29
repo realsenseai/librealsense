@@ -71,6 +71,10 @@ void init_pipeline(py::module &m) {
              "The streams can still be enabled due to pipeline computer vision module request. This call removes any filter on the streams configuration.")
         .def("set_as_intent", &rs2::config::set_as_intent, "Run the pipeline under a Global Intent: start() "
              "declares the resolved streams and stop() clears it. Off by default.", "as_intent"_a)
+        .def( "set_wire_format", &rs2::config::set_wire_format,
+              "Convert a stream enabled with enable_stream() from the given wire format: one of sensor.get_wire_formats() "
+              "for its profiles, or format.any for the default. Resolving picks only profiles that can be converted from it. "
+              "stream_index -1 is any index.", "stream_type"_a, "wire_format"_a, "stream_index"_a = -1 )
         .def("resolve", [](rs2::config* c, pipeline_wrapper pw) -> rs2::pipeline_profile { return c->resolve(pw._ptr); }, "Resolve the configuration filters, "
              "to find a matching device and streams profiles.\n"
              "The method resolves the user configuration filters for the device and streams, and combines them with the requirements of the computer vision modules "

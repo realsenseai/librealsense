@@ -84,6 +84,8 @@ namespace librealsense
 
         virtual bool should_process(const rs2::frame& frame) = 0;
         virtual rs2::frame process_frame(const rs2::frame_source& source, const rs2::frame& f) = 0;
+        // Repack padded inputs before process_frame() unless the block handles stride.
+        virtual bool needs_packed_input() const { return true; }
     };
 
     struct stream_filter
@@ -214,6 +216,8 @@ namespace librealsense
 
     protected:
         bool should_process(const rs2::frame& frame) override;
+        // Depth filters copy rows into their packed target, honoring input stride.
+        bool needs_packed_input() const override { return false; }
     };
 
 }

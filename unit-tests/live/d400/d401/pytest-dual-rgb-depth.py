@@ -20,17 +20,12 @@ def require_dual_rgb( test_device ):
     helper.skip_without_color2( dev )
 
 
-@pytest.fixture
-def depth_sensor( test_device ):
-    dev, _ = test_device
-    yield dev.first_depth_sensor()
-
-
-def check_depth_with_both_colors( sensor, w, h, fps=helper.FPS ):
+def check_depth_with_both_colors( dev, w, h, fps=helper.FPS ):
     streams = ((DEPTH, rs.format.z16, 2), (COLOR1, rs.format.rgb8, 3), (COLOR2, rs.format.rgb8, 3))
+    sensor = dev.first_depth_sensor()
     profiles = [helper.require_profile( sensor, key, fmt, w, h, fps ) for key, fmt, _ in streams]
     for _ in range( 2 ):   # the second start fails if the first stop left the streams wedged
-        numbers, sizes = helper.stream( sensor, profiles )
+        numbers, sizes = helper.stream( dev, profiles )
         for key, _, bpp in streams:
             helper.check_rate( numbers, key, fps )
             assert sizes[key] == w * h * bpp, f"{key[0]} {key[1]} frame is {sizes[key]} bytes, expected {w * h * bpp}"
@@ -39,21 +34,23 @@ def check_depth_with_both_colors( sensor, w, h, fps=helper.FPS ):
 # VGA and below only: from 848x480 up, the CI GMSL rig's capture drops a quarter of the frames
 # (RSDEV-16611), while lower resolutions get every frame.
 @pytest.mark.context( "nightly" )
-def test_depth_with_both_colors( depth_sensor ):
-    check_depth_with_both_colors( depth_sensor, 640, 480 )
+def test_depth_with_both_colors( test_device ):
+    dev, _ = test_device
+    check_depth_with_both_colors( dev, 640, 480 )
 
 
 @pytest.mark.context( "weekly" )
-def test_depth_with_both_colors_424x240( depth_sensor ):
-    check_depth_with_both_colors( depth_sensor, 424, 240 )
+def test_depth_with_both_colors_424x240( test_device ):
+    dev, _ = test_device
+    check_depth_with_both_colors( dev, 424, 240 )
 
 
 @pytest.mark.context( "nightly" )
 @pytest.mark.device_type( "USB" )
-def test_depth_with_both_colors_60fps( test_device, depth_sensor ):
+def test_depth_with_both_colors_60fps( test_device ):
     dev, _ = test_device
     require_min_fw_version( dev, rsutils.version( 5, 17, 5, 15 ), "Depth + both colors at 60 fps" )
-    check_depth_with_both_colors( depth_sensor, 640, 480, 60 )
+    check_depth_with_both_colors( dev, 640, 480, 60 )
 
 
 @pytest.mark.context( "nightly" )

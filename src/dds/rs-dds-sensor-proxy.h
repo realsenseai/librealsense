@@ -71,6 +71,7 @@ private:
     std::map< std::string, streaming_impl > _streaming_by_name;
 
     formats_converter _formats_converter;
+    formats_converter::source_formats _requested_wire_formats;  // set only while open_with_wire_formats() runs its open()
     stream_profiles _active_converted_profiles;
 
 public:
@@ -85,6 +86,8 @@ public:
     void add_dds_stream( sid_index sidx, std::shared_ptr< realdds::dds_stream > const & stream );
 
     void open( const stream_profiles & profiles ) override;
+    std::vector< rs2_format > get_wire_formats( const stream_profile_interface & profile ) const override;
+    void open_with_wire_formats( const stream_profiles & requests, const std::vector< rs2_format > & wire_formats ) override;
     void start( rs2_frame_callback_sptr callback ) override;
     void stop();
     void close() override;

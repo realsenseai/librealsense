@@ -199,17 +199,12 @@ namespace rs2
         return std::make_pair(s.str(), serial);        // push name and sn to list
     }
 
-    void device_model::reset()
-    {
-        syncer->remove_syncer(dev_syncer);
-        subdevices.resize(0);
-        _recorder.reset();
-    }
-
     device_model::~device_model()
     {
         try
         {
+            // However it goes (disconnect, removal, exit): a stale syncer costs the render loop a wait on every pass
+            syncer->remove_syncer( dev_syncer );
             {
                 std::lock_guard<std::mutex> lock(dev_mutex);
                 for (auto&& n : related_notifications) n->dismiss(false);

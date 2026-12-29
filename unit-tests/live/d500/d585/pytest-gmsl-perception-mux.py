@@ -30,7 +30,7 @@ MIN_LPCL_FRAMES = 15                  # LPCL runs at ~30 fps
 FRAME_TIMEOUT_S = 5                   # first frames of a fresh stream
 SWITCH_S = 0.6                        # frames already in flight around an enable or disable
 QUIET_S = 1.0                         # how long a disabled stream must stay silent
-PD_ID, OCC_ID, LPCL_ID = 6, 7, 8      # stream ids of the camera's MUX control (HWMC 0xC0)
+PD_ID, OCC_ID, LPCL_ID, POSE_ID = 6, 7, 8, 13      # stream ids of the camera's MUX control (HWMC 0xC0)
 MUX_CONTROL, MUX_SET_ENABLE, MUX_GET_STATE = 0xC0, 1, 2
 
 
@@ -98,6 +98,13 @@ def occ_profile(dev):
 def lpcl_profile(dev):
     return next( p for p in perception( dev ).get_stream_profiles()
                  if p.stream_type() == rs.stream.labeled_point_cloud )
+
+
+def pose_profile(dev):
+    require_min_fw_version( dev, rsutils.version( "7.63.59017.0" ), "pose over GMSL" )
+    p = next( ( p for p in perception( dev ).get_stream_profiles() if p.stream_type() == rs.stream.pose ), None )
+    assert p, "no pose stream on FW with the tracker"
+    return p
 
 
 def mux_state(dev, stream_id):
@@ -325,3 +332,47 @@ def test_ir_and_perception_exclude_each_other(device):
         start_inputs( device, [ir] )
     pd.stop()
     pd.close()
+
+
+def test_pose_offered_when_the_camera_has_it(device):
+    """The pose stream is there exactly when the camera knows the pose member."""
+    offered = any( p.stream_type() == rs.stream.pose for p in perception( device ).get_stream_profiles() )
+    assert offered == ( is_3c( device ) and mux_state( device, POSE_ID ) is not None )
+
+
+@pytest.mark.device_exclude( "Dual RGB" )   # the tracker sends no pose in dual RGB
+def test_pd_right_after_pose(device):
+    """Closing the pose returns once the camera stopped its tracker, so another stream can open at once."""
+    pose, pd = pose_profile( device ), pd_profile( device )
+    s, frames = perception( device ), Collector()
+    for _ in range( 3 ):
+        s.open( pose )
+        s.start( lambda f: None )
+        assert mux_state( device, POSE_ID ) == ( 1, 1, 1 )
+        stop( [s] )
+        assert mux_state( device, POSE_ID ) == ( 0, 0, 0 )
+        since = time.monotonic()
+        s.open( pd )
+        s.start( frames )
+        frames.wait( rs.stream.object_detection, since, MIN_PD_FRAMES )
+        stop( [s] )
+
+
+@pytest.mark.device_exclude( "Dual RGB" )   # the tracker sends no pose in dual RGB
+def test_ir_and_pose_exclude_each_other(device):
+    pose = pose_profile( device )
+    stereo, s = device.first_depth_sensor(), perception( device )
+    ir = profile( stereo, rs.stream.infrared, rs.format.y8, index=1 )
+    stereo.open( [ir] )
+    stereo.start( lambda f: None )
+    with pytest.raises( RuntimeError, match="IR channel" ):
+        s.open( pose )
+    assert mux_state( device, POSE_ID ) == ( 0, 0, 0 )
+    stop( [stereo] )
+
+    s.open( pose )
+    s.start( lambda f: None )
+    with pytest.raises( RuntimeError, match="IR channel" ):
+        stereo.open( [ir] )
+    assert mux_state( device, POSE_ID ) == ( 1, 1, 1 )
+    stop( [s] )
