@@ -65,7 +65,7 @@ Note that a lower version may not work due to non compatible CUDA versions limit
 
     With `librealsense2-dev` package installed, you can compile an application with **librealsense** using `g++ -std=c++11 filename.cpp -lrealsense2` or an IDE of your choice. To get started with RealSense using **CMake** check out [librealsense/examples/cmake](https://github.com/realsenseai/librealsense/tree/master/examples/cmake)
 
-    Installing or upgrading from a terminal may ask whether to share anonymous usage data (see [what is collected](./rum.md)). With `-y`, or without a terminal, it doesn't ask. Without an answer, the installation continues after 30 seconds and nothing is shared. You can change your choice any time in the RealSense Viewer, under **Settings → Online Services**.
+    The installation may ask whether to share anonymous usage data, see [here](../doc/distribution_linux.md#usage-data-question).
 
 4. Reconnect the RealSense device and run the following to verify the installation: `realsense-viewer`
 
