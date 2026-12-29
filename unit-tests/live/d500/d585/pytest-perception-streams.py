@@ -522,6 +522,25 @@ def test_enable_all_streams_leaves_out_custom_nn(device):
     assert rs.stream.custom_nn not in streams
 
 
+@pytest.mark.device_exclude( "D555" )   # Custom NN is D585-only
+def test_pipeline_starts_color_before_custom_nn(device):
+    """The pipeline opens Color before Custom NN, so a Color profile the camera refuses once Custom NN runs works."""
+    perception( device, rs.stream.custom_nn )   # skips when slot 2 holds no model
+    cfg = rs.config()
+    cfg.enable_device( device.get_info( rs.camera_info.serial_number ) )
+    cfg.enable_stream( rs.stream.custom_nn, rs.format.y8, 30 )
+    cfg.enable_stream( rs.stream.color, 640, 480, rs.format.rgb8, 30 )
+    pipe = rs.pipeline()
+    pipe.start( cfg )
+    try:
+        streams = set()
+        for _ in range( 60 ):
+            streams |= { f.get_profile().stream_type() for f in pipe.wait_for_frames() }
+        assert streams == { rs.stream.custom_nn, rs.stream.color }
+    finally:
+        pipe.stop()
+
+
 def test_one_mapping_stream_at_a_time(device):
     """Two Mapping streams are an SDK refusal, together or added to a running one, which keeps streaming."""
     require_min_fw_version( device, rsutils.version( MIN_FW[LPCL] ), "labeled point cloud" )
