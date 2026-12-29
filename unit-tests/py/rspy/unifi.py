@@ -116,6 +116,7 @@ class UniFiSwitch(device_hub.device_hub):
 
         self.mac_port_dict = None
 
+        self.slow_links = {}  # port -> Mbps, for links below 1 Gbps; read by the device-map health check
         self._log_port_link_speeds()
 
     def _init_mac_port_dict(self):
@@ -188,6 +189,7 @@ class UniFiSwitch(device_hub.device_hub):
             msg = f"UniFi port {port} link: {i['speed_mbps']} Mbps {i['duplex']}".rstrip()
             if i['speed_mbps'] < self.GIGABIT_MBPS:
                 log.w(f"{msg} -- below 1 Gbps! suspect cable/port/crimp on this link")
+                self.slow_links[port] = i['speed_mbps']
             else:
                 log.d(msg)
 

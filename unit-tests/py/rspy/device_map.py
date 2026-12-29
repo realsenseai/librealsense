@@ -287,8 +287,16 @@ def check( exclude_specs = None, node = None, runner = None, map_file = None ):
             'state': UNEXPECTED,
         } )
 
+    # A DDS camera behind a switch link below 1 Gbps enumerates, but its raw video can't get through
+    slow = _slow_switch_links()
+    if slow:
+        detail = ', '.join( f'switch port {port} at {mbps} Mbps' for port, mbps in sorted( slow.items() ) )
+        for camera, result in zip( expected, report['cameras'] ):
+            if result['state'] == OK and camera.get( 'connection' ) == 'DDS':
+                result['state'], result['detail'] = DEGRADED, detail
+
     n_checked = sum( 1 for c in report['cameras'] if c['state'] not in (PRE_EXCLUDED, UNEXPECTED) )
-    n_missing = sum( 1 for c in report['cameras'] if c['state'] == MISSING )
+    n_missing = sum( 1 for c in report['cameras'] if c['state'] in (MISSING, DEGRADED) )
     if n_checked > 0 and not enumerated:
         report['status'] = STATUS_TOTAL_ENUMERATION_FAILURE
     elif n_missing > 0:
@@ -298,6 +306,13 @@ def check( exclude_specs = None, node = None, runner = None, map_file = None ):
 
     _report = report
     return report
+
+
+def _slow_switch_links():
+    """{port: Mbps} of the UniFi switch links below 1 Gbps, as read when the run connected the hub"""
+    from rspy import devices
+    hubs = getattr( devices.hub, 'hubs', { None: devices.hub } ).values()   # a CombinedHub holds several
+    return next( (hub.slow_links for hub in hubs if getattr( hub, 'slow_links', None )), {} )
 
 
 def name_recovery_devices( map_file = None, node = None ):
