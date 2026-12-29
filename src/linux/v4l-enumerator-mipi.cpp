@@ -345,10 +345,7 @@ namespace librealsense
             std::string first_available_dfu;
             unsigned openable_dfu_count = 0;
             bool dfu_has_i2c_id = false;
-            // No i2c id (metadata nodes): take the camera's own rs-enum chardev and don't probe the others
-            if (cam_i2c_id.empty() && !fallback_dfu_path.empty() && can_open(fallback_dfu_path))
-                info.dfu_device_path = fallback_dfu_path;
-            const auto dfu_paths = info.dfu_device_path.empty() ? get_mipi_dfu_paths() : std::vector< std::string >{};
+            const auto dfu_paths = get_mipi_dfu_paths();
             // The camera is identifiable: with several chardevs, never use one whose i2c id is another camera's
             const bool own_dfu_only = !cam_i2c_id.empty() && dfu_paths.size() > 1;
             for (const auto& dfu_device_path : dfu_paths)
@@ -384,9 +381,8 @@ namespace librealsense
                     LOG_WARNING("MIPI DFU: no openable chardev owned by i2c id " << cam_i2c_id
                                 << " for camera " << dev_name << ", DFU not available for it");
                 }
-                else if (!cam_i2c_id.empty() && !fallback_dfu_path.empty() && can_open(fallback_dfu_path))
+                else if (!fallback_dfu_path.empty() && can_open(fallback_dfu_path))
                 {
-                    // Without an i2c id it was already tried above
                     info.dfu_device_path = fallback_dfu_path;
                 }
                 else if (!first_available_dfu.empty())
@@ -464,7 +460,10 @@ namespace librealsense
 
                     try
                     {
-                        info = get_info_from_mipi_device_path(video_md_path, device_md_path, mipi_id, dfu_device_path);
+                        // Same camera as the video node above; only the node and its capabilities differ
+                        info.id = "/dev/" + device_md_path;
+                        info.device_path = video_md_path;
+                        info.uvc_capabilities = get_dev_capabilities(info.id).device_caps;
                     }
                     catch(const std::exception & e)
                     {
@@ -472,7 +471,6 @@ namespace librealsense
                         continue;
                     }
                     info.mi = 3;
-                    info.unique_id += "-" + std::to_string(i);
                     mipi_rs_enum_nodes.emplace_back(info, video_md_path);
                 }
             }
