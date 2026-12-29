@@ -676,6 +676,9 @@ bool playback_device::is_expected(const serialized_health_report& data)
     return m_health && m_health->is_on(data.report.channel) && !m_health->was_played(data.get_timestamp(), data.report.channel);
 }
 
+//Reports can be minutes apart: wait for them in short steps, or the playback couldn't be stopped or paused meanwhile
+static constexpr std::chrono::milliseconds MAX_HEALTH_WAIT_STEP(10);
+
 void playback_device::try_looping()
 {
     //try_looping is called from start() or resume()
@@ -719,12 +722,11 @@ void playback_device::try_looping()
         }
         if (health_report && m_real_time && m_sample_rate > 0 && m_base_timestamp.count() != 0)
         {
-            //Reports can be minutes apart: wait in short steps, or the playback couldn't be stopped or paused meanwhile
             auto sleep_time = calc_sleep_time(timestamp);
             if (sleep_time.count() > 0)
             {
                 m_next_data = data;
-                std::this_thread::sleep_for(std::min<nanoseconds>(sleep_time, std::chrono::milliseconds(10)));
+                std::this_thread::sleep_for(std::min<nanoseconds>(sleep_time, MAX_HEALTH_WAIT_STEP));
                 return true;
             }
         }
