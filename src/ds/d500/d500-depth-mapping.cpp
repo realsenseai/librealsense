@@ -70,8 +70,8 @@ namespace librealsense
     // SDK-internal tag for GMSL MUX XYZRGB profiles, never sent to the driver or FW (the FW gets a format byte).
     // It tells XYZRGB from XYZ (GREY); over USB both arrive as GREY
     const uint32_t pcl_xyzrgb_mux_fourcc = rs_fourcc( 'X', 'Y', 'Z', 'C' );
-    // The same for the GMSL MUX RGB mask, which shares 640x360 with Labeled PCL
-    const uint32_t rgb_mask_mux_fourcc = rs_fourcc( 'M', 'A', 'S', 'K' );
+    // The same for the GMSL MUX RGB-D mask, which shares 640x360 with Labeled PCL
+    const uint32_t rgbd_mask_mux_fourcc = rs_fourcc( 'M', 'A', 'S', 'K' );
 
     const std::map<uint32_t, rs2_format> mapping_fourcc_to_rs2_format = {
         {rs_fourcc('G','R','E','Y'), RS2_FORMAT_Y8},
@@ -80,7 +80,7 @@ namespace librealsense
         // because both are received as GREY 
         {rs_fourcc('P','A','L','8'), RS2_FORMAT_Y8},
         {pcl_xyzrgb_mux_fourcc, RS2_FORMAT_XYZRGB32F},
-        {rgb_mask_mux_fourcc, RS2_FORMAT_Y8}
+        {rgbd_mask_mux_fourcc, RS2_FORMAT_Y8}
     };
     // Device point-cloud profiles: formats may share a resolution, so format + resolution pick one.
     // pcl_code( format ) is both the requested PCL format and the metadata point_format.
@@ -109,8 +109,7 @@ namespace librealsense
     // check_pcl_frame() against the point-cloud metadata block they share with PCL and LPCL.
     // The FW lists no mask profiles, so the SDK keeps them
     struct segmentation_profile { uint32_t width, height, fps; uint16_t profile_id; };
-    // The FW also has the RGB mask at 30 fps (0x0301), not offered for now: with the RGB-D model it reaches only 22-24 fps
-    // (FW 7.63.59132.20323)
+    // Segmentation runs at 15 fps only
     const segmentation_profile segmentation_profiles[] = { { 640, 360, 15, 0x0302 } };
 
     const segmentation_profile * find_segmentation_profile( uint32_t width, uint32_t height, uint32_t fps )
@@ -287,7 +286,7 @@ namespace librealsense
         {rs_fourcc('G','R','E','Y'), RS2_STREAM_OCCUPANCY},
         {rs_fourcc('P','A','L','8'), RS2_STREAM_LABELED_POINT_CLOUD},
         {pcl_xyzrgb_mux_fourcc, RS2_STREAM_POINT_CLOUD},
-        {rgb_mask_mux_fourcc, RS2_STREAM_SEGMENTATION}
+        {rgbd_mask_mux_fourcc, RS2_STREAM_SEGMENTATION}
     };
 
     // Occupancy as the GMSL IR node multiplexes it: MUX stream id, metadata id (routing, and its own required
@@ -306,13 +305,13 @@ namespace librealsense
             { 0x80000043, uint32_t( md_type::META_DATA_INTEL_POINT_CLOUD_ID ), sizeof( md_point_cloud ), true },
             { 640, 360, rs_fourcc( 'P', 'A', 'L', '8' ), 640 * 360 * ( 3 * sizeof( float ) + 1 ), false } };
 
-    // RGB segmentation mask, routed by its own Capture Timing id and carrying the point cloud metadata block. One record serves
-    // every rate, and only FW with the mask has it. Not reserved: the camera refuses the mask beside any other muxed stream
-    const platform::muxed_stream rgb_mask_muxed_stream
-        = { "Segmentation RGB mask",
-            ds::MUX_RGB_MASK_STREAM,
+    // RGB-D segmentation mask, routed by its own Capture Timing id and carrying the point cloud metadata block. Only FW
+    // with the mask has its record. Not reserved: the camera refuses the mask beside any other muxed stream
+    const platform::muxed_stream rgbd_mask_muxed_stream
+        = { "Segmentation RGB-D mask",
+            ds::MUX_RGBD_MASK_STREAM,
             { 0x80000041, uint32_t( md_type::META_DATA_INTEL_POINT_CLOUD_ID ), sizeof( md_point_cloud ), true },
-            { segmentation_profiles[0].width, segmentation_profiles[0].height, rgb_mask_mux_fourcc,
+            { segmentation_profiles[0].width, segmentation_profiles[0].height, rgbd_mask_mux_fourcc,
               size_t( segmentation_profiles[0].width ) * segmentation_profiles[0].height, false } };
 
     // Point cloud: one stream with a record per profile, so one registration per PCL table entry. XYZ is GREY as on USB
@@ -353,7 +352,7 @@ namespace librealsense
         std::vector< platform::muxed_stream > descs = { occupancy_muxed_stream, labeled_point_cloud_muxed_stream };
         if( ! _is_safety_layout )
         {
-            descs.push_back( rgb_mask_muxed_stream );
+            descs.push_back( rgbd_mask_muxed_stream );
             for( auto const & t : pcl_profiles )
                 descs.push_back( pcl_muxed_stream( t ) );
         }
@@ -1058,13 +1057,13 @@ void d500_depth_mapping::register_processing_blocks( std::shared_ptr< d500_depth
             mapping_ep->register_processing_block( { { { RS2_FORMAT_Y8, RS2_STREAM_LABELED_POINT_CLOUD } },
                                                      { { RS2_FORMAT_XYZ32F, RS2_STREAM_POINT_CLOUD } },
                                                      []() { return std::make_shared< mapping_relabel_block >( RS2_FORMAT_XYZ32F ); } } );
-        // Over USB the RGB mask shares the Labeled PCL transport and STREAM_SELECT tells them apart; over GMSL it is a MUX
+        // Over USB the RGB-D mask shares the Labeled PCL transport and STREAM_SELECT tells them apart; over GMSL it is a MUX
         // stream of its own, with profiles only when the FW has its record
-        bool const rgb_mask = _is_mipi_device || _stream_select_max >= ds::MAPPING_STREAM_RGB_MASK;
+        bool const rgbd_mask = _is_mipi_device || _stream_select_max >= ds::MAPPING_STREAM_RGBD_MASK;
         if( ! _is_mipi_device )
-            LOG_DEBUG( "Segmentation RGB mask " << ( rgb_mask ? "offered" : "not offered" ) << ": STREAM_SELECT max "
-                                                << _stream_select_max );
-        if( rgb_mask )
+            LOG_DEBUG( "Segmentation RGB-D mask " << ( rgbd_mask ? "offered" : "not offered" ) << ": STREAM_SELECT max "
+                                                  << _stream_select_max );
+        if( rgbd_mask )
             mapping_ep->register_processing_block(
                 { { { RS2_FORMAT_Y8, _is_mipi_device ? RS2_STREAM_SEGMENTATION : RS2_STREAM_LABELED_POINT_CLOUD } },
                   { { RS2_FORMAT_Y8, RS2_STREAM_SEGMENTATION } },
@@ -1170,7 +1169,7 @@ void d500_depth_mapping::register_processing_blocks( std::shared_ptr< d500_depth
         static const std::map< rs2_stream, uint8_t > stream_select = { { RS2_STREAM_POINT_CLOUD, ds::MAPPING_STREAM_PCL },
                                                                       { RS2_STREAM_LABELED_POINT_CLOUD, ds::MAPPING_STREAM_LPCL },
                                                                       { RS2_STREAM_OCCUPANCY, ds::MAPPING_STREAM_OG },
-                                                                      { RS2_STREAM_SEGMENTATION, ds::MAPPING_STREAM_RGB_MASK } };
+                                                                      { RS2_STREAM_SEGMENTATION, ds::MAPPING_STREAM_RGBD_MASK } };
         if( ! _supports_stream_selection || requests.empty() )
             return;
         rs2_stream const type = requests.front()->get_stream_type();

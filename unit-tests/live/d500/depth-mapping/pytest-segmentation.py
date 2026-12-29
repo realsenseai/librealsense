@@ -1,7 +1,7 @@
 # License: Apache 2.0. See LICENSE file in root directory.
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
-# D585 segmentation over USB and GMSL: the Class option, and the RGB mask stream (RS2_STREAM_SEGMENTATION).
+# D585 segmentation over USB and GMSL: the Class option, and the RGB-D mask stream (RS2_STREAM_SEGMENTATION).
 # The mask tests skip on FW that offers no mask: over USB STREAM_SELECT is below 4, over GMSL the IR
 # node has no record for it. The mask content depends on the scene: only its values are checked.
 
@@ -109,7 +109,7 @@ def test_class_option( sensor ):
             sensor.set_option( rs.option.segmentation_class, unsupported & -unsupported )
 
 
-def test_rgb_mask_extrinsics( test_device, sensor, aligned_depth_off ):
+def test_rgbd_mask_extrinsics( test_device, sensor, aligned_depth_off ):
     """The mask lines up with the color image it is built from (Color 1 in dual RGB), so it has the same extrinsics.
     Aligned depth has the extrinsics of color too, which would hide a mask registered as depth"""
     mask = mask_profile( sensor )
@@ -129,7 +129,7 @@ def test_rgb_mask_extrinsics( test_device, sensor, aligned_depth_off ):
 
 
 @MASK_FAILS
-def test_rgb_mask_streams( sensor ):
+def test_rgbd_mask_streams( sensor ):
     profile = mask_profile( sensor )
     vsp = profile.as_video_stream_profile()
     assert ( vsp.width(), vsp.height(), profile.format() ) == ( 640, 360, rs.format.y8 )
@@ -180,7 +180,7 @@ def test_rgb_mask_streams( sensor ):
 @MASK_FAILS
 @pytest.mark.known_issue( "RSDEV-18145", device="Dual RGB", device_type="GMSL",
     reason="the FW refuses the mask while Color streams" )
-def test_rgb_mask_with_color( test_device, sensor ):
+def test_rgbd_mask_with_color( test_device, sensor ):
     """The mask beside the color image it is built from. Color streams first: in dual RGB over USB the FW refuses
     Color after the mask, and sends no mask frame when the mask opens before the first color frame"""
     mask = mask_profile( sensor )
@@ -219,7 +219,7 @@ def test_rgb_mask_with_color( test_device, sensor ):
         pytest.mark.known_issue( "RSDEV-18145", device="Dual RGB", device_type="GMSL",
             reason="the FW refuses the mask while Color streams" ),
         MASK_FAILS] ) ] )
-def test_rgb_mask_pipeline( test_device, sensor, with_color ):
+def test_rgbd_mask_pipeline( test_device, sensor, with_color ):
     mask_profile( sensor )  # skips on FW without the mask
     dev, ctx = test_device
     select_floor( sensor )
@@ -251,7 +251,7 @@ def test_rgb_mask_pipeline( test_device, sensor, with_color ):
     assert complete > FPS * STREAM_TIME * 0.8, f"{complete} framesets with {expected} in {STREAM_TIME}s at {FPS} fps"
 
 
-def test_rgb_mask_excludes_mapping_streams( sensor ):
+def test_rgbd_mask_excludes_mapping_streams( sensor ):
     profile = mask_profile( sensor )
     others = [p for p in sensor.profiles if p.stream_type() in
               ( rs.stream.occupancy, rs.stream.labeled_point_cloud, rs.stream.point_cloud )]
@@ -262,7 +262,7 @@ def test_rgb_mask_excludes_mapping_streams( sensor ):
 
 
 @MASK_FAILS
-def test_rgb_mask_and_xyz_cloud_switch( sensor ):
+def test_rgbd_mask_and_xyz_cloud_switch( sensor ):
     """Over USB the mask and the 640x360 XYZ cloud share the Labeled PCL transport, told apart only by STREAM_SELECT. They
     don't open together, and one after the other on one sensor, each start delivers its own frames"""
     mask = mask_profile( sensor )
