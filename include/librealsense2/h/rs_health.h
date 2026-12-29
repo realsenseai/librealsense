@@ -22,7 +22,7 @@ extern "C" {
 /** \brief Health channels. Each one is started and stopped on its own and has its own period. */
 typedef enum rs2_health_channel
 {
-    RS2_HEALTH_CHANNEL_ERRORS,       /**< Every error the camera detects, with its time */
+    RS2_HEALTH_CHANNEL_ERRORS,       /**< Errors the camera reports, with their times. It may leave out repeats of the same error */
     RS2_HEALTH_CHANNEL_LOGS,         /**< FW log records, for a FW logger parser. Not every FW sends them */
     RS2_HEALTH_CHANNEL_TEMPERATURES, /**< Temperatures the camera measures */
     RS2_HEALTH_CHANNEL_METRICS,      /**< Performance figures; only the raw report is available */
