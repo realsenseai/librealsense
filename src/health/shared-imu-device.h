@@ -60,6 +60,7 @@ private:
     void run();
     void shut();
     void update_power();
+    void release_health() noexcept;
     void on_buffer( platform::stream_profile const &, platform::frame_object const &, std::function< void() > const & );
 
     // The node. Not taken by the thread that reads it, because closing the node waits for that thread.

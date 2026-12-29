@@ -131,21 +131,7 @@ void shared_imu_device::open_health( health_transport::callbacks callbacks )
     }
     catch( ... )
     {
-        {
-            std::lock_guard< std::mutex > route_lock( _health_route_mutex );
-            _health_callbacks = {};
-        }
-        _is_health_open = false;
-        try
-        {
-            if( ! _is_sensor_open )
-                shut();
-            update_power();
-        }
-        catch( std::exception const & e )
-        {
-            LOG_WARNING( "IMU node close failed: " << e.what() );
-        }
+        release_health();
         throw;
     }
 }
@@ -153,9 +139,15 @@ void shared_imu_device::open_health( health_transport::callbacks callbacks )
 
 void shared_imu_device::close_health() noexcept
 {
+    std::lock_guard< std::mutex > lock( _mutex );
+    release_health();
+}
+
+
+void shared_imu_device::release_health() noexcept
+{
     try
     {
-        std::lock_guard< std::mutex > lock( _mutex );
         {
             std::lock_guard< std::mutex > route_lock( _health_route_mutex );
             _health_callbacks = {};
