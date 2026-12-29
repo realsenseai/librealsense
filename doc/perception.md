@@ -53,7 +53,7 @@ The camera builds the depth mapping streams from its depth. One depth mapping st
 | --- | --- | --- |
 | Occupancy grid | `RS2_STREAM_OCCUPANCY` | 2D occupancy grid (-1 = unknown, 0 = free, 1 - 100 = occupancy probability) used for robot navigation, fully compatible with the Nav2 OccupancyGrid (`nav_msgs/msg/OccupancyGrid`). |
 | Labeled point cloud | `RS2_STREAM_LABELED_POINT_CLOUD` | XYZ points, each with a label. See [Point labels](#point-labels). |
-| Point cloud | `RS2_STREAM_POINT_CLOUD` | XYZ points (`RS2_FORMAT_XYZ32F`), at 640x480@30 or 1280x720@15. |
+| Point cloud | `RS2_STREAM_POINT_CLOUD` | XYZ points (`RS2_FORMAT_XYZ32F`), at 640x480@30 or 1280x720@15, and at 640x360@30 on FW with `RS2_OPTION_POINT_CLOUD_SEGMENTATION`. |
 
 #### Point labels
 
@@ -93,9 +93,10 @@ FW without `GET_PROFILES` is used as before: `get_camera_active_streams()` lists
 | --- | --- | --- |
 | `RS2_OPTION_OCCUPANCY_GRID_SEGMENTATION` | 0 = off, 1 = on | When segmentation is enabled, the occupancy grid flow activates an RGB-D segmentation NN, refining the quality of the floor detection pixels and resulting in a more accurate occupancy grid. |
 | `RS2_OPTION_LABELED_POINT_CLOUD_SEGMENTATION` | 0 = off, 1 = on | When segmentation is enabled, the labeled point cloud flow activates an RGB-D segmentation NN, refining the quality of the floor detection labeling. |
+| `RS2_OPTION_POINT_CLOUD_SEGMENTATION` | 0 = off, 1 = on | Applies to the XYZ point cloud at 640x360@30 only: points the segmentation places on the floor although their depth is above it (depth noise) are set to 0,0,0. Floor points and objects stay. Such frames report `RS2_FRAME_METADATA_SEGMENTATION_MODE` and `RS2_FRAME_METADATA_SEGMENTATION_CLASSES`. The camera refuses this cloud together with Depth. |
 | `RS2_OPTION_POINT_CLOUD_OCCLUSION_REMOVAL` | 0 = off, 1 = on | Clears the color of XYZRGB point cloud points the RGB camera cannot see. |
 
-These options can be set while only Object Detection streams, and are blocked while a Mapping stream (Occupancy Grid, Labeled PCL or Point Cloud) is open. FW publishes the segmentation options over USB only, not over GMSL; occlusion removal is on GMSL, and on USB with FW that has XYZRGB.
+These options can be set while only Object Detection streams, and are blocked while a Mapping stream (Occupancy Grid, Labeled PCL or Point Cloud) is open. Each option is listed only when the FW (and, over GMSL, the driver) publishes its control.
 
 Each Perception option belongs to one stream: `rs2_get_option_stream( options, option )` (`get_option_stream()` in C++ / Python) returns it (`RS2_STREAM_ANY` for a sensor-level option), and the Viewer lists the option under that stream.
 

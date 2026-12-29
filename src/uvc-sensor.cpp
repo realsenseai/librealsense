@@ -406,7 +406,10 @@ void uvc_sensor::open( const stream_profiles & requests )
                     if( req_profile->get_stream_type() == RS2_STREAM_CONFIDENCE )
                         bpp = 4;
 
-                    auto extension = frame_source::stream_to_frame_types( req_profile_base->get_stream_type() );
+                    auto frame_type = req_profile_base->get_stream_type();
+                    if( _frame_type_resolver )
+                        frame_type = _frame_type_resolver( frame_type );
+                    auto extension = frame_source::stream_to_frame_types( frame_type );
                     const bool is_perception
                         = ( extension == RS2_EXTENSION_OBJECT_DETECTION_FRAME || extension == RS2_EXTENSION_CUSTOM_NN_FRAME );
                     // The depth-mapping streams are the same case: the profile describes the
@@ -414,8 +417,8 @@ void uvc_sensor::open( const stream_profiles & requests )
                     // payload with its own headers, so width*height*bpp is not its length.
                     const bool is_depth_mapping
                         = ( extension == RS2_EXTENSION_LABELED_POINTS )
-                       || ( req_profile_base->get_stream_type() == RS2_STREAM_OCCUPANCY )
-                       || ( req_profile_base->get_stream_type() == RS2_STREAM_POINT_CLOUD );
+                       || ( frame_type == RS2_STREAM_OCCUPANCY )
+                       || ( frame_type == RS2_STREAM_POINT_CLOUD );
 
                     if( ! msp )
                         expected_size = compute_frame_expected_size( width, height, bpp );
@@ -456,7 +459,7 @@ void uvc_sensor::open( const stream_profiles & requests )
                                        && expected_size == sizeof( uint8_t ) * f.frame_size
                                        && zc_inflight->load( std::memory_order_relaxed ) < ZC_MAX_INFLIGHT;
                     frame_holder fh = _source.alloc_frame(
-                        { req_profile_base->get_stream_type(), req_profile_base->get_stream_index(), extension },
+                        { frame_type, req_profile_base->get_stream_index(), extension },
                         expected_size,
                         std::move( fr->additional_data ),
                         ! do_zc );  // requires_memory=false for zero-copy: the frame points at the backend buffer

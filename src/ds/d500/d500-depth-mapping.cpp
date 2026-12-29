@@ -87,6 +87,7 @@ namespace librealsense
     uint8_t pcl_code( rs2_format format ) { return ds::stream_format_code( ds::MUX_POINT_CLOUD_STREAM, format ); }
     const pcl_profile pcl_profiles[] = { { RS2_FORMAT_XYZ32F, 640, 480, 30, 0x0001, 12 },
                                          { RS2_FORMAT_XYZ32F, 1280, 720, 15, 0x0002, 12 },
+                                         { RS2_FORMAT_XYZ32F, 640, 360, 30, 0x0005, 12 },
                                          { RS2_FORMAT_XYZRGB32F, 640, 480, 15, 0x0003, 16 },
                                          { RS2_FORMAT_XYZRGB32F, 1280, 720, 15, 0x0004, 16 } };
 
@@ -557,6 +558,8 @@ namespace librealsense
                                  "Off = depth-only labeling, On = segmentation labels in the occupancy grid" );
         register_mapping_option( ds::d500_mapping_xu_id::LPCL_SEGMENTATION, RS2_OPTION_LABELED_POINT_CLOUD_SEGMENTATION,
                                  "Off = depth-only labeling, On = segmentation labels in the labeled point cloud" );
+        register_mapping_option( ds::d500_mapping_xu_id::PCL_SEGMENTATION, RS2_OPTION_POINT_CLOUD_SEGMENTATION,
+                                 "On = depth noise on the floor is removed from the 640x360 XYZ point cloud" );
     }
 
     void d500_depth_mapping::register_metadata(std::shared_ptr<uvc_sensor> raw_mapping_ep)
@@ -966,6 +969,12 @@ void d500_depth_mapping::register_processing_blocks( std::shared_ptr< d500_depth
         mapping_ep->register_processing_block( { { { _xyzrgb_format_control ? RS2_FORMAT_Y8 : RS2_FORMAT_XYZRGB32F, RS2_STREAM_POINT_CLOUD } },
                                                  { { RS2_FORMAT_XYZRGB32F, RS2_STREAM_POINT_CLOUD } },
                                                  []() { return std::make_shared< pcl_relabel_block >( RS2_FORMAT_XYZRGB32F ); } } );
+        // Over USB the 640x360 XYZ cloud shares the Labeled PCL transport and STREAM_SELECT tells them apart. FW with that
+        // cloud has its segmentation control
+        if( ! _is_mipi_device && _supports_stream_selection && mapping_ep->supports_option( RS2_OPTION_POINT_CLOUD_SEGMENTATION ) )
+            mapping_ep->register_processing_block( { { { RS2_FORMAT_Y8, RS2_STREAM_LABELED_POINT_CLOUD } },
+                                                     { { RS2_FORMAT_XYZ32F, RS2_STREAM_POINT_CLOUD } },
+                                                     []() { return std::make_shared< pcl_relabel_block >( RS2_FORMAT_XYZ32F ); } } );
     }
 
     stream_profiles d500_depth_mapping_sensor::init_stream_profiles()
@@ -1053,7 +1062,7 @@ void d500_depth_mapping::register_processing_blocks( std::shared_ptr< d500_depth
         synthetic_sensor::open(requests);
     }
 
-    void d500_depth_mapping::select_mapping_stream( const stream_profiles & requests ) const
+    void d500_depth_mapping::select_mapping_stream( const stream_profiles & requests )
     {
         static const std::map< rs2_stream, uint8_t > stream_select = { { RS2_STREAM_POINT_CLOUD, ds::MAPPING_STREAM_PCL },
                                                                       { RS2_STREAM_LABELED_POINT_CLOUD, ds::MAPPING_STREAM_LPCL },
@@ -1076,6 +1085,7 @@ void d500_depth_mapping::register_processing_blocks( std::shared_ptr< d500_depth
                 throw io_exception( rsutils::string::from()
                                     << "Failed to select " << rs2_stream_to_string( type ) << " on the Mapping XU" );
         } );
+        _selected_mapping_stream = type;
     }
 
     rs2_intrinsics d500_depth_mapping_sensor::get_intrinsics(const stream_profile& profile) const

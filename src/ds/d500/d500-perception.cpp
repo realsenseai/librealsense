@@ -188,19 +188,22 @@ namespace librealsense
         // Object Detection and Occupancy are both GREY; Object Detection is the first sub-device's, and a custom
         // network's output shares its pin. Custom NN is offered on the D585 only; elsewhere it stays untyped.
         auto const custom_nn = ds::custom_nn_pids.count( get_pid() ) ? RS2_STREAM_CUSTOM_NN : RS2_STREAM_ANY;
-        raw_od_ep->set_stream_id_resolver( [with_object_detection, custom_nn, pins = od_device.get()](
+        raw_od_ep->set_stream_id_resolver( [with_object_detection, custom_nn, mipi = _is_mipi_device, pins = od_device.get()](
             const std::vector< platform::stream_profile > &, const platform::stream_profile & p, rs2_stream & type, std::vector< int > & )
         {
             auto pin = p.pin_index;
             if( with_object_detection && pins->decode_pin( pin ) == 0 )
                 type = p.width == CUSTOM_NN_WIDTH ? custom_nn : RS2_STREAM_OBJECT_DETECTION;
-            else if( is_labeled_point_cloud_transport( p, false ) )
+            else if( ! mipi && is_labeled_point_cloud_transport( p, false ) )  // GMSL tags Labeled PCL; its GREY 640x360 is XYZ
                 type = RS2_STREAM_LABELED_POINT_CLOUD;
             else if( is_pcl_transport( p ) )
                 type = RS2_STREAM_POINT_CLOUD;
         } );
         if( ! _mapping_devs.empty() )
         {
+            // Over USB the 640x360 point cloud arrives at same profile as Labeled PCL and we need to resolve the right type
+            raw_od_ep->set_frame_type_resolver( [this]( rs2_stream type )
+                { return type == RS2_STREAM_LABELED_POINT_CLOUD ? _selected_mapping_stream.load() : type; } );
             raw_od_ep->enable_incremental_streams();
             register_extrinsics();
             register_options( od_ep, raw_od_ep );
