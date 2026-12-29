@@ -349,7 +349,7 @@ namespace librealsense
             if (cam_i2c_id.empty() && !fallback_dfu_path.empty() && can_open(fallback_dfu_path))
                 info.dfu_device_path = fallback_dfu_path;
             const auto dfu_paths = info.dfu_device_path.empty() ? get_mipi_dfu_paths() : std::vector< std::string >{};
-            // The camera and several chardevs are identifiable: never use another camera's chardev
+            // The camera is identifiable: with several chardevs, never use one whose i2c id is another camera's
             const bool own_dfu_only = !cam_i2c_id.empty() && dfu_paths.size() > 1;
             for (const auto& dfu_device_path : dfu_paths)
             {
