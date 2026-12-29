@@ -105,6 +105,7 @@ namespace rs2
         return type == RS2_STREAM_OCCUPANCY
             || type == RS2_STREAM_LABELED_POINT_CLOUD
             || type == RS2_STREAM_POINT_CLOUD
+            || type == RS2_STREAM_SEGMENTATION
             || type == RS2_STREAM_OBJECT_DETECTION
             || type == RS2_STREAM_POSE;
     }
