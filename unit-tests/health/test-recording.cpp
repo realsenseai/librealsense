@@ -249,6 +249,22 @@ struct fixture
         REQUIRE( live.wait_for( 20 ) );
         health.stop( TEMPERATURES );
     }
+
+    // 3 frames, and then 8 temperatures reports
+    void record_reports_after_the_last_frame()
+    {
+        auto recorder = record();
+        rs2::health_monitor health( device() );
+        live.listen_to( health );
+        health.start( TEMPERATURES );
+        stream( *recorder, 3, []( int ) {} );
+        for( uint8_t i = 0; i < 8; ++i )
+        {
+            std::this_thread::sleep_for( milliseconds( 50 ) );
+            camera->transport->send( temperatures( i ) );
+        }
+        REQUIRE( live.wait_for( 8 ) );
+    }
 };
 
 
@@ -539,19 +555,7 @@ TEST_CASE_METHOD( fixture, "Several channels of a recording without streams", "[
 
 TEST_CASE_METHOD( fixture, "Health reports after the last frame", "[health]" )
 {
-    {
-        auto recorder = record();
-        rs2::health_monitor health( device() );
-        live.listen_to( health );
-        health.start( TEMPERATURES );
-        stream( *recorder, 3, []( int ) {} );
-        for( uint8_t i = 0; i < 8; ++i )
-        {
-            std::this_thread::sleep_for( milliseconds( 50 ) );
-            camera->transport->send( temperatures( i ) );
-        }
-        REQUIRE( live.wait_for( 8 ) );
-    }
+    record_reports_after_the_last_frame();
     player p( ctx, file );
 
     SECTION( "no one waits for the reports of a channel that is off" )
@@ -576,6 +580,14 @@ TEST_CASE_METHOD( fixture, "Health reports after the last frame", "[health]" )
         p.wait_for_status( RS2_PLAYBACK_STATUS_STOPPED );
         CHECK( p.played.get() == live.get() );
     }
+}
+
+
+TEST_CASE_METHOD( fixture, "Health reports after the last frame, with a seek or a pause before the start", "[health]" )
+{
+    record_reports_after_the_last_frame();
+    player p( ctx, file );
+
     SECTION( "seek before the start" )
     {
         p.health.start( TEMPERATURES );
@@ -593,6 +605,14 @@ TEST_CASE_METHOD( fixture, "Health reports after the last frame", "[health]" )
         CHECK( *p.frames == 3 );
         CHECK( p.played.get() == live.get() );
     }
+}
+
+
+TEST_CASE_METHOD( fixture, "Health reports after the last frame, with a seek while paused", "[health]" )
+{
+    record_reports_after_the_last_frame();
+    player p( ctx, file );
+
     SECTION( "a report comes at its time after a seek" )
     {
         p.health.start( TEMPERATURES );
@@ -608,6 +628,29 @@ TEST_CASE_METHOD( fixture, "Health reports after the last frame", "[health]" )
         REQUIRE( p.played.wait_for( count + 1 ) );
         CHECK( steady_clock::now() - start > milliseconds( 100 ) );  // of the 200
     }
+    SECTION( "seek after the last frame while paused" )
+    {
+        p.health.start( TEMPERATURES );
+        p.play_slowly();
+        p.start();
+        REQUIRE( p.played.wait_for( 1 ) );
+        p.device.pause();
+        auto const count = p.played.get().size();
+        p.device.seek( milliseconds( 250 ) );
+        p.device.resume();
+        REQUIRE( p.played.wait_for( count + 1 ) );
+        CHECK( p.played.get().size() < count + 4 );  // the rest take their time
+        p.wait_for_status( RS2_PLAYBACK_STATUS_STOPPED );
+        CHECK( p.played.sequences().back() == 7 );
+    }
+}
+
+
+TEST_CASE_METHOD( fixture, "Health reports after the last frame, with a seek while it plays", "[health]" )
+{
+    record_reports_after_the_last_frame();
+    player p( ctx, file );
+
     SECTION( "pause after a seek while it plays" )
     {
         p.health.start( TEMPERATURES );
@@ -637,21 +680,6 @@ TEST_CASE_METHOD( fixture, "Health reports after the last frame", "[health]" )
         p.device.resume();
         p.wait_for_stop( 0 );
         CHECK( *p.frames == frames );  // they don't play again
-        CHECK( p.played.sequences().back() == 7 );
-    }
-    SECTION( "seek after the last frame while paused" )
-    {
-        p.health.start( TEMPERATURES );
-        p.play_slowly();
-        p.start();
-        REQUIRE( p.played.wait_for( 1 ) );
-        p.device.pause();
-        auto const count = p.played.get().size();
-        p.device.seek( milliseconds( 250 ) );
-        p.device.resume();
-        REQUIRE( p.played.wait_for( count + 1 ) );
-        CHECK( p.played.get().size() < count + 4 );  // the rest take their time
-        p.wait_for_status( RS2_PLAYBACK_STATUS_STOPPED );
         CHECK( p.played.sequences().back() == 7 );
     }
 }
