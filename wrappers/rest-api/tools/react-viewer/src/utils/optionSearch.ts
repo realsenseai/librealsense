@@ -13,7 +13,7 @@ export function searchGroup(group: Pick<ControlGroup, 'name' | 'options'>, query
   const q = query.trim().toLowerCase()
   if (!q) return group.options
 
-  const matching = group.options.filter(o => optionLabel(o.option_id).toLowerCase().includes(q))
+  const matching = group.options.filter(o => o.name.toLowerCase().includes(q))
   if (matching.length > 0) return matching
   return optionLabel(group.name).toLowerCase().includes(q) ? group.options : null
 }

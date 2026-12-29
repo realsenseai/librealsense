@@ -6,7 +6,7 @@ import { DepthLegend } from './DepthLegend'
 import { rulerGradient, sampleDistances, updateRuler } from '../utils/depthRuler'
 import { appendIMUPoint, type IMUChartPoint } from '../utils/imuChart'
 import { FrameRenderer } from '../utils/frameRenderer'
-import { runningProfiles, streamKey, type DeviceInfo, type DeviceState, type SupportedStreamProfile } from '../api/types'
+import { runningProfiles, type DeviceInfo, type DeviceState, type SupportedStreamProfile } from '../api/types'
 
 import IMUOrientation from './IMUOrientation'
 import IMUChart from './IMUChart'
@@ -37,7 +37,7 @@ export function StreamViewer() {
 ds.streamConfigs.filter(c => c.enable).forEach(config => {
         // The profile this stream runs with on its sensor, if it runs
         const sensorStatus = ds.sensorStreamingStatus?.[config.sensor_index]
-        const profile = sensorStatus?.is_streaming ? sensorStatus.profiles?.find(p => streamKey(p) === config.stream_type) : undefined
+        const profile = sensorStatus?.is_streaming ? sensorStatus.profiles?.find(p => p.stream_name === config.stream_name) : undefined
         // Detections are no picture: as in the legacy viewer, they get no tile
         if (!profile || profile.stream_type === 'object_detection') return
 
@@ -114,7 +114,7 @@ type StreamTileProps = DeviceStream & { showDeviceName: boolean }
 
 function StreamTile({ device, profile, detections, showDeviceName }: StreamTileProps) {
   const { device_id: deviceId, info } = device
-  const streamType = streamTitle(streamKey(profile))
+  const streamType = streamTitle(profile.stream_name)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const renderer = useRef<FrameRenderer | null>(null)
@@ -265,7 +265,7 @@ function StreamTile({ device, profile, detections, showDeviceName }: StreamTileP
 // IMU Stream Tile - specialized visualization for gyro/accel streams
 function IMUStreamTile({ device, profile, showDeviceName }: StreamTileProps) {
   const { device_id: deviceId, info } = device
-  const streamType = streamKey(profile)
+  const streamType = profile.stream_name
   // The tile unmounts when its stream stops, so a restart starts a fresh window.
   const [points, setPoints] = useState<IMUChartPoint[]>([])
   const [showGraph, setShowGraph] = useState(false)
@@ -275,7 +275,7 @@ function IMUStreamTile({ device, profile, showDeviceName }: StreamTileProps) {
     setPoints((prev) => appendIMUPoint(prev, { x, y, z }, Date.now()))
   })
   
-  const isGyro = streamType === 'gyro'
+  const isGyro = profile.stream_type === 'gyro'
   const latest = points[points.length - 1]
 
   const unit = isGyro ? 'rad/s' : 'm/s²'

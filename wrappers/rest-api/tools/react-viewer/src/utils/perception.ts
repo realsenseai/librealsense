@@ -1,8 +1,8 @@
 // License: Apache 2.0. See LICENSE file in root directory.
 // Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
-import type { DeviceState, OptionInfo, SensorInfo } from '../api/types'
-import { optionLabel, runningProfiles } from '../api/types'
+import type { DeviceState, OptionInfo, SensorInfo, StreamConfig } from '../api/types'
+import { runningProfiles } from '../api/types'
 
 /** The streams that are 3D points, one per pixel of their profile */
 export const CLOUD_STREAMS = ['point_cloud', 'labeled_point_cloud']
@@ -14,14 +14,13 @@ export const EXCLUSIVE_STREAMS = ['occupancy', ...CLOUD_STREAMS]
 export const BETA_STREAMS = [...EXCLUSIVE_STREAMS, 'object_detection', 'pose']
 
 /** A stream's title, as the legacy viewer's viewer_stream_name */
-export const streamTitle = (stream: string) =>
-  ({ labeled_point_cloud: 'Labeled PCL', occupancy: 'Occupancy Grid' } as Record<string, string>)[stream] ?? optionLabel(stream)
+export const streamTitle = (name: string) =>
+  ({ 'Labeled Point Cloud': 'Labeled PCL', Occupancy: 'Occupancy Grid' } as Record<string, string>)[name] ?? name
 
-/** An option's label inside its stream's section: without the stream's name */
-export function labelInStream(option: OptionInfo, stream: string): string {
-  const label = optionLabel(option.option_id)
-  const prefix = [streamTitle(stream), optionLabel(stream)].find(name => label.startsWith(`${name} `))
-  return prefix ? label.slice(prefix.length + 1) : label
+/** An option's label inside its stream's section: without the stream's title or name, as the legacy viewer's name_in_section */
+export function labelInStream(option: OptionInfo, stream: StreamConfig): string {
+  const prefix = [streamTitle(stream.stream_name), stream.stream_name].find(name => option.name.startsWith(`${name} `))
+  return prefix ? option.name.slice(prefix.length + 1) : option.name
 }
 
 /** The SDK's name for its Perception sensor, whose streams come and go one by one */
