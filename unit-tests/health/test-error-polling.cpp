@@ -1,8 +1,7 @@
 // License: Apache 2.0. See LICENSE file in root directory.
 // Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
-//#cmake:add-file ../../src/error-handling.cpp
-//#cmake:add-file ../../src/core/notification.cpp
+//#cmake: static!
 
 #include "../catch.h"
 #include <src/error-handling.h>
