@@ -2,16 +2,14 @@
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
 # D585 segmentation over USB: the Class option, and the RGB mask stream (RS2_STREAM_SEGMENTATION,
-# index RGB_MASK). The mask tests need FW 7.63, and fail if it offers no mask (STREAM_SELECT below 4). The mask
-# content depends on the scene: only its values are checked.
+# index RGB_MASK). The mask tests skip on FW that offers no mask (STREAM_SELECT below 4). The mask content depends on
+# the scene: only its values are checked.
 
 import pytest
 import time
 import numpy as np
 import pyrealsense2 as rs
-import pyrsutils as rsutils
 from pytest_check import check
-from rspy.pytest.device_helpers import require_min_fw_version
 import logging
 log = logging.getLogger(__name__)
 
@@ -38,10 +36,14 @@ def mask_profiles( sensor ):
 
 
 def mask_profile( sensor, fps ):
-    for p in mask_profiles( sensor ):
+    """Skips on FW without the mask. Not by version: FW numbers don't tell which builds have it"""
+    profiles = mask_profiles( sensor )
+    if not profiles:
+        pytest.skip( "This FW offers no segmentation mask (STREAM_SELECT < 4)" )
+    for p in profiles:
         if p.fps() == fps and p.stream_index() == int( rs.segmentation_output.rgb_mask ):
             return p
-    pytest.fail( f"FW offers no {fps} fps RGB mask (STREAM_SELECT < 4)" )
+    pytest.fail( f"The mask is offered, but not the RGB mask at {fps} fps" )
 
 
 def select_floor( sensor ):
@@ -71,14 +73,6 @@ def sensor( test_device ):
     s.set_option( rs.option.segmentation_class, classes )
 
 
-@pytest.fixture
-def mask_fw( test_device ):
-    """Skips on FW older than the mask. Major and minor only: the third number doesn't grow from build to build
-    (7.63.48114.20096 is newer than 7.63.58956.20063)"""
-    dev, _ = test_device
-    require_min_fw_version( dev, rsutils.version( 7, 63, 0, 0 ), "segmentation mask" )
-
-
 def test_class_option( sensor ):
     r = sensor.get_option_range( rs.option.segmentation_class )
     assert r.min == 1
@@ -93,7 +87,6 @@ def test_class_option( sensor ):
             sensor.set_option( rs.option.segmentation_class, unsupported & -unsupported )
 
 
-@pytest.mark.usefixtures( "mask_fw" )
 @pytest.mark.parametrize( "fps", [30, 15] )
 def test_rgb_mask_streams( sensor, fps ):
     profile = mask_profile( sensor, fps )
@@ -143,7 +136,6 @@ def test_rgb_mask_streams( sensor, fps ):
     log.info( f"{count} mask frames in {STREAM_TIME}s at {fps} fps" )
 
 
-@pytest.mark.usefixtures( "mask_fw" )
 def test_rgb_mask_with_color( test_device, sensor ):
     """The mask beside the color image it is built from. Color streams first: in dual RGB the FW refuses
     Color after the mask, and sends no mask frame when the mask opens before the first color frame"""
@@ -179,13 +171,12 @@ def test_rgb_mask_with_color( test_device, sensor ):
         check.greater( count, 30 * STREAM_TIME * 0.8, f"{count} {stream} frames in {STREAM_TIME}s at 30 fps" )
 
 
-@pytest.mark.usefixtures( "mask_fw" )
 @pytest.mark.parametrize( "with_color", [
     pytest.param( False, id="mask" ),
     pytest.param( True, id="mask-color", marks=pytest.mark.known_issue( "RSDEV-18103", device="Dual RGB",
         reason="no frames when the mask and Color start together" ) ) ] )
 def test_rgb_mask_pipeline( test_device, sensor, with_color ):
-    mask_profile( sensor, 30 )  # fails on FW without the mask
+    mask_profile( sensor, 30 )  # skips on FW without the mask
     dev, ctx = test_device
     select_floor( sensor )
 
@@ -216,7 +207,6 @@ def test_rgb_mask_pipeline( test_device, sensor, with_color ):
     assert complete > 30 * STREAM_TIME * 0.8, f"{complete} framesets with {expected} in {STREAM_TIME}s at 30 fps"
 
 
-@pytest.mark.usefixtures( "mask_fw" )
 def test_rgb_mask_is_alone_on_ep12( sensor ):
     profile = mask_profile( sensor, 30 )
     others = [p for p in sensor.profiles if p.stream_type() in
