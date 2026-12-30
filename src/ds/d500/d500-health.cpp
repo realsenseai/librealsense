@@ -28,8 +28,8 @@ std::string describe_error( int code )
 }  // namespace
 
 
-std::shared_ptr< health_monitor_interface > create_usb_health_monitor( platform::backend & backend,
-                                                                       platform::uvc_device_info const & info )
+std::shared_ptr< health::health_monitor > create_usb_health_monitor( platform::backend & backend,
+                                                                     platform::uvc_device_info const & info )
 {
     using transport_type = health::hid_health_transport;
     auto hid = backend.create_hid_raw_device( info, transport_type::USAGE_PAGE, transport_type::USAGE );
@@ -42,7 +42,7 @@ std::shared_ptr< health_monitor_interface > create_usb_health_monitor( platform:
 }
 
 
-std::shared_ptr< health_monitor_interface > create_gmsl_health_monitor( std::shared_ptr< health::shared_imu_device > imu )
+std::shared_ptr< health::health_monitor > create_gmsl_health_monitor( std::shared_ptr< health::shared_imu_device > imu )
 {
     return std::make_shared< health::health_monitor >( std::make_unique< health::gmsl_health_transport >( std::move( imu ) ),
                                                        describe_error );

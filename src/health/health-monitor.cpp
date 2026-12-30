@@ -112,6 +112,8 @@ void health_monitor::start( rs2_health_channel channel, unsigned period_ms )
         state.period_ms = period_ms;
         state.last_report = now;
         state.needs_restore = false;
+        if( ! was_on )
+            ++_start_counts[channel];
     }
     if( ! _worker.joinable() )
         _worker = std::thread( [this] { work(); } );
@@ -159,6 +161,13 @@ rs2_health_channel_state health_monitor::get_state( rs2_health_channel channel )
     auto const now = std::chrono::steady_clock::now();
     auto const timeout = _timing.missed_reports * ( std::chrono::milliseconds( state.period_ms ) + _timing.report_margin );
     return now - state.last_report <= timeout ? RS2_HEALTH_CHANNEL_STATE_ACTIVE : RS2_HEALTH_CHANNEL_STATE_SILENT;
+}
+
+
+unsigned health_monitor::get_start_count( rs2_health_channel channel ) const
+{
+    std::lock_guard< std::mutex > lock( _state_mutex );
+    return _start_counts[channel];
 }
 
 
@@ -303,6 +312,8 @@ void health_monitor::restore_channels()
             _transport->enable( channel, _channels[i].period_ms, to_fw_log_severity( _log_severity ) );
             _channels[i].needs_restore = false;
             _reader.on_channel_started( channel );
+            std::lock_guard< std::mutex > state_lock( _state_mutex );
+            ++_start_counts[i];
         }
         catch( std::exception const & e )
         {

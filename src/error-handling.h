@@ -23,7 +23,7 @@ namespace librealsense
         polling_error_handler(unsigned int poll_intervals_ms, std::shared_ptr<option> option,
             std::weak_ptr<std::atomic<bool>> device_alive,
             std::shared_ptr<notifications_processor> processor, std::shared_ptr<notification_decoder> decoder,
-            std::function<bool()> is_paused = {});
+            std::function<unsigned()> get_pause = {});
         ~polling_error_handler();
 
         polling_error_handler(const polling_error_handler &) = delete;
@@ -51,8 +51,8 @@ namespace librealsense
         std::shared_ptr < active_object<> > _active_object;
         std::weak_ptr<notifications_processor> _notifications_processor;
         std::shared_ptr<notification_decoder> _decoder;
-        std::function<bool()> _is_paused;  // while the errors arrive in another way
-        std::atomic<bool> _read_since_paused{ false };
+        std::function<unsigned()> _get_pause;  // which pause is on, while the errors arrive in another way; 0 if none
+        std::atomic<unsigned> _last_read_pause{ 0 };
     };
 
 
