@@ -9,7 +9,11 @@ from pytest_check import check
 import logging
 log = logging.getLogger(__name__)
 
-pytestmark = [pytest.mark.device_each("D500*")]
+pytestmark = [
+    pytest.mark.device_each("D400*"),
+    pytest.mark.device_each("D500*"),
+    pytest.mark.requires(fw={"D400*": "5.17.6.10"}, sensor="Motion Module"),   # health reports are on the IMU interface
+]
 
 PERIOD_MS = 200
 FIRST_REPORT_TIMEOUT = 5  # sec
@@ -31,6 +35,10 @@ class report_collector:
         while len(self.reports) < count and time.monotonic() < deadline:
             time.sleep(0.02)
         return len(self.reports) >= count
+
+
+def default_depth_profile(depth_sensor):
+    return next(p for p in depth_sensor.get_stream_profiles() if p.is_default() and p.stream_type() == rs.stream.depth)
 
 
 @pytest.fixture
@@ -90,6 +98,15 @@ def test_temperatures(test_device, health):
     depth_sensor = dev.first_depth_sensor()
     if depth_sensor.supports(rs.option.soc_pvt_temperature):
         check.almost_equal(report["soc"], depth_sensor.get_option(rs.option.soc_pvt_temperature), abs=TEMPERATURE_TOLERANCE)
+    elif depth_sensor.supports(rs.option.asic_temperature):   # D400, readable only while streaming
+        depth_sensor.open(default_depth_profile(depth_sensor))
+        depth_sensor.start(lambda frame: None)
+        try:
+            time.sleep(1)
+            check.almost_equal(collector.reports[-1]["soc"], depth_sensor.get_option(rs.option.asic_temperature), abs=TEMPERATURE_TOLERANCE)
+        finally:
+            depth_sensor.stop()
+            depth_sensor.close()
 
     monitor.stop(rs.health_channel.temperatures)
     count = len(collector.reports)
@@ -161,7 +178,7 @@ def test_record_and_playback(test_device, health, tmp_path, health_first):
     monitor, collector = health
     filename = str(tmp_path / "health.db3")
     depth_sensor = dev.first_depth_sensor()
-    profile = next(p for p in depth_sensor.get_stream_profiles() if p.is_default() and p.stream_type() == rs.stream.depth)
+    profile = default_depth_profile(depth_sensor)
 
     if health_first:
         start_temperatures(monitor, collector)
