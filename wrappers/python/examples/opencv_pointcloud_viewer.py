@@ -31,6 +31,8 @@ import cv2
 import numpy as np
 import pyrealsense2 as rs
 
+from pointcloud_rasterizer import draw_points
+
 class AppState:
 
     def __init__(self, *args, **kwargs):
@@ -232,45 +234,12 @@ def frustum(out, intrinsics, color=(0x40, 0x40, 0x40)):
 
 
 def pointcloud(out, verts, texcoords, color, painter=True):
-    """draw point cloud with optional painter's algorithm"""
-    if painter:
-        # Painter's algo, sort points from back to front
-
-        # get reverse sorted indices by z (in view-space)
-        # https://gist.github.com/stevenvo/e3dad127598842459b68
-        v = view(verts)
-        s = v[:, 2].argsort()[::-1]
-        proj = project(v[s])
-    else:
-        proj = project(view(verts))
-
+    """Draw a point cloud with optional depth testing."""
+    points = view(verts)
+    proj = project(points)
     if state.scale:
         proj *= 0.5**state.decimate
-
-    h, w = out.shape[:2]
-
-    # proj now contains 2d image coordinates
-    j, i = proj.astype(np.uint32).T
-
-    # create a mask to ignore out-of-bound indices
-    im = (i >= 0) & (i < h)
-    jm = (j >= 0) & (j < w)
-    m = im & jm
-
-    cw, ch = color.shape[:2][::-1]
-    if painter:
-        # sort texcoord with same indices as above
-        # texcoords are [0..1] and relative to top-left pixel corner,
-        # multiply by size and add 0.5 to center
-        v, u = (texcoords[s] * (cw, ch) + 0.5).astype(np.uint32).T
-    else:
-        v, u = (texcoords * (cw, ch) + 0.5).astype(np.uint32).T
-    # clip texcoords to image
-    np.clip(u, 0, ch-1, out=u)
-    np.clip(v, 0, cw-1, out=v)
-
-    # perform uv-mapping
-    out[i[m], j[m]] = color[u[m], v[m]]
+    draw_points(out, proj, points[:, 2], texcoords, color, painter)
 
 
 out = np.empty((h, w, 3), dtype=np.uint8)
