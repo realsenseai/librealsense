@@ -116,8 +116,7 @@ class UniFiSwitch(device_hub.device_hub):
 
         self.mac_port_dict = None
 
-        self.slow_links = {}  # port -> Mbps below 1 Gbps after a --hub-reset reboot; read by the device-map health check
-        self._log_port_link_speeds()
+        self.slow_links = self._log_port_link_speeds()  # port -> Mbps below 1 Gbps; read by the device-map health check
 
     def _init_mac_port_dict(self):
         """
