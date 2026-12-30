@@ -288,7 +288,9 @@ def check( exclude_specs = None, node = None, runner = None, map_file = None ):
         } )
 
     # A DDS camera behind a switch link below 1 Gbps enumerates, but its raw video can't get through
-    slow = _slow_switch_links()
+    from rspy import devices
+    hubs = getattr( devices.hub, 'hubs', { None: devices.hub } ).values()   # a CombinedHub holds several
+    slow = next( (hub.slow_links for hub in hubs if getattr( hub, 'slow_links', None )), {} )
     if slow:
         detail = ', '.join( f'switch port {port} at {mbps} Mbps' for port, mbps in sorted( slow.items() ) )
         for camera, result in zip( expected, report['cameras'] ):
@@ -306,13 +308,6 @@ def check( exclude_specs = None, node = None, runner = None, map_file = None ):
 
     _report = report
     return report
-
-
-def _slow_switch_links():
-    """{port: Mbps} of the UniFi switch links below 1 Gbps as read when the run connected to the switch"""
-    from rspy import devices
-    hubs = getattr( devices.hub, 'hubs', { None: devices.hub } ).values()   # a CombinedHub holds several
-    return next( (hub.slow_links for hub in hubs if getattr( hub, 'slow_links', None )), {} )
 
 
 def name_recovery_devices( map_file = None, node = None ):

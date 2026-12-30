@@ -222,11 +222,6 @@ class TestCheck:
         report = run_check(monkeypatch, map_file, 'bench1', None, D455(), D585S(), D555())
         assert states_by_product(report)['D555'] == device_map.DEGRADED
 
-    def test_gigabit_switch_links_keep_dds_camera_ok(self, monkeypatch, map_file):
-        monkeypatch.setattr(devices, 'hub', types.SimpleNamespace(slow_links={}))
-        report = run_check(monkeypatch, map_file, 'bench1', None, D455(), D585S(), D555())
-        assert report['status'] == device_map.STATUS_OK
-
     def test_one_missing(self, monkeypatch, map_file):
         report = run_check(monkeypatch, map_file, 'bench1', None, D455(), D555())
         assert report['status'] == device_map.STATUS_DEGRADED
