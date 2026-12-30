@@ -116,7 +116,7 @@ class UniFiSwitch(device_hub.device_hub):
 
         self.mac_port_dict = None
 
-        self.slow_links = {}  # port -> Mbps, for links below 1 Gbps; read by the device-map health check
+        self.slow_links = {}  # port -> Mbps below 1 Gbps after a --hub-reset reboot; read by the device-map health check
         self._log_port_link_speeds()
 
     def _init_mac_port_dict(self):
@@ -176,22 +176,24 @@ class UniFiSwitch(device_hub.device_hub):
         """
         Log the negotiated link speed of every linked port, and flag (as an error) any port
         that came up below 1 Gbps (a common symptom of a bad cable, crimp, or port
-        that silently starves the D555 video path of jumbo frames).
+        that silently starves the D555 video path of jumbo frames). Returns {port: Mbps} of those slow links.
         """
         try:
             info = self._get_port_link_info()
         except Exception as e:
             log.w(f"could not read UniFi port link speeds: {e}")
-            return
+            return {}
+        slow = {}
         for port, i in sorted(info.items()):
             if not i['up']:
                 continue
             msg = f"UniFi port {port} link: {i['speed_mbps']} Mbps {i['duplex']}".rstrip()
             if i['speed_mbps'] < self.GIGABIT_MBPS:
                 log.e(f"{msg} -- below 1 Gbps! suspect cable/port/crimp on this link")
-                self.slow_links[port] = i['speed_mbps']
+                slow[port] = i['speed_mbps']
             else:
                 log.d(msg)
+        return slow
 
     def get_name(self):
         """
@@ -221,6 +223,7 @@ class UniFiSwitch(device_hub.device_hub):
         self.client = discover(self.ip, self.username, self.password, retries=REBOOT_RETRIES)
         if self.client is None:
             raise RuntimeError("UniFi switch did not come back after reboot")
+        self.slow_links = self._log_port_link_speeds()  # the links the tests will run on
 
     def is_connected(self):
         if self.client is None:

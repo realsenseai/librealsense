@@ -309,7 +309,7 @@ def check( exclude_specs = None, node = None, runner = None, map_file = None ):
 
 
 def _slow_switch_links():
-    """{port: Mbps} of the UniFi switch links below 1 Gbps, as read when the run connected the hub"""
+    """{port: Mbps} of the UniFi switch links below 1 Gbps after this run's --hub-reset reboot"""
     from rspy import devices
     hubs = getattr( devices.hub, 'hubs', { None: devices.hub } ).values()   # a CombinedHub holds several
     return next( (hub.slow_links for hub in hubs if getattr( hub, 'slow_links', None )), {} )
