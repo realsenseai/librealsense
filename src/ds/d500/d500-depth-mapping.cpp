@@ -109,7 +109,8 @@ namespace librealsense
     // check_pcl_frame() against the point-cloud metadata block they share with PCL and LPCL.
     // The FW lists no mask profiles, so the SDK keeps them
     struct segmentation_profile { uint32_t width, height, fps; uint16_t profile_id; };
-    // Segmentation runs at 15 fps only
+    // Segmentation runs at 15 fps only: the FW also has the RGB-D mask at 30 fps (0x0301), but its model reaches only 22-24 fps
+    // (FW 7.63.59132.20323)
     const segmentation_profile segmentation_profiles[] = { { 640, 360, 15, 0x0302 } };
 
     const segmentation_profile * find_segmentation_profile( uint32_t width, uint32_t height, uint32_t fps )

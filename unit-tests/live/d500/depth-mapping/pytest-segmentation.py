@@ -63,13 +63,42 @@ def find_color_sensor( dev ):
     return next( ( s for s in dev.query_sensors() if s.is_color_sensor() ), None )
 
 
+def video_profile( sensor, stream, fmt, indexes=( 0, ) ):
+    """:return: the 640x360 profile at the mask's rate"""
+    return next( p for p in sensor.profiles
+                 if p.stream_type() == stream and p.stream_index() in indexes and p.format() == fmt and p.fps() == FPS
+                 and ( p.as_video_stream_profile().width(), p.as_video_stream_profile().height() ) == ( 640, 360 ) )
+
+
 def color_profile( dev ):
     """:return: the color sensor and its 640x360 profile, the size the mask runs beside"""
     s = find_color_sensor( dev ) or dev.first_depth_sensor()
-    return s, next( p for p in s.profiles
-                    if p.stream_type() == rs.stream.color and p.stream_index() in ( 0, 1 )
-                    and p.format() == rs.format.rgb8 and p.fps() == FPS
-                    and ( p.as_video_stream_profile().width(), p.as_video_stream_profile().height() ) == ( 640, 360 ) )
+    return s, video_profile( s, rs.stream.color, rs.format.rgb8, indexes=( 0, 1 ) )
+
+
+def check_both_stream( *streams ):
+    """Starts two ( sensor, profile ), the second once the first delivers frames, and checks the frame count of both"""
+    counts = { profile.stream_type(): 0 for _, profile in streams }
+
+    def on_frame( f ):
+        counts[f.get_profile().stream_type()] += 1
+
+    started = []
+    try:
+        for s, profile in streams:
+            s.open( profile )
+            started.append( s )
+            s.start( on_frame )
+            wait_for( lambda: counts[profile.stream_type()] )
+        first = dict( counts )
+        time.sleep( STREAM_TIME )
+        streamed = { stream: counts[stream] - first[stream] for stream in counts }
+    finally:
+        for s in reversed( started ):
+            s.stop()
+            s.close()
+    for stream, count in streamed.items():
+        check.greater( count, FPS * STREAM_TIME * 0.8, f"{count} {stream} frames in {STREAM_TIME}s at {FPS} fps" )
 
 
 @pytest.fixture
@@ -187,28 +216,22 @@ def test_rgbd_mask_with_color( test_device, sensor ):
     dev, _ = test_device
     color_sensor, color = color_profile( dev )
     select_floor( sensor )
+    check_both_stream( ( color_sensor, color ), ( sensor, mask ) )
 
-    counts = { rs.stream.color: 0, rs.stream.segmentation: 0 }
 
-    def on_frame( f ):
-        counts[f.get_profile().stream_type()] += 1
-
-    started = []
-    try:
-        for s, profile in ( ( color_sensor, color ), ( sensor, mask ) ):
-            s.open( profile )
-            started.append( s )
-            s.start( on_frame )
-            wait_for( lambda: counts[profile.stream_type()] )
-        first = dict( counts )
-        time.sleep( STREAM_TIME )
-        streamed = { stream: counts[stream] - first[stream] for stream in counts }
-    finally:
-        for s in reversed( started ):
-            s.stop()
-            s.close()
-    for stream, count in streamed.items():
-        check.greater( count, FPS * STREAM_TIME * 0.8, f"{count} {stream} frames in {STREAM_TIME}s at {FPS} fps" )
+@pytest.mark.parametrize( "depth_first", [
+    pytest.param( False, id="mask-depth" ),
+    pytest.param( True, id="depth-mask", marks=pytest.mark.known_issue( "RSDEV-18146", device_type="GMSL",
+        reason="no mask frames and no error when Depth streams first" ) ) ] )
+def test_rgbd_mask_with_depth( test_device, sensor, depth_first ):
+    """The mask beside the depth it is built from, in both start orders"""
+    mask = mask_profile( sensor )
+    dev, _ = test_device
+    depth_sensor = dev.first_depth_sensor()
+    depth = video_profile( depth_sensor, rs.stream.depth, rs.format.z16 )
+    select_floor( sensor )
+    streams = [( sensor, mask ), ( depth_sensor, depth )]
+    check_both_stream( *( reversed( streams ) if depth_first else streams ) )
 
 
 @pytest.mark.parametrize( "with_color", [
