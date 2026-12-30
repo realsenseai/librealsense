@@ -82,7 +82,7 @@ namespace librealsense
         uvc_sensor & params_xu_host() const;  // throws not_implemented when the params are not published
         bool _depth_mapping_active = false;
         // True for D585S (mapping on MI 13, 2880-wide payloads), false for every other
-        // D5xx (mapping on MI 11, OCCG 320x256 and LPCL 640x360).
+        // D5xx (mapping on MI 11, occupancy 320x256 and labeled point cloud 640x360).
         bool _is_safety_layout = false;
         bool _is_d585s = false;
         // Serializes get/set of the depth mapping params, so the GET that explains a failed set reads that set's result
