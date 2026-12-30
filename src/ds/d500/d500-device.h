@@ -17,6 +17,7 @@
 #include "fw-update/fw-update-device-interface.h"
 
 #include "ds/ds-device-common.h"
+#include "ds/ds-health.h"
 #include "backend-device.h"
 #include "d500-auto-calibration.h"
 #include <src/device-calibration.h>
@@ -76,9 +77,6 @@ namespace librealsense
     class d500_info;
     class d500_mipi_device;
     class d500_enable_aligned_depth_option;
-    namespace health {
-    class health_monitor;
-    }
 
     namespace platform {
         struct backend_device_group;
@@ -223,8 +221,6 @@ namespace librealsense
         // Populated in init() only when _is_mipi_device is true.
         std::unique_ptr< d500_mipi_device > _mipi_device;
 
-        // Null when the camera has none. Over USB the camera is asked on first use.
-        rsutils::lazy< std::shared_ptr< health::health_monitor > > _health_monitor;
-        std::atomic< health::health_monitor * > _used_health_monitor{ nullptr };  // unlike the lazy one, doesn't ask the camera
+        ds_health _health;
     };
 }

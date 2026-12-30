@@ -28,7 +28,6 @@ target_sources(${LRS_TARGET}
         "${CMAKE_CURRENT_LIST_DIR}/tracker-pose-parser.cpp"
         "${CMAKE_CURRENT_LIST_DIR}/pose-transport.cpp"
         "${CMAKE_CURRENT_LIST_DIR}/d500-pose.cpp"
-        "${CMAKE_CURRENT_LIST_DIR}/d500-health.cpp"
         "${CMAKE_CURRENT_LIST_DIR}/d500-device.h"
         "${CMAKE_CURRENT_LIST_DIR}/d500-color.h"
         "${CMAKE_CURRENT_LIST_DIR}/d500-dual-color.h"
@@ -54,5 +53,4 @@ target_sources(${LRS_TARGET}
         "${CMAKE_CURRENT_LIST_DIR}/tracker-pose-parser.h"
         "${CMAKE_CURRENT_LIST_DIR}/pose-transport.h"
         "${CMAKE_CURRENT_LIST_DIR}/d500-pose.h"
-        "${CMAKE_CURRENT_LIST_DIR}/d500-health.h"
 )

@@ -27,6 +27,10 @@ enum gmsl_health_control : uint8_t
 };
 
 
+// The node must be powered
+bool has_health_controls( platform::uvc_device const & node );
+
+
 // The IMU node of a GMSL camera, which also carries the health reports. The IMU sensor uses it as a device of its own,
 // and the node streams for as long as the sensor or the health monitor needs it.
 class shared_imu_device : public platform::multi_pins_uvc_device

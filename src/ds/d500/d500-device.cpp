@@ -6,8 +6,7 @@
 #include <src/backend.h>
 #include <src/platform/platform-utils.h>
 
-#include "d500-health.h"
-#include <src/health/health-monitor.h>
+#include <src/core/health-monitor-interface.h>
 #include "d500-device.h"
 #include "d500-mipi-device.h"
 #include "d500-private.h"
@@ -426,7 +425,7 @@ namespace librealsense
         _is_alive->store( false );
         _polling_error_handler->stop();  // it uses the health monitor
         // Its thread uses the sensors
-        _health_monitor.reset();
+        _health.reset();
     }
 
     bool d500_device::extend_to( rs2_extension extension_type, void ** ptr )
@@ -438,10 +437,8 @@ namespace librealsense
         }
         if( extension_type == RS2_EXTENSION_HEALTH_MONITOR && ptr )
         {
-            auto const health = _health_monitor->get();
-            _used_health_monitor = health;
-            *ptr = static_cast< health_monitor_interface * >( health );
-            return health != nullptr;
+            *ptr = _health.get();
+            return *ptr != nullptr;
         }
         return false;
     }
@@ -455,7 +452,8 @@ namespace librealsense
         _pid = group.uvc_devices.front().pid;
         _is_mipi_device = group.uvc_devices.front().is_mipi;
         if( ! _is_mipi_device )
-            _health_monitor = [this, info = group.uvc_devices.front()] { return create_usb_health_monitor( *get_backend(), info ); };
+            _health.set( [this, info = group.uvc_devices.front()]
+                         { return create_usb_health_monitor( *get_backend(), info, d500_fw_error_report ); } );
 
         _color_calib_table_raw = [this]()
         {
@@ -685,16 +683,7 @@ namespace librealsense
                 std::weak_ptr<std::atomic<bool>>( _is_alive ),
                 raw_depth_sensor->get_notifications_processor(),
                 std::make_shared< ds_notification_decoder >( d500_fw_error_report ),
-                [this]
-                {
-                    auto const health = _used_health_monitor.load();
-                    if( ! health )
-                        return 0u;
-                    // Read before the state: a restart in between is then noticed at the next poll
-                    auto const start_count = health->get_start_count( RS2_HEALTH_CHANNEL_ERRORS );
-                    bool const is_active = health->get_state( RS2_HEALTH_CHANNEL_ERRORS ) == RS2_HEALTH_CHANNEL_STATE_ACTIVE;
-                    return is_active ? start_count : 0u;
-                } );
+                [this] { return _health.get_polling_pause(); } );
 
             depth_sensor.register_option( RS2_OPTION_ERROR_POLLING_ENABLED,
                                           std::make_shared< polling_errors_disable >( _polling_error_handler ) );

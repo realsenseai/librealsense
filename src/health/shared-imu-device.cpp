@@ -26,6 +26,9 @@ bool carries_health( platform::stream_profile const & profile )
 }
 
 
+}  // namespace
+
+
 bool has_health_controls( platform::uvc_device const & node )
 {
     try
@@ -39,9 +42,6 @@ bool has_health_controls( platform::uvc_device const & node )
         return false;
     }
 }
-
-
-}  // namespace
 
 
 std::vector< platform::stream_profile > shared_imu_device::get_profiles() const
