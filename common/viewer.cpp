@@ -2405,7 +2405,7 @@ namespace rs2
             auto stream = kvp.first;
             auto&& stream_mv = streams[stream];
             auto stream_size = stream_mv.size;
-            // MAP1 frames are transposed for display, so fit the tile to the actual texture size,
+            // Occupancy grids may be transposed for display, so fit the tile to the actual texture size,
             // not stream_mv.size (which stays native - it also drives "Display Size" UI text).
             auto occ_geom = stream_mv.texture->last_occupancy_geometry;
             if (stream_mv.profile.stream_type() == RS2_STREAM_OCCUPANCY && occ_geom.valid)
