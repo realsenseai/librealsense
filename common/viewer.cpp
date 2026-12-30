@@ -4343,6 +4343,9 @@ namespace rs2
                 passive_streams.erase( p.unique_id() );  // a mode change may have left the last run's split behind
         }
 
+        if( p.stream_type() == RS2_STREAM_SEGMENTATION && d->streaming )
+            d->dev_model->match_video_to_mask( p.as< video_stream_profile >() );
+
         // Starting post processing filter rendering thread
         ppf.start();
     }

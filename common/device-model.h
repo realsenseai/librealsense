@@ -365,6 +365,8 @@ namespace rs2
         bool is_depth_mapping_camera_streaming_alone();
         const char * stream_blocker( const subdevice_model & sub, int unique_id ) const;  // why the Viewer greys this stream, or null
         bool has_perception() const;
+        // Selects the mask's resolution and rate for depth and color, and turns aligned depth on, so they can start next to it
+        void match_video_to_mask( const video_stream_profile & mask );
         bool intent_set() const { return _intent.is_set(); }
         bool intent_settled() const { return _intent.settled(); }
         std::vector< stream_profile > declared_profiles( const subdevice_model & sub ) const { return _intent.declared_profiles( sub ); }

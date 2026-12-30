@@ -463,6 +463,35 @@ namespace rs2
         }
     }
 
+    void device_model::match_video_to_mask( const video_stream_profile & mask )
+    {
+        if( intent_set() || dev.is< playback >() )
+            return;
+        for( auto & sub : subdevices )
+        {
+            if( sub->streaming )
+                continue;
+            std::vector< stream_profile > matching;
+            for( auto const & p : sub->profiles )
+                if( p.stream_type() == RS2_STREAM_DEPTH || p.stream_type() == RS2_STREAM_COLOR )
+                    if( auto const v = p.as< video_stream_profile >() )
+                        if( v.width() == mask.width() && v.height() == mask.height() && v.fps() == mask.fps() )
+                            matching.push_back( p );
+            // update_ui() keeps the last format it gets: the selected one, when this mode has it
+            std::stable_partition( matching.begin(), matching.end(), [&]( const stream_profile & p )
+                { return p.format() != sub->format_values[p.unique_id()][sub->ui.selected_format_id[p.unique_id()]]; } );
+            auto const enabled = sub->stream_enabled;
+            auto const valid_ui = sub->last_valid_ui;
+            sub->update_ui( matching );
+            sub->stream_enabled = sub->prev_stream_enabled = enabled;
+            sub->last_valid_ui = valid_ui;  // as after a user's pick, so other ticked streams adapt to the new mode
+
+            auto const aligned = sub->options_metadata.find( RS2_OPTION_ENABLE_ALIGNED_DEPTH );
+            if( aligned != sub->options_metadata.end() && aligned->second.supported && aligned->second.value_as_float() <= 0.f )
+                aligned->second.set_option_async( RS2_OPTION_ENABLE_ALIGNED_DEPTH, 1.f );
+        }
+    }
+
     void device_model::play_defaults(viewer_model& viewer)
     {
         if (!dev_syncer)
