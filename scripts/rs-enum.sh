@@ -508,16 +508,26 @@ process_ipu7_device() {
   fi
   [[ $quiet -eq 0 ]] && printf "Bus\tCamera\tSensor\tNode Type\tVideo Node\tRS Link\n"
   # One line per path: I2C address, sensor, video node, metadata node
+  # media-ctl 1.26 (Ubuntu 24.04) shows no routes on a 7.0 kernel: take the ones the driver sets,
+  # stream k from sink pad k+1 of the camera mux to capture node k
   paths=$(media_topology "${mdev}" | awk -F'\t' '
+    function upstream(e, at,   p) {
+      if ((e, at) in route) return route[e, at]
+      if (routes || !(e in sink)) return ""
+      split(at, p, "/")
+      if (e ~ /CSI2/) return "0/" (p[1] - 1)
+      if (e ~ /^DS5 mux/) return (p[2] + 1) "/0"
+      return sink[e] "/" p[2]
+    }
     $1 == "NODE" { node[$2] = $3 }
-    $1 == "ROUTE" { route[$2, $4] = $3 }
-    $1 == "LINK" { src[$4, $5] = $2; src_pad[$4, $5] = $3 }
+    $1 == "ROUTE" { route[$2, $4] = $3; routes++ }
+    $1 == "LINK" { src[$4, $5] = $2; src_pad[$4, $5] = $3; sink[$4] = $5 }
     END {
       for (n in node) {
         if (n !~ /^Intel IPU7 ISYS Capture [0-9]+$/) continue
         e = src[n, 0]; at = src_pad[n, 0] "/0"
-        for (hops = 0; hops < 16 && (e, at) in route; hops++) {
-          split(route[e, at], in_at, "/")
+        for (hops = 0; hops < 16 && (from = upstream(e, at)) != ""; hops++) {
+          split(from, in_at, "/")
           at = src_pad[e, in_at[1]] "/" in_at[2]
           e = src[e, in_at[1]]
         }
