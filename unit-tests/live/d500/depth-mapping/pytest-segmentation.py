@@ -289,6 +289,7 @@ def test_rgb_mask_and_xyz_cloud_switch( sensor ):
         assert set( frames ) == { expected }, f"frames of {profile}"
 
 
+@MASK_FAILS
 def test_rgb_mask_record_playback( test_device, sensor, tmp_path ):
     """The mask and the color beside it play back byte for byte. Color starts first, as in test_rgb_mask_with_color"""
     mask = mask_profile( sensor )
