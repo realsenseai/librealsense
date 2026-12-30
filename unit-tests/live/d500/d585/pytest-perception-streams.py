@@ -128,9 +128,6 @@ def check_content(dev, profile, frames):
             assert any( i['colored'] for i in frames ), "no colored point"
             # Cache-only Color has no public frame counter; its capture delta is still reported.
             assert all( i['color_delta'] is not None for i in frames if i['colored'] ), "a colored cloud has its Color capture delta"
-            if rsutils.version( dev.get_info( rs.camera_info.firmware_version ) ) >= rsutils.version( "7.63.59186.20318" ):
-                # Older FW saturates the delta to 16 bits; in 2C at 15 fps the real one is about -33333 us
-                assert all( abs( i['color_delta'] ) != 32767 for i in frames if i['colored'] ), "saturated Color capture delta"
     else:
         assert all( i['grid'] == ( vp.height(), vp.width() ) for i in frames ), "grids need their occupancy metadata"
     check_depth_reference( dev, frames, public=False )
@@ -256,6 +253,23 @@ def test_xyzrgb_stream(device, width):
     frames = Collector()
     check_content( device, profile, frames.wait( rs.stream.point_cloud, start( sensor, profile, frames ), XYZRGB_FRAMES ) )
     stop( sensor )
+
+
+@pytest.mark.device_exclude( "D555" )
+@pytest.mark.parametrize( 'width', [640, 1280] )
+def test_xyzrgb_color_delta_beyond_16_bits(device, width):
+    """In 2C at 15 fps Color is captured about 33.3 ms from Depth: the delta is exact, not saturated at 16 bits."""
+    if not is_2c( device ):
+        pytest.skip( "3C captures Color together with Depth" )
+    require_min_fw_version( device, rsutils.version( "7.63.59186.20318" ), "32-bit color sync delta" )
+    sensor, profile = perception( device, rs.stream.point_cloud, rs.format.xyzrgb32f, width, 15 )
+    frames = Collector()
+    clouds = frames.wait( rs.stream.point_cloud, start( sensor, profile, frames ), XYZRGB_FRAMES )
+    stop( sensor )
+    deltas = [i['color_delta'] for i in clouds if i['colored']]
+    assert deltas, "no colored point cloud"
+    assert None not in deltas, "a colored cloud has its Color capture delta"
+    assert any( abs( d ) > 32767 for d in deltas ), f"Color capture deltas fit in 16 bits: {deltas}"
 
 
 @pytest.mark.device_exclude( "D555" )
