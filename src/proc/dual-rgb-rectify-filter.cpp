@@ -121,24 +121,18 @@ rect::pinhole const * fw_rectification::find_krect( int width, int height ) cons
     return nullptr;
 }
 
-static void filter_color( stream_filter & filter )
-{
-    // Only act on color streams; everything else passes through.
-    filter.stream = RS2_STREAM_COLOR;
-    filter.format = RS2_FORMAT_RGB8;
-}
-
 dual_rgb_rectify_filter::dual_rgb_rectify_filter( std::weak_ptr< sensor_interface const > sensor )
     : stream_filter_processing_block( "RGB Rectification" )
     , _sensor( sensor )
 {
-    filter_color( _stream_filter );
+    // Only act on color streams; everything else passes through.
+    _stream_filter.stream = RS2_STREAM_COLOR;
+    _stream_filter.format = RS2_FORMAT_RGB8;
 }
 
 dual_rgb_rectify_filter::dual_rgb_rectify_filter( rsutils::json const & settings )
-    : stream_filter_processing_block( "RGB Rectification" )
+    : dual_rgb_rectify_filter( std::weak_ptr< sensor_interface const >() )
 {
-    filter_color( _stream_filter );
     if( ! settings.is_null() )
     {
         try

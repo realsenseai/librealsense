@@ -8,7 +8,7 @@
 
 #include "../algo-common.h"
 #include <src/context.h>
-#include <src/core/pp-block-settings.h>
+#include <src/core/pp-block-factory.h>
 #include <src/core/recommended-processing-blocks-interface.h>
 #include <src/media/ros_factory.h>
 #include <src/option.h>
@@ -122,7 +122,5 @@ TEST_CASE( "A recording without the firmware rectification still plays back with
 
 TEST_CASE( "Filters without settings record none" )
 {
-    CHECK( get_recorded_pp_settings( { decimation() } ).empty() );
-    CHECK( find_recorded_pp_settings( "", "RGB Rectification" ).is_null() );
-    CHECK( find_recorded_pp_settings( "not json", "RGB Rectification" ).is_null() );
+    check_recording( { decimation() }, {} );
 }

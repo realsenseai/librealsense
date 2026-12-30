@@ -21,7 +21,6 @@
 #include <src/points.h>
 #include <src/labeled-points.h>
 #include <src/context.h>
-#include <src/core/pp-block-settings.h>
 #include <src/object-detection-frame.h>
 #include <rsutils/json.h>
 #include <rsutils/number/crc32.h>

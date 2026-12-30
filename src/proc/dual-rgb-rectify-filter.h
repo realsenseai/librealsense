@@ -4,7 +4,7 @@
 
 #include "synthetic-stream.h"      // stream_filter_processing_block
 #include "stereo-rectify.h"        // rect::rectification
-#include <src/core/pp-block-settings.h>
+#include <src/core/pp-block-factory.h>     // pp_block_with_settings
 #include <librealsense2/hpp/rs_frame.hpp>
 #include <memory>
 #include <mutex>

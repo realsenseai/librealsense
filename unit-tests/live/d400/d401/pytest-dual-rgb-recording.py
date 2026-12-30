@@ -42,14 +42,16 @@ def played_frames( sensor, playback ):
     """The recorded frames, until there are enough of each eye"""
     playback.set_real_time( False )
     q = rs.frame_queue( 64, keep_frames=True )
-    sensor.open( sensor.get_stream_profiles() )
-    sensor.start( q )
     frames = []
+    sensor.open( sensor.get_stream_profiles() )
     try:
-        while min( [sum( f.get_profile().stream_index() == i for f in frames ) for i in ( 1, 2 )] ) < FRAMES:
-            frames.append( q.wait_for_frame( 5000 ) )
+        sensor.start( q )
+        try:
+            while min( [sum( f.get_profile().stream_index() == i for f in frames ) for i in ( 1, 2 )] ) < FRAMES:
+                frames.append( q.wait_for_frame( 5000 ) )
+        finally:
+            sensor.stop()
     finally:
-        sensor.stop()
         sensor.close()
     return frames
 
@@ -84,7 +86,6 @@ def check_playback_rectifies_as_live( dev, ctx, file_name, w, h ):
         ctx.unload_device( file_name )
 
 
-@pytest.mark.context( "nightly" )
 def test_playback_rectifies_as_live( test_device, tmp_path ):
     dev, ctx = test_device
     check_playback_rectifies_as_live( dev, ctx, str( tmp_path / "dual-rgb.db3" ), 640, 480 )
