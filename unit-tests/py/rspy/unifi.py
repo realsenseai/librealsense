@@ -116,8 +116,6 @@ class UniFiSwitch(device_hub.device_hub):
 
         self.mac_port_dict = None
 
-        self.check_port_link_speeds()
-
     def _init_mac_port_dict(self):
         """
         Initialize mac_port_dict which maps MAC addresses to port numbers
@@ -171,9 +169,9 @@ class UniFiSwitch(device_hub.device_hub):
             info[port] = {'up': up, 'speed_mbps': speed, 'duplex': duplex}
         return info
 
-    def check_port_link_speeds(self):
+    def _log_port_link_speeds(self):
         """
-        Log the negotiated link speed of every linked port, and return {port: Mbps} of any port
+        Log the negotiated link speed of every linked port, and warn on any port
         that came up below 1 Gbps (a common symptom of a bad cable, crimp, or port
         that silently starves the D555 video path of jumbo frames).
         """
@@ -188,7 +186,7 @@ class UniFiSwitch(device_hub.device_hub):
                 continue
             msg = f"UniFi port {port} link: {i['speed_mbps']} Mbps {i['duplex']}".rstrip()
             if i['speed_mbps'] < self.GIGABIT_MBPS:
-                log.e(f"{msg} -- below 1 Gbps! suspect cable/port/crimp on this link")
+                log.w(f"{msg} -- below 1 Gbps! suspect cable/port/crimp on this link")
                 slow[port] = i['speed_mbps']
             else:
                 log.d(msg)

@@ -289,11 +289,10 @@ def check( exclude_specs = None, node = None, runner = None, map_file = None ):
 
     # A DDS camera behind a switch link below 1 Gbps enumerates, but its video can't get through
     unifi = getattr( devices.hub, 'hubs', {} ).get( 'UniFi Switch', devices.hub )
-    slow = unifi.check_port_link_speeds() if hasattr( unifi, 'check_port_link_speeds' ) else {}
+    slow = unifi._log_port_link_speeds() if hasattr( unifi, '_log_port_link_speeds' ) else {}
     for camera, result in zip( expected, report['cameras'] ):
         if slow and result['state'] == OK and camera.get( 'connection' ) == 'DDS':
-            result['state'] = DEGRADED
-            result['detail'] = ', '.join( f'switch port {port} at {mbps} Mbps' for port, mbps in sorted( slow.items() ) )
+            result['state'], result['detail'] = DEGRADED, ', '.join( f'switch port {p} at {s} Mbps' for p, s in sorted( slow.items() ) )
 
     n_checked = sum( 1 for c in report['cameras'] if c['state'] not in (PRE_EXCLUDED, UNEXPECTED) )
     n_missing = sum( 1 for c in report['cameras'] if c['state'] in (MISSING, DEGRADED) )
