@@ -409,11 +409,20 @@ void software_sensor::add_read_only_option( rs2_option option, float val )
 
 void software_sensor::update_read_only_option( rs2_option option, float val )
 {
-    if( auto opt = dynamic_cast< readonly_float_option * >( &get_option( option ) ) )
-        opt->update( val );
+    auto& opt = get_option( option );
+    if( auto readonly_opt = dynamic_cast< readonly_float_option * >( &opt ) )
+    {
+        readonly_opt->update( val );
+    }
+    else if( auto const_opt = dynamic_cast< const_value_option * >( &opt ) )
+    {
+        const_opt->update( val );
+    }
     else
+    {
         throw invalid_value_exception( rsutils::string::from() << "option " << get_string( option )
                                                                << " is not read-only or is deprecated type" );
+    }
 }
 
 

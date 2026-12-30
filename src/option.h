@@ -74,12 +74,17 @@ namespace librealsense
 
         const char* get_description() const override { return _desc.c_str(); }
 
+        void update( float val )
+        {
+            _val.reset();
+            _val = rsutils::lazy< float >( [val]() { return val; } );
+        }
+
         void update(std::shared_ptr<extension_snapshot> ext) override
         {
             if (auto opt = As<option>(ext))
             {
-                auto new_val = opt->query();
-                _val = rsutils::lazy< float >( [new_val]() { return new_val; } );
+                update( opt->query() );
                 _desc = opt->get_description();
             }
         }
