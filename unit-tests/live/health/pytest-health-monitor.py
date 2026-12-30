@@ -67,13 +67,13 @@ def start_temperatures(monitor, collector):
     assert collector.wait_for(1, FIRST_REPORT_TIMEOUT), "no temperature report"
 
 
-def check_reports(collector, seconds):
-    """The reports of the next `seconds` are on time, in order and complete"""
+def check_reports(collector, seconds, pause=0):
+    """The reports of the next `seconds` are on time, except for a `pause` of the camera, in order and complete"""
     first = len(collector.reports)
     time.sleep(seconds)
     reports = collector.reports[first:]
     log.info("%d temperature reports in %s sec, the last: %s", len(reports), seconds, reports[-1:])
-    check.between(len(reports), 0.8 * seconds * 1000 / PERIOD_MS, 1.2 * seconds * 1000 / PERIOD_MS + 1)
+    check.between(len(reports), 0.8 * (seconds - pause) * 1000 / PERIOD_MS, 1.2 * seconds * 1000 / PERIOD_MS + 1)
     stamps = [r["timestamp"] for r in reports]
     check.is_true(all(a < b for a, b in zip(stamps, stamps[1:])), "timestamps increase")
     check.equal(sum(r["lost"] for r in reports), 0, "lost reports")
@@ -148,6 +148,8 @@ def test_next_to_motion(test_device, health):
         pytest.skip("no motion sensor")
     gyro = min((p for p in motion_sensor.get_stream_profiles() if p.stream_type() == rs.stream.gyro), key=lambda p: p.fps())
     motion_times = []
+    # D400 FW holds the reports back for up to 0.8 sec around a start or stop of the IMU
+    pause = 1 if dev.get_info(rs.camera_info.product_line) == "D400" else 0
 
     start_temperatures(monitor, collector)
     motion_sensor.open(gyro)
@@ -155,21 +157,21 @@ def test_next_to_motion(test_device, health):
         motion_sensor.start(lambda frame: motion_times.append(time.monotonic()))
         try:
             time.sleep(1)   # the first frames, and a restart of the shared node
-            check_reports(collector, 3)
+            check_reports(collector, 3, pause)
             recent = [t for t in motion_times if t > time.monotonic() - 2]
             check.between(len(recent) / 2, 0.8 * gyro.fps(), 1.2 * gyro.fps(), "gyro rate with health on")
 
             monitor.stop(rs.health_channel.temperatures)
             collector.reports.clear()
             start_temperatures(monitor, collector)   # now with the IMU first
-            check_reports(collector, 2)
+            check_reports(collector, 2, pause)
             check.greater(motion_times[-1], time.monotonic() - 0.5, "gyro still arrives")
         finally:
             motion_sensor.stop()
     finally:
         motion_sensor.close()
     time.sleep(1)
-    check_reports(collector, 2)   # health goes on after the IMU stops
+    check_reports(collector, 2, pause)   # health goes on after the IMU stops
 
 
 @pytest.mark.parametrize("health_first", [True, False])
