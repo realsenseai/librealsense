@@ -49,6 +49,8 @@ namespace librealsense
         friend class d500_perception_sensor;
 
         void register_extrinsics();
+        // The mask has the extrinsics of the color stream it is built from
+        void register_segmentation_extrinsics( const stream_interface & color_stream );
 
         void register_options(std::shared_ptr<d500_depth_mapping_sensor> mapping_ep, std::shared_ptr<uvc_sensor> raw_mapping_sensor);
         void register_metadata(std::shared_ptr<uvc_sensor> mapping_ep);
