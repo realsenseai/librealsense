@@ -313,6 +313,8 @@ def test_rgb_mask_record_playback( test_device, sensor, tmp_path ):
                 s.start( on_frame )
                 if profile:
                     assert wait_for( lambda: frames[stream] ), f"no {stream} frame within {TIMEOUT}s"
+            if device.is_playback():
+                device.as_playback().resume()
             assert wait_for( lambda: done( frames ) ), f"{ { str( k ): len( v ) for k, v in frames.items() } } frames in {TIMEOUT}s"
         finally:
             for s in reversed( started ):
@@ -326,6 +328,7 @@ def test_rgb_mask_record_playback( test_device, sensor, tmp_path ):
 
     player = rs.context().load_device( path )
     player.as_playback().set_real_time( False )
+    player.as_playback().pause()  # until both sensors stream: frames of a sensor not started yet are dropped
     played = stream_from( player, ( None, None ), lambda frames: all( len( frames[s] ) >= len( recorded[s] ) for s in streams ) )
     for stream in streams:
         assert played[stream].keys() == recorded[stream].keys(), f"{stream} frame numbers"

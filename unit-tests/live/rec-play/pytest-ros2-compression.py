@@ -153,8 +153,8 @@ def _deserialize_blob(blob, lane="depth_png"):
         assert img is not None, "cv2.imdecode failed on recorded PNG"
         assert img.dtype == np.uint16, f"expected 16-bit depth PNG, got {img.dtype}"
         return img.tobytes()
-    if lane in ("color_png_bgr", "color_png_rgb"):
-        assert "png compressed bgr8" in fmt, f"unexpected format string: '{fmt}'"
+    if lane in ("color_png_bgr", "color_png_rgb", "mono_png"):
+        assert ("mono8; png compressed mono8" if lane == "mono_png" else "png compressed bgr8") in fmt, f"unexpected format string: '{fmt}'"
         assert payload[:8] == PNG_MAGIC, f"expected PNG magic, got {payload[:8].hex()}"
         img = cv2.imdecode(np.frombuffer(payload, np.uint8), cv2.IMREAD_UNCHANGED)
         assert img is not None, "cv2.imdecode failed on recorded PNG"
@@ -162,12 +162,6 @@ def _deserialize_blob(blob, lane="depth_png"):
         # channel-swapped relative to RGB8 input
         if lane == "color_png_rgb":
             img = img[:, :, ::-1]
-        return img.tobytes()
-    if lane == "mono_png":
-        assert fmt == "mono8; png compressed mono8", f"unexpected format string: '{fmt}'"
-        assert payload[:8] == PNG_MAGIC, f"expected PNG magic, got {payload[:8].hex()}"
-        img = cv2.imdecode(np.frombuffer(payload, np.uint8), cv2.IMREAD_UNCHANGED)
-        assert img is not None, "cv2.imdecode failed on recorded PNG"
         return img.tobytes()
     # zstd fallback lane: the "; zstd; " marker couples writer and reader by exact
     # string; pixel content is verified through SDK playback (which decompresses)
