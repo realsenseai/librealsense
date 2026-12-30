@@ -24,9 +24,6 @@ namespace librealsense {
 std::shared_ptr< processing_block_interface >
 rscore_pp_block_factory::create_pp_block( std::string const & name, rsutils::json const & settings )
 {
-    // These filters do not accept settings (nor are settings recorded in ros_writer)
-    (void *)&settings;
-
     if( rsutils::string::nocase_equal( name, "Decimation Filter" ) )
         return std::make_shared< decimation_filter >();
     if( rsutils::string::nocase_equal( name, "Rotation Filter" ) )
@@ -50,7 +47,7 @@ rscore_pp_block_factory::create_pp_block( std::string const & name, rsutils::jso
     if( rsutils::string::nocase_equal( name, "Hole Filling Filter" ) )
         return std::make_shared< hole_filling_filter >();
     if( rsutils::string::nocase_equal( name, "RGB Rectification" ) )  // D401/D405 dual-RGB
-        return std::make_shared< dual_rgb_rectify_filter >();
+        return std::make_shared< dual_rgb_rectify_filter >( settings );
 
     return {};
 }

@@ -223,7 +223,7 @@ namespace librealsense
         auto res = get_ds_depth_recommended_proccesing_blocks();
         // D401/D405 dual-RGB: rectify the two color streams (on by default, toggleable in Post-Processing)
         if( is_dual_rgb() )
-            res.push_back( std::make_shared< dual_rgb_rectify_filter >() );
+            res.push_back( std::make_shared< dual_rgb_rectify_filter >( shared_from_this() ) );
         return res;
     }
 

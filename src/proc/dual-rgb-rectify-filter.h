@@ -4,20 +4,46 @@
 
 #include "synthetic-stream.h"      // stream_filter_processing_block
 #include "stereo-rectify.h"        // rect::rectification
+#include <src/core/pp-block-settings.h>
 #include <librealsense2/hpp/rs_frame.hpp>
+#include <memory>
 #include <mutex>
 #include <vector>
 
 namespace librealsense {
 
+class sensor_interface;
+
+// The firmware's IR rectification, which the filter applies to the color eyes. Recorded with the filter, because raw
+// dual-RGB cannot stream together with the IR, so a recording has no IR streams to take it from.
+struct fw_rectification
+{
+    struct output_camera
+    {
+        int width, height;
+        rect::pinhole k;
+    };
+    std::vector< output_camera > krect;   // the rectified IR camera at each IR resolution
+    bool has_rotations = false;
+    float R_left[9] = {};    // row-major, imager -> rectified
+    float R_right[9] = {};
+
+    rect::pinhole const * find_krect( int width, int height ) const;   // null if the IR has no such resolution
+};
+
 // D401/D405 dual-RGB rectification, a recommended post-processing filter (on by default, toggleable in the
 // viewer's Post-Processing): remaps both color eyes the way the firmware rectifies the IR (see
-// find_fw_rectification in the .cpp). Pure C++ (no OpenCV) via the stereo-rectify module.
-class LRS_EXTENSION_API dual_rgb_rectify_filter : public stream_filter_processing_block
+// read_fw_rectification in the .cpp). Pure C++ (no OpenCV) via the stereo-rectify module.
+class LRS_EXTENSION_API dual_rgb_rectify_filter
+    : public stream_filter_processing_block
+    , public pp_block_with_settings
 {
 public:
-    dual_rgb_rectify_filter();
+    explicit dual_rgb_rectify_filter( std::weak_ptr< sensor_interface const > sensor );   // live: from the camera
+    explicit dual_rgb_rectify_filter( rsutils::json const & settings );                   // playback: as recorded
     ~dual_rgb_rectify_filter() override;
+
+    rsutils::json get_settings() const override;
 
 protected:
     rs2::frame process_frame( const rs2::frame_source & source, const rs2::frame & f ) override;
@@ -25,8 +51,12 @@ protected:
     bool needs_packed_input() const override { return false; }
 
 private:
-    void ensure_maps( const rs2::frame & f );   // f: any frame of the pair, to find its sensor's IR calibration
+    void ensure_maps();
     void free_device_maps();               // release the uploaded CUDA remap tables (no-op w/o CUDA)
+    fw_rectification get_fw_rectification() const;
+
+    std::weak_ptr< sensor_interface const > _sensor;   // live only
+    fw_rectification _recorded;                        // playback only; empty in files that do not have it
 
     rs2::video_stream_profile _p0, _p1;   // captured per-eye color profiles (for calibration)
     // Output profiles carrying the *rectified* pinhole intrinsics (indexed by eye, 0=left/1=right).

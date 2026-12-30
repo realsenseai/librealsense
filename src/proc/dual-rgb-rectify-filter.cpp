@@ -3,11 +3,11 @@
 
 #include "dual-rgb-rectify-filter.h"
 #include <librealsense2/hpp/rs_processing.hpp>
-#include "core/frame-interface.h"
 #include "core/sensor-interface.h"
 #include "core/video.h"
 #include "environment.h"
 #include "stream.h"   // rs2_stream_profile -> stream_profile_interface
+#include <rsutils/json.h>
 #include <algorithm>
 #include <cstring>
 
@@ -18,12 +18,138 @@
 
 namespace librealsense {
 
-dual_rgb_rectify_filter::dual_rgb_rectify_filter()
-    : stream_filter_processing_block( "RGB Rectification" )
+namespace {
+
+// How the filter rectifies: the dual-RGB eyes are the IR imagers, so both are rectified exactly as the ASIC
+// rectifies the IR:
+// - source camera: each eye's raw calibration, from its color profile's intrinsics;
+// - rotation: each eye is turned by its own rotation into the rectified frame, its Color -> Infrared
+//   extrinsics (the coefficients table's world2left / world2right);
+// - output camera: the firmware's rectified camera (Krect), the Infrared 1 intrinsics at the same resolution.
+// The result lines up with the IR / depth. The rotations and Krect come from the camera's sensor when live, and
+// from the filter's recorded settings on playback. Fallbacks, for recordings made before these were recorded:
+// without rotations the eyes are rectified to each other (Bouguet, from the left -> right extrinsics); without a
+// Krect at that size the output camera is the left fx and the image center.
+fw_rectification read_fw_rectification( sensor_interface const & sensor )
+{
+    fw_rectification fw;
+    std::shared_ptr< stream_profile_interface > ir[2], color[2];   // any profile: extrinsics are per stream
+    for( auto & p : sensor.get_stream_profiles() )
+    {
+        const int eye = p->get_stream_index() - 1;
+        if( eye != 0 && eye != 1 )
+            continue;
+        if( p->get_stream_type() == RS2_STREAM_COLOR && ! color[eye] )
+            color[eye] = p;
+        if( p->get_stream_type() != RS2_STREAM_INFRARED )
+            continue;
+        if( ! ir[eye] )
+            ir[eye] = p;
+        auto vp = std::dynamic_pointer_cast< video_stream_profile_interface >( p );
+        if( eye != 0 || ! vp || vp->get_format() == RS2_FORMAT_Y16 )   // Y16 is the unrectified IR: no intrinsics
+            continue;
+        const int w = (int)vp->get_width(), h = (int)vp->get_height();
+        if( fw.find_krect( w, h ) )
+            continue;
+        try
+        {
+            auto k = vp->get_intrinsics();
+            if( k.fx > 0.f && k.fy > 0.f )
+                fw.krect.push_back( { w, h, { k.fx, k.fy, k.ppx, k.ppy } } );
+        }
+        catch( std::exception const & e )
+        {
+            LOG_DEBUG( "RGB Rectification: no IR intrinsics at " << w << "x" << h << ": " << e.what() );
+        }
+    }
+
+    auto & graph = environment::get_instance().get_extrinsics_graph();
+    rs2_extrinsics to_ir[2];
+    if( ir[0] && ir[1] && color[0] && color[1] && graph.try_fetch_extrinsics( *color[0], *ir[0], &to_ir[0] )
+        && graph.try_fetch_extrinsics( *color[1], *ir[1], &to_ir[1] ) )
+    {
+        rect::rotation_row_major( to_ir[0], fw.R_left );
+        rect::rotation_row_major( to_ir[1], fw.R_right );
+        fw.has_rotations = true;
+    }
+    return fw;
+}
+
+rsutils::json to_json( fw_rectification const & fw )
+{
+    auto j = rsutils::json::object();
+    auto krect = rsutils::json::array();
+    for( auto & c : fw.krect )
+        krect.push_back( { { "width", c.width }, { "height", c.height },
+                           { "fx", c.k.fx }, { "fy", c.k.fy }, { "ppx", c.k.ppx }, { "ppy", c.k.ppy } } );
+    j["krect"] = std::move( krect );
+    if( fw.has_rotations )
+    {
+        j["left-rotation"] = std::vector< float >( fw.R_left, fw.R_left + 9 );
+        j["right-rotation"] = std::vector< float >( fw.R_right, fw.R_right + 9 );
+    }
+    return j;
+}
+
+fw_rectification from_json( rsutils::json const & j )
+{
+    fw_rectification fw;
+    for( auto & c : j.at( "krect" ) )
+        fw.krect.push_back( { c.at( "width" ).get< int >(), c.at( "height" ).get< int >(),
+                              { c.at( "fx" ).get< float >(), c.at( "fy" ).get< float >(),
+                                c.at( "ppx" ).get< float >(), c.at( "ppy" ).get< float >() } } );
+    if( j.contains( "left-rotation" ) )
+    {
+        auto left = j.at( "left-rotation" ).get< std::vector< float > >();
+        auto right = j.at( "right-rotation" ).get< std::vector< float > >();
+        if( left.size() != 9 || right.size() != 9 )
+            throw invalid_value_exception( "expected 3x3 rotations" );
+        std::copy( left.begin(), left.end(), fw.R_left );
+        std::copy( right.begin(), right.end(), fw.R_right );
+        fw.has_rotations = true;
+    }
+    return fw;
+}
+
+}  // namespace
+
+rect::pinhole const * fw_rectification::find_krect( int width, int height ) const
+{
+    for( auto & c : krect )
+        if( c.width == width && c.height == height )
+            return &c.k;
+    return nullptr;
+}
+
+static void filter_color( stream_filter & filter )
 {
     // Only act on color streams; everything else passes through.
-    _stream_filter.stream = RS2_STREAM_COLOR;
-    _stream_filter.format = RS2_FORMAT_RGB8;
+    filter.stream = RS2_STREAM_COLOR;
+    filter.format = RS2_FORMAT_RGB8;
+}
+
+dual_rgb_rectify_filter::dual_rgb_rectify_filter( std::weak_ptr< sensor_interface const > sensor )
+    : stream_filter_processing_block( "RGB Rectification" )
+    , _sensor( sensor )
+{
+    filter_color( _stream_filter );
+}
+
+dual_rgb_rectify_filter::dual_rgb_rectify_filter( rsutils::json const & settings )
+    : stream_filter_processing_block( "RGB Rectification" )
+{
+    filter_color( _stream_filter );
+    if( ! settings.is_null() )
+    {
+        try
+        {
+            _recorded = from_json( settings );
+        }
+        catch( std::exception const & e )
+        {
+            LOG_WARNING( "RGB Rectification: invalid recorded calibration: " << e.what() );
+        }
+    }
 }
 
 dual_rgb_rectify_filter::~dual_rgb_rectify_filter()
@@ -46,79 +172,21 @@ void dual_rgb_rectify_filter::free_device_maps()
 #endif
 }
 
-namespace {
-
-// How the filter rectifies: the dual-RGB eyes are the IR imagers, so both are rectified exactly as the ASIC
-// rectifies the IR, using the sensor that produced the color frame:
-// - source camera: each eye's raw calibration, from its color profile's intrinsics;
-// - rotation: each eye is turned by its own rotation into the rectified frame, its Color -> Infrared
-//   extrinsics (the coefficients table's world2left / world2right);
-// - output camera: the firmware's rectified camera (Krect), the Infrared 1 intrinsics at the same resolution.
-// The result lines up with the IR / depth. Fallbacks: without the IR streams the eyes are rectified to each
-// other (Bouguet, from the left -> right extrinsics); without an IR profile at that size (e.g. a recording
-// without IR) the output camera is the left fx and the image center.
-struct fw_rectification
+fw_rectification dual_rgb_rectify_filter::get_fw_rectification() const
 {
-    bool has_krect = false;   // Krect at w x h
-    rect::pinhole krect = {};
-    bool has_rotations = false;   // R_left / R_right: row-major, imager -> rectified
-    float R_left[9] = {};
-    float R_right[9] = {};
-};
-
-fw_rectification find_fw_rectification( const rs2::frame & f, const rs2::stream_profile & color_left,
-                                         const rs2::stream_profile & color_right, int w, int h )
-{
-    fw_rectification fw;
-    try
-    {
-        // Internal API: the frame's sensor may be gone (frames kept past the device), and the C API would
-        // dereference it
-        auto sensor = reinterpret_cast< frame_interface * >( f.get() )->get_sensor();
-        if( ! sensor )
-            return fw;
-        std::shared_ptr< stream_profile_interface > ir[2];   // any Infrared 1 / 2 profile: extrinsics are per stream
-        for( auto & p : sensor->get_stream_profiles() )
-        {
-            if( p->get_stream_type() != RS2_STREAM_INFRARED )
-                continue;
-            const int index = p->get_stream_index();
-            if( index != 1 && index != 2 )
-                continue;
-            if( ! ir[index - 1] )
-                ir[index - 1] = p;
-            if( index != 1 || fw.has_krect )
-                continue;
-            auto vp = std::dynamic_pointer_cast< video_stream_profile_interface >( p );
-            if( ! vp || (int)vp->get_width() != w || (int)vp->get_height() != h )
-                continue;
-            auto k = vp->get_intrinsics();
-            if( ! ( k.fx > 0.f && k.fy > 0.f ) )
-                continue;
-            fw.krect = { k.fx, k.fy, k.ppx, k.ppy };
-            fw.has_krect = true;
-        }
-
-        auto & graph = environment::get_instance().get_extrinsics_graph();
-        rs2_extrinsics to_ir[2];
-        if( ir[0] && ir[1] && graph.try_fetch_extrinsics( *color_left.get()->profile, *ir[0], &to_ir[0] )
-            && graph.try_fetch_extrinsics( *color_right.get()->profile, *ir[1], &to_ir[1] ) )
-        {
-            rect::rotation_row_major( to_ir[0], fw.R_left );
-            rect::rotation_row_major( to_ir[1], fw.R_right );
-            fw.has_rotations = true;
-        }
-    }
-    catch( const std::exception & e )
-    {
-        LOG_DEBUG( "RGB Rectification: no firmware rectification: " << e.what() );
-    }
-    return fw;
+    auto sensor = _sensor.lock();
+    return sensor ? read_fw_rectification( *sensor ) : _recorded;
 }
 
-}  // namespace
+rsutils::json dual_rgb_rectify_filter::get_settings() const
+{
+    auto fw = get_fw_rectification();
+    if( fw.krect.empty() && ! fw.has_rotations )
+        return {};
+    return to_json( fw );
+}
 
-void dual_rgb_rectify_filter::ensure_maps( const rs2::frame & f )
+void dual_rgb_rectify_filter::ensure_maps()
 {
     if( ! _p0 || ! _p1 )
         return;
@@ -136,12 +204,20 @@ void dual_rgb_rectify_filter::ensure_maps( const rs2::frame & f )
     rs2_intrinsics inL = _p0.get_intrinsics();
     rs2_intrinsics inR = _p1.get_intrinsics();
 
-    // Rectify as the firmware rectifies the IR (see fw_rectification)
-    const auto fw = find_fw_rectification( f, _p0, _p1, out_w, out_h );
-    if( ! fw.has_krect )   // e.g. a recording without IR: the output geometry then differs from live
+    // Rectify as the firmware rectifies the IR (see read_fw_rectification)
+    fw_rectification fw;
+    try
+    {
+        fw = get_fw_rectification();
+    }
+    catch( std::exception const & e )
+    {
+        LOG_WARNING( "RGB Rectification: failed to read the firmware rectification: " << e.what() );
+    }
+    const rect::pinhole * out_k = fw.find_krect( out_w, out_h );
+    if( ! out_k )   // e.g. an old recording: the output geometry then differs from live
         LOG_INFO( "RGB Rectification: no IR at " << out_w << "x" << out_h
                                                  << "; rectifying to the left fx and the image center" );
-    const rect::pinhole * out_k = fw.has_krect ? &fw.krect : nullptr;
     if( fw.has_rotations )
         _rc = rect::compute_with_rotations( inL, inR, fw.R_left, fw.R_right, out_w, out_h, out_k );
     else
@@ -221,7 +297,7 @@ rs2::frame dual_rgb_rectify_filter::process_frame( const rs2::frame_source & sou
 
     if( ! _ready )
     {
-        ensure_maps( f );
+        ensure_maps();
         if( ! _ready )
             return f;   // pass through until both eyes' calibration is available
     }

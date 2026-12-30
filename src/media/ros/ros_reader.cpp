@@ -16,6 +16,8 @@
 #include <src/points.h>
 #include <src/labeled-points.h>
 #include <src/context.h>
+#include <src/core/pp-block-settings.h>
+#include <rsutils/json.h>
 
 #include <rsutils/string/from.h>
 #include <cstring>
@@ -1212,6 +1214,14 @@ namespace librealsense
             rosbag::View option_view(file, rosbag::TopicQuery(proccesing_block_topic), to_rostime(get_static_file_info_timestamp()), to_rostime(timestamp));
             auto it = option_view.begin();
 
+            std::string settings;
+            rosbag::View settings_view( file,
+                                        rosbag::TopicQuery( ros_topic::post_processing_settings_topic( sensor_id ) ),
+                                        to_rostime( get_static_file_info_timestamp() ),
+                                        to_rostime( timestamp ) );
+            for( auto const & msg : settings_view )
+                settings = instantiate_msg< std_msgs::String >( msg )->data;
+
             auto depth_to_disparity = true;
 
             rosbag::View::iterator last_item;
@@ -1219,7 +1229,7 @@ namespace librealsense
             {
                 last_item = it++;
 
-                auto block = create_processing_block(*last_item, depth_to_disparity, options);
+                auto block = create_processing_block(*last_item, depth_to_disparity, options, settings);
                 if( block )
                     blocks.push_back(block);
             }
@@ -1631,7 +1641,8 @@ namespace librealsense
     std::shared_ptr< librealsense::processing_block_interface >
     ros_reader::create_processing_block( const rosbag::MessageInstance & value_message_instance,
                                          bool & depth_to_disparity,
-                                         std::shared_ptr< options_interface > sensor_options )
+                                         std::shared_ptr< options_interface > sensor_options,
+                                         std::string const & recorded_settings )
     {
         auto processing_block_msg = instantiate_msg<std_msgs::String>(value_message_instance);
         std::string name = processing_block_msg->data;
@@ -1647,7 +1658,7 @@ namespace librealsense
         }
         try
         {
-            auto block = m_context->create_pp_block( name, {} );
+            auto block = m_context->create_pp_block( name, find_recorded_pp_settings( recorded_settings, name ) );
             if( ! block )
                 LOG_DEBUG( "unknown processing block '" << name << "'; ignored" );
             return block;

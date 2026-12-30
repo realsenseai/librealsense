@@ -26,6 +26,7 @@
 #include <cmath>
 #include <cstring>
 #include <src/core/sensor-interface.h>
+#include <src/core/pp-block-settings.h>
 #include <src/core/device-interface.h>
 #include <src/core/depth-frame.h>
 #include <src/points.h>
@@ -1006,6 +1007,11 @@ namespace librealsense
 
     void ros2_writer::write_sensor_processing_blocks(device_serializer::sensor_identifier sensor_id, const nanoseconds& timestamp, std::shared_ptr<recommended_proccesing_blocks_interface> proccesing_blocks)
     {
+        // Before the names: the reader creates the blocks once it gets to them
+        auto settings = get_recorded_pp_settings( proccesing_blocks->get_recommended_processing_blocks() );
+        if( ! settings.empty() )
+            write_string( ros2_topic::post_processing_settings_topic( sensor_id ), timestamp, settings );
+
         // Pack all processing block names into a single semicolon-delimited message
         std::ostringstream oss;
         bool first = true;

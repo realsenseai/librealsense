@@ -167,7 +167,6 @@ def test_streaming_after_record_stop( test_device, recording ):
 
 
 @pytest.mark.device_exclude( "D401" )  # failure not yet checked
-@pytest.mark.device_exclude( "D405" )  # playback drops its RGB Rectification filter
 @pytest.mark.device_exclude( "D555" )  # unstable
 def test_playback_of_recorded_profiles( test_device, test_context_var, recording ):
     dev, ctx = test_device
