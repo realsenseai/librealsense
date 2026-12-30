@@ -43,6 +43,9 @@ public:
     void set_log_severity( rs2_log_severity severity ) override;
     rs2_log_severity get_log_severity() const override;
 
+    // How many times the channel was turned on, also after the camera turned it off. Tells a restart that the state missed.
+    unsigned get_start_count( rs2_health_channel channel ) const;
+
 private:
     struct channel_state
     {
@@ -82,6 +85,7 @@ private:
     bool _link_restarted = false;
     rs2_log_severity _log_severity = RS2_LOG_SEVERITY_WARN;
     channel_state _channels[CHANNEL_COUNT];
+    unsigned _start_counts[CHANNEL_COUNT] = {};  // stop() doesn't reset them
     std::deque< queued_report > _queue;
 
     std::thread _worker;

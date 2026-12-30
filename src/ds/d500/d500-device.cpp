@@ -7,7 +7,7 @@
 #include <src/platform/platform-utils.h>
 
 #include "d500-health.h"
-#include <src/core/health-monitor-interface.h>
+#include <src/health/health-monitor.h>
 #include "d500-device.h"
 #include "d500-mipi-device.h"
 #include "d500-private.h"
@@ -438,8 +438,10 @@ namespace librealsense
         }
         if( extension_type == RS2_EXTENSION_HEALTH_MONITOR && ptr )
         {
-            *ptr = _used_health_monitor = _health_monitor->get();
-            return *ptr != nullptr;
+            auto const health = _health_monitor->get();
+            _used_health_monitor = health;
+            *ptr = static_cast< health_monitor_interface * >( health );
+            return health != nullptr;
         }
         return false;
     }
@@ -686,7 +688,12 @@ namespace librealsense
                 [this]
                 {
                     auto const health = _used_health_monitor.load();
-                    return health && health->get_state( RS2_HEALTH_CHANNEL_ERRORS ) == RS2_HEALTH_CHANNEL_STATE_ACTIVE;
+                    if( ! health )
+                        return 0u;
+                    // Read before the state: a restart in between is then noticed at the next poll
+                    auto const start_count = health->get_start_count( RS2_HEALTH_CHANNEL_ERRORS );
+                    bool const is_active = health->get_state( RS2_HEALTH_CHANNEL_ERRORS ) == RS2_HEALTH_CHANNEL_STATE_ACTIVE;
+                    return is_active ? start_count : 0u;
                 } );
 
             depth_sensor.register_option( RS2_OPTION_ERROR_POLLING_ENABLED,

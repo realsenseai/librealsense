@@ -15,13 +15,13 @@ namespace librealsense
     polling_error_handler::polling_error_handler(unsigned int poll_intervals_ms, std::shared_ptr<option> option,
         std::weak_ptr<std::atomic<bool>> device_alive,
         std::shared_ptr <notifications_processor> processor, std::shared_ptr<notification_decoder> decoder,
-        std::function<bool()> is_paused)
+        std::function<unsigned()> get_pause)
         :_poll_intervals_ms(poll_intervals_ms),
         _option(std::move(option)),
         _device_alive(std::move(device_alive)),
         _notifications_processor(std::move(processor)),
         _decoder(std::move(decoder)),
-        _is_paused(std::move(is_paused))
+        _get_pause(std::move(get_pause))
     {
         _active_object = std::make_shared<active_object<>>([this](dispatcher::cancellable_timer cancellable_timer)
             {  polling(cancellable_timer);  }, "error-polling");
@@ -39,7 +39,7 @@ namespace librealsense
         // An explicit re-enable is a request to try again, even if a previous run gave up
         _silenced = false;
         _consecutive_failures = 0;
-        _read_since_paused = false;
+        _last_read_pause = 0;
         _active_object->start();
     }
     void polling_error_handler::stop()
@@ -64,16 +64,16 @@ namespace librealsense
                     _silenced = true;
                     return;
                 }
-                // One more query after the pause begins, for an error from just before it that nothing else reports.
+                // One more query after each pause begins, for an error from just before it that nothing else reports.
                 // Then none: a query would clear an error in the FW
-                bool const is_paused = _is_paused && _is_paused();
-                if( is_paused && _read_since_paused )
+                unsigned const pause = _get_pause ? _get_pause() : 0;
+                if( pause && pause == _last_read_pause )
                     return;
                 try
                 {
                     auto val = static_cast< uint8_t >( _option->query() );
                     _consecutive_failures = 0;
-                    _read_since_paused = is_paused;
+                    _last_read_pause = pause;
 
                     if( val != 0 )
                     {

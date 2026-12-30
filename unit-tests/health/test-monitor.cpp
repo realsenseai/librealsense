@@ -240,6 +240,22 @@ TEST_CASE_METHOD( fixture, "Health channel start failures", "[health]" )
 }
 
 
+TEST_CASE_METHOD( fixture, "Health channel start count", "[health]" )
+{
+    CHECK( monitor->get_start_count( ERRORS ) == 0 );
+    monitor->start( ERRORS, 1000 );
+    CHECK( monitor->get_start_count( ERRORS ) == 1 );
+    monitor->start( ERRORS, 2000 );  // only another period
+    CHECK( monitor->get_start_count( ERRORS ) == 1 );
+    monitor->stop( ERRORS );
+    monitor->start( ERRORS, 1000 );
+    CHECK( monitor->get_start_count( ERRORS ) == 2 );
+    hid->usb_reset();
+    CHECK( wait_for( [&] { return monitor->get_start_count( ERRORS ) == 3; } ) );
+    CHECK( monitor->get_start_count( TEMPERATURES ) == 0 );
+}
+
+
 TEST_CASE_METHOD( fixture, "Health log severity", "[health]" )
 {
     CHECK( monitor->get_log_severity() == RS2_LOG_SEVERITY_WARN );
