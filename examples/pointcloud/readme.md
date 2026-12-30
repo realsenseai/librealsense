@@ -103,8 +103,8 @@ for (int i = 0; i < points.size(); i++)
     if (vertices[i].z)
     {
         // upload the point and texture coordinates only for points we have depth data for
-        glVertex3fv(vertices[i]);
         glTexCoord2fv(tex_coords[i]);
+        glVertex3fv(vertices[i]);
     }
 }
 ```

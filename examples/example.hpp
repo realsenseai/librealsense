@@ -987,6 +987,21 @@ struct glfw_state {
     texture tex;
 };
 
+// Texture coordinates are pixel / size, the center of a texel is half a texel further.
+// Shifts the bound texture; undo with glPopMatrix in GL_TEXTURE mode.
+void push_texel_center_matrix()
+{
+    GLint width = 0, height = 0;
+    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &width);
+    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &height);
+    glMatrixMode(GL_TEXTURE);
+    glPushMatrix();
+    glLoadIdentity();
+    if (width && height)
+        glTranslatef(0.5f / width, 0.5f / height, 0);
+    glMatrixMode(GL_MODELVIEW);
+}
+
 // Handles all the OpenGL calls needed to display the point cloud
 void draw_pointcloud(float width, float height, glfw_state& app_state, rs2::points& points)
 {
@@ -1021,6 +1036,7 @@ void draw_pointcloud(float width, float height, glfw_state& app_state, rs2::poin
     glTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_BORDER_COLOR, tex_border_color);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, 0x812F); // GL_CLAMP_TO_EDGE
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, 0x812F); // GL_CLAMP_TO_EDGE
+    push_texel_center_matrix();
     glBegin(GL_POINTS);
 
 
@@ -1032,13 +1048,15 @@ void draw_pointcloud(float width, float height, glfw_state& app_state, rs2::poin
         if (vertices[i].z)
         {
             // upload the point and texture coordinates only for points we have depth data for
-            glVertex3fv(vertices[i]);
             glTexCoord2fv(tex_coords[i]);
+            glVertex3fv(vertices[i]);
         }
     }
 
     // OpenGL cleanup
     glEnd();
+    glPopMatrix();
+    glMatrixMode(GL_TEXTURE);
     glPopMatrix();
     glMatrixMode(GL_PROJECTION);
     glPopMatrix();
@@ -1115,6 +1133,7 @@ void draw_pointcloud_wrt_world(float width, float height, glfw_state& app_state,
     glTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_BORDER_COLOR, tex_border_color);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, 0x812F); // GL_CLAMP_TO_EDGE
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, 0x812F); // GL_CLAMP_TO_EDGE
+    push_texel_center_matrix();
     glBegin(GL_POINTS);
 
     /* this segment actually prints the pointcloud */
@@ -1125,13 +1144,15 @@ void draw_pointcloud_wrt_world(float width, float height, glfw_state& app_state,
         if (vertices[i].z)
         {
             // upload the point and texture coordinates only for points we have depth data for
-            glVertex3fv(vertices[i]);
             glTexCoord2fv(tex_coords[i]);
+            glVertex3fv(vertices[i]);
         }
     }
 
     // OpenGL cleanup
     glEnd();
+    glPopMatrix();
+    glMatrixMode(GL_TEXTURE);
     glPopMatrix();
     glMatrixMode(GL_PROJECTION);
     glPopMatrix();

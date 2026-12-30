@@ -5261,7 +5261,7 @@ namespace rs2
         }
     }
 
-    // Host-style points (W x H vertices, then texture coordinates at each texel center) from _host_points_xyz,
+    // Host-style points (W x H vertices, then texture coordinates, pixel / size) from _host_points_xyz,
     // so the HKR clouds go through the host point-cloud renderer
     rs2::points viewer_model::make_host_points(rs2::frame source)
     {
@@ -5296,7 +5296,7 @@ namespace rs2
                 {
                     v[i] = _host_points_xyz[i];
                     t[i] = uv ? _host_points_uv[i]
-                              : rs2::texture_coordinate{ ( float( i % w ) + .5f ) / w, ( float( i / w ) + .5f ) / h };
+                              : rs2::texture_coordinate{ float( i % w ) / w, float( i / w ) / h };
                 }
                 src.frame_ready( out );
             } );
