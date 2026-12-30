@@ -3873,7 +3873,7 @@ namespace rs2
                             else
                                 // Off the UI thread; the uploader skips if one is already in flight.
                                 // Capture not_model by value so the callback (on the upload thread) stays valid.
-                                _rum_uploader.upload_async(_rum_uploader.saved_report(),
+                                _rum_uploader.upload_async(
                                     [not_model = not_model](bool ok) {
                                         not_model->add_notification({ ok ? "RUM report uploaded" : "RUM upload failed",
                                             ok ? RS2_LOG_SEVERITY_INFO : RS2_LOG_SEVERITY_ERROR,

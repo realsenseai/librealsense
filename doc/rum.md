@@ -27,9 +27,9 @@ at 64 KB; once full, the least-used stream configurations are dropped to make ro
 - No image, depth, or point-cloud content.
 
 The `source_id` is a random token generated once per installation to deduplicate reports on
-the server. It is not tied to the user or the hardware. Each report also carries a per-run
-`session_id` and a `generated_at` timestamp so the server can dedup a session that is uploaded
-more than once (e.g. a manual upload followed by the next-boot upload).
+the server. It is not tied to the user or the hardware. Each report also carries its own
+`session_id` and a `generated_at` timestamp so the server can ignore a report that is sent
+again (e.g. after an upload whose reply was lost).
 
 ## Consent and control
 
@@ -53,12 +53,15 @@ The local report is written to `rum.json` under the SDK's app-data folder
 (`%APPDATA%\rum\` on Windows, `~/.rum/` on Linux). Consent and settings are stored in the
 shared `realsense-config.json`.
 
+Applications running at the same time share that report: each adds its own data to it under a file lock
+(`rum.lock`). A report being uploaded is first moved to `rum.upload.json`, which is deleted once the
+server accepts it; if the upload fails, it is sent first next time.
+
 ## Uploading
 
 The viewer performs the upload (the SDK itself never opens a network socket).
 If you have consented, the viewer uploads the previously saved report in the background at
-startup (the server deduplicates repeats via each report's `session_id`). You can also trigger
-an immediate upload from **Settings → Online Services → "Upload now"**.
+startup. You can also trigger an immediate upload from **Settings → Online Services → "Upload now"**.
 
 The startup upload is throttled to at most once per `rum_upload_interval_hours` (default 24, `0`
 disables the throttle). This is read from `realsense-config.json` and is not exposed in the UI.

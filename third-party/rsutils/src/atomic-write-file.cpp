@@ -63,8 +63,17 @@ bool atomic_write_file( const std::string & filename, const std::string & conten
     }
 
 #ifdef _WIN32
-    bool ok = MoveFileExA( temp_filename.c_str(), filename.c_str(),
-                           MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH ) != 0;
+    // Windows can refuse with "access denied" for a moment, even when no other app of ours has the file open
+    static constexpr int MAX_TRIES = 10;
+    static constexpr DWORD RETRY_INTERVAL_MS = 20;
+    bool ok = false;
+    for( int i = 0; ! ok && i < MAX_TRIES; ++i )
+    {
+        if( i )
+            Sleep( RETRY_INTERVAL_MS );
+        ok = MoveFileExA( temp_filename.c_str(), filename.c_str(),
+                          MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH ) != 0;
+    }
 #else
     bool ok = std::rename( temp_filename.c_str(), filename.c_str() ) == 0;
 #endif

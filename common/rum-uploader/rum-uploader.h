@@ -27,8 +27,8 @@ public:
     rum_uploader( rum_uploader const & ) = delete;
     rum_uploader & operator=( rum_uploader const & ) = delete;
 
-    // The accumulated report saved to disk (<app-data>/rum/rum.json), or "" if none — this is what
-    // the boot upload ships. The SDK writes it on context destruction (rs2::rum::get_report_path()).
+    // The accumulated report saved to disk (<app-data>/rum/rum.json), or the one waiting for upload if
+    // nothing was saved since, or "" if none. The SDK writes it on context destruction.
     static std::string saved_report();
 
     // True if the saved report actually carries usage (devices or notifications). False for a
@@ -43,10 +43,10 @@ public:
     // thread. The server dedups repeats via the report's session_id.
     void start();
 
-    // Returns immediately. Uploads `report` on a background thread; skips if one is already running
+    // Returns immediately. Uploads the saved report on a background thread; skips if one is already running
     // so a UI button never blocks on a slow transfer. `on_done( ok )`, if given, runs on that thread
     // when the upload finishes (not called on the skip).
-    void upload_async( std::string report, std::function< void( bool ) > on_done = {} );
+    void upload_async( std::function< void( bool ) > on_done = {} );
 
     // Show consent popup if consent not set, upload if consent granted, no-op if rejected.
     void upload_data( ux_window & window );

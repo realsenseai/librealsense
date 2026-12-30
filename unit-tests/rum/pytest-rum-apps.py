@@ -4,7 +4,9 @@
 import os
 import sys
 import json
+import time
 import subprocess
+import contextlib
 import pytest
 import pyrealsense2 as rs
 
@@ -12,15 +14,19 @@ import pyrealsense2 as rs
 MAX_APPS = 64   # mirrors max_apps in the SDK collector
 
 
-def run_child( code ):
-    # The saved report is folded in once per process, so cross-session behavior needs a fresh process.
+def start_child( code ):
+    # A run is counted once per process, so cross-session behavior needs a fresh process.
     # Hand the child the very module this process loaded (see pytest-rum-config.py).
     env = dict( os.environ, PYTHONPATH=os.path.dirname( rs.__file__ ) + os.pathsep + os.environ.get( "PYTHONPATH", "" ) )
-    subprocess.run( [ sys.executable, "-c", "import pyrealsense2 as rs\n" + code ], check=True, env=env )
+    return subprocess.Popen( [ sys.executable, "-c", "import pyrealsense2 as rs\n" + code ], env=env )
+
+
+def run_child( code ):
+    assert start_child( code ).wait() == 0
 
 
 def saved_report():
-    # Read the file as the child left it - flushing from this process would overwrite it
+    # Read the file as the child left it, without saving from this process
     with open( rs.rum.get_report_path(), encoding="utf-8" ) as f:
         return json.load( f )
 
@@ -30,15 +36,16 @@ def saved_apps():
 
 
 def test_last_app_name_wins( rum_report ):
-    rs.rum.set_app_name( "pytest-rum-lower" )
-    rs.rum.set_app_name( "pytest-rum-upper" )
-    apps = rum_report()["apps"]
+    # Also when the run was already saved under an earlier name
+    run_child( "rs.rum.set_app_name( 'pytest-rum-lower' ); c = rs.context(); del c\n"
+               "rs.rum.set_app_name( 'pytest-rum-upper' ); c = rs.context(); del c" )
+    apps = saved_apps()
     assert apps.get( "pytest-rum-upper" ) == 1
     assert "pytest-rum-lower" not in apps
 
 
 def test_python_default_app_name( rum_report ):
-    rum_report()   # this process folds the saved report in now, not after the child writes
+    rum_report()
     before = saved_apps().get( "pyrealsense2", 0 )
     run_child( "c = rs.context(); del c" )
     assert saved_apps().get( "pyrealsense2" ) == before + 1
@@ -94,3 +101,75 @@ def test_distinct_app_names_capped( rum_report ):
     run_child( "rs.rum.set_app_name( 'cap-0' ); c = rs.context(); del c" )
     apps = saved_apps()
     assert len( apps ) == MAX_APPS and apps["cap-0"] == 2   # a saved name still counts
+
+
+@contextlib.contextmanager
+def report_lock():
+    # The lock the SDK takes around every access to the report
+    with open( os.path.join( os.path.dirname( rs.rum.get_report_path() ), "rum.lock" ), "ab" ) as f:
+        if sys.platform == "win32":
+            import msvcrt
+            f.seek( 0 )
+            msvcrt.locking( f.fileno(), msvcrt.LK_LOCK, 1 )
+        else:
+            import fcntl
+            fcntl.flock( f, fcntl.LOCK_EX )
+        try:
+            yield
+        finally:
+            if sys.platform == "win32":
+                f.seek( 0 )
+                msvcrt.locking( f.fileno(), msvcrt.LK_UNLCK, 1 )
+
+
+def take_for_upload():
+    # Move the report aside like an uploader does, and return it
+    with report_lock():
+        report = saved_report()
+        with open( rs.rum.get_report_path(), "w", encoding="utf-8" ) as f:
+            json.dump( { "source_id": report["source_id"] }, f )
+        return report
+
+
+def test_failed_save_is_kept_for_the_next( rum_report ):
+    def notifications( report ):
+        return sum( n["count"] for n in report.get( "notifications", [] ) )
+    before = notifications( rum_report() )
+    sensor = rs.software_device().add_sensor( "S" )
+    n = rs.software_notification()
+    n.category = rs.notification_category.hardware_event
+    with report_lock():
+        sensor.on_notification( n )
+        c = rs.context(); del c   # gives up on the lock
+        assert notifications( saved_report() ) == before
+    assert notifications( rum_report() ) == before + 1
+
+
+def test_two_apps_with_uploads_in_the_middle( rum_report ):
+    source_id = rum_report()["source_id"]
+    take_for_upload()   # start from an empty report
+    # Each app keeps raising notifications and saving, as separate contexts of one long run
+    rounds = 100
+    code = ( "import time\n"
+             "rs.rum.set_app_name( '{}' )\n"
+             "sensor = rs.software_device().add_sensor( 'S' )\n"
+             "n = rs.software_notification(); n.category = rs.notification_category.hardware_event\n"
+             f"for _ in range( {rounds} ):\n"
+             "    sensor.on_notification( n )\n"
+             "    c = rs.context(); del c\n"
+             "    time.sleep( 0.02 )" )
+    children = [ start_child( code.format( name ) ) for name in ( "multi-a", "multi-b" ) ]
+    reports = []
+    while any( child.poll() is None for child in children ):
+        reports.append( take_for_upload() )
+        time.sleep( 0.05 )
+    assert all( child.returncode == 0 for child in children )
+    reports.append( take_for_upload() )
+
+    used = [ r for r in reports if r.get( "notifications" ) ]
+    assert len( used ) > 1   # uploads did start in the middle
+    assert sum( n["count"] for r in used for n in r["notifications"] ) == 2 * rounds
+    for name in ( "multi-a", "multi-b" ):
+        assert sum( r.get( "apps", {} ).get( name, 0 ) for r in reports ) == 1   # one run, however many reports
+    assert { r["source_id"] for r in reports } == { source_id }
+    assert len( { r["session_id"] for r in used } ) == len( used )
