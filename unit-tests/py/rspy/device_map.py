@@ -288,7 +288,6 @@ def check( exclude_specs = None, node = None, runner = None, map_file = None ):
         } )
 
     # A DDS camera behind a switch link below 1 Gbps enumerates, but its video can't get through
-    from rspy import devices
     unifi = getattr( devices.hub, 'hubs', {} ).get( 'UniFi Switch', devices.hub )
     slow = unifi.check_port_link_speeds() if hasattr( unifi, 'check_port_link_speeds' ) else {}
     for camera, result in zip( expected, report['cameras'] ):
