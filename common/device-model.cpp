@@ -3003,7 +3003,8 @@ namespace rs2
                             if (serialize && opt == RS2_OPTION_VISUAL_PRESET)
                                 continue;
 
-                            auto const owner = sub->s->get_option_stream( opt );
+                            // The SDK binds the segmentation classes to no stream; the panel shows them with the mask
+                            auto const owner = opt == RS2_OPTION_SEGMENTATION_CLASS ? RS2_STREAM_SEGMENTATION : sub->s->get_option_stream( opt );
                             auto row = std::find_if( stream_rows.begin(), stream_rows.end(),
                                                      [owner]( auto const & r ) { return r.first == owner; } );
                             ( row != stream_rows.end() ? *row->second : controls )
