@@ -188,7 +188,7 @@ def test_formats_read_back( intent_dev ):
 @pytest.mark.known_issue( "RSDEV-17631", reason="FW refuses every Point Cloud stream in an Intent" )
 @pytest.mark.parametrize( "name, fmt", [ ( "XYZ32F", rs.format.xyz32f ), ( "XYZRGB32F", rs.format.xyzrgb32f ) ] )
 def test_point_cloud( intent_dev, name, fmt ):
-    # The camera gets both as Y8 at the same size and rate, so only the stored output format tells them apart
+    # 1280x720 is the size both have at the same rate. The camera gets both as Y8, so only the stored output format differs
     sensor, p = next( ( s, p.as_video_stream_profile() ) for s in intent_dev.query_sensors() for p in s.get_stream_profiles()
                       if p.stream_type() == rs.stream.point_cloud and p.format() == fmt and p.as_video_stream_profile().width() == 1280 )
     entry = stream_entry( p, "Point Cloud", name )
