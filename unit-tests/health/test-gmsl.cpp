@@ -145,6 +145,7 @@ struct fixture
         = std::make_shared< shared_imu_device >( std::vector< std::shared_ptr< platform::uvc_device > >{ node } );
     gmsl_health_transport transport{ imu };
     int reports = 0, link_restarts = 0, imu_frames = 0, errors = 0;
+    std::function< void() > on_imu_frame = [] {};
 
     void open_health()
     {
@@ -159,6 +160,7 @@ struct fixture
             [this]( stream_profile, platform::frame_object, std::function< void() > continuation )
             {
                 ++imu_frames;
+                on_imu_frame();
                 continuation();
             },
             4 );
@@ -206,6 +208,18 @@ TEST_CASE_METHOD( fixture, "IMU sensor without health", "[health]" )
     close_sensor( node->profile );
     CHECK_FALSE( node->is_streaming );
     CHECK( node->power == platform::D3 );
+}
+
+
+TEST_CASE_METHOD( fixture, "IMU sensor stopped by its frame callback", "[health]" )
+{
+    on_imu_frame = [this] { imu->stop_callbacks(); };
+    open_sensor( imu_profile( 256, 200 ) );
+    CHECK( node->send_imu() );  // hangs if stopping waits for the callback
+    CHECK( node->send_imu() );
+    CHECK( imu_frames == 1 );
+    CHECK( node->continuations == 2 );
+    close_sensor( node->profile );
 }
 
 

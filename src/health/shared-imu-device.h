@@ -7,6 +7,7 @@
 
 #include <src/platform/uvc-device.h>
 
+#include <atomic>
 #include <memory>
 #include <mutex>
 #include <vector>
@@ -79,7 +80,7 @@ private:
     // Where the buffers go. Each is held during its callback, so none runs once it was removed. Taken after _mutex, or
     // without it.
     std::mutex _sensor_route_mutex;
-    bool _is_sensor_started = false;
+    std::atomic< bool > _is_sensor_started{ false };  // without the mutex, so that a frame callback can stop the sensor
     platform::frame_callback _sensor_callback;
     std::function< void( const notification & ) > _sensor_error_handler;
     std::mutex _health_route_mutex;

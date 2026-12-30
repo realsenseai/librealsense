@@ -225,14 +225,12 @@ void shared_imu_device::stream_on( std::function< void( const notification & ) >
 
 void shared_imu_device::start_callbacks()
 {
-    std::lock_guard< std::mutex > lock( _sensor_route_mutex );
     _is_sensor_started = true;
 }
 
 
 void shared_imu_device::stop_callbacks()
 {
-    std::lock_guard< std::mutex > lock( _sensor_route_mutex );
     _is_sensor_started = false;
 }
 
