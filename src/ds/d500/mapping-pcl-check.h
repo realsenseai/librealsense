@@ -11,7 +11,7 @@
 
 namespace librealsense
 {
-// Host validation of a D5xx EP12 device point-cloud (PCL XYZ / XYZRGB) frame: the bare W x H point payload
+// Host validation of a D5xx EP12 device point-cloud (PCL XYZ / XYZRGB) or segmentation mask frame: the bare W x H payload
 // (no in-band header, RSDEV-15012); identity and integrity in md_point_cloud, checked when their validity bit is set.
 
 enum class pcl_frame_check
@@ -47,6 +47,7 @@ struct pcl_expected
     uint16_t profile_id = 0;
     uint8_t point_stride = 12;  // XYZ
     uint8_t point_format = 0;   // 0 = XYZ (bits 0-3); bits 4-7 = encoding, 0 = raw
+    bool points = true;         // false for a segmentation mask (stride 1): no point fields to check
 };
 
 // Per stream session; reset when the stream starts.
@@ -112,14 +113,15 @@ inline pcl_frame_check check_pcl_frame( const uint8_t * payload,
         && rsutils::number::calc_crc32( payload, payload_size ) != m.payload_crc32 )
         return pcl_frame_check::crc_mismatch;
 
-    if( pcl_has( m.flags, md_point_cloud_attributes::number_of_3d_vertices_attribute )
+    if( expected.points && pcl_has( m.flags, md_point_cloud_attributes::number_of_3d_vertices_attribute )
         && m.number_of_3d_vertices != vertex_count )
         return pcl_frame_check::vertex_count_mismatch;
 
-    if( ( pcl_has( m.flags, md_point_cloud_attributes::point_format_attribute )
-          && m.point_format != expected.point_format )
-        || ( pcl_has( m.flags, md_point_cloud_attributes::point_stride_attribute )
-             && m.point_stride != expected.point_stride ) )
+    if( expected.points
+        && ( ( pcl_has( m.flags, md_point_cloud_attributes::point_format_attribute )
+               && m.point_format != expected.point_format )
+             || ( pcl_has( m.flags, md_point_cloud_attributes::point_stride_attribute )
+                  && m.point_stride != expected.point_stride ) ) )
         return pcl_frame_check::format_mismatch;
 
     if( pcl_has( m.flags, md_point_cloud_attributes::profile_id_attribute ) && m.profile_id != expected.profile_id )

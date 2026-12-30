@@ -156,7 +156,8 @@ describe('StreamViewer', () => {
     it('renders tile when its stream is among the started profiles', () => {
       const device = createMockDevice()
       const config = createMockStreamConfig({
-        stream_type: 'infrared-1',
+        stream_type: 'infrared',
+        stream_name: 'Infrared 1',
         sensor_index: 0,
         enable: true,
       })
@@ -234,7 +235,7 @@ describe('StreamViewer', () => {
 
     it('handles infrared stream type', () => {
       const device = createMockDevice()
-      const config = createMockStreamConfig({ stream_type: 'infrared-1', format: 'Y8', enable: true })
+      const config = createMockStreamConfig({ stream_type: 'infrared', stream_name: 'Infrared 1', format: 'Y8', enable: true })
       const deviceState = createMockDeviceState(device, {
         streamConfigs: [config],
         sensorStreamingStatus: {
@@ -248,7 +249,7 @@ describe('StreamViewer', () => {
         },
       })
       
-      expect(screen.getByText('INFRARED-1')).toBeInTheDocument()
+      expect(screen.getByText('INFRARED 1')).toBeInTheDocument()
       expect(document.querySelectorAll('canvas.stream-video')).toHaveLength(1)
     })
   })

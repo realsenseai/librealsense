@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { render, createMockDevice, createMockDeviceState, createMockSensor, createMockOption } from '../../utils/test-utils'
 import { DevicePanel } from '@/components/DevicePanel'
@@ -8,6 +8,8 @@ import { apiClient } from '@/api/client'
 import { VERSIONS_DB_URL } from '@/api/firmware'
 import { http, HttpResponse } from 'msw'
 import { server } from '../../mocks/server'
+import type { DeviceState } from '@/api/types'
+import { COLOR, DEPTH, OG, perceptionDevice } from '../../mocks/fixtures/perception'
 
 describe('DevicePanel', () => {
   beforeEach(() => {
@@ -239,6 +241,52 @@ describe('DevicePanel', () => {
     })
   })
 
+  describe('Outdated SDK', () => {
+    const connect = (sdk_version: string) => {
+      const devices = ['D555', 'D585'].map((id) => createMockDevice({ device_id: id, info: { name: `RealSense ${id}` } }))
+      const versionsList = vi.fn(() => HttpResponse.json({ versions: [{ device_name: 'Intel RealSense D5*',
+        policy_type: 'RECOMMENDED', component: 'LIBREALSENSE', version: '2.59.2', platform: '*',
+        link: 'https://example.test/release' }] }))
+      server.use(http.get(VERSIONS_DB_URL, versionsList))
+      const show = () => render(<DevicePanel />, { initialStoreState: { devices, health: { sdk_version, warnings: [] } } })
+      const relist = () => act(async () => {
+        useAppStore.setState({ devices: [...devices] })
+        await new Promise((r) => setTimeout(r, 50))
+      })
+      return { versionsList, show, relist }
+    }
+
+    it('looks up each camera and toasts once, with a link to the recommended SDK', async () => {
+      const { versionsList, show, relist } = connect('2.58.4.10922')
+      show()
+      await screen.findByText(/SDK 2\.58\.4\.10922 is outdated: 2\.59\.2 is recommended/)
+      expect(screen.getByRole('link', { name: 'Get it' })).toHaveAttribute('href', 'https://example.test/release')
+
+      await relist()
+      expect(versionsList).toHaveBeenCalledTimes(2)
+      expect(screen.getAllByText(/is outdated/)).toHaveLength(1)
+    })
+
+    it('tries again on the next device list after a failed lookup', async () => {
+      const { versionsList, show, relist } = connect('2.58.4.10922')
+      versionsList.mockImplementationOnce(() => HttpResponse.error() as never).mockImplementationOnce(() => HttpResponse.error() as never)
+      show()
+      await waitFor(() => expect(versionsList).toHaveBeenCalledTimes(2))
+      expect(screen.queryByText(/is outdated/)).not.toBeInTheDocument()
+
+      await relist()
+      expect(screen.getByText(/is outdated/)).toBeInTheDocument()
+    })
+
+    it('does not toast on the recommended SDK, whose build number the list omits', async () => {
+      const { versionsList, show, relist } = connect('2.59.2.11152')
+      show()
+      await waitFor(() => expect(versionsList).toHaveBeenCalledTimes(2))
+      await relist()
+      expect(screen.queryByText(/is outdated/)).not.toBeInTheDocument()
+    })
+  })
+
   describe('Advanced Mode', () => {
     // advanced_mode as the camera info reports it: YES, NO, or no key on a device without it
     const withAdvancedMode = (advanced_mode?: string, overrides: Partial<ReturnType<typeof createMockDeviceState>> = {}) => {
@@ -310,7 +358,7 @@ describe('DevicePanel', () => {
 
   describe('Resolution and FPS', () => {
     const row = (width: number, height: number, fps: number) =>
-      ({ stream_type: 'depth', stream_index: 0, format: 'z16', width, height, fps, default: false })
+      ({ stream_type: 'depth', stream_index: 0, format: 'z16', width, height, fps, default: false, unique_id: 0, stream_name: 'Depth' })
 
     async function renderSensor(framerate: number, updateStreamConfig = vi.fn()) {
       const device = createMockDevice()
@@ -320,7 +368,7 @@ describe('DevicePanel', () => {
       })
       const deviceState = createMockDeviceState(device, {
         sensors: [sensor],
-streamConfigs: [{ sensor_index: 0, stream_type: 'depth', format: 'z16',
+streamConfigs: [{ sensor_index: 0, stream_type: 'depth', stream_name: 'Depth', format: 'z16',
           resolution: { width: 848, height: 480 }, framerate, enable: true }],
       })
       render(<DevicePanel />, {
@@ -486,5 +534,49 @@ streamConfigs: [{ sensor_index: 0, stream_type: 'depth', format: 'z16',
 
       expect(setControl).toHaveBeenCalledWith(id, 'sensors/0/options', 'Exposure', 500)
     })
+  })
+})
+
+describe('Perception panel', () => {
+  const show = async (ds: DeviceState) => {
+    const setPerceptionStream = vi.fn()
+    render(<DevicePanel />, { initialStoreState: {
+      devices: [ds.device], deviceStates: { [ds.device.device_id]: ds }, setPerceptionStream, fetchDevices: vi.fn() } })
+    await userEvent.click(screen.getByText('Perception'))
+    return setPerceptionStream
+  }
+  const section = (stream: string) => within(screen.getByTestId(`perception-${stream}`))
+
+  it("lists each stream with its BETA badge, profile and own options", async () => {
+    await show(perceptionDevice())
+    await userEvent.click(screen.getByText('Occupancy Grid'))
+    const grid = section('occupancy')
+    expect(grid.getByText('BETA')).toBeInTheDocument()
+    expect(grid.getByLabelText('Resolution')).toHaveValue('320 x 256')
+    expect(grid.getByText('Segmentation')).toBeInTheDocument()
+    await userEvent.click(screen.getByText('Object Detection'))
+    expect(section('object_detection').getByText('Distance')).toBeInTheDocument()
+    expect(section('object_detection').queryByLabelText('Resolution')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByText('Sensor Controls'))
+    expect(screen.getByText('Global Time Enabled')).toBeInTheDocument()
+    expect(screen.queryByText('Occupancy Grid Segmentation')).not.toBeInTheDocument()
+  })
+
+  it('turns a stream on while the sensor runs, unless something blocks it', async () => {
+    const setPerceptionStream = await show(perceptionDevice({ 2: [OG] }))
+    expect(screen.getByTestId('toggle-stream-object_detection')).toBeDisabled() // no Color
+    await userEvent.click(screen.getByTestId('toggle-stream-labeled_point_cloud'))
+    expect(setPerceptionStream).toHaveBeenCalledWith('test-device-1', expect.objectContaining({ stream_type: 'labeled_point_cloud' }), true)
+  })
+
+  it('locks the streams of a running sensor over DDS, where none can join', async () => {
+    await show(perceptionDevice({ 1: [COLOR], 2: [OG] }, { connection_type: 'DDS' }))
+    expect(screen.getByTestId('toggle-stream-object_detection')).toBeDisabled()
+    expect(screen.getByTestId('toggle-stream-occupancy')).toBeDisabled()
+  })
+
+  it('marks a module the camera runs for a Perception stream', async () => {
+    await show({ ...perceptionDevice({ 2: [OG] }), cameraStreams: { 0: [DEPTH], 2: [OG] } })
+    expect(screen.getAllByTestId('running-dot').map(d => d.title)).toEqual(['Active: Depth', 'Active: Occupancy Grid', 'Active'])
   })
 })

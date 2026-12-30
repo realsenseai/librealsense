@@ -127,7 +127,7 @@ namespace librealsense
 
                         {
                             librealsense::colorizer::update_histogram(_hist_data,
-                                depth_data, width, height);
+                                depth_data, width, height, vf.get_stride_in_bytes());
                             librealsense::gl::colorizer::populate_floating_histogram(
                                 _fhist_data, _hist_data);
                         }

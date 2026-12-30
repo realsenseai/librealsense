@@ -15,7 +15,7 @@ import re
 import struct
 import time
 import pyrsutils as rsutils
-from rspy.pytest.device_helpers import require_min_fw_version
+from rspy.pytest.device_helpers import require_min_driver_version, require_min_fw_version
 from perception_helper import FRAME_TIMEOUT_S, device, close_sensors, perception, stereo_profile, depth, start, stop, first_frames
 import logging
 log = logging.getLogger(__name__)
@@ -74,7 +74,8 @@ class Collector:
                 points = f.as_labeled_points()
                 info.update( points=( points.get_width(), points.get_height() ) )
             elif stream_type == rs.stream.point_cloud:
-                info.update( format=f.get_profile().format(), occlusion=md( MD.pcl_occlusion_removal ) )
+                info.update( format=f.get_profile().format(), occlusion=md( MD.pcl_occlusion_removal ),
+                             segmentation=( md( MD.segmentation_mode ), md( MD.segmentation_classes ) ) )
                 if f.is_colored_points():
                     v = np.asanyarray( f.as_colored_points().get_colored_vertices() ).view( XYZRGB )
                     colored = v['a'] == 255
@@ -393,10 +394,25 @@ def occlusion_removal(device):
     sensor.set_option( rs.option.point_cloud_occlusion_removal, original )
 
 
+def segmented_pcl(dev):
+    """The Perception sensor and its 640x360 XYZ profile. Only FW or a driver older than the minimum may lack them: FW
+    versions don't follow content, so the control itself is checked first."""
+    sensor, _ = perception( dev, PCL )
+    if not sensor.supports( rs.option.point_cloud_segmentation ):
+        require_min_fw_version( dev, rsutils.version( "7.63.58994" ), "point cloud segmentation" )
+        if is_gmsl( dev ):
+            require_min_driver_version( dev, rsutils.version( "1.0.9.6" ), "point cloud segmentation" )
+        pytest.fail( "This FW and driver should have the Point Cloud Segmentation control" )
+    return sensor, next( p for p in sensor.get_stream_profiles() if p.stream_type() == PCL and p.format() == rs.format.xyz32f
+                         and p.as_video_stream_profile().height() == 360 )
+
+
 @pytest.fixture
 def mapping_option(device, option):
     """The Mapping control's value before the test, restored after it."""
     sensor, _ = perception( device, PD )
+    if option == rs.option.point_cloud_segmentation:
+        segmented_pcl( device )
     if not sensor.supports( option ):
         pytest.skip( "No such control on this camera or transport" )
     original = sensor.get_option( option )
@@ -421,16 +437,63 @@ def test_pcl_occlusion_removal(device, occlusion_removal):
         stop( sensor )
 
 
+@pytest.fixture
+def pcl_segmentation(device):
+    """The Perception sensor and its 640x360 XYZ profile, with the segmentation control restored after the test."""
+    sensor, profile = segmented_pcl( device )
+    original = sensor.get_option( rs.option.point_cloud_segmentation )
+    yield sensor, profile
+    close_sensors( device )   # writable only before streaming, including after a failed test
+    sensor.set_option( rs.option.point_cloud_segmentation, original )
+
+
+@pytest.mark.device_exclude( "D555" )
+def test_pcl_segmentation(device, pcl_segmentation):
+    """The 640x360 XYZ cloud streams with the segmentation Off and On, and its frames tell which. Over USB it shares the
+    LPCL transport, so each start next to an LPCL one delivers the stream it asked for."""
+    sensor, profile = pcl_segmentation
+    _, lpcl = perception( device, LPCL )
+    frames = Collector()
+    for value in ( 0, 1, 0 ):
+        sensor.set_option( rs.option.point_cloud_segmentation, value )
+        assert sensor.get_option( rs.option.point_cloud_segmentation ) == value
+        got = frames.wait( PCL, start( sensor, profile, frames ) )
+        check_content( device, profile, got )
+        with pytest.raises( RuntimeError, match="Not settable" ):
+            sensor.set_option( rs.option.point_cloud_segmentation, 1 - value )
+        stop( sensor )
+        for mode, classes in ( i['segmentation'] for i in got ):
+            assert ( mode and classes == 1 ) if value else not mode, f"segmentation {value}: mode {mode}, classes {classes}"
+        check_content( device, lpcl, frames.wait( LPCL, start( sensor, lpcl, frames ) ) )
+        stop( sensor )
+
+
+@pytest.mark.device_exclude( "D555" )
+def test_pcl_segmentation_refused_while_depth_streams(device, pcl_segmentation):
+    """The camera refuses the segmented cloud next to a running Depth, which keeps streaming; it starts once Depth stops."""
+    sensor, profile = pcl_segmentation
+    sensor.set_option( rs.option.point_cloud_segmentation, 1 )
+    stereo, frames = device.first_depth_sensor(), Collector()
+    frames.wait( rs.stream.depth, start( stereo, depth( device, 640, 360 ), frames ) )
+    with pytest.raises( RuntimeError ):
+        start( sensor, profile, frames )   # refused by either open() or start()
+    frames.wait( rs.stream.depth, time.monotonic() )
+    close_sensors( device )
+    frames.wait( PCL, start( sensor, profile, frames ) )
+    stop( sensor )
+
+
 def sensor_named(dev, name):
     return next( s for s in dev.query_sensors() if s.get_info( rs.camera_info.name ) == name )
 
 
 @pytest.mark.device_exclude( "D555" )
-@pytest.mark.parametrize( 'fmt', ['xyz32f', 'xyzrgb32f'] )
-def test_pcl_record_playback(device, tmp_path, fmt):
+@pytest.mark.parametrize( 'fmt, height', [( 'xyz32f', 480 ), ( 'xyz32f', 360 ), ( 'xyzrgb32f', 480 )] )
+def test_pcl_record_playback(device, tmp_path, fmt, height):
     """A recorded device point cloud plays back byte for byte, in its own frame class."""
     require_min_fw_version( device, rsutils.version( "7.61.47150" ), "device point cloud" )
-    sensor, profile = perception( device, rs.stream.point_cloud, getattr( rs.format, fmt ), 640 )
+    sensor, profile = segmented_pcl( device ) if height == 360 else \
+        perception( device, rs.stream.point_cloud, getattr( rs.format, fmt ), 640, height=height )
     name, path = sensor.get_info( rs.camera_info.name ), str( tmp_path / 'pcl.db3' )
     kind = lambda f: 'colored_points' if f.is_colored_points() else 'points' if f.is_points() else 'frame'
     recorder = rs.recorder( path, device )
@@ -459,12 +522,31 @@ def test_enable_all_streams_leaves_out_custom_nn(device):
     assert rs.stream.custom_nn not in streams
 
 
+@pytest.mark.device_exclude( "D555" )   # Custom NN is D585-only
+def test_pipeline_starts_color_before_custom_nn(device):
+    """The pipeline opens Color before Custom NN, so a Color profile the camera refuses once Custom NN runs works."""
+    perception( device, rs.stream.custom_nn )   # skips when slot 2 holds no model
+    cfg = rs.config()
+    cfg.enable_device( device.get_info( rs.camera_info.serial_number ) )
+    cfg.enable_stream( rs.stream.custom_nn, rs.format.y8, 30 )
+    cfg.enable_stream( rs.stream.color, 640, 480, rs.format.rgb8, 30 )
+    pipe = rs.pipeline()
+    pipe.start( cfg )
+    try:
+        streams = set()
+        for _ in range( 60 ):
+            streams |= { f.get_profile().stream_type() for f in pipe.wait_for_frames() }
+        assert streams == { rs.stream.custom_nn, rs.stream.color }
+    finally:
+        pipe.stop()
+
+
 def test_one_mapping_stream_at_a_time(device):
     """Two Mapping streams are an SDK refusal, together or added to a running one, which keeps streaming."""
     require_min_fw_version( device, rsutils.version( MIN_FW[LPCL] ), "labeled point cloud" )
     sensor, occ = perception( device, OCC )
     _, lpcl = perception( device, LPCL )
-    message = "one of Point Cloud, Labeled Point Cloud, or Occupancy at a time"
+    message = "one of Point Cloud, Labeled Point Cloud, Occupancy, or Segmentation at a time"
     frames = Collector()
     assert rejected( sensor, [occ, lpcl], frames, match=message )
     frames.wait( OCC, start( sensor, occ, frames ) )
@@ -674,6 +756,7 @@ PERCEPTION_OPTIONS = { rs.option.object_detection_distance: ( 'Object Detection 
                        rs.option.occupancy_grid_segmentation: ( 'Occupancy Grid Segmentation', OCC ),
                        rs.option.labeled_point_cloud_segmentation: ( 'Labeled Point Cloud Segmentation', LPCL ),
                        rs.option.point_cloud_occlusion_removal: ( 'Point Cloud Occlusion Removal', PCL ),
+                       rs.option.point_cloud_segmentation: ( 'Point Cloud Segmentation', PCL ),
                        rs.option.global_time_enabled: ( 'Global Time Enabled', rs.stream.any ) }
 
 
@@ -693,7 +776,8 @@ def test_option_owner_streams(device):
 
 @pytest.mark.device_exclude( "D555" )
 @pytest.mark.parametrize( 'option', [rs.option.occupancy_grid_segmentation, rs.option.labeled_point_cloud_segmentation,
-                                     rs.option.point_cloud_occlusion_removal], ids=['occupancy', 'lpcl', 'point_cloud'] )
+                                     rs.option.point_cloud_occlusion_removal, rs.option.point_cloud_segmentation],
+                          ids=['occupancy', 'lpcl', 'point_cloud', 'point_cloud_segmentation'] )
 @pytest.mark.parametrize( 'stream', [OCC, LPCL, PCL], ids=['occupancy', 'lpcl', 'point_cloud'] )
 def test_mapping_option_writable_unless_a_mapping_stream_streams(device, option, stream, mapping_option):
     """A Mapping control takes a value while only Object Detection streams, and refuses one while a Mapping stream streams."""
