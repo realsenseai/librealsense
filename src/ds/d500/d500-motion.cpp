@@ -24,7 +24,7 @@
 #include "proc/auto-exposure-processor.h"
 #include "backend.h"
 #include <src/metadata-parser.h>
-#include <src/health/gmsl-health-transport.h>
+#include <src/health/shared-imu-device.h>
 #include <src/hid-sensor.h>
 #include <src/ds/features/gyro-sensitivity-feature.h>
 
