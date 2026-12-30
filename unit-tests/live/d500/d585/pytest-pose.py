@@ -80,9 +80,9 @@ def video_profile(sensor, stream, w, h, fps, fmt=None):
 def collect_poses(sensor, seconds):
     frames = []
     sensor.open(pose_profile(sensor))
-    sensor.start(lambda f: frames.append((f.get_frame_number(), f.get_timestamp(),
+    sensor.start(lambda f: frames.append((f.get_frame_number(), f.get_frame_metadata(rs.frame_metadata_value.frame_timestamp),
                                           f.get_frame_metadata(rs.frame_metadata_value.tracker_state),
-                                          f.as_pose_frame().get_pose_data())))
+                                          f.as_pose_frame().get_pose_data(), f.get_frame_timestamp_domain())))
     try:
         time.sleep(seconds)
     finally:
@@ -101,8 +101,10 @@ def test_pose_rate_and_decode(pose_sensor):
     dropped = numbers[-1] - numbers[0] + 1 - len(numbers)
     check.less_equal(dropped, len(numbers) * 0.01, "sequence gaps")
     stamps = [f[1] for f in frames]
-    check.is_true(all(b > a for a, b in zip(stamps, stamps[1:])), "timestamps increase")
-    for _, _, state, p in frames:
+    check.is_true(all(b > a for a, b in zip(stamps, stamps[1:])), "device timestamps increase")
+    # Global time is the default, and needs a few clock samples: judge the last second
+    check.equal({f[4] for f in frames[-POSE_FPS:]}, {rs.timestamp_domain.global_time}, "the pose alone gets global time")
+    for _, _, state, p, _ in frames:
         check.is_true(0 <= state <= int(rs.tracker_state.inertial_only), f"state {state}")
         q = p.rotation
         check.almost_equal(math.sqrt(q.x ** 2 + q.y ** 2 + q.z ** 2 + q.w ** 2), 1.0, abs=1e-3)
@@ -169,7 +171,7 @@ def test_pose_reaches_running(pose_sensor):
     t = running[-1][3].translation
     check.less(math.sqrt(t.x ** 2 + t.y ** 2 + t.z ** 2), 0.1)
     # State-only frames before RUNNING carry the identity pose and confidence 0
-    for _, _, state, p in frames:
+    for _, _, state, p, _ in frames:
         if state != int(rs.tracker_state.running):
             check.equal(p.tracker_confidence, 0)
 
@@ -234,35 +236,33 @@ def test_pose_timestamps_match_depth(test_device, pose_sensor, global_time):
     dev, ctx = test_device
     depth = sensor_named(dev, "Stereo Module")
     option = rs.option.global_time_enabled
-    saved = [(s, s.get_option(option)) for s in (depth, pose_sensor)]
+    saved_pose, saved_depth = pose_sensor.get_option(option), depth.get_option(option)
     poses, depths = [], []
+    pose_sensor.open(pose_profile(pose_sensor))
+    pose_sensor.set_option(option, global_time)
+    pose_sensor.start(lambda f: poses.append((f.get_timestamp(), f.get_frame_timestamp_domain())))
     try:
-        for s, _ in saved:
-            s.set_option(option, global_time)
-        pose_sensor.open(pose_profile(pose_sensor))
-        pose_sensor.start(lambda f: poses.append((f.get_timestamp(), f.get_frame_timestamp_domain())))
+        depth.open(video_profile(depth, rs.stream.depth, 848, 480, 30, rs.format.z16))
+        depth.set_option(option, global_time)
+        depth.start(lambda f: depths.append((f.get_timestamp(), f.get_frame_timestamp_domain())))
         try:
-            depth.open(video_profile(depth, rs.stream.depth, 848, 480, 30, rs.format.z16))
-            depth.start(lambda f: depths.append((f.get_timestamp(), f.get_frame_timestamp_domain())))
-            try:
-                time.sleep(4)
-            finally:
-                depth.stop()
-                poses_at_depth_stop = len(poses)
-                depth.close()
+            time.sleep(4)
         finally:
-            pose_sensor.stop()
-            pose_sensor.close()
+            depth.stop()
+            poses_at_depth_stop = len(poses)
+            depth.set_option(option, saved_depth)
+            depth.close()
     finally:
-        for s, value in saved:
-            s.set_option(option, value)
+        pose_sensor.stop()
+        pose_sensor.set_option(option, saved_pose)
+        pose_sensor.close()
 
     # Global time is ready only after a few clock samples: judge the last second
     expected = rs.timestamp_domain.global_time if global_time else rs.timestamp_domain.hardware_clock
-    # The pose keeps streaming while depth stops: compare the same second of both
-    poses, depths = poses[:poses_at_depth_stop][-POSE_FPS:], depths[-30:]
-    assert len(poses) > POSE_FPS * 0.9 and len(depths) > 20, f"{len(poses)} poses, {len(depths)} depth frames"
-    check.equal({d for _, d in poses}, {expected}, "pose timestamp domains")
+    # The pose keeps streaming while depth stops: take 2 s of poses, to cover the last second of depth
+    poses, depths = poses[:poses_at_depth_stop][-2 * POSE_FPS:], depths[-30:]
+    assert len(poses) > 2 * POSE_FPS * 0.9 and len(depths) > 20, f"{len(poses)} poses, {len(depths)} depth frames"
+    check.equal({d for _, d in poses[-POSE_FPS:]}, {expected}, "pose timestamp domains")
     check.equal({d for _, d in depths}, {expected}, "depth timestamp domains")
     pose_times = sorted(t for t, _ in poses)
     gaps = []

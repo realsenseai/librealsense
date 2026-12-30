@@ -9,6 +9,7 @@
 #include <src/backend.h>
 #include <src/core/pose-frame.h>
 #include <src/core/time-service.h>
+#include <src/global_timestamp_reader.h>
 #include <src/metadata-parser.h>
 #include <src/stream.h>
 
@@ -134,10 +135,11 @@ namespace librealsense
     }
 
 
-    void d500_pose_sensor::use_global_time( std::shared_ptr< time_diff_keeper > keeper,
+    void d500_pose_sensor::use_global_time( std::weak_ptr< time_diff_keeper > keeper,
                                             std::shared_ptr< global_time_option > enabled )
     {
-        _global_time.reset( new global_timestamp_reader( nullptr, std::move( keeper ), std::move( enabled ) ) );
+        _tf_keeper = std::move( keeper );
+        _global_time = std::move( enabled );
     }
 
 
@@ -167,8 +169,6 @@ namespace librealsense
         _sequence.reset();
         _bad_reports = 0;
         _got_report = false;
-        if( _global_time )
-            _global_time->reset();
         _transport->start( [this]( const uint8_t * data, size_t size ) { on_report( data, size ); } );
         bool got_report;
         {
@@ -277,8 +277,14 @@ namespace librealsense
         // every ~71.6 min; the frame timestamp metadata keeps all 64 bits.
         data.timestamp = uint32_t( pose.timestamp_us ) * 1e-3;
         data.timestamp_domain = RS2_TIMESTAMP_DOMAIN_HARDWARE_CLOCK;
-        if( _global_time )
-            data.timestamp = _global_time->to_global_time( data.timestamp, data.timestamp_domain );
+        auto const keeper = _tf_keeper.lock();
+        if( keeper && _global_time->is_true() )
+        {
+            bool ready = false;
+            data.timestamp = keeper->get_system_hw_time( data.timestamp, ready );
+            if( ready )
+                data.timestamp_domain = RS2_TIMESTAMP_DOMAIN_GLOBAL_TIME;
+        }
         data.frame_number = pose.sequence;
         data.system_time = data.backend_timestamp = time_service::get_time();
 

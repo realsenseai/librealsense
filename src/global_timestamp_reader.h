@@ -96,7 +96,6 @@ namespace librealsense
         bool _first_sample_dropped; // the first (often slow) clock read after start is dropped
     };
 
-    // device_timestamp_reader may be null when only to_global_time() is used
     class global_timestamp_reader : public frame_timestamp_reader
     {
     public:
@@ -105,9 +104,6 @@ namespace librealsense
                                 std::shared_ptr<global_time_option>);
 
         rs2_time_t get_frame_timestamp(const std::shared_ptr<frame_interface>& frame) override;
-        // A device-clock time in global time when the option is on and the clock fit is ready, else unchanged; for a
-        // source that stamps its frames itself. domain says which one was returned.
-        double to_global_time(double hw_time_ms, rs2_timestamp_domain& domain);
         unsigned long long get_frame_counter(const std::shared_ptr<frame_interface>& frame) const override;
         rs2_timestamp_domain get_frame_timestamp_domain(const std::shared_ptr<frame_interface>& frame) const override;
         void reset() override;
