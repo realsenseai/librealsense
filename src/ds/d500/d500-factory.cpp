@@ -144,6 +144,7 @@ namespace librealsense
             , extended_firmware_logger_device( dev_info, d500_device::_hw_monitor, get_firmware_logs_command() )
         {
             ds_advanced_mode_base::initialize_advanced_mode( this );
+            register_segmentation_extrinsics( *_color_stream_1 );  // the only color stream that runs beside the mask
 
             register_dpp_embedded_filters();
         }
@@ -228,6 +229,7 @@ namespace librealsense
             , extended_firmware_logger_device( dev_info, d500_device::_hw_monitor, get_firmware_logs_command() )
         {
             ds_advanced_mode_base::initialize_advanced_mode( this );
+            register_segmentation_extrinsics( *_color_stream );
 
             register_dpp_embedded_filters();
         }
@@ -294,6 +296,7 @@ namespace librealsense
             , extended_firmware_logger_device( dev_info, d500_device::_hw_monitor, get_firmware_logs_command() )
         {
             ds_advanced_mode_base::initialize_advanced_mode( this );
+            register_segmentation_extrinsics( *_color_stream );
 
             register_dpp_embedded_filters();
         }
@@ -427,6 +430,7 @@ namespace librealsense
         {
             eth_config_device::init( static_cast< debug_interface * >( this ) );
             ds_advanced_mode_base::initialize_advanced_mode( this );
+            register_segmentation_extrinsics( *_color_stream );
 
             auto & depth_sensor = get_depth_sensor();
             group_multiple_fw_calls(depth_sensor, [&]()

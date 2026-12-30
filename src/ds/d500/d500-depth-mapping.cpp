@@ -517,6 +517,15 @@ namespace librealsense
         environment::get_instance().get_extrinsics_graph().register_same_extrinsics(*_depth_stream, *_pcl_stream);
     }
 
+    void d500_depth_mapping::register_segmentation_extrinsics( const stream_interface & color_stream )
+    {
+        if( ! is_depth_mapping_active() )
+            return;
+
+        register_stream_to_extrinsic_group( *_segmentation_stream, 0 );
+        environment::get_instance().get_extrinsics_graph().register_same_extrinsics( color_stream, *_segmentation_stream );
+    }
+
     void d500_depth_mapping::add_streams_if_active( std::vector< std::shared_ptr< stream_interface > > & streams ) const
     {
         if( is_depth_mapping_active() )

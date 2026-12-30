@@ -86,6 +86,34 @@ def test_class_option( sensor ):
             sensor.set_option( rs.option.segmentation_class, unsupported & -unsupported )
 
 
+def test_rgb_mask_extrinsics( test_device, sensor ):
+    """The mask lines up with the color image it is built from (Color 1 in dual RGB), so it has the same extrinsics"""
+    mask = mask_profile( sensor )
+    dev, _ = test_device
+    color_sensor = find_color_sensor( dev ) or dev.first_depth_sensor()
+    color = next( p for p in color_sensor.profiles
+                  if p.stream_type() == rs.stream.color and p.stream_index() in ( 0, 1 ) )
+    depth_sensor = dev.first_depth_sensor()
+    depth = next( p for p in depth_sensor.profiles if p.stream_type() == rs.stream.depth )
+
+    # Aligned depth has the extrinsics of color, which would hide a mask registered as depth
+    align = rs.option.enable_aligned_depth
+    aligned = depth_sensor.get_option( align ) if depth_sensor.supports( align ) else 0
+    if aligned:
+        depth_sensor.set_option( align, 0 )
+    try:
+        mask_to_color = mask.get_extrinsics_to( color )
+        mask_to_depth, color_to_depth = mask.get_extrinsics_to( depth ), color.get_extrinsics_to( depth )
+    finally:
+        if aligned:
+            depth_sensor.set_option( align, aligned )
+
+    assert mask_to_color.rotation == [1, 0, 0, 0, 1, 0, 0, 0, 1]
+    assert mask_to_color.translation == [0, 0, 0]
+    assert mask_to_depth.rotation == pytest.approx( color_to_depth.rotation )
+    assert mask_to_depth.translation == pytest.approx( color_to_depth.translation )
+
+
 def test_rgb_mask_streams( sensor ):
     profile = mask_profile( sensor )
     vsp = profile.as_video_stream_profile()
