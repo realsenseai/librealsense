@@ -63,6 +63,15 @@ def find_color_sensor( dev ):
     return next( ( s for s in dev.query_sensors() if s.is_color_sensor() ), None )
 
 
+def color_profile( dev ):
+    """:return: the color sensor and its 640x360 profile, the size the mask runs beside"""
+    s = find_color_sensor( dev ) or dev.first_depth_sensor()
+    return s, next( p for p in s.profiles
+                    if p.stream_type() == rs.stream.color and p.stream_index() in ( 0, 1 )
+                    and p.format() == rs.format.rgb8 and p.fps() == FPS
+                    and ( p.as_video_stream_profile().width(), p.as_video_stream_profile().height() ) == ( 640, 360 ) )
+
+
 @pytest.fixture
 def sensor( test_device ):
     dev, _ = test_device
@@ -172,11 +181,7 @@ def test_rgb_mask_with_color( test_device, sensor ):
     Color after the mask, and sends no mask frame when the mask opens before the first color frame"""
     mask = mask_profile( sensor )
     dev, _ = test_device
-    color_sensor = find_color_sensor( dev ) or dev.first_depth_sensor()
-    color = next( p for p in color_sensor.profiles
-                  if p.stream_type() == rs.stream.color and p.stream_index() in ( 0, 1 )
-                  and p.format() == rs.format.rgb8 and p.fps() == FPS
-                  and ( p.as_video_stream_profile().width(), p.as_video_stream_profile().height() ) == ( 640, 360 ) )
+    color_sensor, color = color_profile( dev )
     select_floor( sensor )
 
     counts = { rs.stream.color: 0, rs.stream.segmentation: 0 }
@@ -278,3 +283,51 @@ def test_rgb_mask_and_xyz_cloud_switch( sensor ):
         finally:
             sensor.close()
         assert set( frames ) == { expected }, f"frames of {profile}"
+
+
+def test_rgb_mask_record_playback( test_device, sensor, tmp_path ):
+    """The mask and the color beside it play back byte for byte. Color starts first, as in test_rgb_mask_with_color"""
+    mask = mask_profile( sensor )
+    dev, _ = test_device
+    color_sensor, color = color_profile( dev )
+    select_floor( sensor )
+
+    path = str( tmp_path / "mask.db3" )
+    names = [s.get_info( rs.camera_info.name ) for s in ( color_sensor, sensor )]
+    streams = ( rs.stream.color, rs.stream.segmentation )
+
+    def stream_from( device, profiles, done ):
+        """:return: per stream, the profile and bytes of each frame by its number"""
+        frames = { stream: {} for stream in streams }
+
+        def on_frame( f ):
+            p = f.get_profile()
+            frames[p.stream_type()][f.get_frame_number()] = ( p.stream_index(), p.fps(), p.format(), bytes( f.get_data() ) )
+
+        started = []
+        try:
+            for name, stream, profile in zip( names, streams, profiles ):
+                s = next( s for s in device.query_sensors() if s.get_info( rs.camera_info.name ) == name )
+                s.open( profile or next( p for p in s.get_stream_profiles() if p.stream_type() == stream ) )
+                started.append( s )
+                s.start( on_frame )
+                if profile:
+                    assert wait_for( lambda: frames[stream] ), f"no {stream} frame within {TIMEOUT}s"
+            assert wait_for( lambda: done( frames ) ), f"{ { str( k ): len( v ) for k, v in frames.items() } } frames in {TIMEOUT}s"
+        finally:
+            for s in reversed( started ):
+                s.stop()
+                s.close()
+        return frames
+
+    recorder = rs.recorder( path, dev )
+    recorded = stream_from( recorder, ( color, mask ), lambda frames: len( frames[rs.stream.segmentation] ) >= FPS )
+    recorder = None  # closes the file
+
+    player = rs.context().load_device( path )
+    player.as_playback().set_real_time( False )
+    played = stream_from( player, ( None, None ), lambda frames: all( len( frames[s] ) >= len( recorded[s] ) for s in streams ) )
+    for stream in streams:
+        assert played[stream].keys() == recorded[stream].keys(), f"{stream} frame numbers"
+        assert played[stream] == recorded[stream], f"{stream} frames differ"
+    log.info( f"{ { str( k ): len( v ) for k, v in played.items() } } frames played back" )
