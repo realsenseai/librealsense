@@ -85,9 +85,9 @@ struct report_builder
 
 
 template< class Condition >
-bool wait_for( Condition condition )
+bool wait_for( Condition condition, std::chrono::seconds timeout = std::chrono::seconds( 5 ) )
 {
-    auto const deadline = std::chrono::steady_clock::now() + std::chrono::seconds( 5 );
+    auto const deadline = std::chrono::steady_clock::now() + timeout;
     while( ! condition() )
     {
         if( std::chrono::steady_clock::now() > deadline )
