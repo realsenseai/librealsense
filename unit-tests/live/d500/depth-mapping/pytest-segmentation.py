@@ -220,9 +220,16 @@ def test_rgbd_mask_with_color( test_device, sensor ):
 
 
 @pytest.mark.parametrize( "depth_first", [
-    pytest.param( False, id="mask-depth" ),
-    pytest.param( True, id="depth-mask", marks=pytest.mark.known_issue( "RSDEV-18146", device_type="GMSL",
-        reason="no mask frames and no error when Depth streams first" ) ) ] )
+    pytest.param( False, id="mask-depth", marks=[
+        pytest.mark.known_issue( "RSDEV-18517", device_type="USB", reason="the FW refuses Depth while the mask streams" ),
+        pytest.mark.known_issue( "RSDEV-18517", device_type="GMSL", run=False,
+            reason="the mask can stay on after both close, until a hardware reset" )] ),
+    pytest.param( True, id="depth-mask", marks=[
+        pytest.mark.known_issue( "RSDEV-18517", device_type="USB", reason="the FW refuses the mask while Depth streams" ),
+        pytest.mark.known_issue( "RSDEV-18517", device="Dual RGB", device_type="GMSL",
+            reason="the FW refuses the mask while Depth streams" ),
+        pytest.mark.known_issue( "RSDEV-18146", device_type="GMSL",
+            reason="no mask frames and no error when Depth streams first" )] ) ] )
 def test_rgbd_mask_with_depth( test_device, sensor, depth_first ):
     """The mask beside the depth it is built from, in both start orders"""
     mask = mask_profile( sensor )
