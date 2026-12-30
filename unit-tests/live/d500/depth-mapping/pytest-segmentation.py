@@ -5,6 +5,7 @@
 # The mask tests skip on FW that offers no mask: over USB STREAM_SELECT is below 4, over GMSL the IR
 # node has no record for it. The mask content depends on the scene: only its values are checked.
 
+from contextlib import ExitStack, contextmanager
 import pytest
 import time
 import numpy as np
@@ -76,6 +77,20 @@ def color_profile( dev ):
     return s, video_profile( s, rs.stream.color, rs.format.rgb8, indexes=( 0, 1 ) )
 
 
+@contextmanager
+def streaming( sensor, profile, on_frame ):
+    """Closes the sensor also when it opens but fails to start"""
+    sensor.open( profile )
+    try:
+        sensor.start( on_frame )
+        try:
+            yield
+        finally:
+            sensor.stop()
+    finally:
+        sensor.close()
+
+
 def check_both_stream( *streams ):
     """Starts two ( sensor, profile ), the second once the first delivers frames, and checks the frame count of both"""
     counts = { profile.stream_type(): 0 for _, profile in streams }
@@ -83,20 +98,13 @@ def check_both_stream( *streams ):
     def on_frame( f ):
         counts[f.get_profile().stream_type()] += 1
 
-    started = []
-    try:
+    with ExitStack() as started:
         for s, profile in streams:
-            s.open( profile )
-            started.append( s )
-            s.start( on_frame )
+            started.enter_context( streaming( s, profile, on_frame ) )
             wait_for( lambda: counts[profile.stream_type()] )
         first = dict( counts )
         time.sleep( STREAM_TIME )
         streamed = { stream: counts[stream] - first[stream] for stream in counts }
-    finally:
-        for s in reversed( started ):
-            s.stop()
-            s.close()
     for stream, count in streamed.items():
         check.greater( count, FPS * STREAM_TIME * 0.8, f"{count} {stream} frames in {STREAM_TIME}s at {FPS} fps" )
 
@@ -177,20 +185,13 @@ def test_rgbd_mask_streams( sensor ):
         except Exception as e:
             errors.append( str( e ) )
 
-    sensor.open( profile )
-    try:
-        sensor.start( on_frame )
-        try:
-            wait_for( lambda: frames )
-            first = len( frames )
-            time.sleep( STREAM_TIME )
-            count = len( frames ) - first
-            with pytest.raises( RuntimeError ):  # options are locked while a Mapping stream is open
-                sensor.set_option( rs.option.segmentation_class, FLOOR )
-        finally:
-            sensor.stop()
-    finally:
-        sensor.close()
+    with streaming( sensor, profile, on_frame ):
+        wait_for( lambda: frames )
+        first = len( frames )
+        time.sleep( STREAM_TIME )
+        count = len( frames ) - first
+        with pytest.raises( RuntimeError ):  # options are locked while a Mapping stream is open
+            sensor.set_option( rs.option.segmentation_class, FLOOR )
 
     check.equal( errors, [], "reading a mask frame threw" )
     assert frames, f"no mask frame within {TIMEOUT}s"
@@ -312,15 +313,8 @@ def test_rgbd_mask_and_xyz_cloud_switch( sensor ):
             kind = "points" if f.is_points() else "video" if f.is_video_frame() else "other"
             frames.append( ( f.get_profile().stream_type(), f.get_profile().format(), kind, f.get_data_size() ) )
 
-        sensor.open( profile )
-        try:
-            sensor.start( on_frame )
-            try:
-                assert wait_for( lambda: len( frames ) >= 10 ), f"{len( frames )} frames of {profile} within {TIMEOUT}s"
-            finally:
-                sensor.stop()
-        finally:
-            sensor.close()
+        with streaming( sensor, profile, on_frame ):
+            assert wait_for( lambda: len( frames ) >= 10 ), f"{len( frames )} frames of {profile} within {TIMEOUT}s"
         assert set( frames ) == { expected }, f"frames of {profile}"
 
 
@@ -346,22 +340,16 @@ def test_rgbd_mask_record_playback( test_device, sensor, tmp_path ):
             p = f.get_profile()
             frames[p.stream_type()][f.get_frame_number()] = ( p.stream_index(), p.fps(), p.format(), bytes( f.get_data() ) )
 
-        started = []
-        try:
+        with ExitStack() as started:
             for name, stream, profile in zip( names, streams, profiles ):
                 s = next( s for s in device.query_sensors() if s.get_info( rs.camera_info.name ) == name )
-                s.open( profile or next( p for p in s.get_stream_profiles() if p.stream_type() == stream ) )
-                started.append( s )
-                s.start( on_frame )
+                opened = profile or next( p for p in s.get_stream_profiles() if p.stream_type() == stream )
+                started.enter_context( streaming( s, opened, on_frame ) )
                 if profile:
                     assert wait_for( lambda: frames[stream] ), f"no {stream} frame within {TIMEOUT}s"
             if device.is_playback():
                 device.as_playback().resume()
             assert wait_for( lambda: done( frames ) ), f"{ { str( k ): len( v ) for k, v in frames.items() } } frames in {TIMEOUT}s"
-        finally:
-            for s in reversed( started ):
-                s.stop()
-                s.close()
         return frames
 
     recorder = rs.recorder( path, dev )
