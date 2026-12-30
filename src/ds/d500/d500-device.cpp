@@ -299,8 +299,7 @@ namespace librealsense
 
     void d500_depth_sensor::set_depth_scale( float val )
     {
-        _depth_units = val;
-        set_frame_metadata_modifier([&](frame_additional_data& data) {data.depth_units = _depth_units.load(); });
+        _depth_units = val;  // open() installed the modifier that reads it; re-setting it would race the frame thread
     }
 
     float d500_depth_sensor::get_stereo_baseline_mm() const
@@ -716,13 +715,8 @@ namespace librealsense
         depth_sensor.register_metadata(RS2_FRAME_METADATA_FRAME_EMITTER_MODE, make_attribute_parser(&md_depth_control::emitterMode, md_depth_control_attributes::emitter_mode_attribute, md_prop_offset));
         depth_sensor.register_metadata(RS2_FRAME_METADATA_FRAME_LED_POWER, make_attribute_parser(&md_depth_control::ledPower, md_depth_control_attributes::led_power_attribute, md_prop_offset));
 
-        // Post-processing filters applied bitmask - only where the DPP composite-option filters
-        // themselves are registered, and gated behind the highest FW version any of the three
-        // filters that can set a bit here requires (make_always_enabled_param_parser has no
-        // flags-bit check, so an older FW without this field would otherwise report it as
-        // supported and hand back garbage bytes). On D555, Decimation/Temporal register at
-        // 7.58.39807.10573 but ICR needs 7.58.45911.14188 (see d500-factory.cpp's rs555_device) -
-        // the higher of the two applies here too, so this PID currently needs no special case.
+        // Embedded-filters bitmask: make_always_enabled_param_parser has no flags-bit check, so FW
+        // older than this gate would report the field as supported and return garbage bytes.
         bool registers_dpp_filters = d5x5_family_pids.count( _pid )
             || _pid == ds::D585_LEGACY_PID
             || ( _pid == ds::D555_PID && ! _is_mipi_device );
@@ -920,25 +914,35 @@ namespace librealsense
         }
     }
 
+    // A Mapping switch, or the stop of a stream, may still be draining on the camera worker, so a not-ready camera is
+    // given until the deadline
+    std::vector< uint8_t > d500_device::send_mux_command( const command & cmd, std::chrono::steady_clock::time_point deadline,
+                                                          hwmon_response_type & response ) const
+    {
+        auto reply = _hw_monitor->send( cmd, &response );
+        while( response == ds::d500_hwmon_response::SW_NOT_READY && std::chrono::steady_clock::now() < deadline )
+        {
+            std::this_thread::sleep_for( std::chrono::milliseconds( 10 ) );
+            reply = _hw_monitor->send( cmd, &response );
+        }
+        return reply;
+    }
+
     // Off is "ensure off": a stream the camera does not know, or has no request for, is left alone. Sends the request
-    // and does not wait for the camera to apply it.
+    // and does not wait for the camera to apply it, except for the stop of the pose.
     void d500_device::enable_muxed_stream( uint32_t stream_id, bool on, uint32_t width, uint32_t height, uint32_t fps, uint8_t format )
     {
         using namespace ds;
         hwmon_response_type response = d500_hwmon_response::SUCCESS;
-        // A Mapping switch may still be draining on the camera worker, so a not-ready camera is given some time
-        const auto deadline = std::chrono::steady_clock::now() + MUX_NOT_READY_TIMEOUT;
+        // The stop of the pose lasts until its tracker has stopped
+        const bool pose_stop = ! on && stream_id == MUX_POSE_STREAM;
+        const auto deadline = std::chrono::steady_clock::now() + ( pose_stop ? MUX_POSE_STOP_TIMEOUT : MUX_NOT_READY_TIMEOUT );
         std::vector< uint8_t > reply;
         auto send = [&]( uint32_t action, uint32_t enable, std::vector< uint8_t > profile = {} )
         {
             command cmd( MUX_CONTROL, MUX_CONTROL_VERSION, action, stream_id, enable );
             cmd.data = std::move( profile );
-            reply = _hw_monitor->send( cmd, &response );
-            while( response == d500_hwmon_response::SW_NOT_READY && std::chrono::steady_clock::now() < deadline )
-            {
-                std::this_thread::sleep_for( std::chrono::milliseconds( 10 ) );
-                reply = _hw_monitor->send( cmd, &response );
-            }
+            reply = send_mux_command( cmd, deadline, response );
             d500_mux_state state{};
             // The profile, when sent, is echoed before the state
             if( reply.size() >= cmd.data.size() + sizeof( state ) )
@@ -946,22 +950,24 @@ namespace librealsense
             return state;
         };
 
-        d500_mux_state state;
+        d500_mux_state state{};
         if( ! on )
         {
-            state = send( MUX_GET_STATE, 0 );
-            // The camera rejects the query for a stream it does not know; any other failure is reported
-            if( response != d500_hwmon_response::SUCCESS && response != d500_hwmon_response::INVALID_PARAM )
-                throw invalid_value_exception( rsutils::string::from() << "MUX stream " << stream_id
-                                                                       << " state query rejected, error " << response );
-            if( response != d500_hwmon_response::SUCCESS )
+            if( ! query_muxed_stream( stream_id, state, deadline ) )
                 LOG_DEBUG( "MUX stream " << stream_id << " is unknown to the camera; nothing to disable" );
-            if( ! state.requested )
-                return;
-            state = send( MUX_SET_ENABLE, 0 );
-            if( state.requested || response != d500_hwmon_response::SUCCESS )
-                throw invalid_value_exception( rsutils::string::from() << "MUX stream " << stream_id
-                                                                       << " disable rejected, error " << response );
+            if( state.requested )
+            {
+                state = send( MUX_SET_ENABLE, 0 );
+                if( state.requested || response != d500_hwmon_response::SUCCESS )
+                    throw invalid_value_exception( rsutils::string::from() << "MUX stream " << stream_id
+                                                                           << " disable rejected, error " << response );
+            }
+            if( pose_stop && state.applied )
+                wait_for_pose_stop( deadline );
+        }
+        else if( stream_id == MUX_POSE_STREAM )
+        {
+            state = send( MUX_SET_ENABLE, 1 );
         }
         else
         {
@@ -991,6 +997,9 @@ namespace librealsense
                 LOG_WARNING( "MUX stream " << stream_id << " profile action not supported by the camera; enabling it at its own 30 fps" );
                 state = send( MUX_SET_ENABLE, 1 );
             }
+        }
+        if( on )
+        {
             if( response != d500_hwmon_response::SUCCESS )
                 throw invalid_value_exception( rsutils::string::from() << "MUX stream " << stream_id
                                                                        << " enable rejected, error " << response );
@@ -1000,6 +1009,51 @@ namespace librealsense
         }
         LOG_DEBUG( "MUX stream " << stream_id << " enable(" << on << "): requested " << state.requested << ", applied "
                                  << state.applied << ", capture active " << state.capture_active );
+    }
+
+    bool d500_device::query_muxed_stream( uint32_t stream_id, ds::d500_mux_state & state,
+                                          std::chrono::steady_clock::time_point deadline ) const
+    {
+        using namespace ds;
+        hwmon_response_type response = d500_hwmon_response::SUCCESS;
+        auto const reply = send_mux_command( command( MUX_CONTROL, MUX_CONTROL_VERSION, MUX_GET_STATE, stream_id, 0 ), deadline, response );
+        if( response == d500_hwmon_response::INVALID_PARAM || response == d500_hwmon_response::COMMAND_NOT_SUPPORTED )
+            return false;
+        if( response != d500_hwmon_response::SUCCESS || reply.size() < sizeof( state ) )
+            throw invalid_value_exception( rsutils::string::from() << "MUX stream " << stream_id
+                                                                   << " state query failed, error " << response );
+        std::memcpy( &state, reply.data(), sizeof( state ) );
+        return true;
+    }
+
+    platform::muxed_stream_enable d500_device::muxed_stream_enabler()
+    {
+        // Sensors outlive the device's HW monitor, so a close at teardown skips the camera command: the camera drops
+        // the request itself once the capture closes
+        return [this, alive = _is_alive]( uint32_t stream_id, bool on, const platform::stream_profile & p )
+        {
+            if( *alive )
+                enable_muxed_stream( stream_id, on, 0, 0, p.fps );
+        };
+    }
+
+    void d500_device::wait_for_pose_stop( std::chrono::steady_clock::time_point deadline ) const
+    {
+        while( std::chrono::steady_clock::now() < deadline )
+        {
+            try
+            {
+                ds::d500_mux_state state{};
+                if( ! query_muxed_stream( ds::MUX_POSE_STREAM, state, deadline ) || ! state.applied )
+                    return;
+            }
+            catch( const std::exception & e )
+            {
+                LOG_DEBUG( "Pose state while its tracker stops: " << e.what() );
+            }
+            std::this_thread::sleep_for( ds::MUX_POSE_STOP_POLL );
+        }
+        LOG_WARNING( "The pose tracker still runs " << ds::MUX_POSE_STOP_TIMEOUT.count() << " ms after its stop" );
     }
 
     std::vector< uint8_t > d500_device::read_profiles_xu() const
@@ -1106,8 +1160,7 @@ namespace librealsense
         auto & depth_sensor = dynamic_cast< d500_depth_sensor & >( get_depth_sensor() );
         register_feature( std::make_shared< decimation_filter_feature >( depth_sensor, _is_mipi_device ) );
         register_feature( std::make_shared< temporal_filter_feature >( depth_sensor, _is_mipi_device ) );
-        // Older FW cannot serve the 8-parameter ICR control and a failed read disturbs the next HW commands
-        if( _fw_version >= firmware_version( "7.62.0.0" ) )
+        if( _fw_version >= icr_filter_feature::MIN_FW )
             register_feature( std::make_shared< icr_filter_feature >( *this, depth_sensor, _is_mipi_device ) );
     }
 

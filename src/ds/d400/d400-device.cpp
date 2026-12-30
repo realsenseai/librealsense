@@ -458,8 +458,7 @@ namespace librealsense
 
     void d400_depth_sensor::set_depth_scale( float val )
     {
-        _depth_units = val;
-        set_frame_metadata_modifier([&](frame_additional_data& data) {data.depth_units = _depth_units.load(); });
+        _depth_units = val;  // open() installed the modifier that reads it; re-setting it would race the frame thread
     }
 
     void d400_depth_sensor::init_hdr_config( const option_range & exposure_range, const option_range & gain_range,
@@ -849,7 +848,8 @@ namespace librealsense
                 ); // L+R
             }
 
-            if ( !_is_mipi_device )
+            // Qualcomm CAMSS delivers Y12I as sent, 3 bytes per pixel as over USB; Jetson and IPU6 pad each pixel to 4
+            if ( !_is_mipi_device || raw_depth_sensor->get_uvc_device()->is_platform_camss() )
             {
                 depth_sensor.register_processing_block(
                     { RS2_FORMAT_Y12I },
@@ -1156,7 +1156,11 @@ namespace librealsense
 
             if( ( _fw_version >= firmware_version( "5.17.3.13" )
                   && val_in_range( _pid, { RS405_PID, RS455_PID, RS457_PID, RS435I_PID, RS401_GMSL_PID } ) )
-                || ( _fw_version >= firmware_version( "5.17.6.13" ) && _pid == RS436_PID ) )
+                // D436 support is in 5.17.6.13 and up, and in the 5.17.3.x branch from 5.17.3.101; not in 5.17.4.x - 5.17.6.12
+                || ( _pid == RS436_PID
+                     && ( _fw_version >= firmware_version( "5.17.6.13" )
+                          || ( _fw_version >= firmware_version( "5.17.3.101" )
+                               && _fw_version < firmware_version( "5.17.4.0" ) ) ) ) )
             {
                 depth_sensor.register_option( RS2_OPTION_READOUT_SHAPING,
                     std::make_shared< uvc_xu_option< uint8_t > >( raw_depth_sensor, depth_xu,

@@ -104,7 +104,7 @@ private:
     bool handle_frame_without_metadata( std::unique_lock< std::mutex > & );
     bool drop_metadata( std::unique_lock< std::mutex > & );
 
-    std::atomic< bool > _started;
+    std::atomic< bool > _started{ false };
 };
 
 

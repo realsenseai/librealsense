@@ -15,6 +15,9 @@ class _Opt:
     def __init__(self, name):
         self.name = name
 
+    def __str__(self):
+        return self.name
+
 
 class _Sensor:
     """A sensor with an option it cannot read now, as a temperature while not streaming"""
@@ -31,6 +34,9 @@ class _Sensor:
 
     def is_option_read_only(self, opt):
         return False
+
+    def get_option_stream(self, opt):
+        return _Opt("any")
 
     def get_supported_options(self):
         return [o.id for o in self.get_supported_option_values()]

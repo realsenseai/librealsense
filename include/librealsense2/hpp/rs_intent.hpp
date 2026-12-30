@@ -15,6 +15,7 @@ namespace rs2
      * The Intent is set, replaced or cleared only while no stream of the device runs, and is shared by every application
      * using the device. While set, only declared streams open and bound controls cannot be written while streaming.
      * A pipeline started with config::set_as_intent( true ) sets an Intent of its streams and clears it on stop.
+     * See doc/intent.md for every field of the JSON, the rules and the errors, with examples.
      */
     class intent_device : public device
     {
@@ -32,12 +33,14 @@ namespace rs2
         /**
          * Declare the Intent. Streams not listed are disabled; bound controls not listed keep their current values.
          * No control value is changed. E.g.:
-         *   { "streams":  [ { "stream": "Depth", "index": 0, "format": "Z16", "width": 640, "height": 480, "fps": 30 } ],
-         *     "controls": [ { "sensor": "Stereo Module", "option": "Emitter On Off", "value": false },
-         *                   { "sensor": "Stereo Module", "composite_option": "Icr Control", "value": 2 } ] }
-         * Names are those of rs2_stream_to_string, rs2_format_to_string, RS2_CAMERA_INFO_NAME, rs2_option_to_string and
-         * rs2_composite_option_id_to_string. An option value may also be its value description; a composite option value
-         * is its first parameter. get_intent() returns the same form.
+         * \code{.json}
+         * { "sensors": [
+         *     { "sensor": "Stereo Module",
+         *       "streams":  [ { "stream": "Depth", "output_format": "Z16", "width": 640, "height": 480, "fps": 30 } ],
+         *       "controls": [ { "option": "Emitter On Off", "value": false } ] } ] }
+         * \endcode
+         * Every field, including the optional "index", "state" and "wire_format" of a stream, is described at
+         * rs2_set_intent and in doc/intent.md. get_intent() returns the same form.
          */
         void set_intent( const std::string & json ) const
         {
@@ -47,7 +50,8 @@ namespace rs2
         }
 
         // Check the Intent JSON, device side included, without storing it. The error, as in set_intent(), may name the
-        // declared entry at fault as "Intent streams[N]" or "Intent controls[N]", N being its index in the input JSON
+        // declared entry at fault as "Intent sensors[S].streams[N]" or "Intent sensors[S].controls[N]", S and N being its
+        // indexes in the input JSON
         void validate_intent( const std::string & json ) const
         {
             rs2_error * e = nullptr;
@@ -80,7 +84,8 @@ namespace rs2
             return streaming;
         }
 
-        // The Intent set on the device as JSON; with none, no streams and the bound controls' current values
+        // The Intent set on the device, in the JSON form of set_intent(): the enabled streams, each with its "wire_format",
+        // and every bound control. With no Intent set, no streams and the controls' current values
         std::string get_intent() const
         {
             rs2_error * e = nullptr;

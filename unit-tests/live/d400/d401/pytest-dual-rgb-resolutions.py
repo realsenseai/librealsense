@@ -30,10 +30,11 @@ def depth_sensor( test_device ):
 
 
 @pytest.mark.parametrize( "w,h", RESOLUTIONS )
-def test_both_colors_stream_at( depth_sensor, w, h ):
+def test_both_colors_stream_at( test_device, depth_sensor, w, h ):
+    dev, _ = test_device
     profiles = [helper.require_profile( depth_sensor, COLOR1, rs.format.rgb8, w, h ),
                 helper.require_profile( depth_sensor, COLOR2, rs.format.rgb8, w, h )]
-    numbers, sizes = helper.stream( depth_sensor, profiles )
+    numbers, sizes = helper.stream( dev, profiles )
     for key in (COLOR1, COLOR2):
         helper.check_rate( numbers, key )
         assert sizes[key] == w * h * 3, f"Color {key[1]} frame is {sizes[key]} bytes, expected {w * h * 3}"

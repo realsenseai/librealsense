@@ -146,28 +146,6 @@ namespace librealsense
             ds_advanced_mode_base::initialize_advanced_mode( this );
 
             register_dpp_embedded_filters();
-
-            // Dual-RGB rectification toggle. Depth and both color streams share the depth sensor here,
-            // so its streaming state gates the option.
-            if( ( get_pid() == ds::D585_2C_PID || get_pid() == ds::D585_2C_PROTO_PID )
-                && d500_device::_fw_version >= firmware_version( _is_mipi_device ? "7.59.46610.16541" : "7.58.46064.14668" ) )
-            {
-                auto rectification = std::make_shared< dual_rgb_rectification_option >( d500_device::_hw_monitor,
-                                                                                        get_raw_depth_sensor() );
-                try
-                {
-                    // FW keeps the setting across SDK restarts and offers no read command, so write the
-                    // default once to keep the reported value in sync with the device.
-                    rectification->set( rectification->get_range().def );
-                }
-                catch( const std::exception & e )
-                {
-                    LOG_WARNING( "Dual RGB rectification not available: " << e.what() );
-                    rectification.reset();
-                }
-                if( rectification )
-                    get_depth_sensor().register_option( RS2_OPTION_DUAL_RGB_RECTIFICATION, rectification );
-            }
         }
 
         std::shared_ptr<matcher> create_matcher(const frame_holder& frame) const override
@@ -175,7 +153,7 @@ namespace librealsense
 
             std::vector< std::shared_ptr< stream_interface > > streams = { _depth_stream, _left_ir_stream, _right_ir_stream,
                                                                            _color_stream_1, _color_stream_2,
-                                                                           _object_detection_stream };
+                                                                           _object_detection_stream, _custom_nn_stream };
             d500_depth_mapping::add_streams_if_active( streams );
             add_motion_streams( _ds_motion_common, streams );
             return create_default_matcher( streams );
@@ -204,9 +182,10 @@ namespace librealsense
         {
             std::vector<tagged_profile> tags;
 
-            // The shared-imager default is 25 fps on USB; MIPI publishes no 25 fps profiles, so 30 there.
+            // USB uses 25 to keep laser light out of color in alternating exposure. MIPI has no 25 fps profiles,
+            // and a camera without a projector has no leak, so both use 30.
             // MIPI also requires accel and gyro at equal fps, USB uses 100 for accel.
-            int video_fps = _is_mipi_device ? 30 : 25;
+            int video_fps = _is_mipi_device || ! has_projector() ? 30 : 25;
             int accel_fps = _is_mipi_device ? static_cast< int >( odr::IMU_FPS_200 ) : static_cast< int >( odr::IMU_FPS_100 );
 
             tags.push_back({ RS2_STREAM_DEPTH, -1, 1280, 720, RS2_FORMAT_Z16, video_fps, profile_tag::PROFILE_TAG_SUPERSET | profile_tag::PROFILE_TAG_DEFAULT });
@@ -257,7 +236,7 @@ namespace librealsense
         {
 
             std::vector< std::shared_ptr< stream_interface > > streams = { _depth_stream, _left_ir_stream, _right_ir_stream, _color_stream,
-                                                                           _object_detection_stream };
+                                                                           _object_detection_stream, _custom_nn_stream };
             d500_depth_mapping::add_streams_if_active( streams );
             add_motion_streams( _ds_motion_common, streams );
             add_pose_stream_if_present( streams );
@@ -323,7 +302,7 @@ namespace librealsense
         {
 
             std::vector< std::shared_ptr< stream_interface > > streams = { _depth_stream, _left_ir_stream, _right_ir_stream, _color_stream,
-                                                                           _object_detection_stream };
+                                                                           _object_detection_stream, _custom_nn_stream };
             d500_depth_mapping::add_streams_if_active( streams );
             add_motion_streams( _ds_motion_common, streams );
             return create_default_matcher( streams );
@@ -478,9 +457,8 @@ namespace librealsense
                     dynamic_cast< d500_depth_sensor & >( depth_sensor ), _is_mipi_device ) );
             }
 
-            // Improved Close Range Control composite option - D555 only, same FW gate as
-            // above. Formerly the scalar "Improved Close Range Depth" (now retired).
-            if( d500_device::_fw_version >= firmware_version( "7.58.45911.14188" ) )
+            // Improved Close Range Control composite option
+            if( d500_device::_fw_version >= icr_filter_feature::MIN_FW )
             {
                 register_feature( std::make_shared< icr_filter_feature >(
                     *this, dynamic_cast< d500_depth_sensor & >( depth_sensor ), _is_mipi_device ) );
@@ -491,7 +469,7 @@ namespace librealsense
         {
 
             std::vector< std::shared_ptr< stream_interface > > streams = { _depth_stream, _left_ir_stream, _right_ir_stream, _color_stream,
-                                                                           _object_detection_stream };
+                                                                           _object_detection_stream, _custom_nn_stream };
             d500_depth_mapping::add_streams_if_active( streams );
             add_motion_streams( _ds_motion_common, streams );
             return create_default_matcher( streams );

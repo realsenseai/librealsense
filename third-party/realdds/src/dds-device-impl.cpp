@@ -742,6 +742,24 @@ void dds_device::impl::create_notifications_reader()
     _notifications_reader->run( rqos );
 }
 
+rsutils::subscription dds_device::impl::on_metadata_available( on_metadata_available_callback && cb )
+{
+    // A failing subscriber must not keep the metadata from the ones after it
+    return _on_metadata_available.subscribe(
+        [this, cb = std::move( cb )]( std::shared_ptr< const json > const & md )
+        {
+            try
+            {
+                cb( md );
+            }
+            catch( std::exception const & e )
+            {
+                LOG_DEBUG( "[" << debug_name() << "] metadata subscriber exception: " << e.what() );
+            }
+        } );
+}
+
+
 void dds_device::impl::create_metadata_reader()
 {
     if( _metadata_reader ) // We can be called multiple times, once per stream

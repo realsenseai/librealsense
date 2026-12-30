@@ -8,6 +8,10 @@ One WebSocket per (device, stream). Each binary message is one frame:
     [uint32 little-endian header length][header JSON, UTF-8][frame bytes, unchanged]
     then, for a Z16 depth frame: [color table: RGB of every depth value, "color_table_size" bytes]
 
+Where the SDK reads a frame's bytes, the message has its reading instead: a labeled point cloud's vertices
+(float32 x, y, z each), then a label byte per point, with the SDK's width and height; an object detection frame's
+detections, in the header, and no bytes. A frame the SDK can't read is not sent.
+
 The header holds what the SDK reports about the frame: number, timestamp, its domain,
 the frame's metadata, its profile (stream, format, fps, size), intrinsics, and depth units. A subscriber
 that falls behind gets only the newest frame; older ones are dropped, never queued.
@@ -57,10 +61,28 @@ def encode_frame(frame: rs.frame, color_table: bytes = b"") -> bytes:
             pass
     if frame.is_depth_frame():
         header["units"] = frame.as_depth_frame().get_units()  # meters per depth value; can change while streaming
+    data = frame.get_data()
+    if frame.is_labeled_points():  # past the header some firmware puts before them
+        points = frame.as_labeled_points()
+        header.update(width=points.get_width(), height=points.get_height())
+        data = b"".join((points.get_vertices(), points.get_labels()))  # one copy, as a frame's bytes take
+    if frame.is_object_detection_frame():
+        frame = frame.as_object_detection_frame()
+        header["detections"] = [_detection(frame.get_detection(i)) for i in range(frame.get_detection_count())]
+        data = b""
     if color_table:
         header["color_table_size"] = len(color_table)
     head = json.dumps(header).encode()
-    return struct.pack("<I", len(head)) + head + bytes(frame.get_data()) + color_table
+    return struct.pack("<I", len(head)) + head + bytes(data) + color_table
+
+
+def _detection(d: rs.object_detection) -> Dict[str, Any]:
+    """As rs2_object_detection"""
+    p = d.world_position
+    return dict(class_id=d.class_id, score=d.score, top_left_x=d.top_left_x, top_left_y=d.top_left_y,
+                bottom_right_x=d.bottom_right_x, bottom_right_y=d.bottom_right_y, depth=d.depth,
+                world_position=[p.x, p.y, p.z], center_of_mass_x=d.center_of_mass_x,
+                center_of_mass_y=d.center_of_mass_y, center_of_mass_valid=d.center_of_mass_valid)
 
 
 def _key(device_id: str, frame: rs.frame) -> Tuple[str, rs.stream, int]:
@@ -115,7 +137,11 @@ class FrameSender:
         """Called from an SDK thread with a frame of the device; returns once its data is copied."""
         z16 = frame.get_profile().format() == rs.format.z16
         table = colorizer.get_color_table(frame.as_depth_frame()) if z16 else b""
-        self._loop.call_soon_threadsafe(self._offer, _key(device_id, frame), encode_frame(frame, table))
+        try:
+            message = encode_frame(frame, table)
+        except RuntimeError:  # one the SDK can't read, such as a labeled cloud of a size it doesn't know
+            return
+        self._loop.call_soon_threadsafe(self._offer, _key(device_id, frame), message)
 
     def _offer(self, key: Tuple[str, rs.stream, int], message: bytes) -> None:
         for subscriber in self._subscribers.get(key, ()):

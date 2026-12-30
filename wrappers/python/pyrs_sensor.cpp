@@ -26,7 +26,7 @@ void init_sensor(py::module &m) {
              "Retrieve the notification's severity.")
         .def_property_readonly("severity", &rs2::notification::get_severity,
              "The notification's severity. Identical to calling get_severity.")
-        .def("get_serialized_data", &rs2::notification::get_severity,
+        .def("get_serialized_data", &rs2::notification::get_serialized_data,
              "Retrieve the notification's serialized data.")
         .def_property_readonly("serialized_data", &rs2::notification::get_serialized_data,
              "The notification's serialized data. Identical to calling get_serialized_data.")
@@ -50,11 +50,19 @@ void init_sensor(py::module &m) {
         .def("get_info", &rs2::sensor::get_info, "Retrieve camera specific information, "
              "like versions of various internal components.", "info"_a)
         .def("set_notifications_callback", [](const rs2::sensor& self, std::function<void(rs2::notification)> callback) {
-            self.set_notifications_callback(std::move(callback));
+            self.set_notifications_callback(rsutils::py::gated(std::move(callback)));
         }, "Register Notifications callback", "callback"_a, py::call_guard<py::gil_scoped_release>())
         .def("open", (void (rs2::sensor::*)(const std::vector<rs2::stream_profile>&) const) &rs2::sensor::open,
              "Open sensor for exclusive access, by committing to a composite configuration, specifying one or "
              "more stream profiles.", "profiles"_a, py::call_guard<py::gil_scoped_release>())
+        .def( "open", (void (rs2::sensor::*)( const std::vector< rs2::stream_profile > &, const std::vector< rs2_format > & ) const) &rs2::sensor::open,
+              "Open the profiles, each converted from the wire format given for it: one of get_wire_formats(), or "
+              "format.any for the default.", "profiles"_a, "wire_formats"_a, py::call_guard< py::gil_scoped_release >() )
+        .def( "open", (void (rs2::sensor::*)( const rs2::stream_profile &, rs2_format ) const) &rs2::sensor::open,
+              "Open the profile, converted from the given wire format: one of get_wire_formats().", "profile"_a,
+              "wire_format"_a, py::call_guard< py::gil_scoped_release >() )
+        .def( "get_wire_formats", &rs2::sensor::get_wire_formats, "The wire formats of a profile: the formats the device "
+              "can send it in, each of which the SDK converts into the profile's format. The default first.", "profile"_a )
         .def("close", (void (rs2::sensor::*)() const) &rs2::sensor::close, "Close sensor for exclusive access.", py::call_guard<py::gil_scoped_release>())
         .def("close", (void (rs2::sensor::*)(const std::vector<rs2::stream_profile>&) const) &rs2::sensor::close,
              "Close only the given streams, while the sensor's other streams keep streaming. Supported by sensors "

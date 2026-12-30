@@ -21,6 +21,8 @@ public:
 
 protected:
     rs2::frame process_frame( const rs2::frame_source & source, const rs2::frame & f ) override;
+    // Reads and writes padded rows using each frame's stride.
+    bool needs_packed_input() const override { return false; }
 
 private:
     void ensure_maps( const rs2::frame & f );   // f: any frame of the pair, to find its sensor's IR calibration

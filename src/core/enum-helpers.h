@@ -68,6 +68,8 @@ RS2_ENUM_HELPERS( rs2_l500_visual_preset, L500_VISUAL_PRESET )
 RS2_ENUM_HELPERS( rs2_calibration_type, CALIBRATION_TYPE )
 RS2_ENUM_HELPERS( rs2_eth_link_priority, LINK_PRIORITY )
 RS2_ENUM_HELPERS( rs2_nn_target, NN_TARGET )
+RS2_ENUM_HELPERS( rs2_nn_dtype, NN_DTYPE )
+RS2_ENUM_HELPERS( rs2_nn_status, NN_STATUS )
 RS2_ENUM_HELPERS_CUSTOMIZED( rs2_calibration_status,
                              RS2_CALIBRATION_STATUS_FIRST,
                              RS2_CALIBRATION_STATUS_LAST,
@@ -90,6 +92,8 @@ RS2_ENUM_HELPERS( rs2_calib_location, CALIB_LOCATION )
 RS2_ENUM_HELPERS( rs2_embedded_filter_type, EMBEDDED_FILTER_TYPE )
 RS2_ENUM_HELPERS( rs2_gyro_sensitivity, GYRO_SENSITIVITY )
 RS2_ENUM_HELPERS( rs2_accel_sensitivity, ACCEL_SENSITIVITY )
+RS2_ENUM_HELPERS( rs2_segmentation_output, SEGMENTATION_OUTPUT )
+RS2_ENUM_HELPERS( rs2_segmentation_class, SEGMENTATION_CLASS )
 RS2_ENUM_HELPERS( rs2_tracker_state, TRACKER_STATE )
 RS2_ENUM_HELPERS( rs2_tracker_error, TRACKER_ERROR )
 RS2_ENUM_HELPERS( rs2_tracker_confidence, TRACKER_CONFIDENCE )

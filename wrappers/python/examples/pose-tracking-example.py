@@ -1,7 +1,7 @@
 # License: Apache 2.0. See LICENSE file in root directory.
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
-# Prints the pose of the on-device tracker (D585 over USB). Enabling only the pose is enough: the firmware runs color
+# Prints the pose of the on-device tracker (D585 over USB or GMSL). Enabling only the pose is enough: the firmware runs color
 # and depth for the tracker itself. Pose axes: x right, y down, z forward (as the camera streams).
 # Velocities are in the body (camera) frame; acceleration and mapper confidence are not provided.
 
@@ -16,7 +16,7 @@ ctx = rs.context()
 dev = next((d for d in ctx.query_devices()
             if any(p.stream_type() == rs.stream.pose for s in d.query_sensors() for p in s.get_stream_profiles())), None)
 if not dev:
-    raise SystemExit('No device with a pose stream (D585 over USB) found')
+    raise SystemExit('No device with a pose stream (D585 over USB or GMSL) found')
 cfg = rs.config()
 cfg.enable_device(dev.get_info(rs.camera_info.serial_number))
 cfg.enable_stream(rs.stream.pose, rs.format.six_dof, 200)

@@ -57,7 +57,7 @@ namespace intent
         = { { RS2_STREAM_DEPTH, 0, RS_INTENT_SENSOR_STEREO, RS_INTENT_BRANCH_DEPTH },
             { RS2_STREAM_INFRARED, 1, RS_INTENT_SENSOR_STEREO, RS_INTENT_BRANCH_IR_LEFT },
             { RS2_STREAM_INFRARED, 2, RS_INTENT_SENSOR_STEREO, RS_INTENT_BRANCH_IR_RIGHT },
-            { RS2_STREAM_COLOR, 1, RS_INTENT_SENSOR_STEREO, RS_INTENT_BRANCH_RGB_L },  // dual RGB
+            { RS2_STREAM_COLOR, 1, RS_INTENT_SENSOR_STEREO, RS_INTENT_BRANCH_RGB_L },  // Dual RGB
             { RS2_STREAM_COLOR, 2, RS_INTENT_SENSOR_STEREO, RS_INTENT_BRANCH_RGB_R },
             { RS2_STREAM_COLOR, 0, RS_INTENT_SENSOR_COLOR, RS_INTENT_BRANCH_RGB },  // dedicated color sensor
             { RS2_STREAM_GYRO, 0, RS_INTENT_SENSOR_MOTION, RS_INTENT_BRANCH_GYRO },
@@ -106,6 +106,8 @@ namespace intent
     {
         uint8_t sensor_id = 0, branch_id = 0;  // branch 0: the SDK stream cannot be declared
         uint32_t format = 0, width = 0, height = 0, fps = 0;
+        rs2_format wire = RS2_FORMAT_ANY;    // the SDK name of the native format
+        rs2_format output = RS2_FORMAT_ANY;  // what the SDK converts it into; the device only stores it
 
         bool operator==( const native_stream & o ) const
         {
@@ -186,7 +188,7 @@ namespace intent
     struct declaration
     {
         std::map< uint8_t, native_stream > streams;           // by branch id
-        std::map< uint8_t, std::string > sources;             // by branch id: the entry, e.g. "Intent streams[1] Color RGB8 ..."
+        std::map< uint8_t, std::string > sources;             // by branch id: the entry, "Intent sensors[0].streams[1] Color RGB8 ..."
         std::map< const bound_control *, uint8_t > controls;   // declared states
     };
 
@@ -279,6 +281,7 @@ namespace intent
         n.width = child_value( stream, RS_INTENT_RECORD_WIDTH );
         n.height = child_value( stream, RS_INTENT_RECORD_HEIGHT );
         n.fps = child_value( stream, RS_INTENT_RECORD_FPS );
+        n.output = rs2_format( child_value( stream, RS_INTENT_RECORD_OUTPUT_FORMAT ) );
         return n;
     }
 
@@ -293,27 +296,36 @@ namespace intent
         return nullptr;
     }
 
-    // The stream an SDK profile of this sensor is served by: the raw profile opening it reads has the native format
-    static native_stream native_of( synthetic_sensor & sensor, const std::shared_ptr< stream_profile_interface > & sp )
+    // The stream an SDK profile of this sensor is served by when converted from this wire format; by default from the one
+    // opening it reads
+    static native_stream native_of( synthetic_sensor & sensor, const std::shared_ptr< stream_profile_interface > & sp,
+                                    rs2_format wire_format = RS2_FORMAT_ANY )
     {
         native_stream n;
         auto const p = to_profile( sp.get() );
         for( auto & b : branches )
             if( b.stream == p.stream && b.index == p.index )
                 n = { b.sensor_id, b.id };
+        n.output = p.format;
         if( n.branch_id == RS_INTENT_BRANCH_GYRO || n.branch_id == RS_INTENT_BRANCH_ACCEL )
         {
             n.format = rsutils::type::fourcc( 'M', 'X', 'Y', 'Z' );  // motion samples have no wire FourCC or size
+            n.wire = sensor.get_wire_formats( *sp ).front();
             n.fps = p.fps;
         }
         else if( n.branch_id )
         {
             try
             {
-                auto const sources = sensor.get_source_profiles( sp );
-                auto & source = sources.at( 0 );
+                auto const sources = wire_format == RS2_FORMAT_ANY ? sensor.get_source_profiles( sp ) : sensor.get_source_candidates( sp );
+                auto const it = std::find_if( sources.begin(), sources.end(), [&]( const std::shared_ptr< stream_profile_interface > & raw )
+                                              { return wire_format == RS2_FORMAT_ANY || raw->get_format() == wire_format; } );
+                if( it == sources.end() )
+                    throw invalid_value_exception( std::string( "no raw profile in " ) + rs2_format_to_string( wire_format ) );
+                auto & source = *it;
                 auto & wire = dynamic_cast< backend_stream_profile & >( *source ).get_backend_profile();
                 n.format = uvc_fourcc( wire.format );
+                n.wire = source->get_format();
                 n.width = wire.width;
                 n.height = wire.height;
                 n.fps = wire.fps;
@@ -401,6 +413,16 @@ namespace intent
         return v.get< uint32_t >();
     }
 
+    // An optional array; empty if missing
+    static const rsutils::json & array_field( const rsutils::json & j, const char * key, const std::string & path )
+    {
+        static const rsutils::json none = rsutils::json::array();
+        auto it = j.find( key );
+        if( it != j.end() && ! it->is_array() )
+            throw invalid_value_exception( "Intent " + path + key + ": expected an array" );
+        return it != j.end() ? *it : none;
+    }
+
     template< class T >
     static T enum_field( const rsutils::json & j, const char * key, const std::string & path, int count,
                          const char * ( *to_string )( T ) )
@@ -416,39 +438,62 @@ namespace intent
 
     using namespace intent;
 
-    // The stream serving an SDK profile; false if this device offers no such profile
-    static bool find_native( device_interface & dev, const stream_profile & p, native_stream & n )
+    // The SDK profile of this sensor equal to p, or null
+    static std::shared_ptr< stream_profile_interface > find_sdk_profile( sensor_interface & s, const stream_profile & p )
     {
-        for( size_t k = 0; k < dev.get_sensors_count(); ++k )
-            if( auto sensor = dynamic_cast< synthetic_sensor * >( &dev.get_sensor( k ) ) )
-                for( auto & sp : sensor->get_stream_profiles() )
-                    if( to_profile( sp.get() ) == p )
-                    {
-                        n = native_of( *sensor, sp );
-                        return true;
-                    }
-        return false;
+        if( auto sensor = dynamic_cast< synthetic_sensor * >( &s ) )
+            for( auto & sp : sensor->get_stream_profiles() )
+                if( to_profile( sp.get() ) == p )
+                    return sp;
+        return nullptr;
     }
 
-    // The SDK profiles a declared stream serves, one per SDK stream
-    static rsutils::json served_profiles( device_interface & dev, const native_stream & n )
+    // The sensor's wire formats of an SDK profile; none if the Intent cannot declare it
+    static std::vector< rs2_format > declarable_wire_formats( synthetic_sensor & sensor, const std::shared_ptr< stream_profile_interface > & sp )
     {
-        auto entries = rsutils::json::array();
-        std::set< std::pair< rs2_stream, int > > listed;
+        return native_of( sensor, sp ).branch_id ? sensor.get_wire_formats( *sp ) : std::vector< rs2_format >();
+    }
+
+    // The SDK profile of this device equal to p, with its sensor; null if it offers none
+    static std::shared_ptr< stream_profile_interface > find_sdk_profile( device_interface & dev, const stream_profile & p,
+                                                                         synthetic_sensor *& sensor )
+    {
         for( size_t k = 0; k < dev.get_sensors_count(); ++k )
-            if( auto sensor = dynamic_cast< synthetic_sensor * >( &dev.get_sensor( k ) ) )
-                for( auto & sp : sensor->get_stream_profiles() )
-                {
-                    auto const p = to_profile( sp.get() );
-                    if( ! listed.count( { p.stream, p.index } ) && native_of( *sensor, sp ) == n )
+            if( auto sp = find_sdk_profile( dev.get_sensor( k ), p ) )
+            {
+                sensor = dynamic_cast< synthetic_sensor * >( &dev.get_sensor( k ) );
+                return sp;
+            }
+        return nullptr;
+    }
+
+    // The SDK profile of this sensor a declared stream serves, completing the stream; false if it offers none. With no
+    // output format (set by another tool), or one this sensor does not offer, the first profile the SDK converts the
+    // stream into. The profile's size can differ from the native one (Object Detection has none).
+    static bool find_profile( sensor_interface & s, native_stream & n, stream_profile & p )
+    {
+        auto const of_branch = [&]( const std::shared_ptr< stream_profile_interface > & sp )
+        {
+            return std::any_of( branches.begin(), branches.end(), [&]( const branch & b )
+                                { return b.id == n.branch_id && b.stream == sp->get_stream_type() && b.index == sp->get_stream_index(); } );
+        };
+        auto const sensor = dynamic_cast< synthetic_sensor * >( &s );
+        if( ! sensor )
+            return false;
+        for( auto const output : { n.output, RS2_FORMAT_ANY } )
+            for( auto & sp : sensor->get_stream_profiles() )
+                if( ( output == RS2_FORMAT_ANY || sp->get_format() == output ) && of_branch( sp ) )
+                    for( auto wire : declarable_wire_formats( *sensor, sp ) )
                     {
-                        listed.insert( { p.stream, p.index } );
-                        entries.push_back( { { "stream", rs2_stream_to_string( p.stream ) }, { "index", p.index },
-                                             { "format", rs2_format_to_string( p.format ) }, { "width", p.width },
-                                             { "height", p.height }, { "fps", p.fps } } );
+                        auto const served = native_of( *sensor, sp, wire );
+                        if( served == n )
+                        {
+                            n = served;
+                            p = to_profile( sp.get() );
+                            return true;
+                        }
                     }
-                }
-        return entries;
+        return false;
     }
 
     d500_intent_device::d500_intent_device( std::shared_ptr< const d500_info > const & dev_info )
@@ -608,7 +653,7 @@ namespace intent
     }
 
     // A Constraint Library rule's sentence; else the Status fields, naming what the ids refer to: the declared entry
-    // ("Intent streams[1] Point Cloud XYZ32F 1280x720 @ 15: Constraint, device rule 10"), else the stream or control at
+    // ("Intent sensors[0].streams[1] Point Cloud XYZ32F ...: Constraint, device rule 10"), else the stream or control at
     // the end ("Control State (Emitter On Off)"), else the sensor
     std::string d500_intent_device::reject_reason( const status & s, const declaration * decl )
     {
@@ -683,7 +728,8 @@ namespace intent
                     auto & n = it->second;
                     r.children = { branch_id, leaf( RS_INTENT_RECORD_FORMAT, reverse_bytes( n.format ), 4 ),
                                    leaf( RS_INTENT_RECORD_WIDTH, n.width, 2 ), leaf( RS_INTENT_RECORD_HEIGHT, n.height, 2 ),
-                                   leaf( RS_INTENT_RECORD_FPS, n.fps, 2 ) };
+                                   leaf( RS_INTENT_RECORD_FPS, n.fps, 2 ),
+                                   leaf( RS_INTENT_RECORD_OUTPUT_FORMAT, n.output, 4 ) };
                     placed.insert( it->first );
                 }
                 else if( r.type == RS_INTENT_RECORD_CONTROL )
@@ -755,58 +801,70 @@ namespace intent
         }
     }
 
-    // Declared SDK streams served by one device stream (Infrared 1 / 2) must agree on it
-    static void add_stream( declaration & decl, const native_stream & n, const std::string & source )
+    static void parse_streams( declaration & decl, sensor_interface & sensor, const rsutils::json & j, const std::string & sensor_path )
     {
-        auto it = decl.streams.emplace( n.branch_id, n );
-        if( ! it.second && ! ( it.first->second == n ) )
-            throw invalid_value_exception( source + " conflicts with another declared " + branch_name( n.branch_id ) + " stream" );
-        decl.sources.emplace( n.branch_id, source );
+        auto & streams = array_field( j, "streams", sensor_path );
+        std::set< std::string > listed;
+        for( size_t i = 0; i < streams.size(); ++i )
+        {
+            auto & s = streams[i];
+            std::string const path = rsutils::string::from() << sensor_path << "streams[" << i << "]";
+            check_keys( s, { "stream", "index", "state", "output_format", "wire_format", "width", "height", "fps" }, path );
+            stream_profile p;
+            p.stream = enum_field( s, "stream", path, RS2_STREAM_COUNT, &rs2_stream_to_string );
+            p.index = s.contains( "index" ) ? int( unsigned_field( s, "index", path ) ) : 0;
+            auto const name = stream_name( p.stream, p.index );
+            auto const profiles = sensor.get_stream_profiles();
+            if( std::none_of( profiles.begin(), profiles.end(), [&]( const std::shared_ptr< stream_profile_interface > & sp )
+                              { return sp->get_stream_type() == p.stream && sp->get_stream_index() == p.index; } ) )
+                throw invalid_value_exception( "Intent " + path + ": " + name + " is not a stream of " + sensor.get_info( RS2_CAMERA_INFO_NAME ) );
+            if( ! listed.insert( name ).second )
+                throw invalid_value_exception( "Intent " + path + ": " + name + " is listed twice" );
+
+            auto const state = s.find( "state" );
+            if( state != s.end() && *state != "enabled" && *state != "disabled" )
+                throw invalid_value_exception( "Intent " + path + ".state: expected \"enabled\" or \"disabled\", not " + state->dump() );
+            if( state != s.end() && *state == "disabled" )
+                continue;  // as a stream not listed
+
+            p.format = enum_field( s, "output_format", path, RS2_FORMAT_COUNT, &rs2_format_to_string );
+            p.width = unsigned_field( s, "width", path );
+            p.height = unsigned_field( s, "height", path );
+            p.fps = unsigned_field( s, "fps", path );
+            auto const sp = find_sdk_profile( sensor, p );
+            if( ! sp )
+                throw invalid_value_exception( "Intent " + path + ": " + describe( p ) + " matches no profile of "
+                                               + sensor.get_info( RS2_CAMERA_INFO_NAME ) );
+            auto wire = RS2_FORMAT_ANY;
+            if( s.contains( "wire_format" ) )
+            {
+                wire = enum_field( s, "wire_format", path, RS2_FORMAT_COUNT, &rs2_format_to_string );
+                try
+                {
+                    requested_wire_formats( sensor, { sp }, { wire } );
+                }
+                catch( std::exception const & e )
+                {
+                    throw invalid_value_exception( "Intent " + path + ".wire_format: " + e.what() );
+                }
+            }
+            auto const n = native_of( dynamic_cast< synthetic_sensor & >( sensor ), sp, wire );
+            if( ! n.branch_id )
+                throw invalid_value_exception( "Intent " + path + ": " + name + " cannot be declared" );
+            decl.streams.emplace( n.branch_id, n );
+            decl.sources.emplace( n.branch_id, "Intent " + path + " " + describe( p ) );
+        }
     }
 
-    declaration d500_intent_device::parse_declaration( const std::string & text )
+    void d500_intent_device::parse_controls( declaration & decl, sensor_interface & sensor, const rsutils::json & j,
+                                             const std::string & sensor_path )
     {
-        auto j = rsutils::json::parse( text, nullptr, false );
-        if( j.is_discarded() )
-            throw invalid_value_exception( "Intent is not valid JSON" );
-        check_keys( j, { "streams", "controls" }, "root" );
-        declaration decl;
-
-        auto streams = j.find( "streams" );
-        if( streams != j.end() && ! streams->is_array() )
-            throw invalid_value_exception( "Intent streams: expected an array" );
-        for( size_t i = 0; streams != j.end() && i < streams->size(); ++i )
+        auto & controls = array_field( j, "controls", sensor_path );
+        for( size_t i = 0; i < controls.size(); ++i )
         {
-            auto & s = ( *streams )[i];
-            std::string const path = rsutils::string::from() << "streams[" << i << "]";
-            check_keys( s, { "stream", "index", "format", "width", "height", "fps" }, path );
-            stream_profile p{ enum_field( s, "format", path, RS2_FORMAT_COUNT, &rs2_format_to_string ),
-                              enum_field( s, "stream", path, RS2_STREAM_COUNT, &rs2_stream_to_string ),
-                              int( unsigned_field( s, "index", path ) ), unsigned_field( s, "width", path ),
-                              unsigned_field( s, "height", path ), unsigned_field( s, "fps", path ) };
-            native_stream n;
-            if( ! find_native( *this, p, n ) )
-                throw invalid_value_exception( "Intent " + path + ": " + describe( p ) + " matches no profile of this device" );
-            if( ! n.branch_id )
-                throw invalid_value_exception( "Intent " + path + ": " + stream_name( p.stream, p.index ) + " cannot be declared" );
-            add_stream( decl, n, "Intent " + path + " " + describe( p ) );
-        }
-
-        auto json_controls = j.find( "controls" );
-        if( json_controls != j.end() && ! json_controls->is_array() )
-            throw invalid_value_exception( "Intent controls: expected an array" );
-        for( size_t i = 0; json_controls != j.end() && i < json_controls->size(); ++i )
-        {
-            auto & c = ( *json_controls )[i];
-            std::string const path = rsutils::string::from() << "controls[" << i << "]";
-            check_keys( c, { "sensor", "option", "composite_option", "value" }, path );
-            auto & sensor_name = field( c, "sensor", path );
-            sensor_interface * sensor = nullptr;
-            for( size_t k = 0; k < get_sensors_count() && ! sensor; ++k )
-                if( sensor_name.is_string() && get_sensor( k ).get_info( RS2_CAMERA_INFO_NAME ) == sensor_name.get< std::string >() )
-                    sensor = &get_sensor( k );
-            if( ! sensor )
-                throw invalid_value_exception( "Intent " + path + ".sensor: unknown sensor " + sensor_name.dump() );
+            auto & c = controls[i];
+            std::string const path = rsutils::string::from() << sensor_path << "controls[" << i << "]";
+            check_keys( c, { "option", "composite_option", "value" }, path );
             bool const composite = c.contains( "composite_option" );
             if( composite == c.contains( "option" ) )
                 throw invalid_value_exception( "Intent " + path + ": expected one of 'option' or 'composite_option'" );
@@ -815,10 +873,10 @@ namespace intent
                                             : int( enum_field( c, "option", path, RS2_OPTION_COUNT, &rs2_option_to_string ) );
             const bound_control * bound = nullptr;
             for( auto & bc : bound_controls )
-                if( is_composite( bc ) == composite && bc.option == option_id && control_sensor( bc.sensor_id ) == sensor )
+                if( is_composite( bc ) == composite && bc.option == option_id && control_sensor( bc.sensor_id ) == &sensor )
                     bound = &bc;
             if( ! bound )
-                throw invalid_value_exception( "Intent " + path + ": not a control bound by the Intent" );
+                throw invalid_value_exception( "Intent " + path + ": not a control of " + sensor.get_info( RS2_CAMERA_INFO_NAME ) + " bound by the Intent" );
 
             auto & value = field( c, "value", path );
             uint8_t state = 0;
@@ -830,9 +888,9 @@ namespace intent
             }
             else
             {
-                if( ! sensor->supports_option( rs2_option( option_id ) ) )
+                if( ! sensor.supports_option( rs2_option( option_id ) ) )
                     throw invalid_value_exception( "Intent " + path + ": " + control_name( *bound ) + " is not available on this device" );
-                auto & opt = sensor->get_option( rs2_option( option_id ) );
+                auto & opt = sensor.get_option( rs2_option( option_id ) );
                 auto range = opt.get_range();
                 float v = 0;
                 bool found = value.is_boolean() || value.is_number();
@@ -859,6 +917,33 @@ namespace intent
             if( ! decl.controls.emplace( bound, state ).second )
                 throw invalid_value_exception( "Intent " + path + ": " + control_name( *bound ) + " is declared twice" );
         }
+    }
+
+    declaration d500_intent_device::parse_declaration( const std::string & text )
+    {
+        auto const j = rsutils::json::parse( text, nullptr, false );
+        if( j.is_discarded() )
+            throw invalid_value_exception( "Intent is not valid JSON" );
+        check_keys( j, { "sensors" }, "root" );
+        auto & sensors = array_field( j, "sensors", "" );
+        declaration decl;
+        std::set< sensor_interface * > listed;
+        for( size_t i = 0; i < sensors.size(); ++i )
+        {
+            std::string const path = rsutils::string::from() << "sensors[" << i << "]";
+            check_keys( sensors[i], { "sensor", "streams", "controls" }, path );
+            auto & name = field( sensors[i], "sensor", path );
+            sensor_interface * sensor = nullptr;
+            for( size_t k = 0; k < get_sensors_count() && ! sensor; ++k )
+                if( name == get_sensor( k ).get_info( RS2_CAMERA_INFO_NAME ) )
+                    sensor = &get_sensor( k );
+            if( ! sensor )
+                throw invalid_value_exception( "Intent " + path + ".sensor: unknown sensor " + name.dump() );
+            if( ! listed.insert( sensor ).second )
+                throw invalid_value_exception( "Intent " + path + ": " + name.dump() + " is listed twice" );
+            parse_streams( decl, *sensor, sensors[i], path + "." );
+            parse_controls( decl, *sensor, sensors[i], path + "." );
+        }
         return decl;
     }
 
@@ -879,18 +964,21 @@ namespace intent
         declare_json( json, RS_INTENT_OP_VALIDATE_ONLY );
     }
 
-    void d500_intent_device::set_intent( const stream_profiles & profiles )
+    void d500_intent_device::set_intent( const stream_profiles & profiles, const std::vector< rs2_format > & wire_formats )
     {
         std::lock_guard< std::mutex > lock( _intent_mutex );
         check_intent_supported();
         declaration decl;
-        for( auto & sp : profiles )
+        for( size_t i = 0; i < profiles.size(); ++i )
         {
-            auto const p = to_profile( sp.get() );
-            native_stream n;
-            if( ! find_native( *this, p, n ) || ! n.branch_id )
+            auto const p = to_profile( profiles[i].get() );
+            synthetic_sensor * sensor = nullptr;
+            auto const found = find_sdk_profile( *this, p, sensor );
+            auto const n = found ? native_of( *sensor, found, wire_formats.at( i ) ) : native_stream();
+            if( ! n.branch_id )
                 throw invalid_value_exception( "Intent: " + describe( p ) + " cannot be declared" );
-            add_stream( decl, n, "Intent " + describe( p ) );
+            decl.streams.emplace( n.branch_id, n );
+            decl.sources.emplace( n.branch_id, "Intent " + describe( p ) );
         }
         declare( decl, RS_INTENT_OP_SET );
     }
@@ -925,40 +1013,62 @@ namespace intent
         bool const is_set = read_intent_status().state != RS_INTENT_STATE_UNSET;
         auto const bytes = read_intent_records();
         auto records = parse_records( bytes.data(), bytes.size() );
-        auto streams = rsutils::json::array();
-        auto controls = rsutils::json::array();
-        for( auto & sensor : records )
+        auto sensors = rsutils::json::array();
+        for( size_t k = 0; k < get_sensors_count(); ++k )
         {
-            auto const sensor_id = sensor_id_of( sensor );
-            for( auto & r : sensor.children )
-            {
-                if( is_set && r.type == RS_INTENT_RECORD_STREAM && find_child( r, RS_INTENT_RECORD_FORMAT ) )
-                    for( auto & entry : served_profiles( *this, native_of( sensor_id, r ) ) )
-                        streams.push_back( entry );
-                auto const c = r.type == RS_INTENT_RECORD_CONTROL ? find_bound( sensor_id, r ) : nullptr;
-                auto const s = c ? control_sensor( c->sensor_id ) : nullptr;
-                uint8_t state = r.type == RS_INTENT_RECORD_CONTROL && r.value.size() > 1 ? r.value[1] : 0;
-                if( ! s || ( ! is_composite( *c ) && ! s->supports_option( rs2_option( c->option ) ) )
-                    || ( ! is_set && ! current_state( *c, state ) ) )
-                    continue;
-                controls.push_back( { { "sensor", s->get_info( RS2_CAMERA_INFO_NAME ) },
-                                      { is_composite( *c ) ? "composite_option" : "option", control_name( *c ) },
-                                      { "value", state } } );
-            }
+            auto & sensor = get_sensor( k );
+            auto streams = rsutils::json::array();
+            auto controls = rsutils::json::array();
+            for( auto & group : records )
+                for( auto & r : group.children )
+                {
+                    auto const sensor_id = sensor_id_of( group );
+                    auto n = native_of( sensor_id, r );
+                    stream_profile p;
+                    if( is_set && r.type == RS_INTENT_RECORD_STREAM && find_child( r, RS_INTENT_RECORD_FORMAT ) && find_profile( sensor, n, p ) )
+                        streams.push_back( { { "stream", rs2_stream_to_string( p.stream ) }, { "index", p.index },
+                                             { "output_format", rs2_format_to_string( p.format ) },
+                                             { "wire_format", rs2_format_to_string( n.wire ) }, { "width", p.width },
+                                             { "height", p.height }, { "fps", p.fps } } );
+                    auto const c = r.type == RS_INTENT_RECORD_CONTROL ? find_bound( sensor_id, r ) : nullptr;
+                    uint8_t state = c ? r.value[1] : 0;
+                    if( ! c || control_sensor( c->sensor_id ) != &sensor
+                        || ( ! is_composite( *c ) && ! sensor.supports_option( rs2_option( c->option ) ) )
+                        || ( ! is_set && ! current_state( *c, state ) ) )
+                        continue;
+                    controls.push_back( { { is_composite( *c ) ? "composite_option" : "option", control_name( *c ) }, { "value", state } } );
+                }
+            if( ! streams.empty() || ! controls.empty() )
+                sensors.push_back( { { "sensor", sensor.get_info( RS2_CAMERA_INFO_NAME ) }, { "streams", streams }, { "controls", controls } } );
         }
-        return rsutils::json( { { "streams", streams }, { "controls", controls } } ).dump( 4 );
+        return rsutils::json( { { "sensors", sensors } } ).dump( 4 );
     }
 
-    // The device checks the requests at stream start (see throw_if_start_refused), but sees one stream for Infrared 1
-    // and 2, so only the SDK can refuse an undeclared eye. Also tells this application another one replaced its Intent.
-    // Other opens skip the Status read, and a failed read is fatal only to an application that set an Intent.
-    void d500_intent_device::intent_allows_or_throw( const stream_profiles & requests )
+    // The device sees one stream for Infrared 1 and 2, so only the SDK can refuse an undeclared eye; and a request with
+    // several wire formats must read the declared one. Also tells this application another one replaced its Intent.
+    std::unordered_map< stream_profile, rs2_format > d500_intent_device::declared_wire_formats_or_throw( const stream_profiles & requests )
     {
         std::lock_guard< std::mutex > lock( _intent_mutex );
-        bool const infrared = std::any_of( requests.begin(), requests.end(), []( const std::shared_ptr< stream_profile_interface > & sp )
-                                           { return sp->get_stream_type() == RS2_STREAM_INFRARED; } );
-        if( ( _own_intent.empty() && ! infrared ) || ! intent_unsupported_reason().empty() )
-            return;
+        std::unordered_map< stream_profile, rs2_format > sources;
+        struct request
+        {
+            synthetic_sensor * sensor = nullptr;
+            std::shared_ptr< stream_profile_interface > sp;  // the SDK profile requested, of sensor
+            std::vector< rs2_format > wires;                 // empty if the Intent cannot declare it
+        };
+        std::vector< request > resolved;
+        bool check = false;
+        for( auto & r : requests )
+        {
+            request q;
+            q.sp = find_sdk_profile( *this, to_profile( r.get() ), q.sensor );
+            if( q.sp )
+                q.wires = declarable_wire_formats( *q.sensor, q.sp );
+            check |= r->get_stream_type() == RS2_STREAM_INFRARED || q.wires.size() > 1;
+            resolved.push_back( q );
+        }
+        if( ( _own_intent.empty() && ! check ) || ! intent_unsupported_reason().empty() )
+            return sources;
         status s;
         std::vector< uint8_t > bytes;
         try
@@ -972,12 +1082,12 @@ namespace intent
             if( ! _own_intent.empty() )
                 throw;
             LOG_INFO( "Intent: status failed before stream start, the device checks the Intent: " << e.what() );
-            return;
+            return sources;
         }
         if( s.state == RS_INTENT_STATE_UNSET )
         {
             if( _own_intent.empty() )
-                return;
+                return sources;
             _own_intent.clear();
             throw wrong_api_call_sequence_exception( "The Intent this application set was cleared by another application" );
         }
@@ -987,14 +1097,23 @@ namespace intent
             throw wrong_api_call_sequence_exception( "The Intent this application set was replaced by another application" );
         }
         auto records = parse_records( bytes.data(), bytes.size() );
-        for( auto & sp : requests )
+        for( auto & q : resolved )
         {
-            auto const p = to_profile( sp.get() );
-            native_stream n;
-            if( p.stream == RS2_STREAM_INFRARED && find_native( *this, p, n ) && n.branch_id
-                && ! declared_stream( records, n.sensor_id, n.branch_id ) )
+            if( q.wires.empty() )
+                continue;
+            auto const p = to_profile( q.sp.get() );
+            auto const n = native_of( *q.sensor, q.sp );
+            auto const declared = declared_stream( records, n.sensor_id, n.branch_id );
+            if( p.stream == RS2_STREAM_INFRARED && ! declared )
                 throw invalid_value_exception( stream_name( p.stream, p.index ) + " is not declared in the Intent" );
+            for( auto wire : q.wires )
+                if( declared && native_of( *q.sensor, q.sp, wire ).format == reverse_bytes( child_value( *declared, RS_INTENT_RECORD_FORMAT ) ) )
+                {
+                    sources[p] = wire;
+                    break;
+                }
         }
+        return sources;
     }
 
     void d500_intent_device::throw_if_start_refused()

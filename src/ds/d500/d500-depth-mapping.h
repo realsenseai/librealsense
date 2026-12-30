@@ -8,6 +8,7 @@
 #include "core/video.h"
 #include <src/core/tagged-profile.h>
 #include <rsutils/lazy.h>
+#include <atomic>
 #include <map>
 #include <mutex>
 
@@ -56,23 +57,23 @@ namespace librealsense
         void register_occupancy_metadata(std::shared_ptr<uvc_sensor> raw_mapping_ep);
         void register_point_cloud_metadata(std::shared_ptr<uvc_sensor> raw_mapping_ep);
 
-        // Throws if depth sensor colors and Occupancy/LPCL would stream together over USB, in either start order
-        void colors_with_mapping_or_throw( const stream_profiles & depth_streams, const stream_profiles & mapping_streams ) const;
-
         // Selects mapping stream e.g. PCL XYZ vs XYZRGB; FW reads selection at the UVC commit that follows
-        void select_mapping_stream( const stream_profiles & requests ) const;
+        void select_mapping_stream( const stream_profiles & requests );
+        std::atomic< rs2_stream > _selected_mapping_stream{ RS2_STREAM_LABELED_POINT_CLOUD };
 
         int _depth_mapping_idx = -1;
         // FW that supports it takes the requested stream and format from the host; other FW picks it by the profile alone
         bool _supports_stream_selection = false;
         bool _supports_pcl_format = false;
         bool _xyzrgb_format_control = false;  // USB: the PCL format control offers XYZRGB, which then arrives as Y8
+        int _stream_select_max = 0;      // the newest stream the FW can select
         std::vector< uint8_t > read_profiles_xu() const override;
 
     protected:
         std::shared_ptr<stream_interface> _occupancy_stream;
         std::shared_ptr<stream_interface> _point_cloud_stream;
         std::shared_ptr<stream_interface> _pcl_stream;  // device point cloud (RS2_STREAM_POINT_CLOUD)
+        std::shared_ptr<stream_interface> _segmentation_stream;
         std::shared_ptr<uvc_sensor> _raw_depth_mapping_ep;
         // Serves the depth mapping params (see xu_host in register_options); null when FW or driver does not publish them over GMSL
         std::shared_ptr<uvc_sensor> _params_xu_host;
@@ -105,7 +106,7 @@ namespace librealsense
 
         rs2_intrinsics get_intrinsics(const stream_profile& profile) const override;
         stream_profiles init_stream_profiles() override;
-        // EP12 carries one Mapping stream at a time (PCL, LPCL, or OG)
+        // EP12 carries one Mapping stream at a time (PCL, LPCL, OG, or a segmentation mask)
         void open(const stream_profiles& requests) override;
 
     protected:

@@ -3,6 +3,7 @@
 
 #include "pointcloud.h"
 #include "occlusion-filter.h"
+#include "frame-stride.h"
 #include <src/environment.h>
 #include <src/core/depth-frame.h>
 #include <src/option.h>
@@ -77,7 +78,6 @@ namespace librealsense
                 RS2_STREAM_DEPTH, depth.get_profile().stream_index(), RS2_FORMAT_XYZ32F);
             _depth_stream = depth;
             _depth_intrinsics = optional_value<rs2_intrinsics>();
-            _depth_units = ((depth_frame*)depth.get())->get_units();
             _extrinsics = optional_value<rs2_extrinsics>();
         }
 
@@ -186,7 +186,8 @@ namespace librealsense
     {
         auto res = allocate_points(source, depth);
         auto pframe = (librealsense::points*)(res.get());
-        const float3* points = depth_to_points(res, *_depth_intrinsics, depth);
+        auto depth_data = repack_padded_frame(source, depth).as<rs2::depth_frame>();
+        const float3* points = depth_to_points(res, *_depth_intrinsics, depth_data);
 
         auto vid_frame = depth.as<rs2::video_frame>();
 
@@ -216,9 +217,9 @@ namespace librealsense
                 if (_occlusion_filter->find_scanning_direction(extr) == vertical)
                 {
                     _occlusion_filter->set_scanning(static_cast<uint8_t>(vertical));
-                    _occlusion_filter->_depth_units = _depth_units;
+                    _occlusion_filter->_depth_units = depth.get_units();  // can change while streaming
                 }
-                _occlusion_filter->process(pframe->get_vertices(), pframe->get_texture_coordinates(), _pixels_map, depth);
+                _occlusion_filter->process(pframe->get_vertices(), pframe->get_texture_coordinates(), _pixels_map, depth_data);
             }
         }
         return res;

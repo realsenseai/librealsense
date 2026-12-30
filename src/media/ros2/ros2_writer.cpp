@@ -730,7 +730,7 @@ namespace librealsense
         }
 
         // Perception streams don't participate in the extrinsics map
-        if (stream_id.stream_type != RS2_STREAM_OBJECT_DETECTION)
+        if (stream_id.stream_type != RS2_STREAM_OBJECT_DETECTION && stream_id.stream_type != RS2_STREAM_CUSTOM_NN)
         {
             try
             {
@@ -773,7 +773,8 @@ namespace librealsense
         }
         catch (...)
         {
-            LOG_ERROR("Error trying to get intrinsc data for stream " << profile->get_stream_type() << ", " << profile->get_stream_index());
+            if (profile->get_stream_type() != RS2_STREAM_CUSTOM_NN)  // tensors have no intrinsics
+                LOG_ERROR("Error trying to get intrinsc data for stream " << profile->get_stream_type() << ", " << profile->get_stream_index());
         }
         // full round-trip precision; the default ostream precision truncates intrinsics
         auto full_precision = []( float v ) {

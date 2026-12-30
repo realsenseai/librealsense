@@ -57,6 +57,11 @@ public:
     using frame_stream_resolver = std::function< bool( const frame_interface * frame, int & index ) >;
     void set_frame_stream_resolver( frame_stream_resolver resolver ) { _frame_stream_resolver = std::move( resolver ); }
 
+    // For a transport profile that can carry more than one stream type: gets the profile's type and returns the type
+    // its frames carry now, which picks the class they are allocated as.
+    using frame_type_resolver = std::function< rs2_stream( rs2_stream type ) >;
+    void set_frame_type_resolver( frame_type_resolver resolver ) { _frame_type_resolver = std::move( resolver ); }
+
     // Opt in to a per-stream software frame number for color, for devices whose color pins share one
     // hardware frame counter (D401 GMSL dual-RGB). Off by default: it makes get_frame_number() count
     // 1,2,3... so counter-gap frame-drop detection no longer works and the value no longer matches
@@ -154,6 +159,7 @@ private:
     std::shared_ptr< platform::uvc_device > _device;
     stream_id_resolver _stream_id_resolver;
     frame_stream_resolver _frame_stream_resolver;
+    frame_type_resolver _frame_type_resolver;
     std::set< uint32_t > _multiplexed_pins;  // pins the stream-id resolver gave several indexes
     std::vector< platform::stream_profile > _internal_config;
     std::atomic< int > _user_count;

@@ -6,7 +6,8 @@
 #include "environment.h"
 #include "frame.h"
 #include "metadata.h"
-#include "proc/color-formats-converter.h"  // m420_converter, nv12_converter
+#include "proc/color-formats-converter.h"  // m420_converter, nv12_converter, mjpeg_converter
+#include "proc/h264-decoder.h"
 #include <src/proc/identity-processing-block.h>
 #include <src/uvc-sensor.h>
 #include <src/platform/uvc-option.h>
@@ -85,6 +86,17 @@ namespace librealsense
                                                       [target]() { return std::make_shared< m420_converter >( target ); } );
         }
 
+        // Decoded too, for an application that names them as the wire format; registered after NV12, so they are the
+        // default only for a mode the camera sends compressed only
+        if( h264_decoder::is_supported() )
+            for( auto target : { RS2_FORMAT_RGB8, RS2_FORMAT_RGBA8, RS2_FORMAT_BGR8, RS2_FORMAT_BGRA8 } )
+                depth_sensor.register_processing_block( { { RS2_FORMAT_H264, RS2_STREAM_COLOR } },
+                                                          { { target, RS2_STREAM_COLOR, 1 }, { target, RS2_STREAM_COLOR, 2 } },
+                                                          [target]() { return std::make_shared< h264_decoder >( target ); } );
+        depth_sensor.register_processing_block( { { RS2_FORMAT_MJPEG, RS2_STREAM_COLOR } },
+                                                  { { RS2_FORMAT_RGB8, RS2_STREAM_COLOR, 1 }, { RS2_FORMAT_RGB8, RS2_STREAM_COLOR, 2 } },
+                                                  []() { return std::make_shared< mjpeg_converter >( RS2_FORMAT_RGB8 ); } );
+
         // Expose native image, compressed and calibration encodings as passthrough color profiles.
         for( auto native : { RS2_FORMAT_NV12, RS2_FORMAT_M420, RS2_FORMAT_YUYV, RS2_FORMAT_MJPEG, RS2_FORMAT_H264, RS2_FORMAT_RAW16 } )
             depth_sensor.register_processing_block( { { native, RS2_STREAM_COLOR } },
@@ -104,6 +116,7 @@ namespace librealsense
         register_color_metadata();
         register_passive_depth_option();
         register_ae_policy_option();
+        register_rectification_option();
         register_color_options( dev_info );
 
         // The firmware refuses it ("SW Not Ready") while color shares the imagers
@@ -151,11 +164,10 @@ namespace librealsense
 
         // Depth/IR and color run off the same imagers, so together they cap at 45 FPS - the enumerated
         // 60 and 90 FPS profiles stream only when each runs without the other. Full Passive Depth lifts
-        // the cap to 60 FPS.
+        // the cap to 60 FPS, as does having no projector at all.
         bool const with_depth_or_ir = stream_requested( requests, RS2_STREAM_DEPTH )
                                    || stream_requested( requests, RS2_STREAM_INFRARED );
-        bool const full_passive = _passive_depth_mode && _passive_depth_mode->is_full_passive();
-        uint32_t const max_combined_fps = full_passive ? 60 : 45;
+        uint32_t const max_combined_fps = laser_off() ? 60 : 45;
 
         stream_profile_interface * first = nullptr;
         for( auto & p : requests )
@@ -213,11 +225,28 @@ namespace librealsense
                                                            { static_cast< float >( RS2_COLORED_IR_AUTO_EXPOSURE_HYBRID ), "Hybrid" } };
         auto ae_policy = std::make_shared< colored_ir_ae_policy_option >( get_raw_depth_sensor(),
                                                                           options_map,
-                                                                          _passive_depth_mode );
+                                                                          [this] { return laser_off(); } );
         get_depth_sensor().register_option( RS2_OPTION_DEPTH_AUTO_EXPOSURE_MODE, ae_policy );
 
         if( _passive_depth_mode )
             _passive_depth_mode->set_ae_policy_option( ae_policy );
+    }
+
+    // Depth and both color streams share the depth sensor, so its streaming state locks the option.
+    void d500_dual_color::register_rectification_option()
+    {
+        if( ! is_xu_published( get_raw_depth_sensor(), ds::depth_xu, ds::d500_xu_id::DUAL_RGB_RECTIFICATION,
+                               sizeof( uint8_t ), RS2_OPTION_DUAL_RGB_RECTIFICATION ) )
+            return;
+
+        auto rectification = std::make_shared< uvc_xu_option< uint8_t > >(
+            get_raw_depth_sensor(), ds::depth_xu, ds::d500_xu_id::DUAL_RGB_RECTIFICATION,
+            "Enable/disable FW rectification of the dual-RGB pair", false );
+        std::weak_ptr< uvc_sensor > raw_depth = get_raw_depth_sensor();
+        get_depth_sensor().register_option( RS2_OPTION_DUAL_RGB_RECTIFICATION,
+            std::make_shared< locked_option >( rectification,
+                [raw_depth] { auto sensor = raw_depth.lock(); return sensor && sensor->is_streaming(); },
+                "Dual RGB rectification cannot be changed while streaming" ) );
     }
 
     // Selects which exposure classes produce depth. Reaching here means a dual-RGB device.

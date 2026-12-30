@@ -2613,8 +2613,12 @@ namespace rs2
 
                 for( object_in_frame & object : *p_objects )
                 {
-                    rect const unbbox = object.normalized_color_bbox.unnormalize( stream_rect );
-                    rect bbox = unbbox.grow( 10, 5 );  // Allow more text, and easier identification of the face
+                    // Map through the zoom window, as the texture is drawn, and skip boxes outside it
+                    rect const unbbox = object.normalized_color_bbox.normalize( stream_mv.dev->normalized_zoom )
+                                            .unnormalize( stream_rect ).cut_by( stream_rect );
+                    if( ! unbbox )
+                        continue;
+                    rect bbox = unbbox.grow( 10, 5 ).cut_by( stream_rect );  // Allow more text, and easier identification of the face
 
                     float a = 0.75f;
                     auto frame_color = colors[2].first; // Green by default, good contrast.

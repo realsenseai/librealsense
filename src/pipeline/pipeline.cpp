@@ -21,7 +21,8 @@ namespace librealsense
             _ctx(ctx),
             _dispatcher(10, "pipeline"),
             _hub( device_hub::make( ctx, RS2_PRODUCT_LINE_ANY_INTEL )),
-            _synced_streams({ RS2_STREAM_COLOR, RS2_STREAM_DEPTH, RS2_STREAM_INFRARED, RS2_STREAM_FISHEYE })
+            // Custom NN carries the timestamp of the Color frame it ran on, so it is synced to pair with it
+            _synced_streams({ RS2_STREAM_COLOR, RS2_STREAM_DEPTH, RS2_STREAM_INFRARED, RS2_STREAM_FISHEYE, RS2_STREAM_CUSTOM_NN })
         {}
 
         pipeline::~pipeline()
@@ -133,9 +134,13 @@ namespace librealsense
                 if( ! intent )
                     throw not_implemented_exception( "Global Intent is not supported by this device" );
                 stream_profiles declared;
+                std::vector< rs2_format > wire_formats;
                 for( auto & p : profile->_multistream.get_profiles() )
+                {
                     declared.push_back( p.second );
-                intent->set_intent( declared );
+                    wire_formats.push_back( profile->_multistream.wire_format( p.first ) );
+                }
+                intent->set_intent( declared, wire_formats );
                 _intent = intent;
             }
 

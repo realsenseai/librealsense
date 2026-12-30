@@ -175,6 +175,14 @@ namespace librealsense
                                      rs2_option id );
         // GMSL MUX control: have the camera produce a stream multiplexed on the IR node at this profile, or stop it
         void enable_muxed_stream( uint32_t stream_id, bool on, uint32_t width, uint32_t height, uint32_t fps, uint8_t format = 0 );
+        // The enable_muxed_stream() callback of a stream the camera takes by rate alone
+        platform::muxed_stream_enable muxed_stream_enabler();
+        // The camera's state of a GMSL MUX stream; false when the camera does not know the stream, throws if the query fails.
+        // The deadline is how long a not-ready camera is retried
+        bool query_muxed_stream( uint32_t stream_id, ds::d500_mux_state & state, std::chrono::steady_clock::time_point deadline ) const;
+        std::vector< uint8_t > send_mux_command( const command & cmd, std::chrono::steady_clock::time_point deadline, hwmon_response_type & response ) const;
+        // Until its tracker has stopped, the camera rejects the other MUX streams as if it did not know them
+        void wait_for_pose_stop( std::chrono::steady_clock::time_point deadline ) const;
         // The USB GET_PROFILES XU reply; empty when the device has no such control, throws if the read fails
         virtual std::vector< uint8_t > read_profiles_xu() const;
         // The GMSL GET_PROFILES reply; empty on camera FW without the command, throws if it fails
@@ -184,6 +192,7 @@ namespace librealsense
         std::shared_ptr<hw_monitor_extended_buffers> _hw_monitor;
         firmware_version _fw_version;
         ds::ds_caps _device_capabilities;
+        bool has_projector() const { return ( _device_capabilities & ds::ds_caps::CAP_ACTIVE_PROJECTOR ) == ds::ds_caps::CAP_ACTIVE_PROJECTOR; }
 
         std::shared_ptr<stream_interface> _depth_stream;
         std::shared_ptr<stream_interface> _left_ir_stream;
