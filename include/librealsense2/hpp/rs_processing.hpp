@@ -1245,7 +1245,12 @@ namespace rs2
         *     (top-left, top, left, bottom-left, bottom), farthest wins; holes left of the first run of
         *     16 consecutive valid pixels in their row are filled from all eight directions, computed
         *     from the original input. A fill spreads at most 16 pixels from a measured pixel, and
-        *     measured pixels before that run are never used as a fill source. The left-edge rule is
+        *     measured pixels before that run are never used as a fill source. A measured pixel is
+        *     only a fill source if at least 40% of the 41x41 window around it (clipped at the image
+        *     borders, computed from the original input) has valid depth; measured pixels that fail
+        *     this keep their value but count as invalid for the run above and never seed a fill, so
+        *     a noise patch in an otherwise empty area fills nothing. In a mostly-empty image this
+        *     can also skip sparse good depth. The left-edge rule is
         *     based on valid pixels, not camera geometry, and was tuned on a D415 at 1280x720, so on
         *     other cameras it may skip some good depth; some smearing near depth edges remains. Do not
         *     combine with the spatial filter's hole filling, because the two spread limits add up.

@@ -167,11 +167,17 @@ namespace librealsense
             }
         }
 
-        // Bounded farest-from-around (combined rule): each row's start is the
-        // first pixel of its first run of MIN_SOURCE_RUN_PIXELS consecutive
-        // valid pixels; measured pixels before the start are kept but never
-        // used as a fill source (typically left-edge noise where the other
-        // imager has no view). At and after the start, holes are filled in a
+        // Bounded farest-from-around (combined rule): a measured pixel is
+        // only a fill source if at least MIN_SOURCE_DENSITY_PERCENT of the
+        // SOURCE_DENSITY_WINDOW_PIXELS square window around it (clipped at
+        // the image borders, computed from the original input) has valid
+        // depth, so a noise patch in an otherwise empty area cannot seed a
+        // fill; measured pixels that fail this keep their value but count
+        // as invalid below and are never used as a source. Each row's start
+        // is the first pixel of its first run of MIN_SOURCE_RUN_PIXELS
+        // consecutive source pixels; measured pixels before the start are
+        // kept but never used as a fill source (typically left-edge noise
+        // where the other imager has no view). At and after the start, holes are filled in a
         // single top-to-bottom, left-to-right pass from the same five
         // neighbors as modes 1 and 2 (top-left, top, left, bottom-left,
         // bottom), farthest wins: a measured source has distance 0, a filled
@@ -195,6 +201,8 @@ namespace librealsense
         {
             const int MAX_SPREAD_PIXELS = 16;
             const size_t MIN_SOURCE_RUN_PIXELS = 16;
+            const int SOURCE_DENSITY_WINDOW_PIXELS = 41;
+            const int MIN_SOURCE_DENSITY_PERCENT = 40;
 
             if (!width || !height)
                 return;
@@ -203,7 +211,64 @@ namespace librealsense
             const bool disparity = std::is_floating_point<T>::value;
 
             // Scratch buffers are members, reused across frames: assign()
-            // keeps the capacity, so steady-state frames do not allocate.
+            // and resize() keep the capacity, so steady-state frames do
+            // not allocate. Source eligibility is computed from the
+            // original input, before anything is filled, with running
+            // column sums: column_sums[i] is the valid count in column i
+            // over the current row's density window, and a horizontal
+            // sliding sum over it gives each pixel's window count.
+            const int radius = SOURCE_DENSITY_WINDOW_PIXELS / 2;
+            _bounded_column_sums.assign(width, 0);
+            for (size_t j = 0; j < std::min(height, static_cast<size_t>(radius) + 1); ++j)
+            {
+                const T* row = image_data + j * width;
+                for (size_t i = 0; i < width; ++i)
+                    _bounded_column_sums[i] += (row[i] > T(0)) ? 1 : 0;
+            }
+            _bounded_source.resize(count);
+            for (size_t j = 0; j < height; ++j)
+            {
+                const size_t y0 = (j > static_cast<size_t>(radius)) ? j - radius : 0;
+                const size_t y1 = std::min(height, j + radius + 1);
+                const int window_height = static_cast<int>(y1 - y0);
+                const T* row = image_data + j * width;
+                char* source_row = _bounded_source.data() + j * width;
+                int window_valid = 0;
+                for (size_t i = 0; i < std::min(width, static_cast<size_t>(radius) + 1); ++i)
+                    window_valid += _bounded_column_sums[i];
+                for (size_t i = 0; i < width; ++i)
+                {
+                    if (row[i] > T(0))
+                    {
+                        const size_t x0 = (i > static_cast<size_t>(radius)) ? i - radius : 0;
+                        const size_t x1 = std::min(width, i + radius + 1);
+                        const int window = static_cast<int>(x1 - x0) * window_height;
+                        // At least MIN_SOURCE_DENSITY_PERCENT valid, in integers.
+                        source_row[i] = (window_valid * 100 >= window * MIN_SOURCE_DENSITY_PERCENT) ? char(1) : char(0);
+                    }
+                    else
+                        source_row[i] = char(0);
+                    // Slide the window from column i to column i + 1.
+                    if (i >= static_cast<size_t>(radius))
+                        window_valid -= _bounded_column_sums[i - radius];
+                    if (i + radius + 1 < width)
+                        window_valid += _bounded_column_sums[i + radius + 1];
+                }
+                // Slide the column sums from row j to row j + 1.
+                if (j >= static_cast<size_t>(radius))
+                {
+                    const T* leaving = image_data + (j - radius) * width;
+                    for (size_t i = 0; i < width; ++i)
+                        _bounded_column_sums[i] -= (leaving[i] > T(0)) ? 1 : 0;
+                }
+                if (j + radius + 1 < height)
+                {
+                    const T* entering = image_data + (j + radius + 1) * width;
+                    for (size_t i = 0; i < width; ++i)
+                        _bounded_column_sums[i] += (entering[i] > T(0)) ? 1 : 0;
+                }
+            }
+
             _bounded_row_start.assign(height, width);
             size_t max_start = 0;
             for (size_t j = 0; j < height; ++j)
@@ -211,7 +276,7 @@ namespace librealsense
                 size_t run = 0;
                 for (size_t i = 0; i < width; ++i)
                 {
-                    run = (image_data[j * width + i] > T(0)) ? run + 1 : 0;
+                    run = _bounded_source[j * width + i] ? run + 1 : 0;
                     if (run >= MIN_SOURCE_RUN_PIXELS)
                     {
                         _bounded_row_start[j] = i + 1 - MIN_SOURCE_RUN_PIXELS;
@@ -249,7 +314,11 @@ namespace librealsense
                 {
                     if (row[i] > T(0))
                     {
-                        distance_row[i] = 0;
+                        // Measured pixels that fail the density check keep
+                        // their value but are not sources (distance stays
+                        // -1), so nothing fills from them.
+                        if (_bounded_source[j * width + i])
+                            distance_row[i] = 0;
                         continue;
                     }
                     T best = T(0);
@@ -267,13 +336,14 @@ namespace librealsense
                         consider(row[i - 1], distance_row[i - 1], best, best_distance);
                     if (j + 1 < height)
                     {
-                        // The row below is not processed yet: its measured
-                        // pixels at/after its own start are sources (0).
+                        // The row below is not processed yet: its source
+                        // pixels at/after its own start have distance 0.
                         const T* below = row + width;
                         const size_t below_start = _bounded_row_start[j + 1];
-                        if (i > 0 && i - 1 >= below_start)
+                        const char* source_below = _bounded_source.data() + (j + 1) * width;
+                        if (i > 0 && i - 1 >= below_start && source_below[i - 1])
                             consider(below[i - 1], 0, best, best_distance);
-                        if (i >= below_start)
+                        if (i >= below_start && source_below[i])
                             consider(below[i], 0, best, best_distance);
                     }
                     if (best != T(0))
@@ -419,6 +489,8 @@ namespace librealsense
         rs2::stream_profile     _target_stream_profile;
         uint8_t                 _hole_filling_mode;
         // Scratch buffers for the bounded mode, reused across frames.
+        std::vector<int>        _bounded_column_sums;
+        std::vector<char>       _bounded_source;
         std::vector<size_t>     _bounded_row_start;
         std::vector<int16_t>     _bounded_distance;
         std::vector<int16_t>     _bounded_left_distance;

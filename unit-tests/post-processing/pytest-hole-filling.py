@@ -98,26 +98,41 @@ def test_hole_filling_bounded_farest():
 
 
 def test_hole_filling_bounded_spread_limit():
-    # A fill may spread at most 16 pixels from a measured pixel.
-    pixels = np.zeros((3, 60), dtype=np.uint16)
-    pixels[1, 0:16] = 1000
+    # A fill may spread at most 16 pixels from a measured pixel. The
+    # measured block is tall enough that its pixels pass the 40%-of-41x41
+    # source-density check.
+    pixels = np.zeros((41, 60), dtype=np.uint16)
+    pixels[:, 0:16] = 1000
 
     result = _fill(pixels, 3)
-    assert result[1, 31] == 1000  # 16 pixels from the last measured pixel
-    assert result[1, 32] == 0     # 17 pixels away: out of reach
+    assert result[20, 31] == 1000  # 16 pixels from the last measured pixel
+    assert result[20, 32] == 0     # 17 pixels away: out of reach
 
 
 def test_hole_filling_bounded_isolated_noise():
-    # Measured pixels before the first run of 16 consecutive valid pixels in
-    # their row are kept, but must not seed a fill.
-    pixels = np.zeros((3, 60), dtype=np.uint16)
-    pixels[1, 0] = 500            # isolated left-edge noise
-    pixels[1, 21:37] = 1000       # first run of 16 consecutive valid pixels
+    # Measured pixels before the first run of 16 consecutive source pixels
+    # in their row are kept, but must not seed a fill. The measured block
+    # is tall and wide enough to pass the source-density check.
+    pixels = np.zeros((41, 60), dtype=np.uint16)
+    pixels[20, 0] = 500           # isolated left-edge noise
+    pixels[:, 21:53] = 1000       # first run of source pixels starts at 21
 
     result = _fill(pixels, 3)
-    assert result[1, 0] == 500    # kept as measured
-    assert result[1, 2] == 0      # not filled from the isolated pixel
-    assert result[1, 20] == 1000  # filled from the valid run
+    assert result[20, 0] == 500    # kept as measured
+    assert result[20, 2] == 0      # not filled from the isolated pixel
+    assert result[20, 20] == 1000  # filled from the valid run
+
+
+def test_hole_filling_bounded_wide_noise_patch():
+    # A noise patch wider than 16 pixels in an otherwise empty area must
+    # not seed a fill: none of its pixels has 40% valid depth in the
+    # 41x41 window around it, so it keeps its values and fills nothing,
+    # even though its rows contain a run of more than 16 measured pixels.
+    pixels = np.zeros((41, 80), dtype=np.uint16)
+    pixels[18:23, 28:52] = 500    # 24 pixels wide, 5 tall
+
+    result = _fill(pixels, 3)
+    assert np.array_equal(result, pixels)
 
 
 def test_hole_filling_bounded_no_valid_neighbor():
@@ -199,22 +214,24 @@ def test_hole_filling_bounded_foreground_beside_gap():
 
 ################################################################################################
 def test_hole_filling_bounded_left_edge_widths_and_noise():
-    # The left-edge start follows each row's first run of 16 valid pixels,
+    # The left-edge start follows each row's first run of 16 source pixels,
     # so rows with wider gaps start filling further right. Noise inside a
-    # gap is kept but never used as a fill source. The two measured rows are
-    # more than 16 rows apart so neither can fill the other's gap.
-    pixels = np.zeros((40, 80), dtype=np.uint16)
-    pixels[0, 20:] = 1000    # narrow gap: start at column 20
-    pixels[0, 2] = 500       # noise inside the gap
-    pixels[39, 40:] = 1000   # wide gap: start at column 40
-    pixels[39, 10] = 600     # noise inside the gap
+    # gap is kept but never used as a fill source. The two measured bands
+    # are 41 rows tall so their interior pixels pass the source-density
+    # check, and more than 16 rows apart so neither can fill the other's
+    # gap.
+    pixels = np.zeros((120, 80), dtype=np.uint16)
+    pixels[0:41, 20:] = 1000    # narrow gap: start at column 20
+    pixels[20, 2] = 500         # noise inside the gap
+    pixels[79:120, 40:] = 1000  # wide gap: start at column 40
+    pixels[99, 10] = 600        # noise inside the gap
 
     result = _fill(pixels, 3)
-    assert result[0, 4] == 1000    # 16 pixels left of the start: filled
-    assert result[0, 3] == 0       # 17 away, and the noise must not seed it
-    assert result[0, 2] == 500     # noise kept as measured
-    assert result[39, 24] == 1000  # 16 pixels left of this row's start
-    assert result[39, 23] == 0
-    assert result[39, 11] == 0     # not filled from the adjacent noise
-    assert result[39, 10] == 600   # noise kept as measured
-    assert result[20, 30] == 0     # out of reach of both measured rows
+    assert result[20, 4] == 1000   # 16 pixels left of the start: filled
+    assert result[20, 3] == 0      # 17 away, and the noise must not seed it
+    assert result[20, 2] == 500    # noise kept as measured
+    assert result[99, 24] == 1000  # 16 pixels left of this row's start
+    assert result[99, 23] == 0
+    assert result[99, 11] == 0     # not filled from the adjacent noise
+    assert result[99, 10] == 600   # noise kept as measured
+    assert result[60, 30] == 0     # out of reach of both measured bands
