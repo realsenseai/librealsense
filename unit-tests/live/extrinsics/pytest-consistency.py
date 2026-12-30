@@ -62,6 +62,8 @@ def is_identity(m):
     return matrices_equal(m, np.eye(4))
 
 
+@pytest.mark.known_issue("RSDEV-18100", device="D585 Prototype", device_type="USB", reason="D585 extrinsics test throws, likely Custom NN stream (RSDEV-18100)")
+@pytest.mark.known_issue("RSDEV-18100", device="Dual RGB", device_type="USB", reason="D585 extrinsics test throws, likely Custom NN stream (RSDEV-18100)")
 def test_extrinsics_graph_4x4(test_device):
     """Extrinsics graph - matrices 4x4
 
