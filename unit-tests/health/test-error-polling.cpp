@@ -75,10 +75,21 @@ struct fixture
     std::shared_ptr< notifications_processor > processor = std::make_shared< notifications_processor >();
     counter notified;
     std::atomic< bool > is_paused{ false };
-    polling_error_handler poller{ 5, error, alive, processor, std::make_shared< decoder >(), [this] { return is_paused.load(); } };
+    std::atomic< unsigned > pauses{ 1 };  // changes when a pause ends and another begins
+    std::atomic< bool > raise_at_next_pause{ false };  // an error after the last poll that saw no pause
+    polling_error_handler poller{ 5, error, alive, processor, std::make_shared< decoder >(), [this] { return get_pause(); } };
 
     fixture() { processor->set_callback( { &notified, []( rs2_notifications_callback * ) {} } ); }
     ~fixture() { poller.stop(); }
+
+    unsigned get_pause()
+    {
+        if( ! is_paused )
+            return 0;
+        if( raise_at_next_pause.exchange( false ) )
+            error->value = ERROR_CODE;
+        return pauses;
+    }
 
     // Returns once the queries that the pause still allows are over
     void pause()
@@ -130,9 +141,16 @@ TEST_CASE_METHOD( fixture, "an error from just before the pause is notified once
     // At every pause
     is_paused = false;
     std::this_thread::sleep_for( SEVERAL_POLLS );
-    pause();
+    raise_at_next_pause = true;
+    is_paused = true;
+    CHECK( wait_for( [&] { return notified.count == 2; } ) );
     check_no_query();
-    CHECK( notified.count == 1 );
+
+    // Also when no poll saw that the last one ended
+    error->value = ERROR_CODE;
+    ++pauses;
+    CHECK( wait_for( [&] { return notified.count == 3; } ) );
+    check_no_query();
 }
 
 
