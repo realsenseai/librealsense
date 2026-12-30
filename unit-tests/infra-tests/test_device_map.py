@@ -210,14 +210,14 @@ class TestCheck:
         assert report['runner'] == 'pytest'
 
     def test_slow_switch_link_degrades_dds_camera(self, monkeypatch, map_file):
-        monkeypatch.setattr(devices, 'hub', types.SimpleNamespace(slow_links={8: 100}))
+        monkeypatch.setattr(devices, 'hub', types.SimpleNamespace(check_port_link_speeds=lambda: {8: 100}))
         report = run_check(monkeypatch, map_file, 'bench1', None, D455(), D585S(), D555())
         assert report['status'] == device_map.STATUS_DEGRADED
         assert states_by_product(report) == {'D455': device_map.OK, 'D585S': device_map.OK, 'D555': device_map.DEGRADED}
         assert 'D555 DEGRADED(switch port 8 at 100 Mbps)' in device_map.render_line(report)
 
     def test_slow_link_found_inside_combined_hub(self, monkeypatch, map_file):
-        hubs = {'Acroname': types.SimpleNamespace(), 'UniFi Switch': types.SimpleNamespace(slow_links={8: 100})}
+        hubs = {'Acroname': types.SimpleNamespace(), 'UniFi Switch': types.SimpleNamespace(check_port_link_speeds=lambda: {8: 100})}
         monkeypatch.setattr(devices, 'hub', types.SimpleNamespace(hubs=hubs))
         report = run_check(monkeypatch, map_file, 'bench1', None, D455(), D585S(), D555())
         assert states_by_product(report)['D555'] == device_map.DEGRADED
