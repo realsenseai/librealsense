@@ -210,81 +210,85 @@ namespace librealsense
             const size_t count = width * height;
             const bool disparity = std::is_floating_point<T>::value;
 
-            // Scratch buffers are members, reused across frames: assign()
-            // and resize() keep the capacity, so steady-state frames do
-            // not allocate. Source eligibility is computed from the
-            // original input, before anything is filled, with running
-            // column sums: column_sums[i] is the valid count in column i
-            // over the current row's density window, and a horizontal
-            // sliding sum over it gives each pixel's window count.
-            const int radius = SOURCE_DENSITY_WINDOW_PIXELS / 2;
+            // Scratch buffers are members, reused across frames, so steady-state
+            // frames do not allocate. Source eligibility is computed from the
+            // original input, before anything is filled: column_sums[i] is the
+            // valid count of column i over the current row's density window, and
+            // the difference of two prefix sums gives each pixel's window count.
+            // _bounded_distance is set to 0 for a source and -1 otherwise.
+            // The loops are kept simple so that the compiler can vectorize them.
+            const size_t radius = SOURCE_DENSITY_WINDOW_PIXELS / 2;
             _bounded_column_sums.assign(width, 0);
-            for (size_t j = 0; j < std::min(height, static_cast<size_t>(radius) + 1); ++j)
-            {
-                const T* row = image_data + j * width;
-                for (size_t i = 0; i < width; ++i)
-                    _bounded_column_sums[i] += (row[i] > T(0)) ? 1 : 0;
-            }
-            _bounded_source.resize(count);
-            for (size_t j = 0; j < height; ++j)
-            {
-                const size_t y0 = (j > static_cast<size_t>(radius)) ? j - radius : 0;
-                const size_t y1 = std::min(height, j + radius + 1);
-                const int window_height = static_cast<int>(y1 - y0);
-                const T* row = image_data + j * width;
-                char* source_row = _bounded_source.data() + j * width;
-                int window_valid = 0;
-                for (size_t i = 0; i < std::min(width, static_cast<size_t>(radius) + 1); ++i)
-                    window_valid += _bounded_column_sums[i];
-                for (size_t i = 0; i < width; ++i)
-                {
-                    if (row[i] > T(0))
-                    {
-                        const size_t x0 = (i > static_cast<size_t>(radius)) ? i - radius : 0;
-                        const size_t x1 = std::min(width, i + radius + 1);
-                        const int window = static_cast<int>(x1 - x0) * window_height;
-                        // At least MIN_SOURCE_DENSITY_PERCENT valid, in integers.
-                        source_row[i] = (window_valid * 100 >= window * MIN_SOURCE_DENSITY_PERCENT) ? char(1) : char(0);
-                    }
-                    else
-                        source_row[i] = char(0);
-                    // Slide the window from column i to column i + 1.
-                    if (i >= static_cast<size_t>(radius))
-                        window_valid -= _bounded_column_sums[i - radius];
-                    if (i + radius + 1 < width)
-                        window_valid += _bounded_column_sums[i + radius + 1];
-                }
-                // Slide the column sums from row j to row j + 1.
-                if (j >= static_cast<size_t>(radius))
-                {
-                    const T* leaving = image_data + (j - radius) * width;
-                    for (size_t i = 0; i < width; ++i)
-                        _bounded_column_sums[i] -= (leaving[i] > T(0)) ? 1 : 0;
-                }
-                if (j + radius + 1 < height)
-                {
-                    const T* entering = image_data + (j + radius + 1) * width;
-                    for (size_t i = 0; i < width; ++i)
-                        _bounded_column_sums[i] += (entering[i] > T(0)) ? 1 : 0;
-                }
-            }
-
+            _bounded_prefix.assign(width + 2 * radius + 2, 0);
+            _bounded_need.resize(width);
+            _bounded_distance.resize(count);
             _bounded_row_start.assign(height, width);
+            uint16_t* column_sums = _bounded_column_sums.data();
+            uint16_t* prefix = _bounded_prefix.data();
+            uint16_t* need = _bounded_need.data();
+            for (size_t j = 0; j < std::min(height, radius); ++j)
+            {
+                const T* row = image_data + j * width;
+                for (size_t i = 0; i < width; ++i)
+                    column_sums[i] = uint16_t(column_sums[i] + (row[i] > T(0) ? 1 : 0));
+            }
             size_t max_start = 0;
+            int last_window_height = 0;
             for (size_t j = 0; j < height; ++j)
             {
-                size_t run = 0;
+                if (j + radius < height)
+                {
+                    const T* entering = image_data + (j + radius) * width;
+                    for (size_t i = 0; i < width; ++i)
+                        column_sums[i] = uint16_t(column_sums[i] + (entering[i] > T(0) ? 1 : 0));
+                }
+                if (j > radius)
+                {
+                    const T* leaving = image_data + (j - radius - 1) * width;
+                    for (size_t i = 0; i < width; ++i)
+                        column_sums[i] = uint16_t(column_sums[i] - (leaving[i] > T(0) ? 1 : 0));
+                }
+                const int window_height = int(std::min(height, j + radius + 1) - (j > radius ? j - radius : 0));
+                if (window_height != last_window_height)
+                {
+                    last_window_height = window_height;
+                    for (size_t i = 0; i < width; ++i)
+                    {
+                        const int w = int(std::min(width, i + radius + 1) - (i > radius ? i - radius : 0));
+                        // Rounded up, so exactly MIN_SOURCE_DENSITY_PERCENT still qualifies.
+                        need[i] = uint16_t((w * window_height * MIN_SOURCE_DENSITY_PERCENT + 99) / 100);
+                    }
+                }
+                // prefix[k + radius + 1] is the sum of columns 0..k, padded on both
+                // sides. It may wrap, but the difference of two entries is exact.
+                uint16_t total = 0;
                 for (size_t i = 0; i < width; ++i)
                 {
-                    run = _bounded_source[j * width + i] ? run + 1 : 0;
+                    total = uint16_t(total + column_sums[i]);
+                    prefix[i + radius + 1] = total;
+                }
+                for (size_t i = 0; i <= radius; ++i)
+                    prefix[width + radius + 1 + i] = total;
+                const T* row = image_data + j * width;
+                int16_t* distance_row = _bounded_distance.data() + j * width;
+                const uint16_t* right = prefix + 2 * radius + 1;
+                for (size_t i = 0; i < width; ++i)
+                {
+                    const uint16_t valid = uint16_t(right[i] - prefix[i]);
+                    distance_row[i] = int16_t(((row[i] > T(0)) & (valid >= need[i])) - 1);
+                }
+                size_t run = 0, start = width;
+                for (size_t i = 0; i < width; ++i)
+                {
+                    run = distance_row[i] == 0 ? run + 1 : 0;
                     if (run >= MIN_SOURCE_RUN_PIXELS)
                     {
-                        _bounded_row_start[j] = i + 1 - MIN_SOURCE_RUN_PIXELS;
+                        start = i + 1 - MIN_SOURCE_RUN_PIXELS;
                         break;
                     }
                 }
-                if (_bounded_row_start[j] > max_start)
-                    max_start = _bounded_row_start[j];
+                _bounded_row_start[j] = start;
+                max_start = std::max(max_start, start);
             }
 
             // Farthest wins: the largest depth, or the smallest disparity.
@@ -304,23 +308,17 @@ namespace librealsense
             // Single top-to-bottom, left-to-right pass at/after each row's
             // start. Distance is -1 for ineligible/unfilled, 0 for a measured
             // source, and the chosen neighbor's distance + 1 for a fill.
-            _bounded_distance.assign(count, int16_t(-1));
             for (size_t j = 0; j < height; ++j)
             {
                 const size_t start = _bounded_row_start[j];
                 T* row = image_data + j * width;
                 int16_t* distance_row = _bounded_distance.data() + j * width;
+                // Pixels left of the start are not used by this pass.
+                std::fill(distance_row, distance_row + start, int16_t(-1));
                 for (size_t i = start; i < width; ++i)
                 {
                     if (row[i] > T(0))
-                    {
-                        // Measured pixels that fail the density check keep
-                        // their value but are not sources (distance stays
-                        // -1), so nothing fills from them.
-                        if (_bounded_source[j * width + i])
-                            distance_row[i] = 0;
-                        continue;
-                    }
+                        continue;  // Measured: keep the value; distance is already set.
                     T best = T(0);
                     int best_distance = MAX_SPREAD_PIXELS;
                     if (j > 0)
@@ -340,10 +338,10 @@ namespace librealsense
                         // pixels at/after its own start have distance 0.
                         const T* below = row + width;
                         const size_t below_start = _bounded_row_start[j + 1];
-                        const char* source_below = _bounded_source.data() + (j + 1) * width;
-                        if (i > 0 && i - 1 >= below_start && source_below[i - 1])
+                        const int16_t* distance_below = distance_row + width;
+                        if (i > 0 && i - 1 >= below_start && distance_below[i - 1] == 0)
                             consider(below[i - 1], 0, best, best_distance);
-                        if (i >= below_start && source_below[i])
+                        if (i >= below_start && distance_below[i] == 0)
                             consider(below[i], 0, best, best_distance);
                     }
                     if (best != T(0))
@@ -489,8 +487,9 @@ namespace librealsense
         rs2::stream_profile     _target_stream_profile;
         uint8_t                 _hole_filling_mode;
         // Scratch buffers for the bounded mode, reused across frames.
-        std::vector<int>        _bounded_column_sums;
-        std::vector<char>       _bounded_source;
+        std::vector<uint16_t>   _bounded_column_sums;
+        std::vector<uint16_t>   _bounded_prefix;
+        std::vector<uint16_t>   _bounded_need;
         std::vector<size_t>     _bounded_row_start;
         std::vector<int16_t>     _bounded_distance;
         std::vector<int16_t>     _bounded_left_distance;
