@@ -125,6 +125,8 @@ class FirmwareErrorMonitor:
             }
 
 
+@pytest.mark.known_issue("RSDEV-18434", device="D585 Prototype", device_type="GMSL", reason="D585 FW 7.63.59186 reports memory errors around streaming (RSDEV-18434)")
+@pytest.mark.known_issue("RSDEV-18434", device="D585 Prototype", device_type="USB", reason="D585 FW 7.63.59186 reports memory errors around streaming (RSDEV-18434)")
 @pytest.mark.known_issue("RSDEV-18153", device="D585S", fw="8.63.58956",
                           reason="APM COMMUNICATION FAILURE every 1-2 s while streaming")
 def test_firmware_error_monitoring(test_device):
