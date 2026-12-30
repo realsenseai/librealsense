@@ -1025,11 +1025,12 @@ namespace librealsense
             }
 
             // DEPTH AUTO EXPOSURE MODE - available on global-shutter D400 SKUs.
-            // D455: since FW 5.15.0.0; other SKUs: FW 5.17.3.20.
+            // D455: since FW 5.15.0.0; other SKUs: FW 5.17.3.20, except 5.17.3.100 that supports only D455 and D457.
             const bool is_global_shutter = ( _device_capabilities & ds_caps::CAP_GLOBAL_SHUTTER ) == ds_caps::CAP_GLOBAL_SHUTTER;
             const firmware_version min_fw_for_ae_mode = (_pid == RS455_PID) ? firmware_version("5.15.0.0")
                                                                             : firmware_version("5.17.3.20");
             if (is_global_shutter && _fw_version >= min_fw_for_ae_mode &&
+                    (_fw_version != firmware_version("5.17.3.100") || val_in_range(_pid, { RS455_PID, RS457_PID })) &&
                     (!_is_mipi_device || mipi_driver_version >= rsutils::version("1.0.5.7")))
             {
                 auto depth_auto_exposure_mode = std::make_shared<uvc_xu_option<uint8_t>>( raw_depth_sensor,
