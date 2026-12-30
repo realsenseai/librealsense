@@ -28,7 +28,8 @@ void init_pipeline(py::module &m) {
     };
     py::class_<pipeline_wrapper> pipeline_wrapper_class(m, "pipeline_wrapper");
     
-    py::class_<rs2::config> config(m, "config", "The config allows pipeline users to request filters for the pipeline streams and device selection and configuration.\n"
+    // Keeps the profile that it resolved, see pipeline_profile
+    py::class_<rs2::config, py_holder<rs2::config>> config(m, "config", "The config allows pipeline users to request filters for the pipeline streams and device selection and configuration.\n"
                                    "This is an optional step in pipeline creation, as the pipeline resolves its streaming device internally.\n"
                                    "Config provides its users a way to set the filters and test if there is no conflict with the pipeline requirements from the device.\n"
                                    "It also allows the user to find a matching device for the config filters and the pipeline, in order to select a device explicitly, "

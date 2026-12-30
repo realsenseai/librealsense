@@ -1,6 +1,8 @@
 # License: Apache 2.0. See LICENSE file in root directory.
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
+import subprocess
+import sys
 import threading
 
 import numpy as np
@@ -280,6 +282,31 @@ def test_record_segmentation_mask(tmp_path, compress):
         s.close()
     for stream, bpp in streams:
         assert played[stream] == [(i, 0, 15, pixels(bpp, i).tobytes()) for i in range(3)], f"{stream[0]} differs"
+
+
+def test_config_releases_the_device_last(tmp_path):
+    """The device waits for its running callback, which needs the GIL"""
+    filename = str(tmp_path / "recording.db3")
+    record_software_device(filename)
+    code = """
+import sys, threading, time
+import pyrealsense2 as rs
+pipe = rs.pipeline()
+config = rs.config()
+config.enable_device_from_file(sys.argv[1], repeat_playback=False)
+sensor = config.resolve(rs.pipeline_wrapper(pipe)).get_device().query_sensors()[0]
+in_callback = threading.Event()
+def on_frame(frame):
+    in_callback.set()
+    time.sleep(0.5)
+sensor.open(sensor.get_stream_profiles())
+sensor.start(on_frame)
+assert in_callback.wait(5)
+del sensor, pipe
+del config
+"""
+    # In another process, because a hang can't be interrupted
+    subprocess.run([sys.executable, "-c", code, filename], timeout=20, check=True)
 
 
 def test_stop_right_after_start(tmp_path):
