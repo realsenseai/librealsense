@@ -72,6 +72,20 @@ def sensor( test_device ):
     s.set_option( rs.option.segmentation_class, classes )
 
 
+@pytest.fixture
+def aligned_depth_off( test_device ):
+    dev, _ = test_device
+    s = dev.first_depth_sensor()
+    option = rs.option.enable_aligned_depth
+    if not s.supports( option ):
+        yield
+        return
+    aligned = s.get_option( option )
+    s.set_option( option, 0 )
+    yield
+    s.set_option( option, aligned )
+
+
 def test_class_option( sensor ):
     r = sensor.get_option_range( rs.option.segmentation_class )
     assert r.min == 1
@@ -86,30 +100,21 @@ def test_class_option( sensor ):
             sensor.set_option( rs.option.segmentation_class, unsupported & -unsupported )
 
 
-def test_rgb_mask_extrinsics( test_device, sensor ):
-    """The mask lines up with the color image it is built from (Color 1 in dual RGB), so it has the same extrinsics"""
+def test_rgb_mask_extrinsics( test_device, sensor, aligned_depth_off ):
+    """The mask lines up with the color image it is built from (Color 1 in dual RGB), so it has the same extrinsics.
+    Aligned depth has the extrinsics of color too, which would hide a mask registered as depth"""
     mask = mask_profile( sensor )
     dev, _ = test_device
     color_sensor = find_color_sensor( dev ) or dev.first_depth_sensor()
     color = next( p for p in color_sensor.profiles
                   if p.stream_type() == rs.stream.color and p.stream_index() in ( 0, 1 ) )
-    depth_sensor = dev.first_depth_sensor()
-    depth = next( p for p in depth_sensor.profiles if p.stream_type() == rs.stream.depth )
+    depth = next( p for p in dev.first_depth_sensor().profiles if p.stream_type() == rs.stream.depth )
 
-    # Aligned depth has the extrinsics of color, which would hide a mask registered as depth
-    align = rs.option.enable_aligned_depth
-    aligned = depth_sensor.get_option( align ) if depth_sensor.supports( align ) else 0
-    if aligned:
-        depth_sensor.set_option( align, 0 )
-    try:
-        mask_to_color = mask.get_extrinsics_to( color )
-        mask_to_depth, color_to_depth = mask.get_extrinsics_to( depth ), color.get_extrinsics_to( depth )
-    finally:
-        if aligned:
-            depth_sensor.set_option( align, aligned )
-
+    mask_to_color = mask.get_extrinsics_to( color )
     assert mask_to_color.rotation == [1, 0, 0, 0, 1, 0, 0, 0, 1]
     assert mask_to_color.translation == [0, 0, 0]
+
+    mask_to_depth, color_to_depth = mask.get_extrinsics_to( depth ), color.get_extrinsics_to( depth )
     assert mask_to_depth.rotation == pytest.approx( color_to_depth.rotation )
     assert mask_to_depth.translation == pytest.approx( color_to_depth.translation )
 
