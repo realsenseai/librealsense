@@ -141,10 +141,7 @@ public:
 
     bool wait_for( size_t count ) const
     {
-        auto const deadline = steady_clock::now() + std::chrono::seconds( 5 );
-        while( get().size() < count && steady_clock::now() < deadline )
-            std::this_thread::sleep_for( milliseconds( 1 ) );
-        return get().size() >= count;
+        return ::wait_for( [&] { return get().size() >= count; } );
     }
 
 private:
@@ -316,18 +313,12 @@ struct player
     // Not by the status: a short file may be over before it is seen playing
     void wait_for_stop( int before ) const
     {
-        auto const deadline = steady_clock::now() + std::chrono::seconds( 15 );
-        while( *times_stopped == before && steady_clock::now() < deadline )
-            std::this_thread::sleep_for( milliseconds( 1 ) );
-        REQUIRE( *times_stopped > before );
+        REQUIRE( wait_for( [&] { return *times_stopped > before; }, std::chrono::seconds( 15 ) ) );
     }
 
     void wait_for_status( rs2_playback_status status )
     {
-        auto const deadline = steady_clock::now() + std::chrono::seconds( 10 );
-        while( device.current_status() != status && steady_clock::now() < deadline )
-            std::this_thread::sleep_for( milliseconds( 1 ) );
-        REQUIRE( device.current_status() == status );
+        REQUIRE( wait_for( [&] { return device.current_status() == status; }, std::chrono::seconds( 10 ) ) );
     }
 
     void play_slowly()
