@@ -668,6 +668,8 @@ def test_depth_and_ir_join_mapping(device, mapping, source, indices):
     stop( occ )
 
 
+@pytest.mark.known_issue( "RSDEV-18356", device="Dual RGB", device_type="GMSL", reason="RSDEV-18356: no segmented Occupancy/LPCL frames on D585 FW 7.63.59186" )
+@pytest.mark.known_issue( "RSDEV-18356", device="Dual RGB", device_type="USB", reason="RSDEV-18356: no segmented Occupancy/LPCL frames on D585 FW 7.63.59186" )
 def test_colors_and_occ_2c(device, mapping):
     """Join Mapping twice. Both colors must recover and Mapping must survive each close."""
     if not is_2c( device ):
