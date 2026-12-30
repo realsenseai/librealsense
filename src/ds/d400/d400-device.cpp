@@ -32,6 +32,7 @@
 #include <src/hdr-config.h>
 #include <src/ds/ds-thermal-monitor.h>
 #include <src/fw-update/fw-update-unsigned.h>
+#include <src/core/health-monitor-interface.h>
 
 #include <rsutils/lazy.h>
 #include <rsutils/type/fourcc.h>
@@ -690,6 +691,18 @@ namespace librealsense
         // Signal background loops (polling_error_handler) so they exit cleanly on the
         // next tick instead of firing one more failing FW query before being joined.
         _is_alive->store( false );
+        if( _polling_error_handler )
+            _polling_error_handler->stop();  // it uses the health monitor
+        // Its thread uses the sensors
+        _health.reset();
+    }
+
+    bool d400_device::extend_to( rs2_extension extension_type, void ** ptr )
+    {
+        if( extension_type != RS2_EXTENSION_HEALTH_MONITOR || ! ptr )
+            return false;
+        *ptr = _health.get();
+        return *ptr != nullptr;
     }
 
     void d400_device::init(std::shared_ptr<context> ctx,
@@ -783,6 +796,10 @@ namespace librealsense
             get_fw_details( gvd_buff, optic_serial, asic_serial, fwv );
 
             _fw_version = firmware_version(fwv);
+
+            if( ! _is_mipi_device && supports_health_reports() )
+                _health.set( [this, info = group.uvc_devices.front()]
+                             { return create_usb_health_monitor( *get_backend(), info, d400_fw_error_report ); } );
 
             if (_fw_version >= firmware_version("5.10.4.0"))
                 _device_capabilities = parse_device_capabilities( gvd_buff );
@@ -899,7 +916,8 @@ namespace librealsense
                         error_control,
                         std::weak_ptr<std::atomic<bool>>( _is_alive ),
                         raw_depth_sensor->get_notifications_processor(),
-                        std::make_shared< ds_notification_decoder >( d400_fw_error_report ) );
+                        std::make_shared< ds_notification_decoder >( d400_fw_error_report ),
+                        [this] { return _health.get_polling_pause(); } );
 
                     depth_sensor.register_option(RS2_OPTION_ERROR_POLLING_ENABLED, std::make_shared<polling_errors_disable>(_polling_error_handler));
                 }
@@ -1645,5 +1663,11 @@ namespace librealsense
         if( _is_mipi_device )
             return _pid == ds::RS401_GMSL_PID && _fw_version >= firmware_version( "5.17.4.13" );
         return _pid == ds::RS405_PID;
+    }
+
+    // Earlier FW may have the health controls, but its reports have another header
+    bool d400_device::supports_health_reports() const
+    {
+        return _fw_version >= firmware_version( "5.17.6.10" );
     }
 }

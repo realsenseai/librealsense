@@ -102,13 +102,14 @@ TEST_CASE( "GMSL IMU buffer split", "[v4l2][imu]" )
 TEST_CASE( "GMSL health controls", "[v4l2][health]" )
 {
     using librealsense::health::GMSL_HEALTH_XU;
+    bool const is_d5xx = GENERATE( true, false );
+    CAPTURE( is_d5xx );
     // Consecutive, from the camera's first health control
-    auto const first = xu_to_cid( GMSL_HEALTH_XU, health::GMSL_HEALTH_ENABLE, true );
-    CHECK( ( first & 0xff ) == 67 );
-    CHECK( xu_to_cid( GMSL_HEALTH_XU, health::GMSL_HEALTH_PERIOD, true ) == first + 4 );
-    CHECK( xu_to_cid( GMSL_HEALTH_XU, health::GMSL_HEALTH_LOG_SEVERITY, true ) == first + 8 );
-    CHECK_THROWS( xu_to_cid( GMSL_HEALTH_XU, 0, true ) );
-    CHECK_THROWS( xu_to_cid( GMSL_HEALTH_XU, 10, true ) );
-    CHECK_THROWS( xu_to_cid( GMSL_HEALTH_XU, 1, false ) );
+    auto const first = xu_to_cid( GMSL_HEALTH_XU, health::GMSL_HEALTH_ENABLE, is_d5xx );
+    CHECK( ( first & 0xff ) == ( is_d5xx ? 67 : 56 ) );
+    CHECK( xu_to_cid( GMSL_HEALTH_XU, health::GMSL_HEALTH_PERIOD, is_d5xx ) == first + 4 );
+    CHECK( xu_to_cid( GMSL_HEALTH_XU, health::GMSL_HEALTH_LOG_SEVERITY, is_d5xx ) == first + 8 );
+    CHECK_THROWS( xu_to_cid( GMSL_HEALTH_XU, 0, is_d5xx ) );
+    CHECK_THROWS( xu_to_cid( GMSL_HEALTH_XU, 10, is_d5xx ) );
 }
 #endif

@@ -53,6 +53,18 @@ struct report_builder
         return *this;
     }
 
+    // A log record of a D400
+    report_builder & d400_log( uint16_t event, uint16_t param )
+    {
+        librealsense::fw_logs::fw_log_binary log{};
+        log.magic_number = librealsense::fw_logs::fw_logs_magic_number;
+        log.severity = librealsense::health::FW_LOG_ERROR;
+        log.event_id = event;
+        log.p1 = param;
+        log.timestamp = 123456;
+        return append( log );
+    }
+
     report_builder & temperatures( int8_t soc, int8_t projector, int8_t imu, bool imu_valid = true )
     {
         librealsense::health::temperatures_payload data{};

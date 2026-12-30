@@ -81,6 +81,22 @@ TEST_CASE( "Health report fields", "[health]" )
         CHECK( report->logs[1][0] == 0xA5 );
         CHECK( report->logs[1].back() == 0x11 );
     }
+    SECTION( "logs of a D400 have a fixed size" )
+    {
+        report_builder builder( LOGS );
+        builder.header.version = REPORT_VERSION;
+        for( uint16_t i = 0; i < 12; ++i )  // as many as fit
+            builder.d400_log( i, 0xFFFF );
+        auto report = reader.read( builder.build(), START );
+        REQUIRE( report );
+        REQUIRE( report->logs.size() == 12 );
+        for( size_t i = 0; i < 12; ++i )
+        {
+            auto const & log = report->logs[i];
+            REQUIRE( log.size() == sizeof( fw_logs::fw_log_binary ) );
+            CHECK( std::equal( log.begin(), log.end(), builder.payload.begin() + i * log.size() ) );
+        }
+    }
     SECTION( "a cut log record has the size its header tells" )
     {
         auto report = reader.read( report_builder( LOGS ).log( 400, 0x11 ).build(), START );

@@ -8,6 +8,7 @@
 
 #include <src/api.h>
 #include <src/context.h>
+#include <src/fw-logs/fw-logs-parser.h>
 #include <src/health/health-monitor.h>
 #include <src/software-device.h>
 #include <src/software-device-info.h>
@@ -403,6 +404,38 @@ TEST_CASE_METHOD( fixture, "Recorded health reports are played back as they were
     CHECK( *p.frames == 10 );
     CHECK( p.played.get() == expected );
     CHECK( p.device.get_duration() < stream_time + milliseconds( 500 ) );  // the second before the first frame is not in the file
+}
+
+
+TEST_CASE_METHOD( fixture, "FW logs of a D400 can be parsed, also from a recording", "[health]" )
+{
+    auto recorder = record();
+    rs2::health_monitor health( device() );
+    live.listen_to( health );
+    health.start( LOGS );
+    report_builder builder( LOGS );
+    builder.header.version = REPORT_VERSION;
+    builder.d400_log( 5, 42 ).d400_log( 6, 0 );
+    stream( *recorder, 3, [&]( int i ) { if( i == 1 ) camera->transport->send( builder ); } );
+    REQUIRE( live.wait_for( 1 ) );
+    recorder.reset();
+
+    player p( ctx, file );
+    REQUIRE( p.health );
+    p.health.start( LOGS );
+    p.play_to_end();
+    REQUIRE( p.played.get() == live.get() );
+
+    auto parser = std::make_shared< fw_logs::fw_logs_parser >(
+        R"(<Format><Event id="5" numberOfArguments="1" format="Five {0}"/><Event id="6" numberOfArguments="0" format="Six"/></Format>)" );
+    auto const logs = p.played.get()[0].logs;
+    REQUIRE( logs.size() == 2 );
+    fw_logs::fw_logs_binary_data const first{ logs[0] }, second{ logs[1] };
+    auto const parsed = parser->parse_fw_log( &first );
+    CHECK( parsed.message == "Five 42" );
+    CHECK( parsed.severity == RS2_LOG_SEVERITY_ERROR );
+    CHECK( parsed.timestamp == 123456 );
+    CHECK( parser->parse_fw_log( &second ).message == "Six" );
 }
 
 

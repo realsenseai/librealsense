@@ -59,15 +59,20 @@ std::vector< std::vector< uint8_t > > report_parser::logs() const
     auto const end = begin + _header.payload_size;
     for( auto record = begin; record < end; )
     {
-        fw_logs::extended_fw_log_binary log;
-        if( size_t( end - record ) < sizeof( log ) )
+        size_t const left = end - record;
+        bool const is_extended = *record != fw_logs::fw_logs_magic_number;  // D500; the records of D400 have a fixed size
+        size_t size = is_extended ? sizeof( fw_logs::extended_fw_log_binary ) : sizeof( fw_logs::fw_log_binary );
+        if( left < size )
         {
-            LOG_WARNING( "Health logs report ends with " << ( end - record ) << " bytes that are not a log record" );
+            LOG_WARNING( "Health logs report ends with " << left << " bytes that are not a log record" );
             break;
         }
-        std::memcpy( &log, record, sizeof( log ) );
-        size_t size = sizeof( log ) + log.total_params_size_bytes;
-        size_t const left = end - record;
+        if( is_extended )
+        {
+            fw_logs::extended_fw_log_binary log;
+            std::memcpy( &log, record, sizeof( log ) );
+            size += log.total_params_size_bytes;
+        }
         if( size > left )
         {
             // Padded to the size in its header, because the FW logs parser reads that much
