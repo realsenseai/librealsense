@@ -132,6 +132,12 @@ public:
         return _state->reports;
     }
 
+    void set( std::vector< received > const & reports ) const
+    {
+        std::lock_guard< std::mutex > lock( _state->mutex );
+        _state->reports = reports;
+    }
+
     std::vector< unsigned > sequences() const
     {
         std::vector< unsigned > result;
@@ -236,8 +242,42 @@ struct fixture
         recorded_sensor.close();
     }
 
+    // The file and what the application got meanwhile, to record once for all the tests that need the same
+    struct kept_recording
+    {
+        std::string file, content;
+        std::vector< received > reports;
+    };
+
+    void record_once( kept_recording & kept, std::function< void() > const & make )
+    {
+        if( kept.content.empty() )
+        {
+            make();
+            std::ifstream in( file, std::ios::binary );
+            kept = { file, { std::istreambuf_iterator< char >( in ), {} }, live.get() };
+            REQUIRE_FALSE( kept.content.empty() );
+            return;
+        }
+        file = kept.file;
+        std::ofstream( file, std::ios::binary ) << kept.content;
+        live.set( kept.reports );
+    }
+
+    void record_temperatures()
+    {
+        static kept_recording kept;
+        record_once( kept, [this] { make_temperatures_recording(); } );
+    }
+
+    void record_reports_after_the_last_frame()
+    {
+        static kept_recording kept;
+        record_once( kept, [this] { make_recording_with_reports_after_the_last_frame(); } );
+    }
+
     // 20 frames, with a temperatures report after each
-    void record_temperatures( bool compressed = true )
+    void make_temperatures_recording( bool compressed = true )
     {
         auto recorder = record( compressed );
         rs2::health_monitor health( *recorder );
@@ -249,7 +289,7 @@ struct fixture
     }
 
     // 3 frames, and then 8 temperatures reports
-    void record_reports_after_the_last_frame()
+    void make_recording_with_reports_after_the_last_frame()
     {
         auto recorder = record();
         rs2::health_monitor health( device() );
@@ -453,7 +493,7 @@ TEST_CASE_METHOD( fixture, "Recording without health reports", "[health]" )
 
 TEST_CASE_METHOD( fixture, "A recorded health report that can't be read is skipped", "[health]" )
 {
-    record_temperatures( false );  // so that the text of the reports is in the file
+    make_temperatures_recording( false );  // so that the text of the reports is in the file
     {
         std::fstream recording( file, std::ios::in | std::ios::out | std::ios::binary );
         std::string const content{ std::istreambuf_iterator< char >( recording ), {} };
@@ -585,8 +625,10 @@ TEST_CASE_METHOD( fixture, "Health reports after the last frame", "[health]" )
     SECTION( "no one waits for the reports of a channel that is off" )
     {
         p.device.set_real_time( true );
-        p.device.set_playback_speed( 0.02f );  // 20 s for the reports
-        p.play_to_end();                       // has 10 s
+        p.device.set_playback_speed( 0.1f );  // 4 s for the reports
+        auto const start = steady_clock::now();
+        p.play_to_end();
+        CHECK( steady_clock::now() - start < milliseconds( 2500 ) );
         CHECK( *p.frames == 3 );
     }
     SECTION( "pause" )

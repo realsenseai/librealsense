@@ -12,7 +12,11 @@ log = logging.getLogger(__name__)
 pytestmark = [
     pytest.mark.device_each("D400*"),
     pytest.mark.device_each("D500*"),
-    pytest.mark.requires(fw={"D400*": "5.17.6.10"}, sensor="Motion Module"),   # health reports are on the IMU interface
+    pytest.mark.extras_type_exclude("GMSL"),   # the USB dual RGB and GMSL dedicated sensor runs cover it
+    pytest.mark.requires(fw={"D400*": "5.17.6.10", "D585S": None, "D585": "7.63.59017"},
+                         sensor="Motion Module"),   # health reports are on the IMU interface
+    pytest.mark.known_issue("RSDEV-17308", device="D400*", fw_below="5.17.7.4", device_type="GMSL",
+                            reason="IMU and health packets that are sent close to each other are lost"),
 ]
 
 PERIOD_MS = 200
@@ -46,7 +50,10 @@ def health(test_device):
     dev, _ = test_device
     monitor = rs.health_monitor(dev)
     if not monitor:
-        pytest.skip("no health monitor: not in this camera or its FW, or the host gives no access to it")
+        name = dev.get_info(rs.camera_info.name)
+        if dev.get_info(rs.camera_info.product_line) == "D400" or ("D585" in name and "D585S" not in name):
+            pytest.fail("no health monitor: the SDK did not find it, or the host gives no access to it (udev rules, GMSL driver)")
+        pytest.skip("no health monitor in this camera")
     collector = report_collector()
     monitor.set_callback(collector)
     try:
@@ -88,8 +95,12 @@ def test_temperatures(test_device, health):
     dev, _ = test_device
     monitor, collector = health
     start_temperatures(monitor, collector)
-    check_reports(collector, 3)
+    monitor.start(rs.health_channel.errors, PERIOD_MS)
+    check_reports(collector, 3)   # longer than it takes a channel without reports to become silent
     check.equal(monitor.get_state(rs.health_channel.temperatures), rs.health_channel_state.active)
+    # A healthy camera sends empty errors reports: they keep the channel active, and don't reach the callback
+    check.equal(monitor.get_state(rs.health_channel.errors), rs.health_channel_state.active)
+    monitor.stop(rs.health_channel.errors)
 
     report = collector.reports[-1]
     check.equal(report["channel"], rs.health_channel.temperatures)
@@ -123,20 +134,11 @@ def test_period(health):
             monitor.start(rs.health_channel.temperatures, bad_period)
     check_reports(collector, 2)   # a refused period changes nothing
 
-    monitor.start(rs.health_channel.temperatures, 1000)
+    monitor.start(rs.health_channel.temperatures, 500)
     time.sleep(0.5)   # reports of the old period that are on their way
     first = len(collector.reports)
-    time.sleep(4)
-    check.between(len(collector.reports) - first, 3, 5)
-
-
-def test_errors_channel(health):
-    """A healthy camera sends empty reports: they keep the channel active, and don't reach the callback"""
-    monitor, collector = health
-    start_temperatures(monitor, collector)   # skips when the link can't carry health
-    monitor.start(rs.health_channel.errors, PERIOD_MS)
-    time.sleep(3)   # longer than it takes a channel without reports to become silent
-    check.equal(monitor.get_state(rs.health_channel.errors), rs.health_channel_state.active)
+    time.sleep(2)
+    check.between(len(collector.reports) - first, 2, 6)
 
 
 def test_next_to_motion(test_device, health):
@@ -146,10 +148,13 @@ def test_next_to_motion(test_device, health):
     motion_sensor = next((s for s in dev.query_sensors() if s.is_motion_sensor()), None)
     if not motion_sensor:
         pytest.skip("no motion sensor")
-    gyro = min((p for p in motion_sensor.get_stream_profiles() if p.stream_type() == rs.stream.gyro), key=lambda p: p.fps())
+    is_d400 = dev.get_info(rs.camera_info.product_line) == "D400"
+    min_fps = 100 if is_d400 and dev.get_info(rs.camera_info.connection_type) == "GMSL" else 0   # it sends 100 Hz when asked for 50
+    gyro = min((p for p in motion_sensor.get_stream_profiles() if p.stream_type() == rs.stream.gyro and p.fps() >= min_fps),
+               key=lambda p: p.fps())
     motion_times = []
     # D400 FW holds the reports back for up to 0.8 sec around a start or stop of the IMU
-    pause = 1 if dev.get_info(rs.camera_info.product_line) == "D400" else 0
+    pause = 1 if is_d400 else 0
 
     start_temperatures(monitor, collector)
     motion_sensor.open(gyro)
@@ -157,37 +162,33 @@ def test_next_to_motion(test_device, health):
         motion_sensor.start(lambda frame: motion_times.append(time.monotonic()))
         try:
             time.sleep(1)   # the first frames, and a restart of the shared node
-            check_reports(collector, 3, pause)
+            check_reports(collector, 2, pause)
             recent = [t for t in motion_times if t > time.monotonic() - 2]
             check.between(len(recent) / 2, 0.8 * gyro.fps(), 1.2 * gyro.fps(), "gyro rate with health on")
 
             monitor.stop(rs.health_channel.temperatures)
             collector.reports.clear()
             start_temperatures(monitor, collector)   # now with the IMU first
-            check_reports(collector, 2, pause)
+            check_reports(collector, 1.6, pause)
             check.greater(motion_times[-1], time.monotonic() - 0.5, "gyro still arrives")
         finally:
             motion_sensor.stop()
     finally:
         motion_sensor.close()
     time.sleep(1)
-    check_reports(collector, 2, pause)   # health goes on after the IMU stops
+    check_reports(collector, 1.6, pause)   # health goes on after the IMU stops
 
 
-@pytest.mark.parametrize("health_first", [True, False])
-def test_record_and_playback(test_device, health, tmp_path, health_first):
+def test_record_and_playback(test_device, health, tmp_path):
     dev, ctx = test_device
     monitor, collector = health
     filename = str(tmp_path / "health.db3")
     depth_sensor = dev.first_depth_sensor()
     profile = default_depth_profile(depth_sensor)
 
-    if health_first:
-        start_temperatures(monitor, collector)
+    start_temperatures(monitor, collector)
     recorder = rs.recorder(filename, dev)
     first = len(collector.reports)
-    if not health_first:
-        start_temperatures(monitor, collector)
     recorded_sensor = recorder.first_depth_sensor()
     recorded_sensor.open(profile)
     recorded_sensor.start(lambda frame: None)

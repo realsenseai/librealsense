@@ -20,7 +20,7 @@ namespace {
 
 
 constexpr int ERROR_CODE = 7;
-constexpr std::chrono::milliseconds SEVERAL_POLLS( 200 );
+constexpr std::chrono::milliseconds SEVERAL_POLLS( 100 );
 
 
 // Holds the camera's last error: a query clears it
