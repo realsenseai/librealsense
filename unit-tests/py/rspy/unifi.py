@@ -222,7 +222,6 @@ class UniFiSwitch(device_hub.device_hub):
         self.client = discover(self.ip, self.username, self.password, retries=REBOOT_RETRIES)
         if self.client is None:
             raise RuntimeError("UniFi switch did not come back after reboot")
-        self.slow_links = self._log_port_link_speeds()  # the links the tests will run on
 
     def is_connected(self):
         if self.client is None:
