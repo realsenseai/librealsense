@@ -8,9 +8,9 @@ One WebSocket per (device, stream). Each binary message is one frame:
     [uint32 little-endian header length][header JSON, UTF-8][frame bytes, unchanged]
     then, for a Z16 depth frame: [color table: RGB of every depth value, "color_table_size" bytes]
 
-Where the SDK reads a frame's bytes, the message has its reading instead: a labeled point cloud's vertices
-(float32 x, y, z each), then a label byte per point, with the SDK's width and height; an object detection frame's
-detections, in the header, and no bytes. A frame the SDK can't read is not sent.
+A labeled point cloud's bytes are its vertices (float32 x, y, z each), then a label byte per point; its header has
+the SDK's width and height. An object detection frame's detections are in the header, and it has no bytes.
+A frame the SDK can't read is not sent.
 
 The header holds what the SDK reports about the frame: number, timestamp, its domain,
 the frame's metadata, its profile (stream, format, fps, size), intrinsics, and depth units. A subscriber
@@ -62,10 +62,9 @@ def encode_frame(frame: rs.frame, color_table: bytes = b"") -> bytes:
     if frame.is_depth_frame():
         header["units"] = frame.as_depth_frame().get_units()  # meters per depth value; can change while streaming
     data = frame.get_data()
-    if frame.is_labeled_points():  # past the header some firmware puts before them
+    if frame.is_labeled_points():  # its profile's size is not the cloud's
         points = frame.as_labeled_points()
         header.update(width=points.get_width(), height=points.get_height())
-        data = b"".join((points.get_vertices(), points.get_labels()))  # one copy, as a frame's bytes take
     if frame.is_object_detection_frame():
         frame = frame.as_object_detection_frame()
         header["detections"] = [_detection(frame.get_detection(i)) for i in range(frame.get_detection_count())]
