@@ -225,6 +225,58 @@ def test_non_realtime_pipeline_callback(tmp_path, stream_type):
         pipe.stop()
 
 
+@pytest.mark.parametrize("compress", [False, True])
+def test_record_segmentation_mask(tmp_path, compress):
+    """The segmentation mask and the color next to it survive recording and playback"""
+    filename = str(tmp_path / "mask.db3")
+    W, H = 640, 360
+    color, mask = (rs.stream.color, rs.format.rgb8), (rs.stream.segmentation, rs.format.y8)
+
+    def pixels(bpp, i):
+        return (np.arange(W * H * bpp) // 7 + i).astype(np.uint8) % 4  # the mask holds class labels, 0 to 3
+
+    sd = rs.software_device()
+    sensor = sd.add_sensor("Synthetic")
+    profiles = []
+    for uid, ((stream, fmt), bpp) in enumerate(((color, 3), (mask, 1))):
+        vs = prepare_video_stream(W, H, bpp)
+        vs.type, vs.fmt, vs.uid, vs.fps = stream, fmt, uid, 15
+        profiles.append((sensor.add_video_stream(vs), bpp))
+
+    recorder = rs.recorder(filename, sd, compress)
+    sensor.open([p for p, _ in profiles])
+    sensor.start(lambda f: None)
+    for i in range(3):
+        for profile, bpp in profiles:
+            frame = prepare_depth_frame(rs.software_video_frame(), W, bpp, profile)
+            frame.pixels, frame.frame_number, frame.timestamp = pixels(bpp, i), i, 10000 + i * 1000 / 15
+            sensor.on_video_frame(frame)
+    sensor.stop()
+    sensor.close()
+    recorder.pause()
+    recorder = None
+
+    player = rs.context().load_device(filename)
+    player.set_real_time(False)
+    s = player.query_sensors()[0]
+    played = {color: [], mask: []}
+
+    def on_frame(f):
+        p = f.get_profile()
+        played[(p.stream_type(), p.format())].append((f.get_frame_number(), p.stream_index(), p.fps(), bytes(f.get_data())))
+
+    s.open(s.get_stream_profiles())
+    s.start(on_frame)
+    timer = Timer(5)
+    timer.start()
+    while min(map(len, played.values())) < 3 and not timer.has_expired():
+        time.sleep(0.01)
+    s.stop()
+    s.close()
+    for stream, bpp in ((color, 3), (mask, 1)):
+        assert played[stream] == [(i, 0, 15, pixels(bpp, i).tobytes()) for i in range(3)], f"{stream[0]} differs"
+
+
 def test_stop_right_after_start(tmp_path):
     """Stopping a playback sensor right after start leaves playback stopped"""
     filename = str(tmp_path / "recording.db3")

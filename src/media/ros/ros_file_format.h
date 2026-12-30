@@ -305,6 +305,7 @@ namespace librealsense
             case RS2_STREAM_COLOR:
             case RS2_STREAM_INFRARED:
             case RS2_STREAM_FISHEYE:
+            case RS2_STREAM_SEGMENTATION:
                 return ros_image_type_str();
 
             case RS2_STREAM_GYRO:
