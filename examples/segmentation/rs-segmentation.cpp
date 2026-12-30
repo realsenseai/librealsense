@@ -6,11 +6,13 @@
 #include <common/cli.h>
 
 #include <array>
+#include <chrono>
 
 // Segmentation Example streams color and the RGB segmentation mask of a D585,
 // and draws the labels of the mask, colored, on top of the color image
 
 static const float ALPHA = 0.5f;  // opacity of the labels over color
+static const std::chrono::seconds MASK_TIMEOUT( 1 );  // hide a mask that stopped updating
 
 // RGBA color of each mask pixel value: 0 is no class and stays transparent, the others are rs2_segmentation_class + 1
 static const std::array< std::array< uint8_t, 4 >, RS2_SEGMENTATION_CLASS_COUNT + 1 > LABEL_COLORS = { {
@@ -82,27 +84,33 @@ int main( int argc, char * argv[] ) try
     window app( 1280, 720, "RealSense Segmentation Example" );
     texture color_image, mask_image;
     std::vector< uint8_t > rgba;
+    unsigned long long mask_number = 0;
+    std::chrono::steady_clock::time_point mask_time;
 
-    // Color and the mask come from different sensors and do not always arrive in the same frameset: keep the last of each
-    rs2::video_frame color( rs2::frame{} );
     while( app )
     {
         rs2::frameset frames;
         if( ! pipe.try_wait_for_frames( &frames, 10000 ) )
             throw std::runtime_error( "No frames from the camera for 10 seconds" );
-        if( auto f = frames.get_color_frame() )
-            color = f;
-        if( auto mask = frames.first_or_default( RS2_STREAM_SEGMENTATION ) )
+        auto color = frames.get_color_frame();
+        rs2::video_frame mask = frames.first( RS2_STREAM_SEGMENTATION );
+
+        // Every frameset has both streams, but repeats the last mask when no new one arrived
+        auto const now = std::chrono::steady_clock::now();
+        if( mask.get_frame_number() != mask_number )
+        {
+            mask_number = mask.get_frame_number();
+            mask_time = now;
             upload_mask( mask_image, mask, rgba );
-        if( ! color )
-            continue;
+        }
 
         // The mask covers the whole color image: draw it on the same rectangle
         rect r = rect{ 0, 0, app.width(), app.height() }.adjust_ratio( { float( color.get_width() ), float( color.get_height() ) } );
         color_image.render( color, r );
         glEnable( GL_BLEND );
         glBlendFunc( GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA );
-        mask_image.show( r, ALPHA );  // draws nothing until the first mask
+        if( now - mask_time < MASK_TIMEOUT )
+            mask_image.show( r, ALPHA );
         glColor4f( 1.f, 1.f, 1.f, 1.f );
         glDisable( GL_BLEND );
     }

@@ -24,7 +24,7 @@ rs-segmentation --floor --person    # floor and people
 
 A window shows the color stream with the segmented labels blended on top of it.
 
-If no frames arrive for 10 seconds, the example stops with a message.
+If the mask stops while color goes on, the labels disappear after a second. If no frames arrive for 10 seconds, the example stops with a message.
 
 ## Code Overview
 
