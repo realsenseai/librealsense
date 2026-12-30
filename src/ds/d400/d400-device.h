@@ -20,6 +20,7 @@
 #include <src/depth-sensor.h>
 
 #include "ds/ds-device-common.h"
+#include "ds/ds-health.h"
 #include <rsutils/time/timer.h>
 #include "backend-device.h"
 
@@ -71,6 +72,7 @@ namespace librealsense
         , public global_time_interface
         , public updatable
         , public auto_calibrated
+        , public extendable_interface
     {
     public:
         std::shared_ptr<synthetic_sensor> create_depth_device(std::shared_ptr<context> ctx,
@@ -112,6 +114,9 @@ namespace librealsense
         std::string get_firmware_min_version() const override;
         std::string get_opcode_string(int opcode) const override;
 
+        // Runtime opt-in for the health monitor
+        bool extend_to( rs2_extension extension_type, void ** ptr ) override;
+
     protected:
         std::shared_ptr<ds_device_common> _ds_device_common;
 
@@ -140,6 +145,7 @@ namespace librealsense
                              std::string & asic_serial, std::string & fwv ) const;
         bool is_d401_usb_device( uint8_t gvd_hw_type ) const;
         bool is_d401_raw_dual_rgb() const;
+        bool supports_health_reports() const;
 
         friend class d400_depth_sensor;
         friend class ds_advanced_mode_base;
@@ -161,6 +167,7 @@ namespace librealsense
         rsutils::lazy< std::vector< uint8_t > > _new_calib_table_raw;
 
         std::shared_ptr<polling_error_handler> _polling_error_handler;
+        ds_health _health;
         std::shared_ptr<ds_thermal_monitor> _thermal_monitor;
         std::shared_ptr< rsutils::lazy< rs2_extrinsics > > _left_right_extrinsics;
         rsutils::lazy< std::vector< uint8_t > > _color_calib_table_raw;

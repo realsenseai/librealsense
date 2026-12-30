@@ -22,6 +22,7 @@
 #include "proc/motion-transform.h"
 #include "proc/auto-exposure-processor.h"
 #include <src/metadata-parser.h>
+#include <src/health/shared-imu-device.h>
 #include <src/hid-sensor.h>
 #include <src/ds/features/gyro-sensitivity-feature.h>
 
@@ -86,8 +87,16 @@ namespace librealsense
 
         auto enable_global_time_option = std::shared_ptr<global_time_option>(new global_time_option());
 
-        auto raw_motion_ep = std::make_shared<uvc_sensor>("Raw IMU Sensor", std::make_shared<platform::multi_pins_uvc_device>(imu_devices),
+        // The node also carries the health reports, on a camera that has them
+        auto health_device = supports_health_reports() ? std::make_shared< health::shared_imu_device >( imu_devices ) : nullptr;
+        auto imu_device = health_device ? health_device : std::make_shared< platform::multi_pins_uvc_device >( imu_devices );
+
+        auto raw_motion_ep = std::make_shared<uvc_sensor>("Raw IMU Sensor", imu_device,
              std::unique_ptr<frame_timestamp_reader>(new global_timestamp_reader(std::move(timestamp_reader_metadata), _tf_keeper, enable_global_time_option)), this);
+
+        if( health_device )
+            _health.set( [health_device, raw_motion_ep]
+                         { return create_gmsl_health_monitor( health_device, *raw_motion_ep, ds::d400_fw_error_report ); } );
 
         auto motion_ep = std::make_shared<ds_motion_sensor>("Motion Module", raw_motion_ep, this,
                                                             motion_fourcc_to_rs2_format, motion_fourcc_to_rs2_stream);

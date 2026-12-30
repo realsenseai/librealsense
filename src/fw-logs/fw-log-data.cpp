@@ -12,8 +12,6 @@ namespace librealsense
     namespace fw_logs
     {
         constexpr const size_t min_binary_size = std::min( sizeof( fw_log_binary ), sizeof( extended_fw_log_binary ) );
-        constexpr const uint8_t fw_logs_magic_number = 0xA0;
-        constexpr const uint8_t extended_fw_logs_magic_number = 0xA5;
 
         rs2_log_severity fw_logs_binary_data::get_severity() const
         {
