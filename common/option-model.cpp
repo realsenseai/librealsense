@@ -8,7 +8,6 @@
 #include <imgui_internal.h>
 #include "device-model.h"
 #include "subdevice-model.h"
-#include "stream-model.h"
 #include "labeled-point-cloud-utilities.h"
 #include "segmentation-colors.h"
 #include <os.h>
