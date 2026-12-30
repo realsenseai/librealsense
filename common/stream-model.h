@@ -15,12 +15,6 @@ namespace rs2
     class subdevice_model;
     class viewer_model;
 
-    // Segmentation mask color of each class, as the user chose it in the Viewer
-    using segmentation_class_colors = std::array< float3, RS2_SEGMENTATION_CLASS_COUNT >;
-    segmentation_class_colors const & get_segmentation_colors();
-    void load_segmentation_colors();  // from the config file
-    void set_segmentation_color( rs2_segmentation_class segmentation_class, const float3 & color );
-
     void draw_rect(const rect& r, int line_width = 1, bool draw_cross = false);
 
     struct frame_metadata

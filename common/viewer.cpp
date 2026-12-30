@@ -26,6 +26,7 @@
 #include <rsutils/string/split.h>
 #include <common/utilities/imgui/wrap.h>
 #include <common/labeled-point-cloud-utilities.h>
+#include "segmentation-colors.h"
 #include <common/utilities/com/center-of-mass.h>
 #include <librealsense2/rsutil.h>
 
