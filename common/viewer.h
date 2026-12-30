@@ -334,7 +334,7 @@ namespace rs2
         typedef std::vector< std::pair< std::string, float3 > > label_legend;
         static label_legend const & lpcl_legend();
         // Name and color of each class set in a RS2_OPTION_SEGMENTATION_CLASS mask
-        static label_legend mask_legend( int classes );
+        static label_legend segmentation_legend( int classes );
         // Label color legend of the labeled point cloud or segmentation mask; (x, y) is the corner given by right / bottom
         static void draw_label_legend(float x, float y, bool right, bool bottom, label_legend const & entries);
         // HKR clouds (device point cloud, labeled point cloud) are drawn by the host point-cloud renderer:

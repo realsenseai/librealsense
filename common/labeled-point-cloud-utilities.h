@@ -18,8 +18,8 @@ namespace rs2
         static float3 get_segmentation_class_color3f( rs2_segmentation_class segmentation_class );
         // The class of a segmentation mask pixel other than 0 (no class)
         static rs2_segmentation_class get_segmentation_pixel_class( int pixel ) { return rs2_segmentation_class( pixel - 1 ); }
-        // The classes set in a RS2_OPTION_SEGMENTATION_CLASS mask
-        static std::vector< rs2_segmentation_class > get_segmentation_classes( int mask );
+        // The classes whose flags are set in a RS2_OPTION_SEGMENTATION_CLASS value
+        static std::vector< rs2_segmentation_class > get_segmentation_classes( int class_flags );
 
         // FW LPCL output (D500OgLpclAlgo.cpp): invalid points are written as 404.0F on every axis
         static constexpr float invalid_value = 404.f;

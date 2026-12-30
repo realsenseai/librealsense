@@ -59,11 +59,11 @@ namespace rs2
         }
     }
 
-    std::vector< rs2_segmentation_class > labeled_point_cloud_utilities::get_segmentation_classes( int mask )
+    std::vector< rs2_segmentation_class > labeled_point_cloud_utilities::get_segmentation_classes( int class_flags )
     {
         std::vector< rs2_segmentation_class > res;
         for( int c = 0; c < RS2_SEGMENTATION_CLASS_COUNT; ++c )
-            if( mask & ( 1 << c ) )
+            if( class_flags & ( 1 << c ) )
                 res.push_back( rs2_segmentation_class( c ) );
         return res;
     }

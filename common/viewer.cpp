@@ -2428,7 +2428,7 @@ namespace rs2
                 for (auto&& s : streams)
                     if (s.second.profile.stream_type() == RS2_STREAM_SEGMENTATION && s.second.overlay_on_color
                         && s.second.dev && s.second.dev->streaming && s.second.dev->dev_model == stream_mv.dev->dev_model
-                        && s.second.texture->get_last_frame())
+                        && s.second.is_stream_alive() && s.second.texture->get_last_frame())
                         s.second.texture->show(stream_rect, stream_model::overlay_alpha, stream_mv._normalized_zoom, true);
 
             auto p = stream_mv.dev->dev.as<playback>();
@@ -2725,7 +2725,7 @@ namespace rs2
                 if( cls != stream_mv.dev->options_metadata.end() )
                     classes = int( cls->second.value_as_float() );
                 draw_label_legend(stream_rect.x + stream_rect.w - 10, top, true, false,
-                                  stream_mv.profile.stream_type() == RS2_STREAM_SEGMENTATION ? mask_legend( classes ) : lpcl_legend());
+                                  stream_mv.profile.stream_type() == RS2_STREAM_SEGMENTATION ? segmentation_legend( classes ) : lpcl_legend());
             }
         }
 
@@ -5006,7 +5006,7 @@ namespace rs2
         return entries;
     }
 
-    viewer_model::label_legend viewer_model::mask_legend( int classes )
+    viewer_model::label_legend viewer_model::segmentation_legend( int classes )
     {
         label_legend res;
         for( auto c : labeled_point_cloud_utilities::get_segmentation_classes( classes ) )
