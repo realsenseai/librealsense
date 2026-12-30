@@ -17,7 +17,6 @@
 #include "ds/ds-timestamp.h"
 #include "ds/ds-options.h"
 #include "ds/ds-private.h"
-#include "d500-health.h"
 #include "d500-info.h"
 #include "d500-options.h"
 #include "stream.h"
@@ -204,12 +203,8 @@ namespace librealsense
         auto raw_motion_ep = std::make_shared<uvc_sensor>("Raw IMU Sensor", imu_device,
              std::unique_ptr<frame_timestamp_reader>(new global_timestamp_reader(std::move(timestamp_reader_metadata), _tf_keeper, enable_global_time_option)), this);
 
-        _health_monitor = [imu_device, raw_motion_ep]
-        {
-            return is_xu_published( raw_motion_ep, health::GMSL_HEALTH_XU, health::GMSL_HEALTH_ENABLE, sizeof( uint8_t ) )
-                     ? create_gmsl_health_monitor( imu_device )
-                     : nullptr;
-        };
+        _health.set( [imu_device, raw_motion_ep]
+                     { return create_gmsl_health_monitor( imu_device, *raw_motion_ep, ds::d500_fw_error_report ); } );
 
         auto motion_ep = std::make_shared<ds_motion_sensor>("Motion Module", raw_motion_ep, this,
                                                             d500_motion_fourcc_to_rs2_format, d500_motion_fourcc_to_rs2_stream);
