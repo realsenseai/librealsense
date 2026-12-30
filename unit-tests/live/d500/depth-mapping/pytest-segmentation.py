@@ -325,8 +325,10 @@ def test_rgbd_mask_and_xyz_cloud_switch( sensor ):
 
 
 @MASK_FAILS
-def test_rgb_mask_record_playback( test_device, sensor, tmp_path ):
-    """The mask and the color beside it play back byte for byte. Color starts first, as in test_rgb_mask_with_color"""
+@pytest.mark.known_issue( "RSDEV-18145", device="Dual RGB", device_type="GMSL",
+    reason="the FW refuses the mask while Color streams" )
+def test_rgbd_mask_record_playback( test_device, sensor, tmp_path ):
+    """The mask and the color beside it play back byte for byte. Color starts first, as in test_rgbd_mask_with_color"""
     mask = mask_profile( sensor )
     dev, _ = test_device
     color_sensor, color = color_profile( dev )
