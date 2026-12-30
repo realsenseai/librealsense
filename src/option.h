@@ -76,8 +76,9 @@ namespace librealsense
 
         void update( float val )
         {
-            _val.reset();
+            // Assign before resetting so a concurrent query cannot re-cache the old value.
             _val = rsutils::lazy< float >( [val]() { return val; } );
+            _val.reset();
         }
 
         void update(std::shared_ptr<extension_snapshot> ext) override
