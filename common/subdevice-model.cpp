@@ -107,6 +107,7 @@ namespace rs2
             || type == RS2_STREAM_POINT_CLOUD
             || type == RS2_STREAM_SEGMENTATION
             || type == RS2_STREAM_OBJECT_DETECTION
+            || type == RS2_STREAM_CUSTOM_NN
             || type == RS2_STREAM_POSE;
     }
 
