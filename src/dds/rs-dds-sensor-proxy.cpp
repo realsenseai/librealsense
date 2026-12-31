@@ -489,9 +489,8 @@ void dds_sensor_proxy::handle_video_data( std::vector< uint8_t > && buffer,
     auto height = vid_profile->get_height();
     auto width = vid_profile->get_width();
     auto stride = static_cast< int >(height > 0 ? data.raw_size / height : data.raw_size );
-    // Packed formats such as M420 have 12 bits per pixel. Convert to bytes only after counting all pixels.
     auto const bits_per_pixel = get_image_bpp( format );
-    auto const expected_size = size_t( width ) * height * bits_per_pixel / 8;
+    auto const expected_size = get_image_size( width, height, format );
     if( is_compressed_format( format ) )
     {
         // realdds already drops empty payloads; this guards in case that ever changes

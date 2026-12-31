@@ -15,7 +15,7 @@ namespace librealsense
     {
         if (format == RS2_FORMAT_YUYV || (format == RS2_FORMAT_UYVY)) assert(width % 2 == 0);
         if (format == RS2_FORMAT_RAW10) assert(width % 4 == 0);
-        return width * height * get_image_bpp(format) / 8;
+        return size_t( width ) * height * get_image_bpp(format) / 8;
     }
 
     int get_image_bpp(rs2_format format)

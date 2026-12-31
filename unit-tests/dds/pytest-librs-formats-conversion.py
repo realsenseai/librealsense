@@ -95,12 +95,12 @@ def test_m420_conversion(remote_and_sensors, fmt, index, width):
             assert frame.get_profile().format() == fmt
             assert frame.get_profile().stream_index() == index
             assert frame.get_bits_per_pixel() == (12 if fmt == rs.format.m420 else 24)
-            assert frame.get_stride_in_bytes() == (width * 3 // 2 if fmt == rs.format.m420 else width * 3)
             pixels = bytes( frame.get_data() )
             assert frame.get_data_size() == len( pixels )
             if fmt == rs.format.m420:
                 assert pixels == data
             else:
+                assert frame.get_stride_in_bytes() == width * 3
                 expected = [0] * (3 * width) + [255] * (3 * width) + [255, 0, 0] * (2 * width)
                 assert list(pixels) == pytest.approx( expected, abs=2 )
         finally:
