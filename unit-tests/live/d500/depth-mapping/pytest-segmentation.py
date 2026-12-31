@@ -212,8 +212,7 @@ def test_rgb_mask_with_color( test_device, sensor ):
 
 @pytest.mark.parametrize( "with_color", [
     pytest.param( False, id="mask", marks=MASK_FAILS ),
-    pytest.param( True, id="mask-color", marks=[pytest.mark.known_issue( "RSDEV-18103", device="Dual RGB",
-        reason="no frames when the mask and Color start together" ), MASK_FAILS] ) ] )
+    pytest.param( True, id="mask-color", marks=MASK_FAILS ) ] )
 def test_rgb_mask_pipeline( test_device, sensor, with_color ):
     mask_profile( sensor )  # skips on FW without the mask
     dev, ctx = test_device
