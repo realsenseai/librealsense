@@ -339,7 +339,7 @@ extern "C" {
         feed both the color and the depth pipeline so auto exposure has to be arbitrated between them. */
     typedef enum rs2_colored_ir_auto_exposure_mode
     {
-        RS2_COLORED_IR_AUTO_EXPOSURE_AUTO = 0,  /**< Let the firmware choose the policy. Reserved and unsupported when the option range starts at 1 */
+        RS2_COLORED_IR_AUTO_EXPOSURE_AUTO = 0,  /**< Let the firmware choose the policy. Not supported by all FW versions; the range starts at 1 when it is not */
         RS2_COLORED_IR_AUTO_EXPOSURE_DEPTH_PRIORITY = 1,  /**< Favor the depth pipeline */
         RS2_COLORED_IR_AUTO_EXPOSURE_COLOR_PRIORITY = 2,  /**< Favor the color pipeline */
         RS2_COLORED_IR_AUTO_EXPOSURE_HYBRID = 3,  /**< Combine color and depth pipelines for best results on both */

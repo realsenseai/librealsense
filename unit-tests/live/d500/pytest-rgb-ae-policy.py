@@ -10,7 +10,8 @@ import logging
 log = logging.getLogger(__name__)
 
 pytestmark = [
-    pytest.mark.device_each("D585"),
+    pytest.mark.device_each("D585 Dual RGB"),
+    pytest.mark.device_each("D585 Proto Dual RGB"),
 ]
 
 # RS2_OPTION_DEPTH_AUTO_EXPOSURE_MODE: python names come from rs2_option_to_string, not the C identifier

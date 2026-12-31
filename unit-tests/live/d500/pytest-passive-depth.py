@@ -10,8 +10,8 @@ import logging
 log = logging.getLogger(__name__)
 
 pytestmark = [
-    pytest.mark.device_each("D585"),
-    pytest.mark.device_exclude("D585S"),  # safety owns the projector: no passive depth control there
+    pytest.mark.device_each("D585 Dual RGB"),
+    pytest.mark.device_each("D585 Proto Dual RGB"),
 ]
 
 PASSIVE_DEPTH = rs.option.passive_depth_mode
