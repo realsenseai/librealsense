@@ -153,8 +153,8 @@ def _deserialize_blob(blob, lane="depth_png"):
         assert img is not None, "cv2.imdecode failed on recorded PNG"
         assert img.dtype == np.uint16, f"expected 16-bit depth PNG, got {img.dtype}"
         return img.tobytes()
-    if lane in ("color_png_bgr", "color_png_rgb"):
-        assert "png compressed bgr8" in fmt, f"unexpected format string: '{fmt}'"
+    if lane in ("color_png_bgr", "color_png_rgb", "mono_png"):
+        assert ("mono8; png compressed mono8" if lane == "mono_png" else "png compressed bgr8") in fmt, f"unexpected format string: '{fmt}'"
         assert payload[:8] == PNG_MAGIC, f"expected PNG magic, got {payload[:8].hex()}"
         img = cv2.imdecode(np.frombuffer(payload, np.uint8), cv2.IMREAD_UNCHANGED)
         assert img is not None, "cv2.imdecode failed on recorded PNG"
@@ -200,6 +200,7 @@ def _playback_frames(filename, stream_type):
     (rs.stream.color, rs.format.bgr8, 3, "color_png_bgr", "Color_0", "/Color_0/image/data/compressed"),
     (rs.stream.color, rs.format.rgb8, 3, "color_png_rgb", "Color_0", "/Color_0/image/data/compressed"),
     (rs.stream.color, rs.format.yuyv, 2, "zstd", "Color_0", "/Color_0/image/data/compressed"),
+    (rs.stream.segmentation, rs.format.y8, 1, "mono_png", "Segmentation_0", "/Segmentation_0/image/data/compressed"),
 ])
 def test_compressed_frames_match_playback(tmp_path, stream_type, fmt, bpp, lane, stream_name, topic_suffix):
     bag = str(tmp_path / "recording.db3")

@@ -57,6 +57,10 @@ void dds_metadata_syncer::enqueue_metadata( key_type id, metadata_type const & m
     if( ! alive.lock() )  // Check if was destructed by another thread
         return;
 
+    // Metadata keeps arriving after stop() if another client streams; keys may even restart, if the camera was reset
+    if( ! _started )
+        return;
+
     std::unique_lock< std::mutex > lock( _queues_lock );
     // Expect increasing order
     if( ! _metadata_queue.empty() && _metadata_queue.back().first >= id )

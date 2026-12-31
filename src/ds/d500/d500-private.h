@@ -38,6 +38,7 @@ namespace librealsense
         enum d500_xu_id : uint8_t // Note: some values may differ from the D400-family depth_xu selectors in ds-private.h.
         {
             DETECTION_DISTANCE    = 0x01,  // Enable FW depth-derived distance for detections
+            DUAL_RGB_RECTIFICATION = 0x0E, // Reuses the LED power slot
             ALIGN_DEPTH           = 0x10,  // Enable depth-to-RGB alignment for OD distance; must be sent before depth streaming starts
             DUAL_RGB_MODE         = 0x12,  // FW spec: csEU_CONTROL_ADVANCED_DEVICE_MODE. 1-byte GET/SET: 0 = dedicated color sensor (3C), 1 = dual RGB (2C). SET triggers PID change on next enumeration.
             PVT_TEMPERATURE       = 0x15,
@@ -60,17 +61,24 @@ namespace librealsense
 
         enum d500_mapping_xu_id : uint8_t
         {
-            STREAM_SELECT               = 0x01,  // Phase 2: 0 auto, 1 PCL, 2 LPCL, 3 OG, 4 Segmentation (SDK-internal)
-            SEGMENTATION_MODE           = 0x02,  // 1 = high speed (RGB), 2 = high accuracy (RGBD)
+            STREAM_SELECT               = 0x01,  // Phase 2: 0 auto, 1 PCL, 2 LPCL, 3 OG, 4 RGB mask (SDK-internal)
             SEGMENTATION_CLASS          = 0x03,  // bitmask of segmentation classes
             PCL_FORMAT                  = 0x04,  // Phase 2: 0 = XYZ, 1 = XYZRGB (SDK-internal)
-            OCCUPANCY_GRID_SEGMENTATION = 0x05,  // OccupancyGrid_Segmentation: 0 = off, 1 = on
-            LPCL_SEGMENTATION           = 0x06,  // LPCL_Segmentation (Labeled PCL): 0 = off, 1 = on
-            PCL_OCCLUSION_REMOVAL       = 0x07,  // PCL_Occlusion_Removal (XYZRGB): 0 = off, 1 = on
+            OCCUPANCY_GRID_SEGMENTATION = 0x05,  // Occupancy Grid Segmentation: 0 = off, 1 = on
+            LPCL_SEGMENTATION           = 0x06,  // LPCL Segmentation (Labeled Point Cloud): 0 = off, 1 = on
+            PCL_OCCLUSION_REMOVAL       = 0x07,  // PCL Occlusion Removal (XYZRGB): 0 = off, 1 = on
             GET_PROFILES                = 0x08,  // read-only: the profiles the camera runs
-            DEPTH_MAPPING_PARAMS        = 0x0A   // OG/LPCL params as JSON (D5x5 family only)
+            DEPTH_MAPPING_PARAMS        = 0x0A,  // OG/LPCL params as JSON (D5x5 family only)
+            PCL_SEGMENTATION            = 0x0C   // PCL Segmentation: 0 = off, 1 = on
         };
-        enum d500_mapping_stream_select : uint8_t { MAPPING_STREAM_PCL = 1, MAPPING_STREAM_LPCL = 2, MAPPING_STREAM_OG = 3 };
+        // Several streams share a UVC tuple (GREY 640x360 is LPCL, XYZ PCL or the RGB mask); this selects one before the commit
+        enum d500_mapping_stream_select : uint8_t
+        {
+            MAPPING_STREAM_PCL = 1,
+            MAPPING_STREAM_LPCL = 2,
+            MAPPING_STREAM_OG = 3,
+            MAPPING_STREAM_RGB_MASK = 4
+        };
         const int DEPTH_MAPPING_PARAMS_LEN = 1024;  // fixed control length; caps the JSON
         const uint16_t DEPTH_MAPPING_PARAMS_VERSION = 1;
 
@@ -203,7 +211,6 @@ namespace librealsense
         // D500-only HWM opcodes. Shared opcodes are in ds::fw_cmd (ds/ds-private.h).
         enum d500_fw_cmd : uint8_t
         {
-            CUSTOM_CMD               = 0x80, // Custom FW command, sub-command given in param1
             HKR_THERMAL_COMPENSATION = 0x84, // Control HKR thermal compensation
             SAFETY_PRESET_READ       = 0x94, // Read safety preset from given index
             SAFETY_PRESET_WRITE      = 0x95, // Write safety preset to given index
@@ -228,6 +235,7 @@ namespace librealsense
         const uint32_t MUX_POINT_CLOUD_STREAM = RS_INTENT_GMSL_MEMBER_PCL;  // starts only with its profile; a plain enable picks the camera's default
         const uint32_t MUX_DEPTH_STREAM = 10;  // Depth and Color run on the camera as dependencies of the streams above
         const uint32_t MUX_COLOR_STREAM = 11;
+        const uint32_t MUX_POSE_STREAM = 13;  // has no profile and no GET_PROFILES record
         // One entry per camera stream id: the SDK stream and the native format of each of the camera's format codes
         // (PCL: XYZ = 0, XYZRGB = 1, the same in the action 6 profile and the Mapping XU; Depth 10 and Color 11 run for the others)
         const size_t FORMATS_PER_STREAM = 2;
@@ -250,6 +258,9 @@ namespace librealsense
         }
         // How long a camera that is not ready (a Mapping switch draining) is retried
         const std::chrono::milliseconds MUX_NOT_READY_TIMEOUT{ 1500 };
+        // How long, and how often, a pose stop polls the state until the camera has stopped its tracker
+        const std::chrono::milliseconds MUX_POSE_STOP_TIMEOUT{ 3000 };
+        const std::chrono::milliseconds MUX_POSE_STOP_POLL{ 20 };
         // How long, and how often, a Perception open polls GET_PROFILES until the camera runs the opened streams
         const std::chrono::milliseconds STREAMS_START_TIMEOUT{ 1500 };
         const std::chrono::milliseconds STREAMS_START_POLL{ 100 };
@@ -301,7 +312,6 @@ namespace librealsense
         {
             switch (state)
             {
-                ENUM2STR(CUSTOM_CMD);
                 ENUM2STR(HKR_THERMAL_COMPENSATION);
                 ENUM2STR(SAFETY_PRESET_READ);
                 ENUM2STR(SAFETY_PRESET_WRITE);
@@ -638,6 +648,9 @@ namespace librealsense
             EHU_IDX_THERMAL_SENSOR_FAILURE     = 146U,
             EHU_IDX_THERMAL_ACTUATOR_FAILURE   = 147U,
             EHU_IDX_CRITICAL_THERMAL_KILL      = 148U,
+            EHU_IDX_SEGMENTATION_ACTIVATION    = 149U,
+            EHU_IDX_SEGMENTATION_INFERENCE     = 150U,
+            EHU_IDX_SEGMENTATION_MASK_TIMEOUT  = 151U,
         };
 
         const std::map< int, std::string > d500_fw_error_report = { // Received from HKR team [RSDEV-643]
@@ -791,6 +804,9 @@ namespace librealsense
             { EHU_IDX_THERMAL_SENSOR_FAILURE, "THERMAL TEMPERATURE SENSOR FAILURE" },
             { EHU_IDX_THERMAL_ACTUATOR_FAILURE, "THERMAL LASER CONTROL FAILURE" },
             { EHU_IDX_CRITICAL_THERMAL_KILL, "CRITICAL THERMAL SHUTDOWN" },
+            { EHU_IDX_SEGMENTATION_ACTIVATION, "SEGMENTATION ACTIVATION FAILURE" },
+            { EHU_IDX_SEGMENTATION_INFERENCE, "SEGMENTATION INFERENCE FAILURE" },
+            { EHU_IDX_SEGMENTATION_MASK_TIMEOUT, "SEGMENTATION MASK TIMEOUT" },
         };
 
         class d500_hwmon_response : public hwmon_response_interface

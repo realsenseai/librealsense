@@ -73,7 +73,7 @@ from rspy.pytest.device_helpers import (
 )
 from rspy.pytest.collection import (
     filter_and_sort_items, assert_module_fixtures_are_per_camera, assert_requires_markers_valid,
-    assert_known_issue_markers_valid,
+    assert_known_issue_markers_valid, context_for_file,
 )
 from rspy.pytest.plugins import check_required_plugins
 
@@ -150,7 +150,8 @@ def pytest_addoption(parser):
         "--context",
         action="store",
         default="",
-        help="Context for test configuration (e.g., --context \"nightly weekly\"). Space-separated list."
+        help="Context for test configuration (e.g., --context \"nightly weekly\"). Space-separated list. "
+             "'changed:<path under unit-tests>' runs only that file as nightly."
     )
     group.addoption(
         "--rslog",
@@ -373,7 +374,8 @@ def pytest_configure(config):
         "markers", "known_issue(ticket, device=, fw=, fw_below=, device_type=, reason=, run=True): a failing or unstable test "
                    "with an open ticket runs as non-strict xfail on matching cameras (device_each-style spec) from FW fw= up "
                    "and below FW fw_below=, "
-                   "on connection type device_type= (USB / GMSL / DDS) only"
+                   "on connection type device_type= (USB / GMSL / DDS) only; run=False: not run, stops before the test's "
+                   "function-scoped fixtures"
     )
     config.addinivalue_line(
         "markers", "dds: test requires a DDS-enabled build (selected by --tag dds / -m dds)"
@@ -487,12 +489,15 @@ def _test_log_banner(request):
 
 
 @pytest.fixture(autouse=True)
-def _known_issue(request, module_device_setup, _test_device_serial):
-    """Apply the test's matching ``known_issue`` marker on its camera as a non-strict xfail."""
+def _known_issue(request, module_device_setup, _test_device_serial, _test_log_banner):
+    """Apply the test's matching ``known_issue`` marker on its camera as a non-strict xfail.
+    ``run=False`` stops here, before the test's function-scoped fixtures; its module-scoped ones have already run."""
     markers = list(request.node.iter_markers("known_issue"))
     sn = _test_device_serial if isinstance(module_device_setup, str) else None  # keeps the dual RGB suffix
     xfail = markers and known_issue_xfail(devices.get(d585_config.real_serial(sn)) if sn else None, markers, sn)
     if xfail:
+        if not xfail['run']:
+            pytest.xfail(xfail['reason'])  # a run=False mark would skip only the body, after the test's fixtures used the camera
         request.applymarker(pytest.mark.xfail(**xfail))
 
 
@@ -1066,9 +1071,12 @@ def test_devices(test_context, module_device_setup):
 
 
 @pytest.fixture
-def test_context_var():
-    """Expose the --context tags (e.g. ['nightly', 'weekly']) so tests can branch on them."""
-    return context_list
+def test_context_var(request):
+    """Expose the --context tags (e.g. ['nightly', 'weekly']) so tests can branch on them.
+
+    Includes 'nightly' when the test's own file is listed as 'changed:<path>'.
+    """
+    return context_for_file(request.config, request.path)
 
 
 @pytest.fixture(scope="module")

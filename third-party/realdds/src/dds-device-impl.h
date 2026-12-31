@@ -101,10 +101,7 @@ public:
 
     using on_metadata_available_signal = rsutils::signal< std::shared_ptr< const rsutils::json > const & >;
     using on_metadata_available_callback = on_metadata_available_signal::callback;
-    rsutils::subscription on_metadata_available( on_metadata_available_callback && cb )
-    {
-        return _on_metadata_available.subscribe( std::move( cb ) );
-    }
+    rsutils::subscription on_metadata_available( on_metadata_available_callback && );
 
     using on_device_log_signal = rsutils::signal< dds_nsec,                  // timestamp
                                                   char,                      // type

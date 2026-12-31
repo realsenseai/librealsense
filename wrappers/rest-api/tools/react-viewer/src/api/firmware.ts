@@ -24,14 +24,17 @@ function nameMatches(pattern: string, name: string) {
   return new RegExp(`^${re}$`).test(drop(name))
 }
 
-/** The firmware the versions list recommends for a camera by its name, if any. The first match wins: the list
- *  names cameras before the wildcards they would also match. Only entries for any platform count: the image
- *  runs on the camera, not on the machine the viewer runs on */
-export async function recommendedFirmware(deviceName: string): Promise<{ version: string; link: string } | undefined> {
+/** What the versions list recommends for a camera by its name, if any. The first match wins: the list
+ *  names cameras before the wildcards they would also match. Only entries for any platform count: firmware
+ *  runs on the camera, and the SDK on the server, not on the machine the viewer runs on */
+async function recommended(component: string, deviceName: string): Promise<{ version: string; link: string } | undefined> {
   const { versions } = (await axios.get<{ versions: VersionEntry[] }>(VERSIONS_DB_URL)).data
-  return versions.find((e) => e.component === 'FIRMWARE' && e.policy_type === 'RECOMMENDED'
+  return versions.find((e) => e.component === component && e.policy_type === 'RECOMMENDED'
     && e.platform === '*' && nameMatches(e.device_name, deviceName))
 }
+
+export const recommendedFirmware = (deviceName: string) => recommended('FIRMWARE', deviceName)
+export const recommendedSdk = (deviceName: string) => recommended('LIBREALSENSE', deviceName)
 
 /** The recommended image itself, straight from the release host */
 export async function downloadFirmware(link: string, onProgress: (progress: number) => void): Promise<Blob> {

@@ -13,11 +13,47 @@
 
 #include <rsutils/string/from.h>
 #include <rsutils/deferred.h>
+#include <atomic>
 
 using rsutils::deferred;
 
 
 namespace librealsense {
+
+
+namespace {
+
+
+class software_readonly_option : public readonly_option
+{
+public:
+    software_readonly_option( std::string const & desc, float val )
+        : _value( val )
+        , _desc( desc )
+    {
+    }
+
+    float query() const override { return _value.load(); }
+
+    option_range get_range() const override
+    {
+        float const val = _value.load();
+        return { val, val, 0, val };
+    }
+
+    bool is_enabled() const override { return true; }
+
+    const char * get_description() const override { return _desc.c_str(); }
+
+    void update( float val ) { _value.store( val ); }
+
+private:
+    std::atomic< float > _value;
+    std::string _desc;
+};
+
+
+}
 
 
 static std::shared_ptr< metadata_parser_map > create_software_metadata_parser_map()
@@ -403,17 +439,26 @@ void software_sensor::on_notification( rs2_software_notification const & notif )
 
 void software_sensor::add_read_only_option( rs2_option option, float val )
 {
-    register_option( option, std::make_shared< const_value_option >( "bypass sensor read only option", val ) );
+    register_option( option, std::make_shared< software_readonly_option >( "bypass sensor read only option", val ) );
 }
 
 
 void software_sensor::update_read_only_option( rs2_option option, float val )
 {
-    if( auto opt = dynamic_cast< readonly_float_option * >( &get_option( option ) ) )
-        opt->update( val );
+    auto& opt = get_option( option );
+    if( auto readonly_opt = dynamic_cast< readonly_float_option * >( &opt ) )
+    {
+        readonly_opt->update( val );
+    }
+    else if( auto sw_readonly_opt = dynamic_cast< software_readonly_option * >( &opt ) )
+    {
+        sw_readonly_opt->update( val );
+    }
     else
+    {
         throw invalid_value_exception( rsutils::string::from() << "option " << get_string( option )
                                                                << " is not read-only or is deprecated type" );
+    }
 }
 
 

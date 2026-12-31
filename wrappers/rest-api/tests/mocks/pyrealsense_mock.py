@@ -55,6 +55,9 @@ class camera_info(enum.Enum):
 
 # Define option enums used in the options system
 class option(enum.Enum):
+    def __str__(self):  # as pyrealsense2: its name as the SDK spells it
+        return self.name.replace("_", " ").title()
+
     backlight_compensation = 1
     brightness = 2
     contrast = 3
@@ -224,6 +227,9 @@ class sensor:
     def is_option_read_only(self, option_type):
         return option_type in self._option_read_only
 
+    def get_option_stream(self, option_type):
+        return stream.depth
+
     def get_stream_profiles(self):
         return self._profiles
 
@@ -246,8 +252,11 @@ class sensor:
     def stop(self):
         pass
 
-    def close(self):
-        self._active = []
+    def close(self, profiles=None):
+        self._active = [p for p in self.get_active_streams() if profiles and p not in profiles]
+
+    def get_camera_active_streams(self):
+        return self.get_active_streams()
 
     def is_depth_sensor(self):
         return False
@@ -331,6 +340,13 @@ class stream_profile:
 
     def is_default(self):
         return self._default
+
+    def unique_id(self):
+        return self._stream_type.value * 10 + self._index
+
+    def stream_name(self):
+        name = self._stream_type.name.replace("_", " ").title()
+        return f"{name} {self._index}" if self._index else name
 
     def get_extrinsics_to(self, other):
         """Calibrated between video streams, as on a D400; not to the motion ones here"""

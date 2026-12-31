@@ -471,16 +471,17 @@ namespace librealsense
     template<rs2_format FORMAT> 
     void m420_sse_parse_one_line(const __m128i* source_chunks_y, const __m128i* source_chunks_uv, __m128i* dst, int line_length)
     {
-#pragma omp parallel for
         for (int i = 0; i < line_length; ++i)
         {
             const __m128i zero = _mm_set1_epi8(0);
-            __m128i y16__0_7 = _mm_unpacklo_epi8(source_chunks_y[i], zero);
-            __m128i y16__8_F = _mm_unpackhi_epi8(source_chunks_y[i], zero);
+            const __m128i y = _mm_loadu_si128(source_chunks_y + i);
+            const __m128i uv = _mm_loadu_si128(source_chunks_uv + i);
+            __m128i y16__0_7 = _mm_unpacklo_epi8(y, zero);
+            __m128i y16__8_F = _mm_unpackhi_epi8(y, zero);
 
             const __m128i evens_odds = _mm_setr_epi8(0, 2, 4, 6, 8, 10, 12, 14, 1, 3, 5, 7, 9, 11, 13, 15);  // to get uuuuuuuuvvvvvvvv
 
-            __m128i uuuuuuuuvvvvvvvv = _mm_shuffle_epi8(source_chunks_uv[i], evens_odds);
+            __m128i uuuuuuuuvvvvvvvv = _mm_shuffle_epi8(uv, evens_odds);
             __m128i u = _mm_unpacklo_epi8(uuuuuuuuvvvvvvvv, uuuuuuuuvvvvvvvv); // uu duplicated
             __m128i v = _mm_unpackhi_epi8(uuuuuuuuvvvvvvvv, uuuuuuuuvvvvvvvv); // vv duplicated
 
@@ -610,8 +611,7 @@ namespace librealsense
     // The third pixel in second line is (Yw+2, U1, V1)
     template<rs2_format FORMAT> void unpack_m420( uint8_t * const d[], const uint8_t * s, int width, int height, int actual_size)
     {
-        auto n = width * height;
-        assert(n % 16 == 0); // All currently supported color resolutions are multiples of 16 pixels. Could easily extend support to other resolutions by copying final n<16 pixels into a zero-padded buffer and recursively calling self for final iteration.
+        assert(width % 2 == 0 && height % 2 == 0);
 
 #if defined __SSSE3__ && ! defined ANDROID
         // SSE row-stride math (3*width per row-pair, 2*width per Y-line-pair) assumes width is
@@ -621,66 +621,38 @@ namespace librealsense
             auto src = reinterpret_cast<const __m128i*>(s);
             auto dst = reinterpret_cast<__m128i*>(d[0]);
 
-            __m128i* source_chunks_y = new __m128i[2 * width / 16];
-            __m128i* source_chunks_uv = new __m128i[width / 16];
-
+            const int line_length = width / 16;
 #pragma omp parallel for
             for (int j = 0; j < height / 2; ++j)
             {
-#pragma omp parallel for
-                for (int i = 0; i < 2 * width / 16; ++i)
+                // Each row pair reads its own two Y lines and the following shared UV line.
+                auto first_y = src + 3 * j * line_length;
+                auto second_y = first_y + line_length;
+                auto uv = second_y + line_length;
+
+                if (FORMAT == RS2_FORMAT_Y8)
                 {
-                    auto offset_to_current_2_y_lines_for_src = (3 * width * j) / 16;
-                    source_chunks_y[i] = _mm_loadu_si128(&src[offset_to_current_2_y_lines_for_src + i]);
-
-                    if (FORMAT == RS2_FORMAT_Y8)
-                    {
-                        auto offset_to_current_2_y_lines_for_dst = (2 * width * j) / 16;
-                        // Align all Y components and output 2 lines of Y at once
-                        _mm_storeu_si128(&dst[offset_to_current_2_y_lines_for_dst + i], source_chunks_y[i]);
-                        continue;
-                    }
-
-                    if (FORMAT == RS2_FORMAT_Y16)
-                    {
-                        auto bpp = 2;
-                        auto offset_to_current_2_y_lines_for_dst = (2 * width * j) / 16 * bpp;
-                        const __m128i zero = _mm_set1_epi8(0);
-                        __m128i y16__0_7 = _mm_unpacklo_epi8(source_chunks_y[i], zero);
-                        __m128i y16__8_F = _mm_unpackhi_epi8(source_chunks_y[i], zero);
-                        __m128i y16_0_7_epi_16 = _mm_slli_epi16(y16__0_7, 8);
-                        __m128i y16_8_F_epi_16 = _mm_slli_epi16(y16__8_F, 8);
-                        // Align all Y components and output 2 _m128i of Y at once
-                        _mm_storeu_si128(&dst[offset_to_current_2_y_lines_for_dst + i * 2], y16_0_7_epi_16);
-                        _mm_storeu_si128(&dst[offset_to_current_2_y_lines_for_dst + i * 2 + 1], y16_8_F_epi_16);
-                        continue;
-                    }
-
-                    auto offset_to_current_uv_line_for_src = offset_to_current_2_y_lines_for_src + 2 * width / 16;
-                    if ( i < width / 16)
-                        source_chunks_uv[i] = _mm_loadu_si128(&src[offset_to_current_uv_line_for_src + i]);
+                    std::memcpy(dst + 2 * j * line_length, first_y, 2 * width);
                 }
-
-                if (FORMAT == RS2_FORMAT_RGB8 || FORMAT == RS2_FORMAT_RGBA8 || FORMAT == RS2_FORMAT_BGR8 || FORMAT == RS2_FORMAT_BGRA8)
+                else if (FORMAT == RS2_FORMAT_Y16)
                 {
-                    int bpp = 3;
-                    if (FORMAT == RS2_FORMAT_RGBA8 || FORMAT == RS2_FORMAT_BGRA8)
-                        bpp = 4;
-
-                    auto offset_to_current_first_line_for_dst = (2 * width * j) / 16 * bpp;
-                    auto offset_to_current_second_line_for_dst = offset_to_current_first_line_for_dst + width * bpp / 16;
-
-                    auto line_length = width / 16;
-                    auto first_line_y = source_chunks_y;
-                    auto second_line_y = source_chunks_y + line_length;
-
-                    m420_sse_parse_one_line<FORMAT>(first_line_y, source_chunks_uv, &dst[offset_to_current_first_line_for_dst], line_length);
-                    m420_sse_parse_one_line<FORMAT>(second_line_y, source_chunks_uv, &dst[offset_to_current_second_line_for_dst], line_length);
+                    auto out = dst + 4 * j * line_length;
+                    const __m128i zero = _mm_setzero_si128();
+                    for (int i = 0; i < 2 * line_length; ++i)
+                    {
+                        auto y = _mm_loadu_si128(first_y + i);
+                        _mm_storeu_si128(out + 2 * i, _mm_slli_epi16(_mm_unpacklo_epi8(y, zero), 8));
+                        _mm_storeu_si128(out + 2 * i + 1, _mm_slli_epi16(_mm_unpackhi_epi8(y, zero), 8));
+                    }
+                }
+                else
+                {
+                    const int bpp = (FORMAT == RS2_FORMAT_RGBA8 || FORMAT == RS2_FORMAT_BGRA8) ? 4 : 3;
+                    auto out = dst + 2 * j * line_length * bpp;
+                    m420_sse_parse_one_line<FORMAT>(first_y, uv, out, line_length);
+                    m420_sse_parse_one_line<FORMAT>(second_y, uv, out + line_length * bpp, line_length);
                 }
             }
-
-            delete[] source_chunks_y;
-            delete[] source_chunks_uv;
             return;
         }
         // fall through to scalar path for non-16-aligned widths

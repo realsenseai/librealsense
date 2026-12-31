@@ -43,4 +43,28 @@ namespace rs2
 
         return label_to_color3f;
     }
+
+    float3 labeled_point_cloud_utilities::get_segmentation_class_color3f( rs2_segmentation_class segmentation_class )
+    {
+        static const float3 EMERALD_COL = { 0.f, 0.8f, 0.2f };
+        static const float3 RED_COL = { 1.f, 0.2f, 0.2f };
+        static const float3 AMBER_COL = { 1.f, 0.75f, 0.f };
+        static const float3 WHITE_COL = { 1.f, 1.f, 1.f };
+        switch( segmentation_class )
+        {
+        case RS2_SEGMENTATION_CLASS_FLOOR: return EMERALD_COL;
+        case RS2_SEGMENTATION_CLASS_PERSON: return RED_COL;
+        case RS2_SEGMENTATION_CLASS_FORKLIFT: return AMBER_COL;
+        default: return WHITE_COL;
+        }
+    }
+
+    std::vector< rs2_segmentation_class > labeled_point_cloud_utilities::get_segmentation_classes( int class_flags )
+    {
+        std::vector< rs2_segmentation_class > res;
+        for( int c = 0; c < RS2_SEGMENTATION_CLASS_COUNT; ++c )
+            if( class_flags & ( 1 << c ) )
+                res.push_back( rs2_segmentation_class( c ) );
+        return res;
+    }
 } // rs2 namespace

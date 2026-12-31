@@ -41,7 +41,7 @@ void init_frame(py::module &m) {
     auto get_frame_data = [](const rs2::frame& self) ->  BufData
     {
         if (auto vf = self.as<rs2::video_frame>()) {
-            // Expose compressed, M420 and framed payloads as flat bytes to preserve the entire buffer.
+            // Expose compressed, M420 and depth-mapping payloads as flat bytes to preserve the entire buffer.
             // When the size is unknown, use the frame dimensions and stride below.
             auto size = static_cast<size_t>(self.get_data_size());
             auto format = vf.get_profile().format();

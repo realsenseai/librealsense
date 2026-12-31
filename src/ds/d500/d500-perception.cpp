@@ -2,6 +2,7 @@
 // Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
 #include "d500-perception.h"
+#include <iterator>
 
 #include "ds/ds-private.h"
 #include "d500-info.h"
@@ -83,15 +84,10 @@ namespace librealsense
                                                                              std::string & physical_port )
     {
         // Over GMSL the stream is multiplexed on the depth sensor's IR node, and the camera takes it by rate alone;
-        // over USB it has its own interface. Sensors outlive the device's HW monitor, so a close at teardown skips
-        // the camera command: the camera drops the request itself once the capture closes.
+        // over USB it has its own interface.
         auto od_dev = get_raw_depth_sensor()->get_uvc_device()->create_muxed_stream_device(
             od_muxed_stream,
-            [this, alive = _is_alive]( uint32_t stream_id, bool on, const platform::stream_profile & p )
-            {
-                if( *alive )
-                    enable_muxed_stream( stream_id, on, 0, 0, p.fps );
-            } );
+            muxed_stream_enabler() );
         if( od_dev )
         {
             physical_port = od_dev->get_device_location();
@@ -193,19 +189,22 @@ namespace librealsense
         // Object Detection and Occupancy are both GREY; Object Detection is the first sub-device's, and a custom
         // network's output shares its pin. Custom NN is offered on the D585 only; elsewhere it stays untyped.
         auto const custom_nn = ds::custom_nn_pids.count( get_pid() ) ? RS2_STREAM_CUSTOM_NN : RS2_STREAM_ANY;
-        raw_od_ep->set_stream_id_resolver( [with_object_detection, custom_nn, pins = od_device.get()](
+        raw_od_ep->set_stream_id_resolver( [with_object_detection, custom_nn, mipi = _is_mipi_device, pins = od_device.get()](
             const std::vector< platform::stream_profile > &, const platform::stream_profile & p, rs2_stream & type, std::vector< int > & )
         {
             auto pin = p.pin_index;
             if( with_object_detection && pins->decode_pin( pin ) == 0 )
                 type = p.width == CUSTOM_NN_WIDTH ? custom_nn : RS2_STREAM_OBJECT_DETECTION;
-            else if( is_labeled_point_cloud_transport( p, false ) )
+            else if( ! mipi && is_labeled_point_cloud_transport( p, false ) )  // GMSL tags Labeled PCL; its GREY 640x360 is XYZ
                 type = RS2_STREAM_LABELED_POINT_CLOUD;
             else if( is_pcl_transport( p ) )
                 type = RS2_STREAM_POINT_CLOUD;
         } );
         if( ! _mapping_devs.empty() )
         {
+            // Over USB the 640x360 point cloud arrives at same profile as Labeled PCL and we need to resolve the right type
+            raw_od_ep->set_frame_type_resolver( [this]( rs2_stream type )
+                { return type == RS2_STREAM_LABELED_POINT_CLOUD ? _selected_mapping_stream.load() : type; } );
             raw_od_ep->enable_incremental_streams();
             register_extrinsics();
             register_options( od_ep, raw_od_ep );
@@ -257,12 +256,16 @@ namespace librealsense
         };
         auto const active = get_active_streams();
         if( std::count_if( requests.begin(), requests.end(), is_mapping ) + std::count_if( active.begin(), active.end(), is_mapping ) > 1 )
-            throw invalid_value_exception( "The Perception sensor streams one of Point Cloud, Labeled Point Cloud, or Occupancy at a time" );
+            throw invalid_value_exception( "The Perception sensor streams one of Point Cloud, Labeled Point Cloud, Occupancy, or Segmentation at a time" );
         auto const mapping = std::find_if( requests.begin(), requests.end(), is_mapping );
         if( mapping != requests.end() )
             _owner->select_mapping_stream( { *mapping } );
         synthetic_sensor::open( requests );
-        _owner->wait_for_streams( requests );  // until the camera runs them, it refuses other commits, such as Depth's
+        // Until the camera runs them, it refuses other commits, such as Depth's. A mask has no GET_PROFILES record
+        stream_profiles reported;
+        std::copy_if( requests.begin(), requests.end(), std::back_inserter( reported ),
+                      []( const std::shared_ptr< stream_profile_interface > & p ) { return p->get_stream_type() != RS2_STREAM_SEGMENTATION; } );
+        _owner->wait_for_streams( reported );
     }
 
     stream_profiles d500_perception_sensor::get_camera_active_streams() const
