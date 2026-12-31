@@ -22,6 +22,7 @@ Use this protocol to ensure all C++ code modifications align with the project's 
 *   **Templates**: `PascalCase` for type parameters (e.g., `template<typename T>`).
 *   **Namespaces**: `librealsense` (core), `librealsense::platform` (platform layer); public C API types and enums use the `rs2_` prefix.
 *   **Suffixes**: `*_interface` (abstract bases, e.g. `device_interface`), `*_factory`, `*_callback`, `*_model` (viewer UI classes).
+*   **Meaning, not implementation**: name an object by what it is or what it is for, not by how it is currently produced (FW algorithm, sensor inputs). E.g. `segmentation_mask`, not `rgbd_mask`: the FW may change how it computes the mask, and the SDK name should still be right.
 
 ### 3. Resource Management (RAII)
 *   **Pointers**: Use `std::unique_ptr` by default. Use `std::shared_ptr` *only* when ownership is truly shared.
@@ -69,4 +70,5 @@ Use this protocol to ensure all C++ code modifications align with the project's 
 *   **Intention:** Don't restate what the code already says, comment should convey the reason for the code.
 *   **Locality:** The comment should refer to the local code. e.g. class description should not mention inheritors or where other logic live.
 *   **Length:** Comment lines can be as long as the surrounding code. If code lines usually trim at 120 characters comment lines don't have to be 80 characters long.
-*   **Generality:** Don't reference internal session reasoning e.g. "as you instructed" 
+*   **Generality:** Don't reference internal session reasoning e.g. "as you instructed"
+*   **SDK knowledge only:** Don't record FW or driver status in comments, names or strings: measured rates ("30 fps profile reaches only 22"), current FW bugs, what a FW version does today. It changes without an SDK change, so nobody keeps it correct. State the SDK's own reason, or drop the comment; the measurement belongs in the ticket or PR description.
