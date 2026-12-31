@@ -6,6 +6,8 @@
 
 import json
 import threading
+from time import sleep
+from rspy.timer import Timer
 import pytest
 import pyrealsense2 as rs
 import logging
@@ -130,8 +132,11 @@ def check_is_streaming( intent_dev ):   # reported while a depth stream runs, an
     assert not intent_dev.is_streaming()
     depth = intent_dev.first_depth_sensor()
     depth.open( depth_profile( intent_dev ) )
-    depth.start( lambda f: None )
+    # The device can still be processing START when the host returns from start().
+    arrived = threading.Event()
+    depth.start( lambda f: arrived.set() )
     try:
+        assert arrived.wait( 5 ), "no Depth frame"
         assert intent_dev.is_streaming()
     finally:
         depth.stop()
@@ -211,6 +216,7 @@ def test_wire_formats( intent_dev ):
             set_with_depth( intent_dev, sensor, entry )
         except RuntimeError as e:   # the device decides which wire formats it takes, but always the default
             assert wire != wires[0] and "rejected by the device" in str( e )
+            assert not any( reason in str( e ).lower() for reason in ( "wrong state", "busy", "read only" ) )
             log.info( "%s: %s", format_name( wire ), e )
             continue
         got, = [ s for s in listed_streams( intent_dev ) if s["stream"] == "Color" ]
@@ -221,6 +227,12 @@ def test_wire_formats( intent_dev ):
         other_p = next( q for q in other_sensor.get_stream_profiles() if q.stream_type() == rs.stream.color
                         and stream_entry( q.as_video_stream_profile(), "Color", "RGB8" ) == stream_entry( p, "Color", "RGB8" ) and q.format() == p.format() )
         wait_for_frame( other_sensor, other_p )
+        # After the other context closes Color, the device can still report streaming until STOP completes.
+        timer = Timer( 3 )
+        timer.start()
+        while intent_dev.is_streaming():
+            assert not timer.has_expired(), f"Color still active after closing {wire}"
+            sleep( 0.02 )
 
 
 @declares_color
