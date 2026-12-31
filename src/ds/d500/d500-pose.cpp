@@ -44,9 +44,9 @@ namespace librealsense
         auto const & uvc_devices = dev_info->get_group().uvc_devices;
         if( _is_mipi_device || uvc_devices.empty() )
             return;
-        if( ! ds::is_tracker_pid( uvc_devices.front().pid ) )
+        if( ! ds::d5x5_family_pids.count( uvc_devices.front().pid ) )
         {
-            LOG_DEBUG( "No tracker on this device or in this mode - pose sensor not created" );
+            LOG_DEBUG( "No tracker on this device - pose sensor not created" );
             return;
         }
 

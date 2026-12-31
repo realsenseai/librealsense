@@ -178,7 +178,6 @@ namespace librealsense
                                                                            _object_detection_stream };
             d500_depth_mapping::add_streams_if_active( streams );
             add_motion_streams( _ds_motion_common, streams );
-            // Without the pose stream here a pose frame finds no matcher, and dispatch recurses until the stack overflows
             add_pose_stream_if_present( streams );
             return create_default_matcher( streams );
         }

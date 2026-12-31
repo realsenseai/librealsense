@@ -160,13 +160,6 @@ namespace librealsense
             return pid == D535_2C_PID || pid == D585_2C_PID || pid == D585_2C_PROTO_PID;
         }
 
-        // The devices whose FW can run the pose tracker: the D5x5, with a dedicated color sensor (3C, mono + depth) or
-        // dual RGB (2C, stereo on the raw color pair)
-        inline bool is_tracker_pid( uint16_t pid )
-        {
-            return d5x5_family_pids.count( pid ) > 0;
-        }
-
         static const std::map< std::uint16_t, std::string > rs500_sku_names = {
             { D555_PID,               "RealSense D555" },
             { D555_RECOVERY_PID,      "RealSense D555 Recovery" },
