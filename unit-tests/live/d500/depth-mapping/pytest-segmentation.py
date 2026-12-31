@@ -245,8 +245,6 @@ def test_segmentation_with_depth( test_device, sensor, depth_first ):
 @pytest.mark.parametrize( "with_color", [
     pytest.param( False, id="mask", marks=MASK_FAILS ),
     pytest.param( True, id="mask-color", marks=[
-        pytest.mark.known_issue( "RSDEV-18103", device="Dual RGB", device_type="USB",
-            reason="no frames when the mask and Color start together" ),
         pytest.mark.known_issue( "RSDEV-18145", device="Dual RGB", device_type="GMSL",
             reason="the FW refuses the mask while Color streams" ),
         MASK_FAILS] ) ] )
