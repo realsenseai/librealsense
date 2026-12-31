@@ -144,13 +144,14 @@ namespace intent
     }
 
     // The device takes its own UVC FourCC; the backends rename some (Y8 as GREY, or PAL8 on the mapping node;
-    // YUY2 as YUYV on Linux; RW16 as BYR2 on Windows, or as BA10 / GR16). XYZC is the SDK's own GMSL XYZRGB tag
+    // YUY2 as YUYV on Linux; RW16 as BYR2 on Windows, or as BA10 / GR16). XYZC and MASK are the SDK's own GMSL tags
     static uint32_t uvc_fourcc( uint32_t f )
     {
         using rsutils::type::fourcc;
         static const std::map< uint32_t, uint32_t > aliases = { { fourcc( 'G', 'R', 'E', 'Y' ), fourcc( 'Y', '8', ' ', ' ' ) },
                                                                 { fourcc( 'P', 'A', 'L', '8' ), fourcc( 'Y', '8', ' ', ' ' ) },
                                                                 { fourcc( 'X', 'Y', 'Z', 'C' ), fourcc( 'Y', '8', ' ', ' ' ) },
+                                                                { fourcc( 'M', 'A', 'S', 'K' ), fourcc( 'Y', '8', ' ', ' ' ) },
                                                                 { fourcc( 'Y', 'U', 'Y', 'V' ), fourcc( 'Y', 'U', 'Y', '2' ) },
                                                                 { fourcc( 'B', 'Y', 'R', '2' ), fourcc( 'R', 'W', '1', '6' ) },
                                                                 { fourcc( 'B', 'A', '1', '0' ), fourcc( 'R', 'W', '1', '6' ) },

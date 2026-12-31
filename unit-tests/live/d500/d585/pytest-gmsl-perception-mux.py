@@ -2,7 +2,7 @@
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
 # GMSL Perception MUX: Object Detection (PD), Occupancy (OCC), the Labeled Point Cloud (LPCL) and, on FW that has it,
-# the RGB-D segmentation mask time-share the GMSL IR channel and are told apart by their metadata. They are streams of the
+# the segmentation mask time-share the GMSL IR channel and are told apart by their metadata. They are streams of the
 # one Perception sensor, each added with open(p) and removed with close([p]); the camera starts the shared capture with
 # the first and stops it with the last.
 # PD runs with OCC or an unsegmented LPCL: the camera refuses PD with a segmented LPCL, or with the mask.
@@ -28,7 +28,7 @@ pytestmark = [
 MIN_PD_FRAMES = 8                     # lifecycle minimum
 MIN_OCC_FRAMES = 15                   # OCC runs at ~30 fps
 MIN_LPCL_FRAMES = 15                  # LPCL runs at ~30 fps
-MIN_MASK_FRAMES = 15                  # the RGB-D mask runs at 15 fps
+MIN_MASK_FRAMES = 15                  # the segmentation mask runs at 15 fps
 FRAME_TIMEOUT_S = 5                   # first frames of a fresh stream
 SWITCH_S = 0.6                        # frames already in flight around an enable or disable
 QUIET_S = 1.0                         # how long a disabled stream must stay silent
@@ -221,7 +221,7 @@ def test_detection_distance(device):
 @pytest.mark.parametrize( 'get_profile, stream_id', [
     pytest.param( lpcl_profile, LPCL_ID, id="lpcl" ), pytest.param( mask_profile, MASK_ID, id="mask" ) ] )
 def test_refused_on_a_smaller_capture(device, get_profile, stream_id):
-    """The capture of LPCL or the RGB-D mask is sized only when it starts first; neither can join one PD already sized."""
+    """The capture of LPCL or the segmentation mask is sized only when it starts first; neither can join one PD already sized."""
     larger = get_profile( device )
     pd, frames = perception( device ), Collector()
     pd.open( pd_profile( device ) )
@@ -233,8 +233,8 @@ def test_refused_on_a_smaller_capture(device, get_profile, stream_id):
     stop( [pd] )
 
 
-def test_pd_refused_with_rgbd_mask(device):
-    """The RGB-D mask runs alone on the MUX: the camera refuses PD, and the mask keeps streaming until it is closed."""
+def test_pd_refused_with_segmentation(device):
+    """The segmentation mask runs alone on the MUX: the camera refuses PD, and the mask keeps streaming until it is closed."""
     mask, s, frames = mask_profile( device ), perception( device ), Collector()
     s.open( mask )
     s.start( frames )
