@@ -9,12 +9,10 @@
 #include <src/backend.h>
 #include <src/core/pose-frame.h>
 #include <src/core/time-service.h>
-#include <src/hid/hid-types.h>
 #include <src/metadata-parser.h>
 #include <src/stream.h>
 
 #include <chrono>
-#include <cstddef>
 #include <cstring>
 
 
@@ -27,9 +25,6 @@ namespace librealsense
         constexpr uint16_t POSE_HID_USAGE_PAGE = 0xFF00;
         constexpr uint16_t POSE_HID_USAGE = 0x04;
 
-        // The pose feature report (ID 8) has the power-state layout of the HID sensor reports; D0 starts tracker mode
-        constexpr size_t POWER_STATE_OFFSET = offsetof( platform::REALSENSE_FEATURE_REPORT, power );
-
         // The firmware sends a report per gyro sample from the start of tracker mode, state-only until RUNNING
         constexpr std::chrono::milliseconds FIRST_REPORT_TIMEOUT( 3000 );
     }
@@ -40,9 +35,8 @@ namespace librealsense
         , d500_device( dev_info )
         , _pose_stream( new stream( RS2_STREAM_POSE ) )
     {
-        // Over GMSL the firmware has no pose transport yet
         auto const & uvc_devices = dev_info->get_group().uvc_devices;
-        if( _is_mipi_device || uvc_devices.empty() )
+        if( uvc_devices.empty() )
             return;
         if( ! ds::is_tracker_pid( uvc_devices.front().pid ) )
         {
@@ -50,37 +44,64 @@ namespace librealsense
             return;
         }
 
-        auto hid = get_backend()->create_hid_raw_device( uvc_devices.front(), POSE_HID_USAGE_PAGE, POSE_HID_USAGE );
-        if( ! hid )
-        {
-            LOG_DEBUG( "No tracker pose HID collection - pose sensor not created" );
-            return;
-        }
-
-        auto sensor = std::make_shared< d500_pose_sensor >( this, hid );
+        std::shared_ptr< pose_transport > transport;
         try
         {
-            // A firmware without the tracker stalls every write of the pose report; D4 while off changes nothing
-            hid->open();
-            bool const has_tracker = sensor->is_tracker_mode_on() || sensor->set_tracker_mode( false );
-            hid->close();
-            if( ! has_tracker )
-            {
-                LOG_INFO( "Firmware has no pose tracker - pose sensor not created" );
-                return;
-            }
+            transport = _is_mipi_device ? create_mux_transport() : create_hid_transport( uvc_devices.front() );
         }
         catch( std::exception const & e )
         {
             LOG_WARNING( "Pose sensor not created: " << e.what() );
             return;
         }
+        if( ! transport )
+            return;
 
-        _pose_sensor = sensor;
+        _pose_sensor = std::make_shared< d500_pose_sensor >( this, transport );
         // The pose origin is the depth origin, in the same axes after the parser's conversion
         register_stream_to_extrinsic_group( *_pose_stream, 0 );
         // The group alone leaves no path in the extrinsics graph, so get_extrinsics_to() would throw
         environment::get_instance().get_extrinsics_graph().register_same_extrinsics( *_depth_stream, *_pose_stream );
+    }
+
+
+    std::shared_ptr< pose_transport > d500_pose::create_hid_transport( platform::uvc_device_info const & info )
+    {
+        auto hid = get_backend()->create_hid_raw_device( info, POSE_HID_USAGE_PAGE, POSE_HID_USAGE );
+        if( ! hid )
+        {
+            LOG_DEBUG( "No tracker pose HID collection - pose sensor not created" );
+            return nullptr;
+        }
+        auto transport = std::make_shared< hid_pose_transport >( hid );
+        if( ! transport->has_tracker() )
+        {
+            LOG_INFO( "Firmware has no pose tracker - pose sensor not created" );
+            return nullptr;
+        }
+        return transport;
+    }
+
+
+    std::shared_ptr< pose_transport > d500_pose::create_mux_transport()
+    {
+        ds::d500_mux_state state;
+        auto const deadline = std::chrono::steady_clock::now() + ds::MUX_NOT_READY_TIMEOUT;
+        if( ! query_muxed_stream( mux_pose_transport::STREAM.stream_id, state, deadline ) )
+        {
+            LOG_INFO( "Firmware has no pose tracker over GMSL - pose sensor not created" );
+            return nullptr;
+        }
+        auto stream = get_raw_depth_sensor()->get_uvc_device()->create_muxed_stream_device(
+            mux_pose_transport::STREAM,
+            muxed_stream_enabler() );
+        auto const transport = stream ? std::make_shared< mux_pose_transport >( stream ) : nullptr;
+        if( ! transport || ! transport->is_carried() )
+        {
+            LOG_WARNING( "The GMSL IR node does not carry the pose - pose sensor not created" );
+            return nullptr;
+        }
+        return transport;
     }
 
 
@@ -91,10 +112,10 @@ namespace librealsense
     }
 
 
-    d500_pose_sensor::d500_pose_sensor( d500_pose * owner, std::shared_ptr< platform::hid_raw_device > hid )
+    d500_pose_sensor::d500_pose_sensor( d500_pose * owner, std::shared_ptr< pose_transport > transport )
         : raw_sensor_base( "Pose", owner )
         , _owner( owner )
-        , _hid( std::move( hid ) )
+        , _transport( std::move( transport ) )
     {
         for( auto key : { RS2_FRAME_METADATA_FRAME_COUNTER,
                           RS2_FRAME_METADATA_FRAME_TIMESTAMP,
@@ -102,15 +123,14 @@ namespace librealsense
                           RS2_FRAME_METADATA_TRACKER_ERROR,
                           RS2_FRAME_METADATA_TRACKER_RESET_COUNT } )
             register_metadata( key, std::make_shared< md_array_parser >( key ) );
-        register_info( RS2_CAMERA_INFO_PHYSICAL_PORT, _hid->get_path() );
+        register_info( RS2_CAMERA_INFO_PHYSICAL_PORT, _transport->get_path() );
     }
 
 
     d500_pose_sensor::~d500_pose_sensor()
     {
-        // Tracker mode stays on in the firmware unless the host writes D4
         if( _is_opened )
-            close_hid();
+            _transport->stop();
     }
 
 
@@ -126,24 +146,6 @@ namespace librealsense
     }
 
 
-    bool d500_pose_sensor::set_tracker_mode( bool on )
-    {
-        platform::REALSENSE_FEATURE_REPORT report = {};
-        report.reportId = pose_tracker::POSE_REPORT_ID;
-        report.power = on ? platform::DEVICE_POWER_D0 : platform::DEVICE_POWER_D4;
-        auto const bytes = reinterpret_cast< const uint8_t * >( &report );
-        return _hid->set_feature_report( { bytes, bytes + sizeof( report ) } );
-    }
-
-
-    bool d500_pose_sensor::is_tracker_mode_on()
-    {
-        auto const report
-            = _hid->get_feature_report( pose_tracker::POSE_REPORT_ID, sizeof( platform::REALSENSE_FEATURE_REPORT ) );
-        return report.size() > POWER_STATE_OFFSET && report[POWER_STATE_OFFSET] == platform::DEVICE_POWER_D0;
-    }
-
-
     void d500_pose_sensor::open( const stream_profiles & requests )
     {
         if( _is_streaming )
@@ -153,32 +155,21 @@ namespace librealsense
         if( requests.size() != 1 || requests.front()->get_stream_type() != RS2_STREAM_POSE )
             throw invalid_value_exception( "The pose sensor streams one pose profile" );
 
-        // D0 here and not at start(): FW before 7.63.59017 refuses color and depth opens made before tracker mode,
-        // and the pipeline opens every sensor before it starts any (the pose first)
-        _hid->open();
-        try
+        // The tracker starts here and not at start(): over USB, FW before 7.63.59017 refuses color and depth opens
+        // made before tracker mode, and the pipeline opens every sensor before it starts any (the pose first)
+        _sequence.reset();
+        _bad_reports = 0;
+        _got_report = false;
+        _transport->start( [this]( const uint8_t * data, size_t size ) { on_report( data, size ); } );
+        bool got_report;
         {
-            // A host that exited without D4 leaves tracker mode on, with one old report queued: restart the session
-            if( is_tracker_mode_on() )
-            {
-                LOG_WARNING( "Tracker mode was left on - restarting it" );
-                set_tracker_mode( false );
-            }
-            _sequence.reset();
-            _bad_reports = 0;
-            _got_report = false;
-            _hid->start_reading( [this]( const uint8_t * data, size_t size ) { on_report( data, size ); } );
-            if( ! set_tracker_mode( true ) )
-                throw backend_exception( "Device refused pose start" );
-
             std::unique_lock< std::mutex > lock( _first_report_mutex );
-            if( ! _first_report_cv.wait_for( lock, FIRST_REPORT_TIMEOUT, [this] { return _got_report; } ) )
-                throw backend_exception( "Tracker started but sent no pose" );
+            got_report = _first_report_cv.wait_for( lock, FIRST_REPORT_TIMEOUT, [this] { return _got_report; } );
         }
-        catch( ... )
+        if( ! got_report )
         {
-            close_hid();
-            throw;
+            _transport->stop();
+            throw backend_exception( "Tracker started but sent no pose" );
         }
         _active_profile = requests.front();
         _is_opened = true;
@@ -192,34 +183,12 @@ namespace librealsense
             throw wrong_api_call_sequence_exception( "close() failed: pose sensor is streaming" );
         if( ! _is_opened )
             throw wrong_api_call_sequence_exception( "close() failed: pose sensor was not opened" );
-        close_hid();
+        _transport->stop();
         _is_opened = false;
         set_active_streams( {} );
         if( _sequence.dropped() || _bad_reports )
             LOG_INFO( "Pose session: " << _sequence.dropped() << " poses dropped by the device, " << _bad_reports
                                        << " bad reports" );
-    }
-
-
-    void d500_pose_sensor::close_hid() noexcept
-    {
-        try
-        {
-            if( ! set_tracker_mode( false ) )
-                LOG_WARNING( "Device refused pose stop" );
-        }
-        catch( std::exception const & e )
-        {
-            LOG_WARNING( "Pose stop failed: " << e.what() );
-        }
-        try
-        {
-            _hid->close();
-        }
-        catch( std::exception const & e )
-        {
-            LOG_WARNING( "Pose HID close failed: " << e.what() );
-        }
     }
 
 

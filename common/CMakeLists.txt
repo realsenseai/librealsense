@@ -77,6 +77,8 @@ set(COMMON_SRC
     "${CMAKE_CURRENT_LIST_DIR}/rs-depth-range-loader.h"
     "${CMAKE_CURRENT_LIST_DIR}/labeled-point-cloud-utilities.h"
     "${CMAKE_CURRENT_LIST_DIR}/labeled-point-cloud-utilities.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/segmentation-colors.h"
+    "${CMAKE_CURRENT_LIST_DIR}/segmentation-colors.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/dds-model.h"
     "${CMAKE_CURRENT_LIST_DIR}/dds-model.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/nn-upload-model.h"

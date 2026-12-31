@@ -40,6 +40,8 @@ class _Frame:
     def as_video_frame(self): return self
     def is_depth_frame(self): return True
     def as_depth_frame(self): return self
+    def is_labeled_points(self): return False
+    def is_object_detection_frame(self): return False
     def get_units(self): return 0.001
     def get_width(self): return 2
     def get_height(self): return 2
@@ -93,6 +95,54 @@ def test_color_table_follows_the_frame_bytes():
     header, data = _decode(encode_frame(_Frame(7), b"\x05" * 6))
     assert header["color_table_size"] == 6
     assert data == _Frame(7).data + b"\x05" * 6
+
+
+class _LabeledPoints(_Frame):
+    """A labeled cloud of 2 points, behind a header in its raw bytes"""
+
+    def __init__(self):
+        super().__init__(7, b"MAP1" + b"\x00" * 40)
+    def is_depth_frame(self): return False
+    def is_labeled_points(self): return True
+    def as_labeled_points(self): return self
+    def get_width(self): return 2
+    def get_height(self): return 1
+    def get_vertices(self): return struct.pack("<6f", 1, 2, 3, 4, 5, 6)
+    def get_labels(self): return b"\x03\x04"
+
+
+class _Detection:
+    class_id, score, top_left_x, top_left_y, bottom_right_x, bottom_right_y, depth = 1, 90, 2, 3, 40, 50, 1.5
+    world_position = rs.vector()
+    center_of_mass_x, center_of_mass_y, center_of_mass_valid = 0.0, 0.0, 0
+
+
+class _Detections(_Frame):
+    def is_object_detection_frame(self): return True
+    def as_object_detection_frame(self): return self
+    def get_detection_count(self): return 1
+    def get_detection(self, i): return _Detection()
+
+
+def test_a_labeled_cloud_is_sent_as_the_sdk_reads_it():
+    header, data = _decode(encode_frame(_LabeledPoints()))
+    assert (header["width"], header["height"]) == (2, 1)
+    assert data == struct.pack("<6f", 1, 2, 3, 4, 5, 6) + b"\x03\x04"
+
+
+def test_detections_are_in_the_header_instead_of_the_bytes():
+    header, data = _decode(encode_frame(_Detections(7)))
+    assert data == b""
+    assert header["detections"] == [{
+        "class_id": 1, "score": 90, "top_left_x": 2, "top_left_y": 3, "bottom_right_x": 40, "bottom_right_y": 50,
+        "depth": 1.5, "world_position": [0.0, 0.0, 0.0], "center_of_mass_x": 0.0, "center_of_mass_y": 0.0,
+        "center_of_mass_valid": 0}]
+
+
+def test_a_frame_the_sdk_cant_read_is_not_sent():
+    class _Unreadable(_LabeledPoints):
+        def get_vertices(self): raise RuntimeError("unknown size")
+    FrameSender().send("dev", _Unreadable(), _Colorizer())  # no message, and no error on the SDK's thread
 
 
 def test_only_subscribers_of_the_stream_get_frames_and_a_slow_one_gets_the_newest():

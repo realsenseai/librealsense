@@ -30,7 +30,10 @@ ERROR_ID_REC_ERROR = 25      # one-time error class: latched once, never re-rais
 NOTIFICATION_TIMEOUT_S = 5   # the handler polls every 1 s
 SETTLE_AFTER_FIRST_S = 3     # an uncleared error would be re-reported on each poll
 
-def get_known_errors(current_fw_version):
+# known_issue for single errors: a D585 reporting only these is XFAIL, any other error fails
+D585_KNOWN_ERRORS = {"IPU PS MEM NON FATAL ERROR", "SDP MEM NON FATAL ERROR", "IPU IS MEM NON FATAL ERROR"}
+
+def get_known_errors(device, current_fw_version):
     """Known errors for this device and firmware version"""
     # D400 FW sometimes reports one MIPI error as Depth starts after power-on (frames keep flowing)
     known_errors = ["Left MIPI error", "Right MIPI error"]
@@ -39,6 +42,10 @@ def get_known_errors(current_fw_version):
     if (rsutils.version(current_fw_version) < rsutils.version(5, 17, 0, 12)):
         known_errors.append("Motion Module failure")  # See also RSDSO-20645
         # Add other version-specific known errors here as needed
+
+    name = device.get_info(rs.camera_info.name)
+    if "D585" in name and "D585S" not in name and rsutils.version(current_fw_version) >= rsutils.version(7, 63, 59186, 0):
+        known_errors.extend(D585_KNOWN_ERRORS)
 
     return known_errors
 
@@ -137,7 +144,7 @@ def test_firmware_error_monitoring(test_device):
 
     log.info("Testing device: %s (S/N: %s, FW: %s)", device_name, device_serial, firmware_version)
 
-    known_errors = get_known_errors(firmware_version)
+    known_errors = get_known_errors(device, firmware_version)
     log.info("Known errors for %s FW %s: %s", device_name, firmware_version, ', '.join(known_errors))
 
     # Set up error monitor with the known errors for this device and FW
@@ -237,6 +244,10 @@ def test_firmware_error_monitoring(test_device):
 
     # Test assertion - no firmware errors should be detected
     assert total_errors == ERROR_TOLERANCE
+
+    d585_errors = sorted(D585_KNOWN_ERRORS & {e['description'] for e in error_summary['known_errors']})
+    if d585_errors:
+        pytest.xfail(f"RSDEV-18434, RSDEV-18358 (SDP over USB) - D585 reports {', '.join(d585_errors)}")
 
     log.info("Firmware error monitoring test completed successfully")
 

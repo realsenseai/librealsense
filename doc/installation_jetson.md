@@ -65,6 +65,8 @@ Note that a lower version may not work due to non compatible CUDA versions limit
 
     With `librealsense2-dev` package installed, you can compile an application with **librealsense** using `g++ -std=c++11 filename.cpp -lrealsense2` or an IDE of your choice. To get started with RealSense using **CMake** check out [librealsense/examples/cmake](https://github.com/realsenseai/librealsense/tree/master/examples/cmake)
 
+    The installation may ask whether to share anonymous usage data, see [here](../doc/distribution_linux.md#usage-data-question).
+
 4. Reconnect the RealSense device and run the following to verify the installation: `realsense-viewer`
 
 ![d400](./img/jetson-d400.png)

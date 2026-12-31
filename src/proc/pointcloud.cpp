@@ -3,6 +3,7 @@
 
 #include "pointcloud.h"
 #include "occlusion-filter.h"
+#include "frame-stride.h"
 #include <src/environment.h>
 #include <src/core/depth-frame.h>
 #include <src/option.h>
@@ -185,7 +186,8 @@ namespace librealsense
     {
         auto res = allocate_points(source, depth);
         auto pframe = (librealsense::points*)(res.get());
-        const float3* points = depth_to_points(res, *_depth_intrinsics, depth);
+        auto depth_data = repack_padded_frame(source, depth).as<rs2::depth_frame>();
+        const float3* points = depth_to_points(res, *_depth_intrinsics, depth_data);
 
         auto vid_frame = depth.as<rs2::video_frame>();
 
@@ -217,7 +219,7 @@ namespace librealsense
                     _occlusion_filter->set_scanning(static_cast<uint8_t>(vertical));
                     _occlusion_filter->_depth_units = depth.get_units();  // can change while streaming
                 }
-                _occlusion_filter->process(pframe->get_vertices(), pframe->get_texture_coordinates(), _pixels_map, depth);
+                _occlusion_filter->process(pframe->get_vertices(), pframe->get_texture_coordinates(), _pixels_map, depth_data);
             }
         }
         return res;

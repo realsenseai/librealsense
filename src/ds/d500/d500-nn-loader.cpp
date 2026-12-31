@@ -23,10 +23,10 @@ namespace librealsense
     {
     }
 
-    // A FW version alone can't tell the products sharing the FW apart, so the product ID and connection decide first
+    // A FW version alone can't tell the products sharing the FW apart, so the product ID decides first
     bool d500_nn_loader::supports_nn_upload() const
     {
-        return ds::nn_upload_pids.count( get_pid() ) && ! _is_mipi_device;
+        return ds::nn_upload_pids.count( get_pid() );
     }
 
     std::string d500_nn_loader::unsupported_reason() const
@@ -45,22 +45,6 @@ namespace librealsense
         if( _fw_version < NN_UPLOAD_MIN_FW )
             reason += rsutils::string::from() << ". Update to FW " << NN_UPLOAD_MIN_FW << " or later to use it";
         return reason;
-    }
-
-    // The lock state is read fresh, as it can change while the device is connected
-    bool d500_nn_loader::is_locked_now() const
-    {
-        std::vector< uint8_t > gvd( HW_MONITOR_BUFFER_SIZE );
-        _hw_monitor->get_gvd( gvd.size(), gvd.data(), ds::fw_cmd::GVD );
-        return gvd[ds::d500_gvd_offsets::is_camera_locked_offset] != 0;
-    }
-
-    std::string d500_nn_loader::locked_reason() const
-    {
-        return rsutils::string::from()
-            << nn::error_message( ds::d500_hwmon_response::UNAUTHORIZED_USER_ACTION, nn::DETECTION_SLOT ) << ". ("
-            << get_info( RS2_CAMERA_INFO_NAME ) << ", S/N " << get_info( RS2_CAMERA_INFO_SERIAL_NUMBER ) << ", FW "
-            << _fw_version << ")";
     }
 
     std::string d500_nn_loader::get_model_info( int slot )
@@ -89,8 +73,6 @@ namespace librealsense
                                                              << "NN upload: stop the "
                                                              << rs2_stream_to_string( profile->get_stream_type() )
                                                              << " stream before uploading" );
-        if( is_locked_now() )
-            throw not_implemented_exception( locked_reason() );
 
         {
             auto power = get_raw_depth_sensor()->bulk_operation();
@@ -149,9 +131,7 @@ namespace librealsense
         try
         {
             nn::status status;
-            if( is_locked_now() )
-                reason = locked_reason();
-            else if( auto const err = nn_transport_hwm( _hw_monitor ).read_status( status ) )
+            if( auto const err = nn_transport_hwm( _hw_monitor ).read_status( status ) )
                 reason = nn::is_unsupported_firmware( err ) ? firmware_reason()
                                                         : nn::error_message( err, nn::DETECTION_SLOT );
         }

@@ -17,6 +17,8 @@ namespace librealsense
     protected:
         rs2::frame process_frame(const rs2::frame_source& source, const rs2::frame& f) override;
         bool should_process(const rs2::frame& frame) override;
+        // Counts frame arrival and returns the original frame unchanged.
+        bool needs_packed_input() const override { return false; }
     private:
         class profile
         {

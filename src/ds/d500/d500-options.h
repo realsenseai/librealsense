@@ -173,27 +173,6 @@ namespace librealsense
         std::weak_ptr< hw_monitor > _hwm;
     };
     
-    // Dual-RGB rectification toggle, sent over the HWM CUSTOM_CMD with the DUAL_RGB_RECTIFY sub-command.
-    // Temporary until FW exposes a dedicated XU: there is no matching read command, so query() returns
-    // the last value set.
-    class dual_rgb_rectification_option : public bool_option
-    {
-    public:
-        dual_rgb_rectification_option( std::shared_ptr< hw_monitor > hwm, const std::weak_ptr< sensor_base > & ep );
-
-        void set( float value ) override;
-        const char * get_description() const override
-        {
-            return "Dual RGB rectification enabling ON (1) / OFF (0). Can only be set before streaming";
-        }
-
-        static uint32_t const DUAL_RGB_RECTIFY_SUB_CMD = 0x29;
-
-    private:
-        std::shared_ptr< hw_monitor > _hwm;
-        std::weak_ptr< sensor_base > _sensor;
-    };
-
     // Device-side depth-to-color alignment. Enabling it replaces the raw depth payload (over USB) with Z16 projected into the color viewport,
     // so the mode may only change while the sensor is closed. Last known value is cached because intrinsics lookups consult it per frame.
     class d500_enable_aligned_depth_option : public uvc_xu_option< uint8_t >
@@ -285,8 +264,7 @@ namespace librealsense
     class power_line_freq_option : public uvc_pu_option
     {
     public:
-        explicit power_line_freq_option(const std::weak_ptr< uvc_sensor >& ep, rs2_option id,
-            const std::map< float, std::string >& description_per_value);
+        using uvc_pu_option::uvc_pu_option;
 
         virtual option_range get_range() const override
         {

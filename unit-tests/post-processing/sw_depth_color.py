@@ -39,9 +39,10 @@ def make_frame(profile, pixels, bpp, width, index, depth_units=0.001):
     return f
 
 
-def depth_and_color(depth_size, color_size, translation, depth_options=None):
-    """A Z16 depth sensor and an RGB8 color sensor, depth -> color extrinsics a pure translation (meters).
-    depth_options: {option: value} added to the depth sensor as read-only options."""
+def depth_and_color(depth_size, color_size, translation, depth_options=None, rotation=None):
+    """A Z16 depth sensor and an RGB8 color sensor, with the given depth -> color extrinsics (translation in meters).
+    depth_options: {option: value} added to the depth sensor as read-only options.
+    rotation: 9 values, none by default."""
     d = SimpleNamespace(dev=rs.software_device())  # the sensors live as long as the device
     d.depth_sensor = d.dev.add_sensor("Depth")
     for option, value in (depth_options or {}).items():
@@ -50,7 +51,7 @@ def depth_and_color(depth_size, color_size, translation, depth_options=None):
     d.depth_profile = add_stream(d.depth_sensor, rs.stream.depth, 0, rs.format.z16, 2, *depth_size)
     d.color_profile = add_stream(d.color_sensor, rs.stream.color, 1, rs.format.rgb8, 3, *color_size)
     extrinsics = rs.extrinsics()
-    extrinsics.rotation = [1, 0, 0, 0, 1, 0, 0, 0, 1]
+    extrinsics.rotation = list(rotation or [1, 0, 0, 0, 1, 0, 0, 0, 1])
     extrinsics.translation = list(translation)
     d.depth_profile.register_extrinsics_to(d.color_profile, extrinsics)
     return d

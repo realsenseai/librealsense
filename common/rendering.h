@@ -397,9 +397,11 @@ namespace rs2
         rs2::frame_queue last_queue[2];
         mutable rs2::frame last[2];
         std::vector< uint8_t > raw16_preview;
+        std::vector< uint8_t > segmentation_rgba;
         std::vector< uint8_t > blank_preview;  // never written, stays zeroed
     public:
         pose_renderer tracker_pose;  // on-device tracker pose (D585)
+        std::array< float3, RS2_SEGMENTATION_CLASS_COUNT > segmentation_colors{};  // mask color of each class
         std::shared_ptr<colorizer> colorize;
         std::shared_ptr<yuy_decoder> yuy2rgb;
         std::shared_ptr<m420_decoder> m420_to_rgb;
@@ -544,6 +546,10 @@ namespace rs2
             else if (frame.get_profile().stream_type() == RS2_STREAM_OCCUPANCY)
             {
                 upload_occupancy_frame(frame, data);
+            }
+            else if (image && data && frame.get_profile().stream_type() == RS2_STREAM_SEGMENTATION)
+            {
+                upload_segmentation_mask(image);
             }
             else
             {
@@ -800,6 +806,8 @@ namespace rs2
         }
 
         void upload_occupancy_frame(const rs2::frame &frame, const void *data);
+        // Segmentation mask: each class in its color, no class (0) transparent so the mask can be drawn over color
+        void upload_segmentation_mask(const video_frame& mask);
         // Labeled point cloud tile: each point drawn in its label color, as in the 3D view
         void upload_label_colors(const labeled_points& lpc);
 
@@ -1134,13 +1142,17 @@ namespace rs2
             glEnd();
         }
 
-        void show(const rect& r, float alpha, const rect& normalized_zoom = rect{0, 0, 1, 1}) const
+        // use_texture_alpha: transparent texture pixels keep what is already drawn under them
+        void show(const rect& r, float alpha, const rect& normalized_zoom = rect{0, 0, 1, 1}, bool use_texture_alpha = false) const
         {
             glEnable(GL_BLEND);
 
-            glBlendFunc(GL_ONE_MINUS_SRC_ALPHA, GL_SRC_ALPHA);
+            if (use_texture_alpha)
+                glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            else
+                glBlendFunc(GL_ONE_MINUS_SRC_ALPHA, GL_SRC_ALPHA);
             glBegin(GL_QUADS);
-            glColor4f(1.0f, 1.0f, 1.0f, 1 - alpha);
+            glColor4f(1.0f, 1.0f, 1.0f, use_texture_alpha ? alpha : 1 - alpha);
             glEnd();
 
             glBindTexture(GL_TEXTURE_2D, get_gl_handle());

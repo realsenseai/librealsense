@@ -9,6 +9,7 @@
 #include "software-device.h"
 #include "proc/synthetic-stream.h"
 #include "proc/hole-filling-filter.h"
+#include "proc/frame-stride.h"
 
 #include <rsutils/string/from.h>
 
@@ -41,6 +42,7 @@ namespace librealsense
         hole_filling_mode->set_description(hf_fill_from_left, "Fill from Left");
         hole_filling_mode->set_description(hf_farest_from_around, "Farest from around");
         hole_filling_mode->set_description(hf_nearest_from_around, "Nearest from around");
+        hole_filling_mode->set_description(hf_farest_from_around_bounded, "Farest from around (bounded)");
 
         auto weak_hole_filling_mode = std::weak_ptr<ptr_option<uint8_t>>(hole_filling_mode);
         hole_filling_mode->on_set([this, weak_hole_filling_mode](float val)
@@ -96,7 +98,7 @@ namespace librealsense
         // Allocate and copy the content of the input data to the target
         rs2::frame tgt = source.allocate_video_frame(_target_stream_profile, f, int(_bpp), int(_width), int(_height), int(_stride), _extension_type);
 
-        memmove(const_cast<void*>(tgt.get_data()), f.get_data(), _current_frm_size_pixels * _bpp);
+        copy_packed_rows(f, const_cast<void*>(tgt.get_data()));
         return tgt;
     }
 

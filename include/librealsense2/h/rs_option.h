@@ -142,7 +142,7 @@ extern "C" {
         RS2_OPTION_READOUT_SHAPING, /**< IR/depth sensor readout shaping [0-100%]; higher slows readout to avoid dropped frames */
         RS2_OPTION_OBJECT_DETECTION_DISTANCE, /**< Enable firmware calculation of per-detection distance (meters) on the object-detection stream */
         RS2_OPTION_SENSORS_CONFIG_MODE, /**< D5x5: 0 = dedicated color sensor (3C), 1 = dual RGB (2C). Requires a hardware_reset after setting; the device then re-enumerates under the new PID. */
-        RS2_OPTION_DUAL_RGB_RECTIFICATION, /**< D585 2C: enable/disable firmware rectification of the dual-RGB pair (pre-stream only) */
+        RS2_OPTION_DUAL_RGB_RECTIFICATION, /**< Dual RGB: enable/disable firmware rectification of the dual-RGB pair (pre-stream only) */
         RS2_OPTION_EMITTER_MODE, /**< Emitter mode, mutually exclusive values: Off, On, Always On (constant laser), On Off (alternating per frame) */
         RS2_OPTION_ENABLE_ALIGNED_DEPTH, /**< Device-side depth-to-color alignment: the depth stream returns Z16 aligned to the color viewport. */
         RS2_OPTION_PASSIVE_DEPTH_MODE, /**< D585 2C: which depth frames are delivered, active (laser on) and / or passive (laser off), see rs2_passive_depth_mode for values (set with the streams stopped) */
@@ -150,11 +150,13 @@ extern "C" {
         RS2_OPTION_DUAL_RGB_EXPOSURE, /**< D585 2C: RGB exposure time in 100 microsecond units, like other color sensors. Setting any value disables RGB auto-exposure */
         RS2_OPTION_DUAL_RGB_GAIN, /**< D585 2C: RGB gain. Setting any value disables RGB auto-exposure */
         RS2_OPTION_ACCEL_SENSITIVITY, /**< Control of the accel sensitivity (dynamic range) level, see rs2_accel_sensitivity for values. Selects the saturation point only, the reported unit scale is unchanged */
-        RS2_OPTION_OCCUPANCY_GRID_SEGMENTATION, /**< Occupancy grid segmentation: Off (0) = depth-only labeling, On (1) = OG uses the segmentation mode and classes (not settable while a Mapping stream is open) */
-        RS2_OPTION_LABELED_POINT_CLOUD_SEGMENTATION, /**< Labeled point cloud segmentation: Off (0) = depth-only labeling, On (1) = Labeled PCL uses the segmentation mode and classes (not settable while a Mapping stream is open) */
+        RS2_OPTION_OCCUPANCY_GRID_SEGMENTATION, /**< Occupancy grid segmentation: Off (0) = depth-only labeling, On (1) = OG uses the segmentation classes (not settable while a Mapping stream is open) */
+        RS2_OPTION_LABELED_POINT_CLOUD_SEGMENTATION, /**< Labeled point cloud segmentation: Off (0) = depth-only labeling, On (1) = Labeled PCL uses the segmentation classes (not settable while a Mapping stream is open) */
         RS2_OPTION_POINT_CLOUD_OCCLUSION_REMOVAL, /**< Device XYZRGB point cloud: Off (0) / On (1) clears the color of points the RGB camera cannot see (not settable while a Mapping stream is open) */
         RS2_OPTION_BOOT_PRIORITY, /**< Preferred boot link (GMSL First or USB First), applied on the next boot. */
         RS2_OPTION_TRACKER_FEATURE_OVERLAY, /**< Debug: the pose tracker draws its features on the color frames: Off (0), On (1), or a Test pattern (2) */
+        RS2_OPTION_POINT_CLOUD_SEGMENTATION, /**< Device XYZ point cloud: Off (0) / On (1) removes depth noise on the floor, using the segmentation (not settable while a Mapping stream is open) */
+        RS2_OPTION_SEGMENTATION_CLASS, /**< Classes to segment: a mask of 1 << rs2_segmentation_class, at least one class; the range maximum holds every supported class (not settable while a Mapping stream is open) */
         RS2_OPTION_COUNT /**< Number of enumeration values. Not a valid input: intended to be used in for-loops. */
     } rs2_option;
 
@@ -408,6 +410,16 @@ extern "C" {
         RS2_ACCEL_SENSITIVITY_COUNT
     } rs2_accel_sensitivity;
     const char * rs2_accel_sensitivity_to_string( rs2_accel_sensitivity mode );
+
+    /** \brief classes of RS2_OPTION_SEGMENTATION_CLASS, a mask of 1 << class; a RS2_STREAM_SEGMENTATION pixel holds class + 1, or 0 for no class. */
+    typedef enum rs2_segmentation_class
+    {
+        RS2_SEGMENTATION_CLASS_FLOOR,
+        RS2_SEGMENTATION_CLASS_PERSON,
+        RS2_SEGMENTATION_CLASS_FORKLIFT,
+        RS2_SEGMENTATION_CLASS_COUNT
+    } rs2_segmentation_class;
+    const char * rs2_segmentation_class_to_string( rs2_segmentation_class segmentation_class );
 
     /**
     * check if an option is read-only

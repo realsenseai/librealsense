@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { http, HttpResponse } from 'msw'
 import { server } from '../../mocks/server'
-import { VERSIONS_DB_URL, recommendedFirmware } from '@/api/firmware'
+import { VERSIONS_DB_URL, recommendedFirmware, recommendedSdk } from '@/api/firmware'
 
 // Cameras named before the wildcards they'd also match, as in the real versions list
 const DB = [
@@ -24,4 +24,8 @@ describe('recommendedFirmware', () => {
   it('ignores the Intel prefix newer SDKs drop', async () => expect(await pick('RealSense D455')).toBe('d455.bin'))
   it('takes only entries for any platform', async () => expect(await pick('Intel RealSense D415')).toBe('d4x.bin'))
   it('has none for another camera', async () => expect(await pick('Some Other Camera')).toBeUndefined())
+  it('has the SDK apart from the firmware', async () => {
+    server.use(http.get(VERSIONS_DB_URL, () => HttpResponse.json({ versions: DB })))
+    expect(await recommendedSdk('RealSense D455')).toMatchObject({ version: '2.58.2', link: 'sw' })
+  })
 })

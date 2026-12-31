@@ -66,6 +66,8 @@ def test_both_colors_stream( test_device, depth_sensor ):
         assert step < 1.5, f"Color {key[1]} frame numbers step by {step:.2f} per frame (shared counter?)"
 
 
+@pytest.mark.known_issue( "RSDEV-18205", device="D401", device_type="GMSL", fw="5.17.7",
+                          reason="D401 GMSL: depth 0 frames on first start after Color 1 + Color 2" )
 @pytest.mark.parametrize( "raw", [COLOR1, COLOR2] )
 @pytest.mark.parametrize( "w,h", [(848, 480), (1280, 720)] )
 def test_depth_with_one_raw_color( test_device, depth_sensor, raw, w, h ):

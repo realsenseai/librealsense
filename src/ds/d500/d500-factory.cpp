@@ -144,30 +144,9 @@ namespace librealsense
             , extended_firmware_logger_device( dev_info, d500_device::_hw_monitor, get_firmware_logs_command() )
         {
             ds_advanced_mode_base::initialize_advanced_mode( this );
+            register_segmentation_extrinsics( *_color_stream_1 );  // the only color stream that runs beside the mask
 
             register_dpp_embedded_filters();
-
-            // Dual-RGB rectification toggle. Depth and both color streams share the depth sensor here,
-            // so its streaming state gates the option.
-            if( ( get_pid() == ds::D585_2C_PID || get_pid() == ds::D585_2C_PROTO_PID )
-                && d500_device::_fw_version >= firmware_version( _is_mipi_device ? "7.59.46610.16541" : "7.58.46064.14668" ) )
-            {
-                auto rectification = std::make_shared< dual_rgb_rectification_option >( d500_device::_hw_monitor,
-                                                                                        get_raw_depth_sensor() );
-                try
-                {
-                    // FW keeps the setting across SDK restarts and offers no read command, so write the
-                    // default once to keep the reported value in sync with the device.
-                    rectification->set( rectification->get_range().def );
-                }
-                catch( const std::exception & e )
-                {
-                    LOG_WARNING( "Dual RGB rectification not available: " << e.what() );
-                    rectification.reset();
-                }
-                if( rectification )
-                    get_depth_sensor().register_option( RS2_OPTION_DUAL_RGB_RECTIFICATION, rectification );
-            }
         }
 
         std::shared_ptr<matcher> create_matcher(const frame_holder& frame) const override
@@ -250,6 +229,7 @@ namespace librealsense
             , extended_firmware_logger_device( dev_info, d500_device::_hw_monitor, get_firmware_logs_command() )
         {
             ds_advanced_mode_base::initialize_advanced_mode( this );
+            register_segmentation_extrinsics( *_color_stream );
 
             register_dpp_embedded_filters();
         }
@@ -316,6 +296,7 @@ namespace librealsense
             , extended_firmware_logger_device( dev_info, d500_device::_hw_monitor, get_firmware_logs_command() )
         {
             ds_advanced_mode_base::initialize_advanced_mode( this );
+            register_segmentation_extrinsics( *_color_stream );
 
             register_dpp_embedded_filters();
         }
@@ -449,6 +430,7 @@ namespace librealsense
         {
             eth_config_device::init( static_cast< debug_interface * >( this ) );
             ds_advanced_mode_base::initialize_advanced_mode( this );
+            register_segmentation_extrinsics( *_color_stream );
 
             auto & depth_sensor = get_depth_sensor();
             group_multiple_fw_calls(depth_sensor, [&]()

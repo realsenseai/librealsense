@@ -58,9 +58,8 @@ describe('searchGroup', () => {
   })
 
   it('surfaces post-processing params via their filter name (spatial)', () => {
-    const r = searchGroup(groupOf(), 'spatial')
-    expect(r).toContain(ppSpatial)
-    expect(r).not.toContain(gain)
+    expect(searchGroup(groupOf([ppSpatial], 'Spatial Filter'), 'spatial')).toContain(ppSpatial)
+    expect(searchGroup(groupOf([gain]), 'spatial')).toBeNull()
   })
 
   it('preserves original array order among matches', () => {

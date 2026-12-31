@@ -166,6 +166,8 @@ namespace rs2
             static const char* show_safety_zones_2d{ "viewer_model.show_safety_zones_2d" };
             static const char* show_distance_grid_2d{ "viewer_model.show_distance_grid_2d" };
             static const char* distance_grid_cell_size_cm{ "viewer_model.distance_grid_cell_size_cm" };
+            // Followed by the class name in lower case; the value is "#RRGGBB"
+            static const char* segmentation_color_root{ "viewer_model.segmentation_color." };
             namespace viewport_grid_overlay
             {
                 static const char* horizontal_lines{ "viewer_model.grid_overlay.horizontal_lines" };
