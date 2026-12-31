@@ -1,6 +1,9 @@
 # License: Apache 2.0. See LICENSE file in root directory.
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
+import pathlib
+import platform
+import re
 import time
 
 import pytest
@@ -11,9 +14,10 @@ log = logging.getLogger(__name__)
 
 pytestmark = [
     pytest.mark.device_each("D400*"),
-    pytest.mark.device_each("D500*"),
+    pytest.mark.device_each("D585"),
+    pytest.mark.device_exclude("D585S"),
     pytest.mark.extras_type_exclude("GMSL"),   # the USB dual RGB and GMSL dedicated sensor runs cover it
-    pytest.mark.requires(fw={"D400*": "5.17.6.10", "D585S": None, "D585": "7.63.59017"},
+    pytest.mark.requires(fw={"D400*": "5.17.6.10", "D585": "7.63.59017"},
                          sensor="Motion Module"),   # health reports are on the IMU interface
     pytest.mark.known_issue("RSDEV-17308", device="D400*", fw_below="5.17.7.4", device_type="GMSL",
                             reason="IMU and health packets that are sent close to each other are lost"),
@@ -45,15 +49,21 @@ def default_depth_profile(depth_sensor):
     return next(p for p in depth_sensor.get_stream_profiles() if p.is_default() and p.stream_type() == rs.stream.depth)
 
 
+def kernel_hides_hidraw():
+    """Before Linux 6.6 the sensor hub driver takes the IMU interface without a hidraw node, unless it is patched"""
+    if platform.system() != "Linux" or tuple(int(n) for n in re.findall(r"\d+", platform.release())[:2]) >= (6, 6):
+        return False
+    return not any(":00008086:" in uevent.read_text() for uevent in pathlib.Path("/sys/class/hidraw").glob("*/device/uevent"))
+
+
 @pytest.fixture
 def health(test_device):
     dev, _ = test_device
     monitor = rs.health_monitor(dev)
     if not monitor:
-        name = dev.get_info(rs.camera_info.name)
-        if dev.get_info(rs.camera_info.product_line) == "D400" or ("D585" in name and "D585S" not in name):
-            pytest.fail("no health monitor: the SDK did not find it, or the host gives no access to it (udev rules, GMSL driver)")
-        pytest.skip("no health monitor in this camera")
+        if dev.get_info(rs.camera_info.connection_type) == "USB" and kernel_hides_hidraw():
+            pytest.skip(f"kernel {platform.release()} gives no hidraw node for the IMU interface")
+        pytest.fail("no health monitor: the SDK did not find it, or the host gives no access to it (udev rules, GMSL driver)")
     collector = report_collector()
     monitor.set_callback(collector)
     try:
@@ -132,7 +142,9 @@ def test_period(health):
     for bad_period in (0, 50, 150, 3600100):
         with pytest.raises(RuntimeError):
             monitor.start(rs.health_channel.temperatures, bad_period)
-    check_reports(collector, 2)   # a refused period changes nothing
+    with pytest.raises(ValueError):
+        monitor.set_callback(None)
+    check_reports(collector, 2)   # what was refused changes nothing
 
     monitor.start(rs.health_channel.temperatures, 500)
     time.sleep(0.5)   # reports of the old period that are on their way
