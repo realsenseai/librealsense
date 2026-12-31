@@ -196,7 +196,7 @@ The JSON has four groups. All keys are optional except `camera_position`, which 
 | `grid_cell_size` | integer | mm | 50 | 50 - 500, multiple of 10 | Edge size of one (square) grid cell |
 | `cell_threshold_factor` | float | - | 0.02 | any finite value | Cell threshold calculation factor |
 | `polynomial_bias` | float | - | 4.0 | any finite value | Cell threshold calculation bias |
-| `surface_height` | float | m | 0.05 | 0.05 - 1.0 | Minimum height above the floor used for obstacle avoidance |
+| `surface_height` | float | m | 0.05 | 0.01 - 1.0 | Minimum height above the floor used for obstacle avoidance |
 
 **`depth_mapping_params`**
 
@@ -208,7 +208,7 @@ The JSON has four groups. All keys are optional except `camera_position`, which 
 | `cliffs_threshold` | integer | points | 3 | 0 - 20 | Number of points needed to mark a cell as a cliff |
 | `cliffs_max_range` | float | m | 2.5 | 0.0 - 10.0 | Maximum distance from the camera at which cliffs are calculated. 0 = no limit. |
 | `cliffs_min_drop` | float | m | 0.05 | 0.0 - 0.5 | Minimum depth below the floor at which a point counts as a cliff candidate. Points closer to the floor are treated as ground noise. |
-| `segmentation_merge_height` | float | m | 0.2 | 0.05 - 1.0 | Merge threshold between the depth based and the segmentation based floor height |
+| `segmentation_merge_height` | float | m | 0.2 | 0.05 - 1.0 | Merge threshold between the depth based and the segmentation based floor height. Must be above `surface_height` for the segmentation to add floor points |
 | `surface_height_slope` | float | m/m | 0.0 | 0.0 - 0.1 | How much the floor band widens per meter of distance from the camera to the point |
 | `surface_height_slope_start` | float | m | 1.0 | 0.0 - 10.0 | Distance from the camera where the floor band starts to widen |
 | `surface_height_max` | float | m | 0.1 | 0.05 - 1.0 | Maximum height of the floor band |
