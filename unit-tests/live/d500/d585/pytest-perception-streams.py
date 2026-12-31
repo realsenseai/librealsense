@@ -624,6 +624,14 @@ def test_occ_after_depth(device, mapping, source):
     stop( stereo )
 
 
+@pytest.mark.known_issue( "RSDEV-18356", device="D585 Prototype", device_type="GMSL", fw="7.63.59186",
+                          reason="No Depth frames after joining segmented Occupancy over GMSL" )
+@pytest.mark.known_issue( "RSDEV-18356", device="D585 Prototype", device_type="USB", fw="7.63.59186",
+                          reason="No Depth frames after joining segmented Occupancy over GMSL" )
+@pytest.mark.known_issue( "RSDEV-18356", device="Dual RGB", device_type="GMSL", fw="7.63.59186",
+                          reason="No Depth frames after joining segmented Occupancy over GMSL" )
+@pytest.mark.known_issue( "RSDEV-18356", device="Dual RGB", device_type="USB", fw="7.63.59186",
+                          reason="No Depth frames after joining segmented Occupancy over GMSL" )
 @mapping_with_depth()
 def test_depth_joins_occ(device, mapping, source):
     """Native Depth can join either Mapping stream at the same rate."""
