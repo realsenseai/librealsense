@@ -327,10 +327,7 @@ namespace librealsense
 
     void d400_motion::register_accel_sensitivity()
     {
-        // TODO placeholder that no FW reaches, until the first FW with the accel sensitivity control is known.
-        // Older FW does not have the control.
-        static const firmware_version min_fw( 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF );
-        if( _fw_version < min_fw )
+        if( _fw_version < firmware_version( 5, 17, 7, 8 ) )  // older FW does not have the control
             return;
 
         bool const is_bmi_088 = ( _device_capabilities & ds::ds_caps::CAP_BMI_088 ) == ds::ds_caps::CAP_BMI_088;

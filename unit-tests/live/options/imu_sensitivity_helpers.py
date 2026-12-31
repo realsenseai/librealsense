@@ -5,8 +5,8 @@
 
 import pyrealsense2 as rs
 
-# TODO placeholder, same as the SDK gate (d400_motion::register_accel_sensitivity) until the first FW with the control is known
-D400_ACCEL_SENSITIVITY_MIN_FW = "65535.65535.65535.65535"
+# Same as the SDK gate (d400_motion::register_accel_sensitivity)
+D400_ACCEL_SENSITIVITY_MIN_FW = "5.17.7.8"
 
 
 def stream_imu_once(dev, ctx):
