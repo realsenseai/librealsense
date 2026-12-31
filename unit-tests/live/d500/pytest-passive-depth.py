@@ -111,7 +111,8 @@ def test_full_passive_switches_ae_to_color_priority(depth_sensor):
     if not depth_sensor.supports(AE_MODE):
         pytest.skip("auto exposure policy not exposed on this device")
 
-    for policy in (POLICIES.auto, POLICIES.depth_priority, POLICIES.hybrid):
+    min_policy = depth_sensor.get_option_range(AE_MODE).min  # newer FW drops Auto
+    for policy in (p for p in (POLICIES.auto, POLICIES.depth_priority, POLICIES.hybrid) if int(p) >= min_policy):
         depth_sensor.set_option(PASSIVE_DEPTH, MODES.disabled)
         depth_sensor.set_option(AE_MODE, policy)
         depth_sensor.set_option(PASSIVE_DEPTH, MODES.full)

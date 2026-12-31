@@ -31,7 +31,7 @@ def test_ae_policy_range(test_device):
     depth_sensor = get_depth_sensor(dev)
 
     r = depth_sensor.get_option_range(AE_MODE)
-    assert r.min == POLICIES.auto
+    assert r.min in (POLICIES.auto, POLICIES.depth_priority)  # newer FW drops Auto
     assert r.max == POLICIES.hybrid
     assert r.step == 1
 
@@ -42,7 +42,8 @@ def test_ae_policy_set_get(test_device):
 
     original = depth_sensor.get_option(AE_MODE)
     try:
-        for policy in (POLICIES.auto, POLICIES.color_priority, POLICIES.depth_priority, POLICIES.hybrid):
+        r = depth_sensor.get_option_range(AE_MODE)
+        for policy in range(int(r.min), int(r.max) + 1):
             depth_sensor.set_option(AE_MODE, policy)
             assert depth_sensor.get_option(AE_MODE) == policy
     finally:
