@@ -194,7 +194,7 @@ The `.db3` file is a SQLite database following the [ROS2 rosbag2](https://github
 
 Messages are serialized using [CDR (Common Data Representation)](https://en.wikipedia.org/wiki/Common_Data_Representation) encoding via the [Fast-CDR](https://github.com/eProsima/Fast-CDR) library.
 
-The same RealSense topics and message types are used as in the legacy format — device info, sensor info, stream info, image data, IMU data, metadata, options, extrinsics, and notifications. For a detailed list of topics and message types, see the [legacy format documentation](./record-and-playback-legacy-ros1.md#topics).
+The same RealSense topics and message types are used as in the legacy format — device info, sensor info, stream info, image data, IMU data, metadata, options, extrinsics, notifications, and health reports. For a detailed list of topics and message types, see the [legacy format documentation](./record-and-playback-legacy-ros1.md#topics).
 
 #### Dependencies
 

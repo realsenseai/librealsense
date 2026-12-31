@@ -320,6 +320,12 @@ The following table depicts the Topics that are supported by RealSense file form
     <td><a href="#notification">realsense_msgs/Notification</td>
     <td>Additinal information of any kind. Can be useful for application that require additional metadata on the recorded file (such as program name, version etc...)</td>
   </tr>
+  <tr>
+    <td>Health Report</td>
+    <td>/device_&lt;device_id&gt;/health/&lt;rs2_health_channel&gt;</td>
+    <td><a href="http://docs.ros.org/jade/api/std_msgs/html/msg/String.html">std_msgs/String</a></td>
+    <td>A report of the camera's health monitor, as JSON: the raw report and what the SDK added to it, such as the number of lost reports.<br>Many messages to a single topic</td>
+  </tr>
 </table>
 
 ##### [1] Pose frames

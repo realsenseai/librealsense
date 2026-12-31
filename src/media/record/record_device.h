@@ -73,7 +73,7 @@ namespace librealsense
         std::shared_ptr<health_monitor_interface> m_health; // null when the device has none
         int m_health_listener = 0;
         // These are for the write thread only
-        bool m_has_frames = false;
+        bool m_is_clock_running = false;
         std::vector<std::pair<std::chrono::high_resolution_clock::time_point, health::health_report>> m_early_health_reports;
         device_serializer::nanoseconds m_last_health_time{ 1000 }; // not 0, which is for what precedes the recording
         std::vector<std::shared_ptr<record_sensor>> m_sensors;
@@ -89,7 +89,7 @@ namespace librealsense
         bool m_is_recording;
         uint64_t m_cached_data_size;
         std::once_flag m_first_call_flag;
-        void initialize_recording();
+        void initialize_recording(std::chrono::high_resolution_clock::time_point start);
     };
 
     MAP_EXTENSION(RS2_EXTENSION_RECORD, record_device);

@@ -12,6 +12,9 @@
 
 using namespace librealsense;
 
+// Kept in memory until the first frame, about 0.3 MB. All four channels at 100 ms send this many in 25 s
+static constexpr size_t MAX_EARLY_HEALTH_REPORTS = 1000;
+
 librealsense::record_device::record_device(std::shared_ptr<librealsense::device_interface> device,
                                       std::shared_ptr<librealsense::device_serializer::writer> serializer):
     m_write_thread([](){return std::make_shared<dispatcher>(std::numeric_limits<unsigned int>::max(), "record-write");}),
@@ -163,7 +166,7 @@ void librealsense::record_device::write_data(size_t sensor_index, librealsense::
 
     std::call_once(m_first_call_flag, [this]()
     {
-        initialize_recording();
+        initialize_recording(std::chrono::high_resolution_clock::now());
     });
 
     //TODO: restore: uint64_t data_size = frame.frame->get_frame_data_size();
@@ -185,9 +188,9 @@ void librealsense::record_device::write_data(size_t sensor_index, librealsense::
         {
             return; //Recording is paused
         }
-        if (!m_has_frames)
+        if (!m_is_clock_running)
         {
-            m_has_frames = true;
+            m_is_clock_running = true;
             write_early_health_reports();
         }
         try
@@ -357,10 +360,21 @@ void record_device::write_health_report(const health::health_report& report)
             return; //Recording is paused
         }
         // The first frame starts the recording's clock: before it, options are part of the initial state
-        if (m_has_frames)
+        if (m_is_clock_running)
+        {
             write_health_report(std::max(now - m_capture_time_base - m_record_total_pause_duration, std::chrono::high_resolution_clock::duration::zero()), report);
-        else
-            m_early_health_reports.emplace_back(now, report);
+            return;
+        }
+        m_early_health_reports.emplace_back(now, report);
+        if (m_early_health_reports.size() < MAX_EARLY_HEALTH_REPORTS)
+            return;
+        // No frames for long: the first report starts the clock instead, unless a first frame is on its way here
+        std::call_once(m_first_call_flag, [this]()
+        {
+            initialize_recording(m_early_health_reports.front().first);
+            write_early_health_reports();
+            m_is_clock_running = true;
+        });
     });
 }
 
@@ -382,7 +396,7 @@ void record_device::write_early_health_reports()
 {
     for (auto const& early : m_early_health_reports)
     {
-        auto since_first = m_has_frames ? std::chrono::high_resolution_clock::duration(0) : early.first - m_early_health_reports.front().first;
+        auto since_first = m_is_clock_running ? std::chrono::high_resolution_clock::duration(0) : early.first - m_early_health_reports.front().first;
         write_health_report(since_first, early.second);
     }
     m_early_health_reports.clear();
@@ -511,10 +525,10 @@ std::shared_ptr<matcher> record_device::create_matcher(const frame_holder& frame
     return m_device->create_matcher(frame);
 }
 
-void record_device::initialize_recording()
+void record_device::initialize_recording(std::chrono::high_resolution_clock::time_point start)
 {
     //Expected to be called once when recording to file actually starts
-    m_capture_time_base = std::chrono::high_resolution_clock::now();
+    m_capture_time_base = start;
     m_cached_data_size = 0;
     LOG_DEBUG( "Recording capture time base set to: " << m_capture_time_base.time_since_epoch().count() );
 

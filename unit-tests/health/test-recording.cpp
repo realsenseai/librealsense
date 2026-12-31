@@ -518,6 +518,34 @@ TEST_CASE_METHOD( fixture, "A recorded health report that can't be read is skipp
 }
 
 
+TEST_CASE_METHOD( fixture, "Many health reports before the first frame", "[health]" )
+{
+    // The recording doesn't wait for the frame, so what comes before it counts in the time of the file
+    int const reports = 1100;
+    auto recorder = record();
+    rs2::health_monitor health( device() );
+    live.listen_to( health );
+    health.start( TEMPERATURES );
+    for( int i = 0; i < reports; ++i )
+    {
+        camera->transport->send( temperatures( uint8_t( i ) ) );
+        if( i % 100 == 99 )
+            REQUIRE( live.wait_for( i + 1 ) );  // the queue of the monitor is limited
+    }
+    std::this_thread::sleep_for( milliseconds( 600 ) );
+    stream( *recorder, 3, []( int ) {} );
+    recorder.reset();
+
+    player p( ctx, file );
+    REQUIRE( p.health );
+    CHECK( p.device.get_duration() > milliseconds( 600 ) );
+    p.health.start( TEMPERATURES );
+    p.play_to_end();
+    CHECK( *p.frames == 3 );
+    CHECK( p.played.get() == live.get() );
+}
+
+
 TEST_CASE_METHOD( fixture, "Recording of health reports only", "[health]" )
 {
     {
