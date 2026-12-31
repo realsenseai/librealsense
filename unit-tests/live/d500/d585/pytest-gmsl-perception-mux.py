@@ -248,7 +248,7 @@ def test_pd_refused_with_segmentation(device):
     assert wait_state( device, MASK_ID, ( 0, 0, 0 ) ) == ( 0, 0, 0 )
 
 
-@pytest.mark.known_issue( "RSDEV-18356", fw="7.63.59186", reason="the camera refuses to start the segmented LPCL" )
+@pytest.mark.known_issue( "RSDEV-18356", fw="7.63.59186", fw_below="7.63.59277.20380", reason="the camera refuses to start the segmented LPCL" )
 def test_pd_refused_with_segmented_lpcl(device, segmented_lpcl):
     """The camera refuses PD joining a running segmented LPCL, which keeps streaming.
     PD started first is refused before the camera (test_refused_on_a_smaller_capture)."""

@@ -26,7 +26,7 @@ STREAM_TIME = 3     # [sec]
 FPS = 15            # the only rate the mask is offered at
 FLOOR = 1 << int( rs.segmentation_class.floor )             # as the Class option and the metadata hold it
 MASK_LABELS = { 0, int( rs.segmentation_class.floor ) + 1 }  # no class, floor
-MASK_FAILS = pytest.mark.known_issue( "RSDEV-18356", fw="7.63.59186", reason="the mask stream delivers no frames" )
+MASK_FAILS = pytest.mark.known_issue( "RSDEV-18356", fw="7.63.59186", fw_below="7.63.59277.20380", reason="the mask stream delivers no frames" )
 
 
 def perception( dev ):
