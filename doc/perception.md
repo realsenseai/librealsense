@@ -208,7 +208,7 @@ The JSON has four groups. All keys are optional except `camera_position`, which 
 | `cliffs_threshold` | integer | points | 3 | 0 - 20 | Number of points needed to mark a cell as a cliff |
 | `cliffs_max_range` | float | m | 2.5 | 0.0 - 10.0 | Maximum distance from the camera at which cliffs are calculated. 0 = no limit. |
 | `cliffs_min_drop` | float | m | 0.05 | 0.0 - 0.5 | Minimum depth below the floor at which a point counts as a cliff candidate. Points closer to the floor are treated as ground noise. |
-| `segmentation_merge_height` | float | m | 0.2 | 0.05 - 1.0 | Merge threshold between the depth based and the segmentation based floor height. Must be above `surface_height` for the segmentation to add floor points |
+| `segmentation_merge_height` | float | m | 0.2 | 0.05 - 1.0 | Merge threshold between the depth based and the segmentation based floor height. Set it above `surface_height` and below the robot height. If equal to `surface_height`, segmentation adds no floor points. If outside these limits, the camera ignores it and uses twice `surface_height`, up to the robot height. |
 | `surface_height_slope` | float | m/m | 0.0 | 0.0 - 0.1 | How much the floor band widens per meter of distance from the camera to the point |
 | `surface_height_slope_start` | float | m | 1.0 | 0.0 - 10.0 | Distance from the camera where the floor band starts to widen |
 | `surface_height_max` | float | m | 0.1 | 0.05 - 1.0 | Maximum height of the floor band |
