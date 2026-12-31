@@ -418,22 +418,6 @@ camss_media_device() {
   done
 }
 
-# Helper function: the media graph, one tab-separated line per device node ("NODE entity node"),
-# enabled link ("LINK src pad sink pad") and active route ("ROUTE entity sink-pad/stream source-pad/stream")
-media_topology() {
-  ${media_util} -d "$1" -p | awk '
-    /^- entity [0-9]+: / { e = $0; sub(/^- entity [0-9]+: /, "", e); sub(/ \([0-9]+ pads?,.*$/, "", e) }
-    /device node name/ { print "NODE\t" e "\t" $NF }
-    /^[[:space:]]+[0-9]+\/[0-9]+ -> [0-9]+\/[0-9]+ .*ACTIVE/ { print "ROUTE\t" e "\t" $1 "\t" $3 }
-    /^[[:space:]]+pad[0-9]+:/ { p = $1; gsub(/[^0-9]/, "", p) }
-    /^[[:space:]]+-> "/ && /ENABLED/ {
-      l = $0; sub(/^[[:space:]]+-> "/, "", l)
-      s = l; sub(/".*$/, "", s)
-      sp = l; sub(/^[^"]*":/, "", sp); sub(/[^0-9].*$/, "", sp)
-      print "LINK\t" e "\t" p "\t" s "\t" sp
-    }'
-}
-
 # Helper functions on process_camss_device()'s ${topo}: an entity's device node; the entity feeding entity $1, pad $2
 camss_node() { echo "${topo}" | awk -F'\t' -v e="$1" '$1 == "NODE" && $2 == e { print $3 }'; }
 camss_src() { echo "${topo}" | awk -F'\t' -v e="$1" -v p="$2" '$1 == "LINK" && $4 == e && $5 == p { print $2; exit }'; }
@@ -449,7 +433,17 @@ process_camss_device() {
     return 1
   fi
   [[ $quiet -eq 0 ]] && printf "Bus\tCamera\tSensor\tNode Type\tVideo Node\tRS Link\n"
-  topo=$(media_topology "${mdev}")
+  # One line per device node ("NODE entity node") and enabled link ("LINK src pad sink pad")
+  topo=$(${media_util} -d "${mdev}" -p | awk '
+    /^- entity [0-9]+: / { e = $0; sub(/^- entity [0-9]+: /, "", e); sub(/ \([0-9]+ pads?,.*$/, "", e) }
+    /device node name/ { print "NODE\t" e "\t" $NF }
+    /^[[:space:]]+pad[0-9]+:/ { p = $1; gsub(/[^0-9]/, "", p) }
+    /^[[:space:]]+-> "/ && /ENABLED/ {
+      l = $0; sub(/^[[:space:]]+-> "/, "", l)
+      s = l; sub(/".*$/, "", s)
+      sp = l; sub(/^[^"]*":/, "", sp); sub(/[^0-9].*$/, "", sp)
+      print "LINK\t" e "\t" p "\t" s "\t" sp
+    }')
 
   # The CSID control rdiN_stream names the d4xx stream its RDI captures: the image
   # streams in this order (0..3), then the embedded data of every sensor but the IMU
@@ -489,55 +483,26 @@ process_camss_device() {
   done
 }
 
-# Helper function: the Intel IPU7/IPU8 media device, if any (e.g. /dev/media0)
-ipu7_media_device() {
-  local m
-  for m in /dev/media*; do
-    [[ -c "${m}" && "$(cat "/sys/bus/media/devices/${m##*/}/model" 2>/dev/null)" == "ipu7" ]] && echo "${m}" && return
+# Helper function: "number /dev/videoN" of the IPU7 nodes of one kind (Capture or Meta), if any
+ipu7_nodes() {
+  local n
+  for n in /sys/class/video4linux/video*; do
+    sed -nE "s#^Intel IPU7 ISYS $1 ([0-9]+)\$#\1 /dev/${n##*/}#p" "${n}/name" 2>/dev/null
   done
 }
 
-# Helper function: link each capture node to the D4XX sensor its links and routes lead back to, and the
-# metadata node of the same number to that sensor's metadata; cameras are numbered by I2C address
-# Input: IPU7 media device (e.g. /dev/media0)
-process_ipu7_device() {
-  local mdev=$1 paths i2c sensor vid md_vid name cam=-1 last=""
-  if [ -z "${media_util}" ]; then
-    echo "Error: media-ctl not found, install with: sudo apt install v4l-utils" >&2
-    return 1
-  fi
-  [[ $quiet -eq 0 ]] && printf "Bus\tCamera\tSensor\tNode Type\tVideo Node\tRS Link\n"
-  # One line per path: I2C address, sensor, video node, metadata node
-  # media-ctl 1.26 (Ubuntu 24.04) shows no routes on a 7.0 kernel: take the ones the driver sets,
-  # stream k from sink pad k+1 of the camera mux to capture node k
-  paths=$(media_topology "${mdev}" | awk -F'\t' '
-    function upstream(e, at,   p) {
-      if ((e, at) in route) return route[e, at]
-      if (routes || !(e in sink)) return ""
-      split(at, p, "/")
-      if (e ~ /CSI2/) return "0/" (p[1] - 1)
-      if (e ~ /^DS5 mux/) return (p[2] + 1) "/0"
-      return sink[e] "/" p[2]
-    }
-    $1 == "NODE" { node[$2] = $3 }
-    $1 == "ROUTE" { route[$2, $4] = $3; routes++ }
-    $1 == "LINK" { src[$4, $5] = $2; src_pad[$4, $5] = $3; sink[$4] = $5 }
-    END {
-      for (n in node) {
-        if (n !~ /^Intel IPU7 ISYS Capture [0-9]+$/) continue
-        e = src[n, 0]; at = src_pad[n, 0] "/0"
-        for (hops = 0; hops < 16 && (from = upstream(e, at)) != ""; hops++) {
-          split(from, in_at, "/")
-          at = src_pad[e, in_at[1]] "/" in_at[2]
-          e = src[e, in_at[1]]
-        }
-        if (split(e, sensor, " ") != 3 || sensor[1] != "D4XX") continue
-        md = n; sub(/Capture/, "Meta", md)
-        print sensor[3] "\t" sensor[2] "\t" node[n] "\t" node[md]
-      }
-    }' | sort -t $'\t' -k1,1 -k3,3V)
+# Helper function: link each capture node whose Sensor control names a D4XX stream ("D4XX depth 16-0010"), and
+# the metadata node of the same number; cameras are numbered by I2C address
+# Input: the capture nodes, from ipu7_nodes
+process_ipu7_nodes() {
+  local num vid i2c sensor name cam=-1 last=""
+  local -A md_nodes
+  while read -r num vid; do
+    [[ -n "${num}" ]] && md_nodes[${num}]=${vid}
+  done <<< "$(ipu7_nodes Meta)"
 
-  while IFS=$'\t' read -r i2c sensor vid md_vid; do
+  [[ $quiet -eq 0 ]] && printf "Bus\tCamera\tSensor\tNode Type\tVideo Node\tRS Link\n"
+  while read -r i2c num sensor vid; do
     name=${camera_names[${sensor:-none}]}
     [[ -z "${name}" ]] && continue
     if [[ "${i2c}" != "${last}" ]]; then
@@ -546,10 +511,12 @@ process_ipu7_device() {
       create_dfu_link "${cam}" "${i2c}"
     fi
     create_video_link "${vid}" "/dev/video-rs-${name}-${cam}" "mipi" "${cam}" "${name}" "Streaming"
-    if [[ -n "${md_vid}" && ${metadata_enabled} -eq 1 ]]; then
-      create_video_link "${md_vid}" "/dev/video-rs-${name}-md-${cam}" "mipi" "${cam}" "${name}" "Metadata"
+    if [[ -n "${md_nodes[${num}]}" && ${metadata_enabled} -eq 1 ]]; then
+      create_video_link "${md_nodes[${num}]}" "/dev/video-rs-${name}-md-${cam}" "mipi" "${cam}" "${name}" "Metadata"
     fi
-  done <<< "${paths}"
+  done <<< "$(while read -r num vid; do
+    ${v4l2_util} -d "${vid}" -C sensor 2>/dev/null | sed -nE "s#.*'D4XX ([a-z]+) ([0-9a-f-]+)'.*#\2 ${num} \1 ${vid}#p"
+  done <<< "$1" | sort -k1,1 -k2,2n)"
 }
 
 # Check for Tegra devices by looking for RS mux in v4l2-ctl output
@@ -588,9 +555,9 @@ if [ -n "${mdev}" ]; then
 fi
 
 # Intel IPU7/IPU8
-mdev=$(ipu7_media_device)
-if [ -n "${mdev}" ]; then
-  process_ipu7_device "${mdev}"
+ipu7_vids=$(ipu7_nodes Capture)
+if [ -n "${ipu7_vids}" ]; then
+  process_ipu7_nodes "${ipu7_vids}"
   exit 0 # exit for IPU7
 fi
 
