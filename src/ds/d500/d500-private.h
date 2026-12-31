@@ -6,6 +6,7 @@
 #include "ds/ds-private.h"
 #include <src/core/notification.h>
 #include <src/intent/contract/rs_intent_tlv.h>
+#include <rsutils/type/fourcc.h>
 
 namespace librealsense
 {
@@ -237,6 +238,10 @@ namespace librealsense
         const uint32_t MUX_COLOR_STREAM = 11;
         const uint32_t MUX_POSE_STREAM = 13;  // has no profile and no GET_PROFILES record
         const uint32_t MUX_SEGMENTATION_STREAM = 14;  // not in the Intent contract yet; has no GET_PROFILES record
+        // SDK-internal tags of GMSL MUX profiles, never sent to the driver or FW (the FW gets a format byte). They tell XYZRGB from
+        // XYZ (GREY), and the segmentation mask from Labeled PCL at 640x360; over USB all arrive as GREY
+        const uint32_t MUX_XYZRGB_FOURCC = rsutils::type::fourcc( 'X', 'Y', 'Z', 'C' );
+        const uint32_t MUX_SEGMENTATION_FOURCC = rsutils::type::fourcc( 'M', 'A', 'S', 'K' );
         // One entry per camera stream id: the SDK stream and the native format of each of the camera's format codes
         // (PCL: XYZ = 0, XYZRGB = 1, the same in the action 6 profile and the Mapping XU; Depth 10 and Color 11 run for the others)
         const size_t FORMATS_PER_STREAM = 2;

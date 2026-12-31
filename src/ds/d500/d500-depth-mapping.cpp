@@ -67,20 +67,14 @@ namespace librealsense
         }
     };
 
-    // SDK-internal tag for GMSL MUX XYZRGB profiles, never sent to the driver or FW (the FW gets a format byte).
-    // It tells XYZRGB from XYZ (GREY); over USB both arrive as GREY
-    const uint32_t pcl_xyzrgb_mux_fourcc = rs_fourcc( 'X', 'Y', 'Z', 'C' );
-    // The same for the GMSL MUX segmentation mask, which shares 640x360 with Labeled PCL
-    const uint32_t segmentation_mux_fourcc = rs_fourcc( 'M', 'A', 'S', 'K' );
-
     const std::map<uint32_t, rs2_format> mapping_fourcc_to_rs2_format = {
         {rs_fourcc('G','R','E','Y'), RS2_FORMAT_Y8},
         // point cloud - w/a done in backend in order to distinguish between occupancy
         // and labeled point cloud streams - PAL8 instead of GREY 
         // because both are received as GREY 
         {rs_fourcc('P','A','L','8'), RS2_FORMAT_Y8},
-        {pcl_xyzrgb_mux_fourcc, RS2_FORMAT_XYZRGB32F},
-        {segmentation_mux_fourcc, RS2_FORMAT_Y8}
+        {ds::MUX_XYZRGB_FOURCC, RS2_FORMAT_XYZRGB32F},
+        {ds::MUX_SEGMENTATION_FOURCC, RS2_FORMAT_Y8}
     };
     // Device point-cloud profiles: formats may share a resolution, so format + resolution pick one.
     // pcl_code( format ) is both the requested PCL format and the metadata point_format.
@@ -285,8 +279,8 @@ namespace librealsense
     const std::map<uint32_t, rs2_stream> mapping_fourcc_to_rs2_stream = {
         {rs_fourcc('G','R','E','Y'), RS2_STREAM_OCCUPANCY},
         {rs_fourcc('P','A','L','8'), RS2_STREAM_LABELED_POINT_CLOUD},
-        {pcl_xyzrgb_mux_fourcc, RS2_STREAM_POINT_CLOUD},
-        {segmentation_mux_fourcc, RS2_STREAM_SEGMENTATION}
+        {ds::MUX_XYZRGB_FOURCC, RS2_STREAM_POINT_CLOUD},
+        {ds::MUX_SEGMENTATION_FOURCC, RS2_STREAM_SEGMENTATION}
     };
 
     // Occupancy as the GMSL IR node multiplexes it: MUX stream id, metadata id (routing, and its own required
@@ -311,13 +305,13 @@ namespace librealsense
         = { "Segmentation mask",
             ds::MUX_SEGMENTATION_STREAM,
             { 0x80000041, uint32_t( md_type::META_DATA_INTEL_POINT_CLOUD_ID ), sizeof( md_point_cloud ), true },
-            { segmentation_profiles[0].width, segmentation_profiles[0].height, segmentation_mux_fourcc,
+            { segmentation_profiles[0].width, segmentation_profiles[0].height, ds::MUX_SEGMENTATION_FOURCC,
               size_t( segmentation_profiles[0].width ) * segmentation_profiles[0].height, false } };
 
     // Point cloud: one stream with a record per profile, so one registration per PCL table entry. XYZ is GREY as on USB
     platform::muxed_stream pcl_muxed_stream( const pcl_profile & t )
     {
-        uint32_t const format = t.format == RS2_FORMAT_XYZRGB32F ? pcl_xyzrgb_mux_fourcc : uint32_t( rs_fourcc( 'G', 'R', 'E', 'Y' ) );
+        uint32_t const format = t.format == RS2_FORMAT_XYZRGB32F ? ds::MUX_XYZRGB_FOURCC : uint32_t( rs_fourcc( 'G', 'R', 'E', 'Y' ) );
         return { "Point Cloud",
                  ds::MUX_POINT_CLOUD_STREAM,
                  { uint32_t( md_type::META_DATA_INTEL_POINT_CLOUD_ID ), uint32_t( md_type::META_DATA_INTEL_POINT_CLOUD_ID ), sizeof( md_point_cloud ), true },
@@ -346,7 +340,7 @@ namespace librealsense
         {
             if( *alive )  // sensors outlive the device's HW monitor
                 enable_muxed_stream( stream_id, on, p.width, p.height, p.fps,
-                                     pcl_code( p.format == pcl_xyzrgb_mux_fourcc ? RS2_FORMAT_XYZRGB32F : RS2_FORMAT_XYZ32F ) );
+                                     pcl_code( p.format == ds::MUX_XYZRGB_FOURCC ? RS2_FORMAT_XYZRGB32F : RS2_FORMAT_XYZ32F ) );
         };
         std::vector< std::shared_ptr< platform::uvc_device > > perception_devs;
         std::vector< platform::muxed_stream > descs = { occupancy_muxed_stream, labeled_point_cloud_muxed_stream };
