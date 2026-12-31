@@ -20,6 +20,7 @@ pytestmark = [
 GRAVITY = 9.80665  # m/s^2, ~1000 mg
 GRAVITY_TOLERANCE = 0.5
 FRAMES_TO_CHECK = 20
+FRAMES_TO_SKIP = 3  # on BMI055 the first 1-3 accel samples after an IMU restart can be far off, at any level
 
 LABELS = ["+/-3g", "+/-6g", "+/-12g", "+/-24g"]
 D400_BMI_055_085_LABELS = ["+/-2g", "+/-4g", "+/-8g", "+/-16g"]
@@ -87,16 +88,18 @@ def test_accel_sensitivity_all_levels(test_device):
                 sensor.set_option(rs.option.accel_sensitivity, expected)
 
             # The level selects the saturation point only: a unit at rest reads ~1g at every level
-            checked = 0
-            while checked < FRAMES_TO_CHECK:
+            received = 0
+            while received < FRAMES_TO_SKIP + FRAMES_TO_CHECK:
                 for frame in pipe.wait_for_frames():
                     if frame.get_profile().stream_type() != rs.stream.accel:
+                        continue
+                    received += 1
+                    if received <= FRAMES_TO_SKIP:
                         continue
                     a = frame.as_motion_frame().get_motion_data()
                     magnitude = math.sqrt(a.x ** 2 + a.y ** 2 + a.z ** 2)
                     assert abs(magnitude - GRAVITY) < GRAVITY_TOLERANCE, \
                         f"level {value}: accel magnitude {magnitude} m/s^2, expected ~{GRAVITY} (unit must be at rest)"
-                    checked += 1
 
             # D400 FW writes the level to the IMU chip when accel starts, and reports another one if the chip refused it
             assert sensor.get_option(rs.option.accel_sensitivity) == expected, f"level {value}: readback after accel samples"
