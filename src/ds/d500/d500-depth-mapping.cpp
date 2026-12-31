@@ -68,7 +68,7 @@ namespace librealsense
     };
 
     // SDK-internal tag for GMSL MUX XYZRGB profiles, never sent to the driver or FW (the FW gets a format byte).
-    // It tells XYZRGB from XYZ (GREY) at their shared 1280x720@15; over USB both arrive as GREY
+    // It tells XYZRGB from XYZ (GREY); over USB both arrive as GREY
     const uint32_t pcl_xyzrgb_mux_fourcc = rs_fourcc( 'X', 'Y', 'Z', 'C' );
 
     const std::map<uint32_t, rs2_format> mapping_fourcc_to_rs2_format = {
@@ -88,8 +88,7 @@ namespace librealsense
     const pcl_profile pcl_profiles[] = { { RS2_FORMAT_XYZ32F, 640, 480, 30, 0x0001, 12 },
                                          { RS2_FORMAT_XYZ32F, 1280, 720, 15, 0x0002, 12 },
                                          { RS2_FORMAT_XYZ32F, 640, 360, 30, 0x0005, 12 },
-                                         { RS2_FORMAT_XYZRGB32F, 640, 480, 15, 0x0003, 16 },
-                                         { RS2_FORMAT_XYZRGB32F, 1280, 720, 15, 0x0004, 16 } };
+                                         { RS2_FORMAT_XYZRGB32F, 640, 480, 15, 0x0003, 16 } };
 
     // The table entry for a requested Point Cloud profile or nullptr
     const pcl_profile * find_pcl_profile( const stream_profile_interface & profile )

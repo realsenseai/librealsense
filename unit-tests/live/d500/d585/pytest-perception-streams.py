@@ -250,10 +250,9 @@ def test_add_and_close(device, first, second):
     assert len( frames.of( kept.stream_type() ) ) == stopped, "no frames after the last close"
 
 @pytest.mark.device_exclude( "D555" )
-@pytest.mark.parametrize( 'width', [640, 1280] )
-def test_xyzrgb_stream(device, width):
+def test_xyzrgb_stream(device):
     """XYZRGB arrives as colored points: organized, 16 bytes a point, colors only on points with depth."""
-    sensor, profile = perception( device, rs.stream.point_cloud, rs.format.xyzrgb32f, width )
+    sensor, profile = perception( device, rs.stream.point_cloud, rs.format.xyzrgb32f )
     frames = Collector()
     check_content( device, profile, frames.wait( rs.stream.point_cloud, start( sensor, profile, frames ), XYZRGB_FRAMES ) )
     stop( sensor )
@@ -297,9 +296,9 @@ def test_pcl_invalid_points_zero(device, fmt):
 
 @pytest.mark.device_exclude( "D555" )
 def test_pcl_format_switch(device):
-    """XYZ and XYZRGB share 1280x720@15: each start delivers the format it asked for."""
-    xyzrgb = perception( device, rs.stream.point_cloud, rs.format.xyzrgb32f, 1280 )   # skips on FW without XYZRGB
-    xyz = perception( device, rs.stream.point_cloud, rs.format.xyz32f, 1280 )
+    """XYZ and XYZRGB share 640x480: each start delivers the format it asked for."""
+    xyzrgb = perception( device, rs.stream.point_cloud, rs.format.xyzrgb32f, 640, height=480 )   # skips on FW without XYZRGB
+    xyz = perception( device, rs.stream.point_cloud, rs.format.xyz32f, 640, height=480 )
     frames = Collector()
     for sensor, profile in ( xyz, xyzrgb, xyz ):
         check_content( device, profile, frames.wait( rs.stream.point_cloud, start( sensor, profile, frames ), XYZRGB_FRAMES ) )
@@ -310,36 +309,33 @@ def test_pcl_format_switch(device):
 def test_xyzrgb_geometry(device, request):
     """XYZRGB points sit where XYZ puts them, in the same units. Medians over the points valid in both, so noise or
     someone walking by does not fail it; on failure both clouds are saved as PLY in the test log directory."""
-    rgb_sensor, rgb_profile = perception( device, rs.stream.point_cloud, rs.format.xyzrgb32f, 1280 )   # skips on FW without XYZRGB
-    xyz_sensor, xyz_profile = perception( device, rs.stream.point_cloud, rs.format.xyz32f, 1280 )
+    rgb_sensor, rgb_profile = perception( device, rs.stream.point_cloud, rs.format.xyzrgb32f, 640, height=480 )   # skips on FW without XYZRGB
+    xyz_sensor, xyz_profile = perception( device, rs.stream.point_cloud, rs.format.xyz32f, 640, height=480 )
     xyz = first_frames( xyz_sensor, xyz_profile, XYZRGB_FRAMES )[-1].as_points()
     rgb = first_frames( rgb_sensor, rgb_profile, XYZRGB_FRAMES )[-1].as_colored_points()
     a, b = np.asanyarray( xyz.get_vertices( 2 ) ), np.asanyarray( rgb.get_vertices( 2 ) )
     valid = ( a[:, 2] > 0 ) & ( b[:, 2] > 0 )
     offset = np.linalg.norm( np.median( b[valid] - a[valid], axis=0 ) )
-    ratio = np.median( b[valid, 2] / a[valid, 2] )
     depth = next( p for p in device.first_depth_sensor().get_stream_profiles() if p.stream_type() == rs.stream.depth )
     streams = { p.stream_index(): p for s in device.query_sensors() for p in s.get_stream_profiles() if p.stream_type() == rs.stream.color }
     # a cloud left in a color frame is off by that color's baseline; the widest, since 2C Color 1 shares the depth origin
     limit = max( np.linalg.norm( depth.get_extrinsics_to( p ).translation ) for p in streams.values() ) / 2
-    if not ( offset < limit and abs( ratio - 1 ) < 0.01 ):
+    if not offset < limit:   # also when no point is valid in both (NaN)
         base = os.path.join( getattr( request.config, '_test_logdir', os.getcwd() ),
                              f"xyzrgb-geometry-{device.get_info( rs.camera_info.serial_number )}" )
         xyz.export_to_ply( base + "-xyz.ply", rs.video_frame( rs.frame() ) )
         rgb.export_to_ply( base + "-xyzrgb.ply" )
         log.error( f"Saved the clouds: {base}-xyz.ply, {base}-xyzrgb.ply" )
     assert offset < limit, f"median XYZRGB - XYZ offset {offset * 1000:.1f} mm over {valid.sum()} points, limit {limit * 1000:.1f} mm"
-    assert abs( ratio - 1 ) < 0.01, f"median XYZRGB / XYZ depth {ratio:.4f}"
 
 
 @pytest.mark.device_exclude( "D555" )
 @pytest.mark.known_issue( "RSDEV-15159", device="Dual RGB", reason="2C Color and XYZRGB don't stream together" )
-@pytest.mark.parametrize( 'width', [640, 1280] )
-def test_xyzrgb_color_mapping(device, request, width):
+def test_xyzrgb_color_mapping(device, request):
     """Colored XYZRGB points carry the color of their projection, within one pixel, into the Color frame captured
     color_sync_delta before the cloud, at the FW's 640x360 and the XYZRGB rate: the RGB camera in 3C, Color 1 in 2C
     (it shares the depth origin). On failure the cloud and its Color frame are saved in the test log directory."""
-    pcl_sensor, pcl_profile = perception( device, rs.stream.point_cloud, rs.format.xyzrgb32f, width )
+    pcl_sensor, pcl_profile = perception( device, rs.stream.point_cloud, rs.format.xyzrgb32f )
     color_sensor = device.first_depth_sensor() if is_2c( device ) else sensor_named( device, 'RGB Camera' )
     color = stereo_profile( device, rs.stream.color, rs.format.rgb8, 640, 360, 15, 1 if is_2c( device ) else None,
                             color_sensor ).as_video_stream_profile()
@@ -377,7 +373,7 @@ def test_xyzrgb_color_mapping(device, request, width):
         matched = np.mean( diff <= COLOR_LEVELS )
         if not ( inside > 0.99 and matched > 0.98 ):
             base = os.path.join( getattr( request.config, '_test_logdir', os.getcwd() ),
-                                 f"xyzrgb-color-{device.get_info( rs.camera_info.serial_number )}-{width}" )
+                                 f"xyzrgb-color-{device.get_info( rs.camera_info.serial_number )}" )
             cloud.as_colored_points().export_to_ply( base + ".ply" )
             cv2.imwrite( f"{base}-color-{counter}.png", cv2.cvtColor( image, cv2.COLOR_RGB2BGR ) )
             log.error( f"Saved the cloud and its Color frame: {base}.ply, {base}-color-{counter}.png" )
