@@ -77,6 +77,7 @@ import time
 
 _device_by_sn = dict()
 _context = None
+slow_switch_links = {}  # UniFi port -> Mbps below 1 Gbps, read by query() while every port is on
 
 
 class Device:
@@ -354,6 +355,11 @@ def query( monitor_changes=True, hub_reset=False, recycle_ports=True, disable_dd
                      else dev.get_info( rs.camera_info.firmware_update_id )
                 device = Device( sn, dev )
                 _device_by_sn[sn] = device
+
+    # Camera ports are switched off after query() (map_unknown_ports), so read the link speeds now
+    global slow_switch_links
+    unifi = getattr( hub, 'hubs', {} ).get( 'UniFi Switch', hub )
+    slow_switch_links = unifi._log_port_link_speeds() if hasattr( unifi, '_log_port_link_speeds' ) else {}
 
     if rslog:
         rs.log_to_console(rs.log_severity.none) # disable debug logging

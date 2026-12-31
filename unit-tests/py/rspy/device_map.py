@@ -11,7 +11,7 @@ rspy.devices state after devices.query()) and classifies each expected camera:
     ok            enumerated in normal mode
     in-recovery   enumerated in DFU/recovery mode (recovering it is fw-update's job)
     missing       not found in any form
-    degraded      reserved for link-quality checks (set at verdict time)
+    degraded      enumerated (DDS), but a switch link is below 1 Gbps (from devices.query())
     pre-excluded  excluded before the run (--exclude-device / exceptions.specs);
                   not checked and never affects the verdict
 
@@ -287,8 +287,14 @@ def check( exclude_specs = None, node = None, runner = None, map_file = None ):
             'state': UNEXPECTED,
         } )
 
+    # A DDS camera behind a switch link below 1 Gbps enumerates, but its video can't get through
+    slow = devices.slow_switch_links
+    for camera, result in zip( expected, report['cameras'] ):
+        if slow and result['state'] == OK and camera.get( 'connection' ) == 'DDS':
+            result['state'], result['detail'] = DEGRADED, ', '.join( f'switch port {p} at {s} Mbps' for p, s in sorted( slow.items() ) )
+
     n_checked = sum( 1 for c in report['cameras'] if c['state'] not in (PRE_EXCLUDED, UNEXPECTED) )
-    n_missing = sum( 1 for c in report['cameras'] if c['state'] == MISSING )
+    n_missing = sum( 1 for c in report['cameras'] if c['state'] in (MISSING, DEGRADED) )
     if n_checked > 0 and not enumerated:
         report['status'] = STATUS_TOTAL_ENUMERATION_FAILURE
     elif n_missing > 0:

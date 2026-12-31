@@ -209,6 +209,13 @@ class TestCheck:
         assert report['node'] == 'bench1'
         assert report['runner'] == 'pytest'
 
+    def test_slow_switch_link_degrades_dds_camera(self, monkeypatch, map_file):
+        monkeypatch.setattr(devices, 'slow_switch_links', {8: 100})
+        report = run_check(monkeypatch, map_file, 'bench1', None, D455(), D585S(), D555())
+        assert report['status'] == device_map.STATUS_DEGRADED
+        assert states_by_product(report) == {'D455': device_map.OK, 'D585S': device_map.OK, 'D555': device_map.DEGRADED}
+        assert 'D555 DEGRADED(switch port 8 at 100 Mbps)' in device_map.render_line(report)
+
     def test_one_missing(self, monkeypatch, map_file):
         report = run_check(monkeypatch, map_file, 'bench1', None, D455(), D555())
         assert report['status'] == device_map.STATUS_DEGRADED
