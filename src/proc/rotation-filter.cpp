@@ -297,9 +297,9 @@ namespace librealsense {
             int flipped_index = frame_size - 4 - i;
 
             // Copy YUYV pixels in reverse order to rotate 180 degrees
-            out[flipped_index] = source[i];          // Y1
+            out[flipped_index] = source[i + 2];      // Y2
             out[flipped_index + 1] = source[i + 1];  // U
-            out[flipped_index + 2] = source[i + 2];  // Y2
+            out[flipped_index + 2] = source[i];      // Y1
             out[flipped_index + 3] = source[i + 3];  // V
         }
     }
