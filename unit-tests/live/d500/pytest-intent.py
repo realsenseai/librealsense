@@ -185,6 +185,18 @@ def test_formats_read_back( intent_dev ):
     assert len( wires ) == 1
 
 
+@pytest.mark.known_issue( "RSDEV-17631", reason="FW refuses every Point Cloud stream in an Intent" )
+@pytest.mark.parametrize( "name, fmt", [ ( "XYZ32F", rs.format.xyz32f ), ( "XYZRGB32F", rs.format.xyzrgb32f ) ] )
+def test_point_cloud( intent_dev, name, fmt ):
+    # 640x480 is the size both have. The camera gets both as Y8, so the stored output format tells them apart
+    sensor, p = next( ( s, p.as_video_stream_profile() ) for s in intent_dev.query_sensors() for p in s.get_stream_profiles()
+                      if p.stream_type() == rs.stream.point_cloud and p.format() == fmt and p.as_video_stream_profile().height() == 480 )
+    entry = stream_entry( p, "Point Cloud", name )
+    intent_dev.set_intent( intent_json( entry, sensor=sensor.get_info( rs.camera_info.name ) ) )
+    assert listed_streams( intent_dev ) == [ dict( entry, wire_format=format_name( sensor.get_wire_formats( p )[0] ) ) ]
+    wait_for_frame( sensor, p )
+
+
 @declares_color
 def test_wire_formats( intent_dev ):
     # Each wire format Color RGB8 can be converted from that the device admits is declared, read back, and streamed from by

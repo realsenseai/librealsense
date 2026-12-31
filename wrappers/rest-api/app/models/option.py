@@ -9,6 +9,7 @@ class OptionUpdate(BaseModel):
 
 class OptionInfo(BaseModel):
     """One option, as rs2::options reports it; the map holding it, or the URL it came from, names it"""
+    name: str  # the SDK's, e.g. "Laser Power"
     description: str
     current_value: Optional[Union[float, int, bool, str]]  # by the option's type in the SDK; null: can't be read now, like temperature when not streaming
     default_value: Optional[float]  # these four null: the SDK could not read the range
@@ -16,6 +17,7 @@ class OptionInfo(BaseModel):
     max_value: Optional[float]
     step: Optional[float]
     read_only: bool
+    stream: str  # the stream it belongs to, as the SDK's get_option_stream; any if to none
     value_descriptions: Dict[str, str]  # each value's label, as far as the SDK has them; often none
 
 class AdvancedControl(BaseModel):

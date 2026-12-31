@@ -1,7 +1,7 @@
 # License: Apache 2.0. See LICENSE file in root directory.
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
-from typing import Callable, Dict, List
+from typing import Callable, Dict, List, Optional
 
 import pyrealsense2 as rs
 
@@ -20,6 +20,8 @@ def profile_row(profile: rs.stream_profile) -> StreamProfile:
         height=video.height(),
         fps=profile.fps(),
         default=profile.is_default(),
+        unique_id=profile.unique_id(),
+        stream_name=profile.stream_name(),
     )
 
 
@@ -47,6 +49,9 @@ class Sensor:
     def active_streams(self) -> List[StreamProfile]:
         """What it is opened with, by any client through either API, from open to close."""
         return [profile_row(p) for p in self._sensor.get_active_streams()]
+
+    def camera_active_streams(self) -> List[StreamProfile]:
+        return [profile_row(p) for p in self._sensor.get_camera_active_streams()]
 
     # ---- options ---------------------------------
 
@@ -87,11 +92,15 @@ class Sensor:
 
     # ---- streaming, through the sensor API ---------------------------------
 
+    def _profiles(self, rows: List[StreamProfile]) -> List[rs.stream_profile]:
+        """The profiles the rows name, by the fields each sends: a client of an older release sends fewer"""
+        listed = [(profile_row(p).model_dump(exclude={"default"}).items(), p) for p in self._sensor.get_stream_profiles()]
+        return [[p for fields, p in listed if fields >= r.model_dump(exclude_unset=True, exclude={"default"}).items()][0]
+                for r in rows]
+
     def open(self, rows: List[StreamProfile]) -> None:
         """Open it with profiles of its stream_profiles, several if wanted (e.g. depth + IR)"""
-        listed = {profile_row(p).model_dump_json(exclude={"default"}): p
-                  for p in self._sensor.get_stream_profiles()}
-        self._sensor.open([listed[r.model_dump_json(exclude={"default"})] for r in rows])
+        self._sensor.open(self._profiles(rows))
 
     def start(self, callback: Callable[[rs.frame], None]) -> None:
         self._sensor.start(callback)
@@ -99,5 +108,9 @@ class Sensor:
     def stop(self) -> None:
         self._sensor.stop()
 
-    def close(self) -> None:
-        self._sensor.close()
+    def close(self, rows: Optional[List[StreamProfile]] = None) -> None:
+        """Close it, or only these of its streams"""
+        if rows is None:
+            self._sensor.close()
+        else:
+            self._sensor.close(self._profiles(rows))

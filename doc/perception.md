@@ -23,7 +23,7 @@ All the perception streams are on one sensor:
 
 | Sensor | Name | Extension | Streams |
 | --- | --- | --- | --- |
-| `rs2::perception_sensor` | `Perception` | `RS2_EXTENSION_PERCEPTION_SENSOR` | Object detection, occupancy grid, labeled point cloud, point cloud |
+| `rs2::perception_sensor` | `Perception` | `RS2_EXTENSION_PERCEPTION_SENSOR` | Object detection, occupancy grid, labeled point cloud, point cloud, segmentation mask |
 
 D585S and D585 legacy (PID 0x0B6A) keep their own `rs2::depth_mapping_sensor` (`Depth Mapping Camera`, `RS2_EXTENSION_DEPTH_MAPPING_SENSOR`) for the occupancy grid and labeled point cloud; on D585 legacy the Perception sensor carries object detection only.
 
@@ -47,13 +47,25 @@ Over USB and GMSL, `open()` on the Perception sensor while it is open or streami
 
 ### Streams
 
-The camera builds the depth mapping streams from its depth. One depth mapping stream runs at a time; object detection can run beside it.
+The camera builds the depth mapping streams from its depth, and the RGB segmentation mask from color and depth. One depth mapping stream, or one mask, runs at a time. Object detection can run beside a depth mapping stream, but not beside the mask: the camera refuses Object Detection and Custom NN while the mask is open, and the mask while either of them is open.
 
 | Stream | `rs2_stream` | Description |
 | --- | --- | --- |
 | Occupancy grid | `RS2_STREAM_OCCUPANCY` | 2D occupancy grid (-1 = unknown, 0 = free, 1 - 100 = occupancy probability) used for robot navigation, fully compatible with the Nav2 OccupancyGrid (`nav_msgs/msg/OccupancyGrid`). |
 | Labeled point cloud | `RS2_STREAM_LABELED_POINT_CLOUD` | XYZ points, each with a label. See [Point labels](#point-labels). |
-| Point cloud | `RS2_STREAM_POINT_CLOUD` | XYZ points (`RS2_FORMAT_XYZ32F`), at 640x480@30 or 1280x720@15. |
+| Point cloud | `RS2_STREAM_POINT_CLOUD` | XYZ points (`RS2_FORMAT_XYZ32F`), at 640x480@30 or 1280x720@15, and at 640x360@30 on FW with `RS2_OPTION_POINT_CLOUD_SEGMENTATION`. |
+| Segmentation mask | `RS2_STREAM_SEGMENTATION` | One class per pixel (`RS2_FORMAT_Y8`). See [Segmentation mask](#segmentation-mask). |
+
+#### Segmentation mask
+
+The mask lines up pixel for pixel with the color image of the RGB camera it is built from, at 640x360@15, over USB, and has the extrinsics of that color stream (Color 1 in dual RGB). Each pixel holds 0 for no class, or its `rs2_segmentation_class` + 1: 1 for floor, 2 for person, 3 for forklift. It comes from the camera's RGB-D segmentation model. `RS2_OPTION_SEGMENTATION_CLASS`, the only control, sets the classes, and each frame reports them in `RS2_FRAME_METADATA_SEGMENTATION_CLASSES`. `RS2_FRAME_METADATA_SEGMENTATION_MODE` is 1 (segmentation applied); `RS2_FRAME_METADATA_COLOR_FRAME_COUNTER` is the color frame it was built from.
+
+The mask profiles are offered only on FW that can select the mask; frames whose size, profile or CRC don't match the opened profile are dropped.
+
+```python
+perception_sensor.set_option( rs.option.segmentation_class, 1 << int( rs.segmentation_class.floor ) )
+cfg.enable_stream( rs.stream.segmentation, 640, 360, rs.format.y8, 15 )
+```
 
 #### Point labels
 
@@ -93,9 +105,11 @@ FW without `GET_PROFILES` is used as before: `get_camera_active_streams()` lists
 | --- | --- | --- |
 | `RS2_OPTION_OCCUPANCY_GRID_SEGMENTATION` | 0 = off, 1 = on | When segmentation is enabled, the occupancy grid flow activates an RGB-D segmentation NN, refining the quality of the floor detection pixels and resulting in a more accurate occupancy grid. |
 | `RS2_OPTION_LABELED_POINT_CLOUD_SEGMENTATION` | 0 = off, 1 = on | When segmentation is enabled, the labeled point cloud flow activates an RGB-D segmentation NN, refining the quality of the floor detection labeling. |
+| `RS2_OPTION_POINT_CLOUD_SEGMENTATION` | 0 = off, 1 = on | Applies to the XYZ point cloud at 640x360@30 only: points the segmentation places on the floor although their depth is above it (depth noise) are set to 0,0,0. Floor points and objects stay. Such frames report `RS2_FRAME_METADATA_SEGMENTATION_MODE` and `RS2_FRAME_METADATA_SEGMENTATION_CLASSES`. The camera refuses this cloud together with Depth. |
 | `RS2_OPTION_POINT_CLOUD_OCCLUSION_REMOVAL` | 0 = off, 1 = on | Clears the color of XYZRGB point cloud points the RGB camera cannot see. |
+| `RS2_OPTION_SEGMENTATION_CLASS` | A mask of `1 << rs2_segmentation_class`: 1 = floor, 2 = person, 4 = forklift | The classes to segment, at least one. The range maximum holds every class the camera supports. |
 
-These options can be set while only Object Detection streams, and are blocked while a Mapping stream (Occupancy Grid, Labeled PCL or Point Cloud) is open. FW publishes the segmentation options over USB only, not over GMSL; occlusion removal is on GMSL, and on USB with FW that has XYZRGB.
+These options can be set while only Object Detection streams, and are blocked while a Mapping stream (Occupancy Grid, Labeled PCL, Point Cloud or Segmentation) is open. Each option is listed only when the FW (and, over GMSL, the driver) publishes its control.
 
 Each Perception option belongs to one stream: `rs2_get_option_stream( options, option )` (`get_option_stream()` in C++ / Python) returns it (`RS2_STREAM_ANY` for a sensor-level option), and the Viewer lists the option under that stream.
 

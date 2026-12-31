@@ -112,7 +112,7 @@ namespace librealsense
             void subscribe_to_ctrl_event(uint32_t control_id);
             void unsubscribe_from_ctrl_event(uint32_t control_id);
             bool pend_for_ctrl_status_event();
-            void upload_video_and_metadata_from_syncer(buffers_mgr& buf_mgr);
+            void upload_video_and_metadata_from_syncer();
             void populate_imu_data(metadata_hid_raw& meta_data, uint8_t* frame_start, uint8_t& md_size, void** md_start) const;
             // Call immediately after a failed DQBUF, before anything else touches errno. Returns true (and
             // marks the device disconnected) if the failure was ENODEV; the caller should bail out on true.

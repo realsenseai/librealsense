@@ -6,6 +6,7 @@
 #include "core/video.h"
 #include "core/motion-frame.h"
 #include "core/depth-frame.h"
+#include "frame-stride.h"
 #include <src/composite-frame.h>
 #include <src/core/frame-callback.h>
 #include <src/core/frame-processor-callback.h>
@@ -87,6 +88,8 @@ namespace librealsense
                 {
                     if( ! _rum_applied.exchange( true ) )  // first processed frame -> filter actually used
                         rum::hooks::on_filter( get_info( RS2_CAMERA_INFO_NAME ), *( frame_interface * )f.get() );
+                    if( needs_packed_input() )
+                        f = repack_padded_frame( source, f );
                     auto res = process_frame(source, f);
                     if (!res) continue;
                     if (auto composite = res.as<rs2::frameset>())

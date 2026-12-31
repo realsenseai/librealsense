@@ -41,6 +41,21 @@ def test_progress_kept_in_last_state( caplog ):
     assert p.stdout == '100%\n'
 
 
+@pytest.mark.parametrize( 'options', [
+    dict( text=True ),
+    dict( universal_newlines=True ),
+    dict( encoding='latin-1' ),
+    dict( encoding='utf-16' ),
+] )
+def test_text_mode_output( caplog, options ):
+    caplog.set_level( logging.DEBUG, logger=LOGGER )
+    last = 'caf\xe9' if 'encoding' in options else 'done'
+    data = ( '10%\r100%\r\n' + last ).encode( options.get( 'encoding', 'utf-8' ) )
+    p = run_tool( _py( data ), timeout=30, **options )
+    assert p.stdout == f'100%\n{last}\n'
+    assert last in _messages( caplog )
+
+
 def test_failure_output_logged_without_debug( caplog ):
     caplog.set_level( logging.INFO, logger=LOGGER )
     run_tool( _py( b'boom\n', 'sys.exit(1)' ), timeout=30 )

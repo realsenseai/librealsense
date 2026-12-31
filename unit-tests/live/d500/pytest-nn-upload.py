@@ -1,8 +1,8 @@
 # License: Apache 2.0. See LICENSE file in root directory.
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
-# NN model upload (nn_loader), on the D585 over USB: reported (and not on the D535), the stored model's info, the checks
-# done before any transfer, and the device rejecting a bad package.
+# NN model upload (nn_loader), on the D585 over USB and GMSL: reported (and not on the D535), the stored model's info,
+# the checks done before any transfer, and the device rejecting a bad package.
 # Uploads of a real model package (then detecting with it) need a valid model package and are not covered yet.
 
 import pytest
@@ -12,7 +12,7 @@ import time
 import json
 import struct
 import zlib
-from rspy.pytest.device_helpers import require_min_fw_version
+from rspy.pytest.device_helpers import require_min_fw_version, is_d585_on_gmsl
 import logging
 log = logging.getLogger(__name__)
 
@@ -20,15 +20,20 @@ log = logging.getLogger(__name__)
 # Each test picks its cameras: device_each markers add up, so a module-level one could not be narrowed per test
 pytestmark = [
     pytest.mark.device_exclude( "D585S" ),       # the safety SKU has no perception sensor
-    pytest.mark.device_type_exclude( "GMSL" ),   # uploads go over the USB HW monitor only
     pytest.mark.device_type_exclude( "DDS" ),
 ]
 nn_upload_cameras = pytest.mark.device_each( "D585" )   # LibCI has no D555 on USB: its D555s run over DDS, excluded above
 
 NN_UPLOAD_MIN_FW = rsutils.version( 7, 61, 0, 0 )   # as in d500-nn-loader.cpp
-NN_INFO_MIN_FW = rsutils.version( 7, 63, 0, 0 )     # the model description table; every 7.63 build has it
+NN_GMSL_MIN_FW = rsutils.version( 7, 63, 59017, 20255 )   # older GMSL FW refuses NN packages and has no NN_INFO
+NN_INFO_MIN_FW = rsutils.version( 7, 63, 0, 0 )     # the model description table; every 7.63 build has it over USB
 MAX_FILE_SIZE = ( 1 << 16 ) * 1000 - 16
 GARBAGE = bytes( range( 256 ) ) * 16                 # not a package: no package magic
+
+
+def require_gmsl_nn_fw( dev ):
+    if is_d585_on_gmsl( dev ):
+        require_min_fw_version( dev, NN_GMSL_MIN_FW, "NN tables over GMSL" )
 
 
 # HKR package header: magic, format version, header size, flags, entry count, package type, total size, header CRC
@@ -121,12 +126,14 @@ def test_old_firmware_refused( test_device ):
 
 @nn_upload_cameras
 def test_is_upload_supported( loader ):
+    require_gmsl_nn_fw( loader )
     assert loader.is_upload_supported() == ( True, "" )   # a locked camera too: its FW checks the package
 
 
 @nn_upload_cameras
 def test_model_info( loader ):
     require_min_fw_version( loader, NN_INFO_MIN_FW, "NN_INFO" )
+    require_gmsl_nn_fw( loader )
     info = json.loads( loader.get_model_info( 2 ) )
     log.debug( f"model info: {info}" )
     assert { 'present', 'generation', 'frame_size', 'frame_height' } <= info.keys()
@@ -165,6 +172,7 @@ def test_refused_while_streaming( loader, perception ):
 def test_locked_camera_refuses_unsigned_package( loader ):
     if not is_locked( loader ):
         pytest.skip( "Camera is not locked" )
+    require_gmsl_nn_fw( loader )
     # FW with the package signature check answers -65; FW before it refuses any upload to a locked camera (-4)
     with pytest.raises( RuntimeError, match=r"\((-65|-4)\)" ):
         loader.nn_upload( UNSIGNED_HEADER )
@@ -172,6 +180,7 @@ def test_locked_camera_refuses_unsigned_package( loader ):
 
 @nn_upload_cameras
 def test_bad_package_rejected( loader ):
+    require_gmsl_nn_fw( loader )
     progress = []
     with pytest.raises( RuntimeError, match="NN upload failed" ):
         loader.nn_upload( GARBAGE, callback=progress.append )

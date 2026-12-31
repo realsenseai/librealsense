@@ -8,6 +8,8 @@
 #include <imgui_internal.h>
 #include "device-model.h"
 #include "subdevice-model.h"
+#include "labeled-point-cloud-utilities.h"
+#include "segmentation-colors.h"
 #include <os.h>
 
 #include <rsutils/easylogging/easyloggingpp.h>
@@ -91,7 +93,11 @@ bool option_model::draw( std::string & error_message,
         if( ! new_line )
             ImGui::SameLine();
 
-        if( is_enum() )
+        if( opt == RS2_OPTION_SEGMENTATION_CLASS )
+        {
+            res = draw_class_checkboxes( model, error_message, desc );
+        }
+        else if( is_enum() )
         {
             res = draw_combobox( model, error_message, desc, new_line );
         }
@@ -698,6 +704,60 @@ bool option_model::draw_checkbox( notifications_model & model,
         RsImGui::CustomTooltip( "%s", description );
     }
     return checkbox_was_clicked;
+}
+
+// The classes in the range maximum, each with its mask color; checkboxes only when there is a choice
+bool option_model::draw_class_checkboxes( notifications_model & model,
+                                          std::string & error_message,
+                                          const char * description )
+{
+    auto const supported = labeled_point_cloud_utilities::get_segmentation_classes( int( range.max ) );
+    int const current = int( value_as_float() );
+    bool clicked = false;
+    ImGui::Text( "%s", shown_name.c_str() );
+    if( description && ImGui::IsItemHovered() )
+        RsImGui::CustomTooltip( "%s", description );
+    for( auto c : supported )
+    {
+        int const flag = 1 << c;
+        auto const name = endpoint->get_option_value_description( opt, float( flag ) );
+        if( ! name )
+            continue;
+        ImGui::PushID( ( id + name ).c_str() );  // id holds "###", so a label ending with it would be the same for every class
+        if( supported.size() == 1 )
+        {
+            ImGui::SameLine();
+            ImGui::Text( "%s", name );
+        }
+        else
+        {
+            bool checked = ( current & flag ) != 0;
+            ImGui::BeginDisabled( read_only || current == flag );  // the camera needs at least one class
+            if( ImGui::Checkbox( name, &checked ) )
+            {
+                clicked = true;
+                int const classes = current ^ flag;
+                model.add_log( rsutils::string::from() << "Setting " << opt << " to " << classes );
+                write_value( float( classes ), error_message );
+            }
+            ImGui::EndDisabled();
+        }
+        ImGui::SameLine();
+        draw_class_color( c, name );
+        ImGui::PopID();
+    }
+    return clicked;
+}
+
+// Swatch that opens a color picker; the choice is saved in the Viewer's config file
+void option_model::draw_class_color( rs2_segmentation_class c, const char * name )
+{
+    float3 color = get_segmentation_colors()[c];
+    if( ImGui::ColorEdit3( ( std::string( name ) + "##color" ).c_str(), &color.x,
+                           ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoLabel | ImGuiColorEditFlags_NoTooltip ) )
+        set_segmentation_color( c, color );
+    if( ImGui::IsItemHovered() )
+        RsImGui::CustomTooltip( "Choose the color of %s in the mask", name );
 }
 
 bool option_model::slider_selected( rs2_option opt,

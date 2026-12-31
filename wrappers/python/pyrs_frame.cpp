@@ -41,7 +41,7 @@ void init_frame(py::module &m) {
     auto get_frame_data = [](const rs2::frame& self) ->  BufData
     {
         if (auto vf = self.as<rs2::video_frame>()) {
-            // Compressed (MJPEG, H264) and framed (e.g. depth-mapping) payloads don't follow height*stride.
+            // Compressed (MJPEG, H264) and depth-mapping payloads don't follow height*stride.
             // Hand those back flat and whole instead of truncating or over-reading.
             // Software-device frames report size 0 (unknown); shape those from width/height/stride.
             auto size = static_cast<size_t>(self.get_data_size());

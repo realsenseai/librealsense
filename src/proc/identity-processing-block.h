@@ -15,5 +15,7 @@ namespace librealsense
     protected:
         identity_processing_block(const char* name);
         rs2::frame process_frame(const rs2::frame_source& source, const rs2::frame& f) override;
+        // Passes frames through unchanged, including their original row layout.
+        bool needs_packed_input() const override { return false; }
     };
 }

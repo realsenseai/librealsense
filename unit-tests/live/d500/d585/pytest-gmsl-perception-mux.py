@@ -219,6 +219,7 @@ def test_lpcl_refused_on_a_smaller_capture(device):
     stop( [pd] )
 
 
+@pytest.mark.known_issue( "RSDEV-18356", fw="7.63.59186", reason="the camera refuses to start the segmented LPCL" )
 def test_pd_refused_with_segmented_lpcl(device, segmented_lpcl):
     """The camera refuses PD joining a running segmented LPCL, which keeps streaming.
     PD started first is refused before the camera (test_lpcl_refused_on_a_smaller_capture)."""

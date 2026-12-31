@@ -2,11 +2,14 @@ import { useEffect } from 'react'
 
 export type ToastType = 'success' | 'error' | 'info'
 
-export interface ToastAction {
-  label: string
+export type ToastAction = { label: string } & (
   /** Receives the toast id so the handler can decide when to dismiss. */
-  onClick: (toastId: string) => void
-}
+  | { onClick: (toastId: string) => void }
+  /** A real link: the desktop app opens only those in the system browser, not window.open() */
+  | { href: string }
+)
+
+const ACTION_CLASSES = 'px-2 py-0.5 rounded bg-white/10 hover:bg-white/20 text-sm font-medium border border-white/20'
 
 interface ToastProps {
   id: string
@@ -47,14 +50,15 @@ export function Toast({ id, type, message, onClose, duration = 4000, action }: T
     <div className={`border rounded-lg p-4 flex items-start gap-3 ${bgColor} ${textColor}`}>
       <div className="font-bold text-lg mt-0.5">{icon}</div>
       <div className="flex-1">{message}</div>
-      {action && (
-        <button
-          onClick={() => action.onClick(id)}
-          className="px-2 py-0.5 rounded bg-white/10 hover:bg-white/20 text-sm font-medium border border-white/20"
-        >
+      {action && ('href' in action ? (
+        <a href={action.href} target="_blank" rel="noopener noreferrer" className={ACTION_CLASSES}>
+          {action.label}
+        </a>
+      ) : (
+        <button onClick={() => action.onClick(id)} className={ACTION_CLASSES}>
           {action.label}
         </button>
-      )}
+      ))}
       <button
         onClick={() => onClose(id)}
         className="text-lg leading-none hover:opacity-70 transition-opacity"

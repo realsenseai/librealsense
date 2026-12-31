@@ -1,6 +1,6 @@
 import axios, { AxiosInstance } from 'axios'
 import { BACKEND_ORIGIN } from './backend'
-import { visibleOptions } from './types'
+import { optionLabel, visibleOptions } from './types'
 import type {
   AdvancedControls,
   OptionMap,
@@ -12,6 +12,7 @@ import type {
   Extrinsics,
   SupportedStreamProfile,
   FirmwarePhase,
+  Health,
 } from './types'
 
 const API_BASE = `${BACKEND_ORIGIN}/api/v1`
@@ -26,11 +27,17 @@ class ApiClient {
         'Content-Type': 'application/json',
       },
     })
+    // A refused request's message is the server's reason: the SDK's own
+    this.client.interceptors.response.use(undefined, (error) => {
+      const detail = error.response?.data?.detail
+      if (typeof detail === 'string') error.message = detail
+      return Promise.reject(error)
+    })
   }
 
   // ============ Health ============
 
-  async getHealth(): Promise<{ sdk_version: string; warnings: string[] }> {
+  async getHealth(): Promise<Health> {
     return (await this.client.get('/health')).data
   }
 
@@ -62,7 +69,7 @@ class ApiClient {
     // Drawn as options: a whole-numbered step for an int field, nothing more the SDK doesn't say
     return Object.fromEntries(Object.entries(response.data).map(([group, fields]) => [group,
       Object.entries(fields).map(([field, { integer, ...c }]) =>
-        ({ option_id: field, ...c, step: integer ? 1 : undefined, read_only: false }))]))
+        ({ option_id: field, name: optionLabel(field), ...c, step: integer ? 1 : undefined, read_only: false }))]))
   }
 
   /**
@@ -161,13 +168,29 @@ class ApiClient {
     profiles: SupportedStreamProfile[]
   ): Promise<void> {
     const path = `/devices/${deviceId}/sensors/${sensorIndex}`
-    await this.client.post(`${path}/open`, { profiles })
+    await this.openStreams(deviceId, sensorIndex, profiles)
     try {
       await this.client.post(`${path}/start`)
     } catch (error) {
       await this.client.post(`${path}/close`)
       throw error
     }
+  }
+
+  /** Open the sensor with the profiles; on a running Perception sensor they join it */
+  async openStreams(deviceId: string, sensorIndex: number, profiles: SupportedStreamProfile[]): Promise<void> {
+    await this.client.post(`/devices/${deviceId}/sensors/${sensorIndex}/open`, profiles)
+  }
+
+  /** Close only these streams of a sensor; its others keep streaming */
+  async closeStreams(deviceId: string, sensorIndex: number, profiles: SupportedStreamProfile[]): Promise<void> {
+    await this.client.post(`/devices/${deviceId}/sensors/${sensorIndex}/close`, profiles)
+  }
+
+  /** What the camera runs for the sensor, the streams it started for another one included */
+  async getCameraActiveStreams(deviceId: string, sensorIndex: number): Promise<SupportedStreamProfile[]> {
+    return (await this.client.get<SupportedStreamProfile[]>(
+      `/devices/${deviceId}/sensors/${sensorIndex}/camera_active_streams`)).data
   }
 
   /** The device's calibration from one stream to another, as the SDK's get_extrinsics_to */
