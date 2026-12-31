@@ -27,7 +27,6 @@
 #include <common/utilities/imgui/wrap.h>
 #include <common/labeled-point-cloud-utilities.h>
 #include "segmentation-colors.h"
-#include "pixel-texture-coordinate.h"
 #include <common/utilities/com/center-of-mass.h>
 #include <librealsense2/rsutil.h>
 
@@ -5296,7 +5295,8 @@ namespace rs2
                 for( size_t i = 0; i < n; ++i )
                 {
                     v[i] = _host_points_xyz[i];
-                    t[i] = uv ? _host_points_uv[i] : pixel_texture_coordinate( i, w, h );
+                    t[i] = uv ? _host_points_uv[i]
+                              : rs2::texture_coordinate{ float( i % w ) / w, float( i / w ) / h };
                 }
                 src.frame_ready( out );
             } );
