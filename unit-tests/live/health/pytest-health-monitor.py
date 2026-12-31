@@ -49,11 +49,12 @@ def default_depth_profile(depth_sensor):
     return next(p for p in depth_sensor.get_stream_profiles() if p.is_default() and p.stream_type() == rs.stream.depth)
 
 
-def kernel_hides_hidraw():
+def kernel_hides_hidraw(dev):
     """Before Linux 6.6 the sensor hub driver takes the IMU interface without a hidraw node, unless it is patched"""
     if platform.system() != "Linux" or tuple(int(n) for n in re.findall(r"\d+", platform.release())[:2]) >= (6, 6):
         return False
-    return not any(":00008086:" in uevent.read_text() for uevent in pathlib.Path("/sys/class/hidraw").glob("*/device/uevent"))
+    camera_id = re.compile(rf"^HID_ID=\w+:0000(8086|38E5):0000{dev.get_info(rs.camera_info.product_id)}$", re.MULTILINE | re.IGNORECASE)
+    return not any(camera_id.search(uevent.read_text()) for uevent in pathlib.Path("/sys/class/hidraw").glob("*/device/uevent"))
 
 
 @pytest.fixture
@@ -61,7 +62,7 @@ def health(test_device):
     dev, _ = test_device
     monitor = rs.health_monitor(dev)
     if not monitor:
-        if dev.get_info(rs.camera_info.connection_type) == "USB" and kernel_hides_hidraw():
+        if dev.get_info(rs.camera_info.connection_type) == "USB" and kernel_hides_hidraw(dev):
             pytest.skip(f"kernel {platform.release()} gives no hidraw node for the IMU interface")
         pytest.fail("no health monitor: the SDK did not find it, or the host gives no access to it (udev rules, GMSL driver)")
     collector = report_collector()
