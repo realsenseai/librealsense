@@ -37,7 +37,7 @@ def sensor_named(dev, name):
 TRACKER_PIDS = {"0C02", "0C03", "0C05", "0C06", "0C08"}
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def pose_sensor(test_device):
     dev, ctx = test_device
     s = sensor_named(dev, "Perception")
@@ -46,7 +46,17 @@ def pose_sensor(test_device):
     pid = dev.get_info(rs.camera_info.product_id).upper()
     if pid not in TRACKER_PIDS:
         pytest.skip(f"PID {pid} is not a D5x5 3C: no tracker mode")
-    return s
+    # Linux powers the IMU for a few seconds after the camera enumerates, and the FW refuses tracker mode meanwhile
+    deadline = time.monotonic() + 10
+    while True:
+        try:
+            s.open(pose_profile(s))
+            s.close()
+            return s
+        except RuntimeError:
+            if time.monotonic() > deadline:
+                raise
+            time.sleep(0.5)
 
 
 def is_gmsl(dev):
