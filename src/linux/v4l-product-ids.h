@@ -15,7 +15,7 @@ namespace librealsense
     bool is_d5xx_product_line( uint16_t pid );
 
     // The UVC interface carrying the D5xx mapping streams (occupancy / labeled point cloud):
-    // MI 13 on D585S, MI 11 on every other D5xx. Their payload is a self-sized MAP1 frame rather
+    // MI 13 on D585S, MI 11 on every other D5xx. Their payload is mapping data rather
     // than an image, which both the fourcc split and the frame-size validation have to account for.
     bool is_d5xx_mapping_interface( uint16_t pid, uint16_t mi );
 }  // namespace librealsense

@@ -1740,7 +1740,7 @@ namespace rs2
             std::stringstream ss;
             rect cursor_rect{ mouse.cursor.x, mouse.cursor.y };
             auto ts = cursor_rect.normalize(stream_rect);
-            // MAP1 frames are transposed for display (decode_occupancy_cells), so the displayed
+            // Occupancy grids may be transposed for display (decode_occupancy_cells), so the displayed
             // texture is tex_cols x tex_rows, not this stream's native size.
             auto occ_geom = texture->last_occupancy_geometry;
             auto pixel_bounds = (profile.stream_type() == RS2_STREAM_OCCUPANCY && occ_geom.valid)

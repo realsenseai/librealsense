@@ -412,9 +412,8 @@ void uvc_sensor::open( const stream_profiles & requests )
                     auto extension = frame_source::stream_to_frame_types( frame_type );
                     const bool is_perception
                         = ( extension == RS2_EXTENSION_OBJECT_DETECTION_FRAME || extension == RS2_EXTENSION_CUSTOM_NN_FRAME );
-                    // The depth-mapping streams are the same case: the profile describes the
-                    // occupancy canvas / point-cloud geometry, while the wire carries a framed
-                    // payload with its own headers, so width*height*bpp is not its length.
+                    // The depth-mapping streams are the same case: their profile is one byte per pixel, while a
+                    // point cloud carries 12 bytes per point (13 with labels).
                     // The segmentation mask is a plain Y8 image, but mapping_relabel_block checks its size and CRC,
                     // so it is copied as received too.
                     const bool is_depth_mapping

@@ -103,7 +103,7 @@ namespace librealsense
         return it == std::end( pcl_profiles ) ? nullptr : it;
     }
 
-    // Segmentation masks: Y8, each pixel rs2_segmentation_class + 1 or 0 for no class, no in-band header; checked with
+    // Segmentation masks: Y8, each pixel rs2_segmentation_class + 1 or 0 for no class; checked with
     // check_pcl_frame() against the point-cloud metadata block they share with PCL and LPCL.
     // The FW lists no mask profiles, so the SDK keeps them
     struct segmentation_profile { uint32_t width, height, fps; uint16_t profile_id; };
@@ -295,7 +295,7 @@ namespace librealsense
             { 320, 256, rs_fourcc( 'G', 'R', 'E', 'Y' ), 320 * 256, true } };
 
     // Labeled point cloud on the same node, routed by its own Capture Timing id and carrying the point cloud metadata
-    // block: 640x360 headerless XYZ + label points. PAL8 as the USB backends tag it. About 3 MB, so not reserved
+    // block: 640x360 XYZ + label points. PAL8 as the USB backends tag it. About 3 MB, so not reserved
     const platform::muxed_stream labeled_point_cloud_muxed_stream
         = { "Labeled Point Cloud",
             ds::MUX_LPCL_STREAM,

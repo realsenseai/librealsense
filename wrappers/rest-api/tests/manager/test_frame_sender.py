@@ -98,17 +98,15 @@ def test_color_table_follows_the_frame_bytes():
 
 
 class _LabeledPoints(_Frame):
-    """A labeled cloud of 2 points, behind a header in its raw bytes"""
+    """A labeled cloud of 2 points, with a profile of another size"""
 
     def __init__(self):
-        super().__init__(7, b"MAP1" + b"\x00" * 40)
+        super().__init__(7, struct.pack("<6f", 1, 2, 3, 4, 5, 6) + b"\x03\x04")
     def is_depth_frame(self): return False
     def is_labeled_points(self): return True
     def as_labeled_points(self): return self
     def get_width(self): return 2
     def get_height(self): return 1
-    def get_vertices(self): return struct.pack("<6f", 1, 2, 3, 4, 5, 6)
-    def get_labels(self): return b"\x03\x04"
 
 
 class _Detection:
@@ -141,7 +139,7 @@ def test_detections_are_in_the_header_instead_of_the_bytes():
 
 def test_a_frame_the_sdk_cant_read_is_not_sent():
     class _Unreadable(_LabeledPoints):
-        def get_vertices(self): raise RuntimeError("unknown size")
+        def get_width(self): raise RuntimeError("unknown size")
     FrameSender().send("dev", _Unreadable(), _Colorizer())  # no message, and no error on the SDK's thread
 
 

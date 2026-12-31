@@ -22,10 +22,6 @@ export const LABEL_LEGEND: [string, RGB][] = [
 const NO_LABELED_POINT = 404
 const SATURATED = 65.5
 
-/** Whether a "MAP1" header, with the width and height at bytes 20 and 22, is before a grid's data: some firmware sends one */
-const hasHeader = (pixels: ArrayBuffer) => pixels.byteLength > 24 && new DataView(pixels).getUint32(0, true) === 0x3150414d
-const GRID_HEADER = 52
-
 /** x of point i is at i * step; y and z follow, and after all points their labels. Undefined if the frame is short of points */
 function pointsOf({ header, pixels }: Frame, count: number) {
   const labeled = header.stream_type === 'labeled_point_cloud'
@@ -150,12 +146,8 @@ const gridIsForwardFirst = (productId?: string) => productId !== '0B6B' && produ
 
 /** The occupancy grid from above, forward up and left on the left: free white, occupied black, unknown gray. Undefined if its size is unknown */
 function occupancyPicture(frame: Frame, forwardFirst: boolean): Frame | undefined {
-  const { header: { metadata }, pixels } = frame
-  const framed = hasHeader(pixels)
-  const size = new DataView(pixels)
-  const cols = framed ? size.getUint16(20, true) : metadata.occupancy_grid_columns
-  const rows = framed ? size.getUint16(22, true) : metadata.occupancy_grid_rows
-  const cells = new Int8Array(pixels, framed ? GRID_HEADER : 0)
+  const { header: { metadata: { occupancy_grid_columns: cols, occupancy_grid_rows: rows } }, pixels } = frame
+  const cells = new Int8Array(pixels)
   if (!(cols * rows > 0 && cells.length >= cols * rows)) return
   const [width, height] = forwardFirst ? [rows, cols] : [cols, rows]
   const gray = new Uint8Array(width * height)

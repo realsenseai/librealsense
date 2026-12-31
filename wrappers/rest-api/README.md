@@ -27,7 +27,7 @@ Frames are sent raw (720p depth + color is about 1 Gbit/s), so a slower link dro
     *   Open, start, stop and close each sensor on its own, as the SDK's sensor.
 *   **Frame Streaming:**
     *   Open a WebSocket to `/api/v1/devices/{device_id}/frames/{stream_type}/{stream_index}` at any time: it gets the stream's frames whenever the stream runs, started by any client, and only the client closes it. `streaming_changed` on the events socket says when a stream is opened and closed.
-    *   Each binary message is one frame: a JSON header (number, timestamp, metadata, profile, size, intrinsics) and the frame's bytes, unchanged; where the SDK reads them (a labeled point cloud, object detections), its reading instead; see `app/services/frame_sender.py`.
+    *   Each binary message is one frame: a JSON header (number, timestamp, metadata, profile, size, intrinsics) and the frame's bytes, unchanged (a labeled point cloud's with the SDK's width and height; object detections in the header instead); see `app/services/frame_sender.py`.
 *   **Events:**
     *   Open a plain WebSocket to `/api/v1/events`; each message is JSON, `{"event": name, ...fields}`.
     *   `devices_changed`, `streaming_changed`, `firmware_progress`, `options_changed`; see `app/services/events.py`.

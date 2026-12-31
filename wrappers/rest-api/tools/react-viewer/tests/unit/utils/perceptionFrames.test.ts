@@ -27,17 +27,6 @@ describe('Perception frames', () => {
     expect([...new Uint8Array(pixels)]).toEqual([0x80, 0, 0, 0x80, 0xff, 0xff])
   })
 
-  it('reads past the header some firmware puts before its data', () => {
-    const framed = (f: Frame, length: number, width: number, height: number): Frame => {
-      const bytes = new Uint8Array(length + f.pixels.byteLength)
-      bytes.set(new TextEncoder().encode('MAP1'))
-      new Uint16Array(bytes.buffer).set([width, height], 10)
-      bytes.set(new Uint8Array(f.pixels), length)
-      return { header: { ...f.header, metadata: {} }, pixels: bytes.buffer }
-    }
-    expect(asPicture(framed(grid, 52, 3, 2), OG, '0C08')!.pixels).toEqual(asPicture(grid, OG, '0C08')!.pixels)
-  })
-
   it('skips a frame it cannot read', () => {
     expect(asPicture(frame('occupancy', 'y8', new ArrayBuffer(6)), OG)).toBeUndefined()
     expect(buildDeviceCloud(frame('point_cloud', 'xyz32f', new ArrayBuffer(4)), { ...PCL, width: 2, height: 1 },

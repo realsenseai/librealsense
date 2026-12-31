@@ -11,8 +11,8 @@
 
 namespace librealsense
 {
-// Host validation of a D5xx EP12 device point-cloud (PCL XYZ / XYZRGB) or segmentation mask frame: the bare W x H payload
-// (no in-band header, RSDEV-15012); identity and integrity in md_point_cloud, checked when their validity bit is set.
+// Host validation of a D5xx EP12 device point-cloud (PCL XYZ / XYZRGB) or segmentation mask frame: the bare W x H payload;
+// identity and integrity in md_point_cloud, checked when their validity bit is set.
 
 enum class pcl_frame_check
 {

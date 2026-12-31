@@ -425,7 +425,7 @@ namespace rs2
         occupancy_geometry last_occupancy_geometry;
 
         // Signed cell values (-1/0/100), same (x,y) layout as the displayed texture - unlike
-        // the raw frame buffer, header/transpose already applied, so a hover-readout can index
+        // the raw frame buffer, transpose already applied, so a hover-readout can index
         // it directly with cursor coordinates.
         std::vector< int8_t > last_occupancy_raw;
 
@@ -1090,8 +1090,8 @@ namespace rs2
 
             if (image.get_profile().stream_type() == RS2_STREAM_OCCUPANCY)
             {
-                // Raw frame buffer has a MAP1 header + axis transpose; last_occupancy_raw
-                // already accounts for both, indexed like the displayed texture.
+                // The grid may be transposed for display; last_occupancy_raw
+                // already accounts for it, indexed like the displayed texture.
                 if (!last_occupancy_geometry.valid
                     || x < 0 || x >= last_occupancy_geometry.tex_cols
                     || y < 0 || y >= last_occupancy_geometry.tex_rows)
