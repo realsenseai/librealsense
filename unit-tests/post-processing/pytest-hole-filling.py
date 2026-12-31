@@ -1,65 +1,45 @@
 # License: Apache 2.0. See LICENSE file in root directory.
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
+from contextlib import contextmanager
+
 import pyrealsense2 as rs
 import numpy as np
 
+import sw_depth_color as sw
+
 ################################################################################################
+@contextmanager
 def _depth_frame(pixels):
+    """Yields a depth frame holding pixels, from a software depth sensor that
+    is stopped and closed when the with block exits."""
     pixels = np.asarray(pixels, dtype=np.uint16)
     height, width = pixels.shape
 
-    intrinsics = rs.intrinsics()
-    intrinsics.width = width
-    intrinsics.height = height
-    intrinsics.ppx = 0
-    intrinsics.ppy = 0
-    intrinsics.fx = 0
-    intrinsics.fy = 0
-    intrinsics.model = rs.distortion.none
-    intrinsics.coeffs = [0, 0, 0, 0, 0]
-
-    sd = rs.software_device()
-    software_sensor = sd.add_sensor("software_sensor")
-    software_sensor.add_read_only_option(rs.option.depth_units, 0.001)
-
-    vs = rs.video_stream()
-    vs.type = rs.stream.depth
-    vs.index = 0
-    vs.uid = 0
-    vs.width = width
-    vs.height = height
-    vs.fps = 60
-    vs.bpp = 2
-    vs.fmt = rs.format.z16
-    vs.intrinsics = intrinsics
-    software_sensor.add_video_stream(vs)
-
-    profiles = software_sensor.get_stream_profiles()
-    depth = profiles[0].as_video_stream_profile()
+    device = rs.software_device()
+    sensor = device.add_sensor("software_sensor")
+    sensor.add_read_only_option(rs.option.depth_units, 0.001)
+    profile = sw.add_stream(sensor, rs.stream.depth, 0, rs.format.z16, 2, width, height)
 
     sync = rs.syncer()
-    software_sensor.open(profiles)
-    software_sensor.start(sync)
-
-    frame = rs.software_video_frame()
-    frame.pixels = pixels.flatten()
-    frame.bpp = 2
-    frame.stride = 2 * width
-    frame.timestamp = 100.0
-    frame.domain = rs.timestamp_domain.hardware_clock
-    frame.frame_number = 1
-    frame.profile = depth
-    software_sensor.on_video_frame(frame)
-
-    return sync.wait_for_frames().get_depth_frame()
+    sensor.open(profile)
+    try:
+        sensor.start(sync)
+        try:
+            sensor.on_video_frame(sw.make_frame(profile, pixels, 2, width, 1))
+            yield sync.wait_for_frames().get_depth_frame()
+        finally:
+            sensor.stop()
+    finally:
+        sensor.close()
 
 
 def _fill(pixels, mode):
     pixels = np.asarray(pixels, dtype=np.uint16)
     hole_filling = rs.hole_filling_filter()
     hole_filling.set_option(rs.option.holes_fill, mode)
-    filtered = hole_filling.process(_depth_frame(pixels))
+    with _depth_frame(pixels) as depth:
+        filtered = hole_filling.process(depth)
     return np.asarray(filtered.get_data(), dtype=np.uint16).reshape(pixels.shape)
 
 
@@ -149,7 +129,6 @@ def test_hole_filling_bounded_no_valid_neighbor():
 def test_hole_filling_bounded_disparity():
     # In disparity, farthest means the smallest disparity value.
     pixels = np.full((5, 40), 1000, dtype=np.uint16)
-    depth = _depth_frame(pixels)
 
     disparity = np.full((5, 40), 64.0, dtype=np.float32)
     disparity[2, 20] = 0.0
@@ -169,7 +148,8 @@ def test_hole_filling_bounded_disparity():
 
     block = rs.processing_block(make_disparity)
     block.start(lambda frame: captured.setdefault('frame', frame))
-    block.invoke(depth)
+    with _depth_frame(pixels) as depth:
+        block.invoke(depth)
 
     hole_filling = rs.hole_filling_filter()
     hole_filling.set_option(rs.option.holes_fill, 3)
@@ -188,7 +168,8 @@ def test_hole_filling_bounded_after_decimation():
 
     decimation = rs.decimation_filter()
     decimation.set_option(rs.option.filter_magnitude, 2)
-    decimated = decimation.process(_depth_frame(pixels)).as_video_frame()
+    with _depth_frame(pixels) as depth:
+        decimated = decimation.process(depth).as_video_frame()
     assert (decimated.get_width(), decimated.get_height()) == (64, 4)
 
     hole_filling = rs.hole_filling_filter()

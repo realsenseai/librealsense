@@ -177,7 +177,7 @@ def test_temporal_filter_uses_padded_depth_rows(publish_depth):
             assert_same(actual, reference, f"stride {stride} frame {index}")
 
 
-@pytest.mark.parametrize("mode", [0, 1, 2])
+@pytest.mark.parametrize("mode", [0, 1, 2, 3])
 def test_hole_filling_uses_padded_depth_rows(publish_depth, mode):
     pixels = PIXELS.copy()
     pixels[5, 2:5] = 0
