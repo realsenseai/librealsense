@@ -51,6 +51,22 @@ def test_units_transform(send_frames):
         assert np.array_equal(meters, scene(units) * np.float32(units)), f"frame {index} in units {units}"
 
 
+def test_units_transform_passes_through_non_z16(send_frames):
+    # DISTANCE is already in meters and disparity is not depth: neither may be read as Z16 and scaled again
+    ut = rs.units_transform()
+    depth, _ = send_frames(1, UNITS[0])
+    meters = ut.process(depth)
+    assert meters.get_profile().format() == rs.format.distance
+    again = ut.process(meters)
+    assert again.get_profile().format() == rs.format.distance
+    assert np.array_equal(np.asanyarray(again.get_data()), np.asanyarray(meters.get_data()))
+
+    disparity = rs.disparity_transform(True).process(depth)
+    out = ut.process(disparity)
+    assert out.get_profile().format() == rs.format.disparity32
+    assert np.array_equal(np.asanyarray(out.get_data()), np.asanyarray(disparity.get_data()))
+
+
 def test_disparity_transform(send_frames):
     to_disparity = rs.disparity_transform(True)
     to_depth = rs.disparity_transform(False)

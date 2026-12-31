@@ -87,7 +87,10 @@ namespace librealsense
 
     bool units_transform::should_process(const rs2::frame& frame)
     {
+        // Only Z16 carries depth in units to convert. A DISTANCE frame is already in meters and a
+        // disparity frame is not depth at all; both are depth frames, and reading their float
+        // pixels as uint16 would silently corrupt them, so pass them through unchanged.
         if (!frame.is<rs2::depth_frame>()) return false;
-        return true;
+        return frame.get_profile().format() == RS2_FORMAT_Z16;
     }
 }
