@@ -208,8 +208,6 @@ def test_segmentation_streams( sensor ):
 
 
 @MASK_FAILS
-@pytest.mark.known_issue( "RSDEV-18145", device="Dual RGB", device_type="GMSL",
-    reason="the FW refuses the mask while Color streams" )
 def test_segmentation_with_color( test_device, sensor ):
     """The mask beside the color image it is built from. Color streams first: in dual RGB over USB the FW refuses
     Color after the mask, and sends no mask frame when the mask opens before the first color frame"""
@@ -244,10 +242,7 @@ def test_segmentation_with_depth( test_device, sensor, depth_first ):
 
 @pytest.mark.parametrize( "with_color", [
     pytest.param( False, id="mask", marks=MASK_FAILS ),
-    pytest.param( True, id="mask-color", marks=[
-        pytest.mark.known_issue( "RSDEV-18145", device="Dual RGB", device_type="GMSL",
-            reason="the FW refuses the mask while Color streams" ),
-        MASK_FAILS] ) ] )
+    pytest.param( True, id="mask-color", marks=MASK_FAILS ) ] )
 def test_segmentation_pipeline( test_device, sensor, with_color ):
     mask_profile( sensor )  # skips on FW without the mask
     dev, ctx = test_device
@@ -317,8 +312,6 @@ def test_segmentation_and_xyz_cloud_switch( sensor ):
 
 
 @MASK_FAILS
-@pytest.mark.known_issue( "RSDEV-18145", device="Dual RGB", device_type="GMSL",
-    reason="the FW refuses the mask while Color streams" )
 def test_segmentation_record_playback( test_device, sensor, tmp_path ):
     """The mask and the color beside it play back byte for byte. Color starts first, as in test_segmentation_with_color"""
     mask = mask_profile( sensor )
