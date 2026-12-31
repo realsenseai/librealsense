@@ -359,23 +359,25 @@ void record_device::write_health_report(const health::health_report& report)
         {
             return; //Recording is paused
         }
-        // The first frame starts the recording's clock: before it, options are part of the initial state
+        // Reports wait for the first recorded frame, or for the limit when no frame comes: either one starts the clock
         if (m_is_clock_running)
         {
-            write_health_report(std::max(now - m_capture_time_base - m_record_total_pause_duration, std::chrono::high_resolution_clock::duration::zero()), report);
+            write_health_report(get_recording_time(now), report);
             return;
         }
         m_early_health_reports.emplace_back(now, report);
         if (m_early_health_reports.size() < MAX_EARLY_HEALTH_REPORTS)
             return;
-        // No frames for long: the first report starts the clock instead, unless a first frame is on its way here
-        std::call_once(m_first_call_flag, [this]()
-        {
-            initialize_recording(m_early_health_reports.front().first);
-            write_early_health_reports();
-            m_is_clock_running = true;
-        });
+        // A first frame that is still on its way here, or that a pause dropped, has already set the start time
+        std::call_once(m_first_call_flag, [this]() { initialize_recording(m_early_health_reports.front().first); });
+        m_is_clock_running = true;
+        write_early_health_reports();
     });
+}
+
+std::chrono::high_resolution_clock::duration record_device::get_recording_time(std::chrono::high_resolution_clock::time_point time) const
+{
+    return std::max(time - m_capture_time_base - m_record_total_pause_duration, std::chrono::high_resolution_clock::duration::zero());
 }
 
 void record_device::write_health_report(device_serializer::nanoseconds time, const health::health_report& report)
@@ -391,13 +393,13 @@ void record_device::write_health_report(device_serializer::nanoseconds time, con
     }
 }
 
-// Together with the first frame, or as they came when there is none
+// Those from before the clock started are written at its start. When it never started, they are written as they came
 void record_device::write_early_health_reports()
 {
     for (auto const& early : m_early_health_reports)
     {
-        auto since_first = m_is_clock_running ? std::chrono::high_resolution_clock::duration(0) : early.first - m_early_health_reports.front().first;
-        write_health_report(since_first, early.second);
+        auto time = m_is_clock_running ? get_recording_time(early.first) : early.first - m_early_health_reports.front().first;
+        write_health_report(time, early.second);
     }
     m_early_health_reports.clear();
 }

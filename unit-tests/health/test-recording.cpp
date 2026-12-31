@@ -226,6 +226,16 @@ struct fixture
         ++frame_number;
     }
 
+    void send_many( int reports )
+    {
+        for( int i = 0; i < reports; ++i )
+        {
+            camera->transport->send( temperatures( uint8_t( i ) ) );
+            if( i % 100 == 99 )
+                REQUIRE( live.wait_for( i + 1 ) );  // the queue of the monitor is limited
+        }
+    }
+
     // One frame each 20 ms, and after each one the reports that the caller sends
     void stream( rs2::device recorder, int frames, std::function< void( int ) > after_frame )
     {
@@ -526,12 +536,7 @@ TEST_CASE_METHOD( fixture, "Many health reports before the first frame", "[healt
     rs2::health_monitor health( device() );
     live.listen_to( health );
     health.start( TEMPERATURES );
-    for( int i = 0; i < reports; ++i )
-    {
-        camera->transport->send( temperatures( uint8_t( i ) ) );
-        if( i % 100 == 99 )
-            REQUIRE( live.wait_for( i + 1 ) );  // the queue of the monitor is limited
-    }
+    send_many( reports );
     std::this_thread::sleep_for( milliseconds( 600 ) );
     stream( *recorder, 3, []( int ) {} );
     recorder.reset();
@@ -542,6 +547,38 @@ TEST_CASE_METHOD( fixture, "Many health reports before the first frame", "[healt
     p.health.start( TEMPERATURES );
     p.play_to_end();
     CHECK( *p.frames == 3 );
+    CHECK( p.played.get() == live.get() );
+}
+
+
+TEST_CASE_METHOD( fixture, "Many health reports after a first frame that a pause dropped", "[health]" )
+{
+    // They are written before the next frame, so a report from after the limit keeps its time
+    int const reports = 1000;
+    auto recorder = record();
+    rs2::health_monitor health( device() );
+    live.listen_to( health );
+    health.start( TEMPERATURES );
+    recorder->pause();
+    stream( *recorder, 1, []( int ) {} );
+    recorder->resume();
+    send_many( reports );
+    std::this_thread::sleep_for( milliseconds( 600 ) );
+    camera->transport->send( temperatures( uint8_t( reports ) ) );
+    REQUIRE( live.wait_for( reports + 1 ) );
+    stream( *recorder, 1, []( int ) {} );
+    recorder.reset();
+
+    player p( ctx, file, true );
+    REQUIRE( p.health );
+    p.health.start( TEMPERATURES );
+    p.start();
+    REQUIRE( p.played.wait_for( reports ) );
+    auto const start = steady_clock::now();
+    REQUIRE( p.played.wait_for( reports + 1 ) );
+    CHECK( steady_clock::now() - start > milliseconds( 300 ) );  // of the 600
+    p.wait_for_stop( 0 );
+    CHECK( *p.frames == 1 );
     CHECK( p.played.get() == live.get() );
 }
 
