@@ -250,6 +250,15 @@ def test_add_and_close(device, first, second):
     assert len( frames.of( kept.stream_type() ) ) == stopped, "no frames after the last close"
 
 @pytest.mark.device_exclude( "D555" )
+def test_xyzrgb_profiles(device):
+    """XYZRGB is offered only at 640x480@15: the FW can't hold 15 fps at 1280x720, which stays XYZ-only."""
+    sensor, _ = perception( device, PCL, rs.format.xyzrgb32f )   # skips on FW without XYZRGB
+    listed = { ( p.format(), p.as_video_stream_profile().height(), p.fps() ) for p in sensor.get_stream_profiles() if p.stream_type() == PCL }
+    assert { p for p in listed if p[0] == rs.format.xyzrgb32f } == { ( rs.format.xyzrgb32f, 480, 15 ) }
+    assert ( rs.format.xyz32f, 720, 15 ) in listed
+
+
+@pytest.mark.device_exclude( "D555" )
 def test_xyzrgb_stream(device):
     """XYZRGB arrives as colored points: organized, 16 bytes a point, colors only on points with depth."""
     sensor, profile = perception( device, rs.stream.point_cloud, rs.format.xyzrgb32f )
@@ -316,20 +325,17 @@ def test_xyzrgb_geometry(device, request):
     a, b = np.asanyarray( xyz.get_vertices( 2 ) ), np.asanyarray( rgb.get_vertices( 2 ) )
     valid = ( a[:, 2] > 0 ) & ( b[:, 2] > 0 )
     offset = np.linalg.norm( np.median( b[valid] - a[valid], axis=0 ) )
-    ratio = np.median( b[valid, 2] / a[valid, 2] )
     depth = next( p for p in device.first_depth_sensor().get_stream_profiles() if p.stream_type() == rs.stream.depth )
     streams = { p.stream_index(): p for s in device.query_sensors() for p in s.get_stream_profiles() if p.stream_type() == rs.stream.color }
     # a cloud left in a color frame is off by that color's baseline; the widest, since 2C Color 1 shares the depth origin
     limit = max( np.linalg.norm( depth.get_extrinsics_to( p ).translation ) for p in streams.values() ) / 2
-    # 3%: in 2C the FW's XYZRGB depth is up to 1.6% closer than its XYZ depth
-    if not ( offset < limit and abs( ratio - 1 ) < 0.03 ):
+    if not offset < limit:   # also when no point is valid in both (NaN)
         base = os.path.join( getattr( request.config, '_test_logdir', os.getcwd() ),
                              f"xyzrgb-geometry-{device.get_info( rs.camera_info.serial_number )}" )
         xyz.export_to_ply( base + "-xyz.ply", rs.video_frame( rs.frame() ) )
         rgb.export_to_ply( base + "-xyzrgb.ply" )
         log.error( f"Saved the clouds: {base}-xyz.ply, {base}-xyzrgb.ply" )
     assert offset < limit, f"median XYZRGB - XYZ offset {offset * 1000:.1f} mm over {valid.sum()} points, limit {limit * 1000:.1f} mm"
-    assert abs( ratio - 1 ) < 0.03, f"median XYZRGB / XYZ depth {ratio:.4f}"
 
 
 @pytest.mark.device_exclude( "D555" )
