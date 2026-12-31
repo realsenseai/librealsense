@@ -10,8 +10,8 @@ import logging
 log = logging.getLogger(__name__)
 
 pytestmark = [
-    pytest.mark.device_each("D585"),
-    pytest.mark.skip(reason="No D585 dual-RGB camera in CI"), # Verified locally against a D585 Proto Dual RGB (PID 0x0C07)
+    pytest.mark.device_each("D585 Dual RGB"),
+    pytest.mark.device_each("D585 Proto Dual RGB"),
 ]
 
 # RS2_OPTION_DEPTH_AUTO_EXPOSURE_MODE: python names come from rs2_option_to_string, not the C identifier
@@ -31,9 +31,11 @@ def test_ae_policy_range(test_device):
     depth_sensor = get_depth_sensor(dev)
 
     r = depth_sensor.get_option_range(AE_MODE)
-    assert r.min == POLICIES.auto
+    assert r.min in (POLICIES.auto, POLICIES.depth_priority)  # newer FW drops Auto
     assert r.max == POLICIES.hybrid
     assert r.step == 1
+    if r.min == POLICIES.depth_priority:
+        assert r.default == POLICIES.hybrid
 
 
 def test_ae_policy_set_get(test_device):
@@ -42,7 +44,8 @@ def test_ae_policy_set_get(test_device):
 
     original = depth_sensor.get_option(AE_MODE)
     try:
-        for policy in (POLICIES.auto, POLICIES.color_priority, POLICIES.depth_priority, POLICIES.hybrid):
+        r = depth_sensor.get_option_range(AE_MODE)
+        for policy in range(int(r.min), int(r.max) + 1):
             depth_sensor.set_option(AE_MODE, policy)
             assert depth_sensor.get_option(AE_MODE) == policy
     finally:
@@ -53,7 +56,8 @@ def test_ae_policy_rejects_out_of_range(test_device):
     dev, _ = test_device
     depth_sensor = get_depth_sensor(dev)
 
-    for bad in (int(POLICIES.hybrid) + 1, 10, 255):
+    below = int(depth_sensor.get_option_range(AE_MODE).min) - 1  # Auto (0) on FW that drops it
+    for bad in (below, int(POLICIES.hybrid) + 1, 10, 255):
         with pytest.raises(Exception):
             depth_sensor.set_option(AE_MODE, bad)
 
