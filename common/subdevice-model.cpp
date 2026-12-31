@@ -695,11 +695,9 @@ namespace rs2
                 profiles.push_back(profile);
             }
             auto any_stream_enabled = std::any_of(std::begin(stream_enabled), std::end(stream_enabled), [](const std::pair<int, bool>& p) { return p.second; });
-            if (!any_stream_enabled)
-            {
-                if (sensor_profiles.size() > 0)
-                    stream_enabled[sensor_profiles.rbegin()->unique_id()] = true;
-            }
+            // Perception streams are added one by one: none starts selected unless the SDK has a default
+            if (!any_stream_enabled && !perception && sensor_profiles.size() > 0)
+                any_stream_enabled = stream_enabled[sensor_profiles.rbegin()->unique_id()] = true;
 
             for (auto&& fps_list : fps_values_per_stream)
             {
@@ -786,7 +784,7 @@ namespace rs2
                 apply_decimation_resolution_defaults();
                 for (auto it = ui.selected_stream_to_res.begin(); it != ui.selected_stream_to_res.end(); ++it)
                 {
-                    if (!is_selected_combination_supported())
+                    if (any_stream_enabled && !is_selected_combination_supported())
                     {
                         auto cur_stream = it->first;
                         auto resolutions_for_current_stream = resolutions_per_stream[cur_stream];
@@ -808,7 +806,7 @@ namespace rs2
             }
             else
             {
-                while (ui.selected_res_id >= 0 && !is_selected_combination_supported())
+                while (any_stream_enabled && ui.selected_res_id >= 0 && !is_selected_combination_supported())
                     ui.selected_res_id--;
             }
             last_valid_ui = ui;
