@@ -51,6 +51,8 @@ void init_health( py::module & m )
         "come when they came in the recording, while a sensor streams" );
     health_monitor.def( py::init< rs2::device >(), "device"_a )
         .def( "set_callback", []( rs2::health_monitor const & self, std::function< void( rs2::health_report ) > callback ) {
+            if( ! callback )
+                throw std::invalid_argument( "the health callback can't be None" );
             self.set_callback( rsutils::py::gated( std::move( callback ) ) );
         }, "Set the callback that receives each health_report that has data, of every channel. It is called on an SDK thread, "
            "one report at a time. While the errors channel is active, errors arrive here and not as notifications. "

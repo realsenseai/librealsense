@@ -16,10 +16,20 @@ namespace health {
 
 bool hid_health_transport::is_supported()
 {
-    bool supported = false;
     try
     {
         _hid->open();
+    }
+    catch( std::exception const & e )
+    {
+        LOG_WARNING( "No access to the health monitor over USB: " << e.what() );
+        close();
+        return false;
+    }
+
+    bool supported = false;
+    try
+    {
         supported = read_control( RS2_HEALTH_CHANNEL_ERRORS ).version == CONTROL_VERSION;
     }
     catch( std::exception const & e )

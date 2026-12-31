@@ -54,7 +54,7 @@ std::shared_ptr< health::health_monitor > create_gmsl_health_monitor( std::share
     }
     catch( std::exception const & e )
     {
-        LOG_DEBUG( "No health monitor over GMSL: " << e.what() );
+        LOG_WARNING( "No access to the health monitor over GMSL: " << e.what() );
         return {};
     }
     return std::make_shared< health::health_monitor >( std::make_unique< health::gmsl_health_transport >( std::move( imu ) ),
