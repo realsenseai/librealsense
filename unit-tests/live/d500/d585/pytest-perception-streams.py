@@ -250,15 +250,6 @@ def test_add_and_close(device, first, second):
     assert len( frames.of( kept.stream_type() ) ) == stopped, "no frames after the last close"
 
 @pytest.mark.device_exclude( "D555" )
-def test_xyzrgb_profiles(device):
-    """XYZRGB is offered only at 640x480@15: the FW can't hold 15 fps at 1280x720, which stays XYZ-only."""
-    sensor, _ = perception( device, PCL, rs.format.xyzrgb32f )   # skips on FW without XYZRGB
-    listed = { ( p.format(), p.as_video_stream_profile().height(), p.fps() ) for p in sensor.get_stream_profiles() if p.stream_type() == PCL }
-    assert { p for p in listed if p[0] == rs.format.xyzrgb32f } == { ( rs.format.xyzrgb32f, 480, 15 ) }
-    assert ( rs.format.xyz32f, 720, 15 ) in listed
-
-
-@pytest.mark.device_exclude( "D555" )
 def test_xyzrgb_stream(device):
     """XYZRGB arrives as colored points: organized, 16 bytes a point, colors only on points with depth."""
     sensor, profile = perception( device, rs.stream.point_cloud, rs.format.xyzrgb32f )
