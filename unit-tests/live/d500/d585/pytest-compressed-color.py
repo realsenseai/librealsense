@@ -48,6 +48,7 @@ def stream_compressed( dev, ctx, fmt ):
             if i == 0:
                 head = bytes(color.get_data())[:8]
             sizes.append(color.get_data_size())
+            assert color.get_frame_metadata(rs.frame_metadata_value.raw_frame_size) == sizes[-1]
     finally:
         pipe.stop()
     log.debug(f"{fmt} frame sizes: {min(sizes)}..{max(sizes)}, {len(set(sizes))} distinct")
@@ -65,8 +66,6 @@ def test_compressed_color_passthrough(test_device, fmt):
         assert zeros >= 2 and head[zeros:zeros + 1] == b'\1', f"H.264 frame has no start code: {head.hex()}"
 
 
-@pytest.mark.known_issue("RSDEV-17103", device_type="GMSL",
-                         reason="GMSL hands the payload over in a full-raster buffer, so every frame measures width*height")
 @pytest.mark.parametrize("fmt", [rs.format.mjpeg, rs.format.h264])
 def test_compressed_color_frame_size(test_device, fmt):
     dev, ctx = test_device

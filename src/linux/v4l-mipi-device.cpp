@@ -8,6 +8,7 @@
 #include <src/librealsense-exception.h>
 #include <rsutils/string/from.h>
 
+#include <algorithm>
 #include <cstring>
 
 #ifdef RS2_USE_CUDA_ZEROCOPY
@@ -250,6 +251,27 @@ namespace librealsense
         void v4l_mipi_device::set_metadata_attributes(buffers_mgr& buf_mgr, __u32 bytesused, uint8_t* md_start)
         {
             buf_mgr.set_md_attributes(bytesused, md_start);
+        }
+
+        __u32 v4l_mipi_device::get_payload_size(const v4l2_buffer& buf, const buffer& video) const
+        {
+            // The driver reports the encoded size of a compressed frame only in its own (MMAP) buffers; a USERPTR one is
+            // reported full. Zeros fill the rest of it, and neither a JPEG nor an H.264 frame ends with a zero byte.
+            bool const compressed = val_in_range( _profile.format, { 0x4d4a5047U, 0x48323634U } );  // MJPG, H264
+            if( _use_memory_map || ! compressed )
+                return buf.bytesused;
+
+            auto const data = video.get_frame_start();
+            auto end = std::min( buf.bytesused, video.get_length_frame_only() );
+            for( uint64_t word; end >= sizeof( word ); end -= sizeof( word ) )  // whole words first, for speed
+            {
+                std::memcpy( &word, data + end - sizeof( word ), sizeof( word ) );
+                if( word )
+                    break;
+            }
+            while( end && ! data[end - 1] )
+                --end;
+            return end ? end : buf.bytesused;
         }
 
         void v4l_mipi_device::streamoff() const

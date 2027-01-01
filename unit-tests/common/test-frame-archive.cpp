@@ -65,6 +65,23 @@ TEST_CASE( "The first owned pixel buffer survives a borrowed frame and a differe
     archive->flush();
 }
 
+TEST_CASE( "A frame shrunk to its payload gives its whole buffer to the next one" )
+{
+    std::atomic< uint32_t > limit{ 1 };
+    std::shared_ptr< archive_interface > archive = std::make_shared< frame_archive< counted_frame > >( &limit, nullptr );
+    counted_frame::allocations = 0;
+
+    for( size_t payload : { 100, 300, 512, 7 } )
+    {
+        frame_holder compressed = archive->alloc_and_track( 512, {}, true );
+        REQUIRE( compressed.frame );
+        static_cast< counted_frame * >( compressed.frame )->shrink_to_payload( payload );
+        CHECK( compressed->get_frame_data_size() == payload );
+    }
+    CHECK( counted_frame::allocations == 1 );
+    archive->flush();
+}
+
 TEST_CASE( "Cached mapped buffers remain bounded by the configured queue" )
 {
     std::atomic< uint32_t > limit{ 2 };

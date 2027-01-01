@@ -407,6 +407,7 @@ namespace librealsense
                                 buf.bytesused = buf.m.planes[0].bytesused;
                             }
                             auto buffer = _buffers[buf.index];
+                            buf.bytesused = get_payload_size(buf, *buffer);
                             buf_mgr.handle_buffer(e_video_buf, _fd, buf, buffer);
 
                             if (_is_started)
