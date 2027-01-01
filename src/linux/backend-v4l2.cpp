@@ -8,6 +8,7 @@
 #include "v4l-enumerator-mipi.h"   // foreach_mipi_device()
 #include "v4l-mipi-device.h"
 #include "v4l-mipi-mux.h"
+#include "v4l-mipi-subdev-device.h"
 #include "v4l-uvc-device.h"
 #include "v4l-uvc-meta-device.h"
 #if defined(USING_UDEV)
@@ -34,7 +35,8 @@ namespace librealsense
 
             bool mipi_device = info.is_mipi;
 
-            auto v4l_uvc_dev =        mipi_device ?         std::make_shared<v4l_mipi_device>(info) :
+            auto v4l_uvc_dev = (! info.subdev_path.empty()) ? std::make_shared<v4l_mipi_subdev_device>(info) :
+                                      mipi_device ?         std::make_shared<v4l_mipi_device>(info) :
                               ((!info.has_metadata_node) ?  std::make_shared<v4l_uvc_device>(info) :
                                                             std::make_shared<v4l_uvc_meta_device>(info));
 

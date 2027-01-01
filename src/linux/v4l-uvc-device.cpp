@@ -125,16 +125,7 @@ namespace librealsense
                 }
 
                 set_format(profile);
-
-                v4l2_streamparm parm = {};
-                parm.type = _dev.buf_type;
-                if(xioctl(_fd, VIDIOC_G_PARM, &parm) < 0)
-                    throw linux_backend_exception("xioctl(VIDIOC_G_PARM) failed");
-
-                parm.parm.capture.timeperframe.numerator = 1;
-                parm.parm.capture.timeperframe.denominator = profile.fps;
-                if(xioctl(_fd, VIDIOC_S_PARM, &parm) < 0)
-                    throw linux_backend_exception("xioctl(VIDIOC_S_PARM) failed");
+                set_frame_rate(profile.fps);
 
                 // Init memory mapped IO
                 negotiate_kernel_buffers(static_cast<size_t>(buffers));
@@ -418,8 +409,8 @@ namespace librealsense
                                     return;
                                 }
 
-                                // Drop partial and overflow frames (assumes D4XX metadata only)
-                                bool partial_frame = (!skip_partial_frame_check && (buf.bytesused < buffer->get_full_length() - MAX_META_DATA_SIZE));
+                                // Drop partial and overflow frames
+                                bool partial_frame = (!skip_partial_frame_check && (buf.bytesused < min_frame_size(*buffer)));
                                 bool overflow_frame = (buf.bytesused ==  buffer->get_length_frame_only() + MAX_META_DATA_SIZE);
                                 if (_dev.buf_type == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE) {
                                     /* metadata size is one line of profile, temporary disable validation */
@@ -428,12 +419,12 @@ namespace librealsense
                                 }
                                 if (partial_frame || overflow_frame)
                                 {
-                                    auto percentage = (100 * buf.bytesused) / buffer->get_full_length();
                                     std::stringstream s;
                                     if (partial_frame)
                                     {
+                                        auto expected = min_frame_size(*buffer);
                                         s << "Incomplete video frame detected!\nSize " << buf.bytesused
-                                            << " out of " << buffer->get_full_length() << " bytes (" << percentage << "%)";
+                                            << " out of " << expected << " bytes (" << (100 * buf.bytesused) / expected << "%)";
                                         if (overflow_frame)
                                         {
                                             s << ". Overflow detected: payload size " << buffer->get_length_frame_only();
@@ -1208,10 +1199,23 @@ namespace librealsense
             {
                 throw linux_backend_exception(rsutils::string::from() << "xioctl(VIDIOC_S_FMT) failed, errno=" << errno);
             }
-            else
-                LOG_INFO("Video node was successfully configured to " << fourcc_to_string(fmt.fmt.pix.pixelformat) << " format" <<", fd " << std::dec << _fd);
+            _fmt = fmt;
+            LOG_INFO("Video node was successfully configured to " << fourcc_to_string(fmt.fmt.pix.pixelformat) << " format" <<", fd " << std::dec << _fd);
 
             LOG_INFO("Trying to configure fourcc " << fourcc_to_string(fmt.fmt.pix.pixelformat));
+        }
+
+        void v4l_uvc_device::set_frame_rate(uint32_t fps)
+        {
+            v4l2_streamparm parm = {};
+            parm.type = _dev.buf_type;
+            if(xioctl(_fd, VIDIOC_G_PARM, &parm) < 0)
+                throw linux_backend_exception("xioctl(VIDIOC_G_PARM) failed");
+
+            parm.parm.capture.timeperframe.numerator = 1;
+            parm.parm.capture.timeperframe.denominator = fps;
+            if(xioctl(_fd, VIDIOC_S_PARM, &parm) < 0)
+                throw linux_backend_exception("xioctl(VIDIOC_S_PARM) failed");
         }
 
         void v4l_uvc_device::subscribe_to_ctrl_event( uint32_t control_id )
