@@ -33,7 +33,7 @@ namespace librealsense
 
     const char * d500_mipi_imu_sensitivity_option::get_description() const
     {
-        return _is_accel ? "accel sensitivity (dynamic range), selects the saturation point without changing the unit scale"
+        return _is_accel ? get_accel_sensitivity_description()
                          : "gyro sensitivity resolutions, lowers the dynamic range for a more accurate readings";
     }
 
@@ -83,7 +83,7 @@ namespace librealsense
 
     const char * d500_hid_accel_sensitivity_option::get_description() const
     {
-        return "accel sensitivity (dynamic range), selects the saturation point without changing the unit scale";
+        return get_accel_sensitivity_description();
     }
 
     const char * d500_hid_accel_sensitivity_option::get_value_description( float value ) const

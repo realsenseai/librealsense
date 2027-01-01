@@ -400,7 +400,9 @@ extern "C" {
     } rs2_gyro_sensitivity;
     const char * rs2_gyro_sensitivity_to_string( rs2_gyro_sensitivity mode );
 
-    /** \brief values for RS2_OPTION_ACCEL_SENSITIVITY option, the accelerometer full-scale range. */
+    /** \brief values for RS2_OPTION_ACCEL_SENSITIVITY option, the accelerometer full-scale range.
+    * The values are level indexes, from the narrowest range to the widest. The range of each level depends on the camera's IMU and
+    * can differ from the value name; rs2_get_option_value_description() returns the actual range. */
     typedef enum rs2_accel_sensitivity
     {
         RS2_ACCEL_SENSITIVITY_3G = 0,

@@ -5,6 +5,9 @@
 
 import pyrealsense2 as rs
 
+# Same as the SDK gate (d400_motion::register_accel_sensitivity)
+D400_ACCEL_SENSITIVITY_MIN_FW = "5.17.7.8"
+
 
 def stream_imu_once(dev, ctx):
     pipe = rs.pipeline(ctx)
