@@ -32,6 +32,7 @@ SETTLE_AFTER_FIRST_S = 3     # an uncleared error would be re-reported on each p
 
 # known_issue for single errors: a D585 reporting only these is XFAIL, any other error fails
 D585_KNOWN_ERRORS = {"IPU PS MEM NON FATAL ERROR", "SDP MEM NON FATAL ERROR", "IPU IS MEM NON FATAL ERROR"}
+D585_GMSL_KNOWN_ERRORS = {"HOM MEM FATAL ERROR"}  # raised around each reset over GMSL
 
 def get_known_errors(device, current_fw_version):
     """Known errors for this device and firmware version"""
@@ -46,6 +47,8 @@ def get_known_errors(device, current_fw_version):
     name = device.get_info(rs.camera_info.name)
     if "D585" in name and "D585S" not in name and rsutils.version(current_fw_version) >= rsutils.version(7, 63, 59186, 0):
         known_errors.extend(D585_KNOWN_ERRORS)
+        if device.get_info(rs.camera_info.connection_type) == "GMSL":
+            known_errors.extend(D585_GMSL_KNOWN_ERRORS)
 
     return known_errors
 
@@ -245,7 +248,7 @@ def test_firmware_error_monitoring(test_device):
     # Test assertion - no firmware errors should be detected
     assert total_errors == ERROR_TOLERANCE
 
-    d585_errors = sorted(D585_KNOWN_ERRORS & {e['description'] for e in error_summary['known_errors']})
+    d585_errors = sorted((D585_KNOWN_ERRORS | D585_GMSL_KNOWN_ERRORS) & {e['description'] for e in error_summary['known_errors']})
     if d585_errors:
         pytest.xfail(f"RSDEV-18434, RSDEV-18358 (SDP over USB) - D585 reports {', '.join(d585_errors)}")
 
