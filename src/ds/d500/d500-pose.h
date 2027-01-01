@@ -22,7 +22,6 @@ namespace librealsense
     public:
         d500_pose( std::shared_ptr< const d500_info > const & );
 
-        bool open_pose_after_video( std::map< int, stream_profiles > const & profiles ) const override;
         void add_pose_stream_if_present( std::vector< std::shared_ptr< stream_interface > > & streams ) const;
 
     protected:

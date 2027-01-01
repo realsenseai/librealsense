@@ -11,7 +11,6 @@
 
 #include <librealsense2/h/rs_sensor.h>
 #include <functional>
-#include <map>
 #include <vector>
 #include <memory>
 #include <utility>  // std::pair
@@ -76,9 +75,6 @@ public:
 
     // True when the pipeline must start each sensor right after opening it, rather than opening all sensors first
     virtual bool start_sensors_when_opened() const { return false; }
-
-    // True when the pipeline must open video sensors before Pose for the requested profiles.
-    virtual bool open_pose_after_video( std::map< int, stream_profiles > const & ) const { return false; }
 };
 
 

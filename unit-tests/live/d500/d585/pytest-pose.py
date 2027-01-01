@@ -229,7 +229,7 @@ def test_depth_while_pose_on(test_device, pose_sensor):
 
 @pytest.mark.device_type_exclude("GMSL")   # the FW refuses Occupancy with the pose
 def test_pipeline_pose_depth_occupancy(test_device, pose_sensor):
-    """The pipeline opens the pose alone first, then depth, then Occupancy, which needs depth open."""
+    """Open Depth before Pose, then let Occupancy join the tracker."""
     dev, ctx = test_device
     if not occupancy_profile(dev, pose_sensor):
         pytest.skip("No Occupancy stream to join the pose")
@@ -255,20 +255,14 @@ def test_pipeline_pose_depth_occupancy(test_device, pose_sensor):
     assert seen == {rs.stream.pose, rs.stream.depth, rs.stream.occupancy}
 
 
-# Engineering builds with and without Depth grid selection share a version number.
-_DEPTH_GRID = pytest.mark.known_issue("RSDEV-17207", device_type="USB",
-                                      reason="FW may refuse Pose with non-default Depth resolutions")
-
-
 @pytest.mark.device_type_exclude("GMSL")
-@pytest.mark.parametrize("width,height", [
-    (848, 480),
-    pytest.param(640, 480, marks=_DEPTH_GRID),
-    pytest.param(1280, 720, marks=_DEPTH_GRID),
-])
+@pytest.mark.parametrize("width,height", [(848, 480), (640, 480), (1280, 720)])
 def test_pipeline_pose_depth_color(test_device, pose_sensor, width, height):
     """Start all three streams in one call without asking for IR to select the stereo grid."""
     dev, ctx = test_device
+    if (width, height) != (848, 480):
+        # First D585 daily containing tracker grid selection from active Depth (IO #1102).
+        require_min_fw_version(dev, rsutils.version("7.63.59235.20332"), "Pose using a non-default Depth grid")
     cfg = rs.config()
     cfg.enable_device(dev.get_info(rs.camera_info.serial_number))
     cfg.enable_stream(rs.stream.pose, rs.format.six_dof, POSE_FPS)

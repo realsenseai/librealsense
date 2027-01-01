@@ -168,7 +168,7 @@ namespace librealsense
                 template<class T>
                 void start(T callback)
                 {
-                    // Follow the device's Pose and video open order at start() too. DDS starts the hardware only here.
+                    // Follow the open order at start() too. DDS starts the hardware only here.
                     with_rollback( [&]
                     {
                         for( int index : ordered_sensor_indices( false ) )
@@ -253,7 +253,7 @@ namespace librealsense
                     }
                 }
 
-                // Open Pose first so video opens in tracker mode, unless the device needs video first.
+                // Open producers first so Pose can use the active stereo profile.
                 // The remaining streams on the Pose sensor still join the derived streams last.
                 std::vector< std::pair< int, stream_profiles > > ordered_opens( bool reverse ) const
                 {
@@ -276,9 +276,7 @@ namespace librealsense
                     else
                         for( auto & kvp : _dev_to_profiles )
                             add( kvp.first );
-                    bool const video_first = ! pose.empty()
-                        && _results.at( pose.front().first )->get_device().open_pose_after_video( _dev_to_profiles );
-                    producers.insert( video_first ? producers.end() : producers.begin(), pose.begin(), pose.end() );
+                    producers.insert( producers.end(), pose.begin(), pose.end() );
                     producers.insert( producers.end(), derived.begin(), derived.end() );
                     return producers;
                 }
