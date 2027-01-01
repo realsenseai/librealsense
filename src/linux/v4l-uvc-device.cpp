@@ -360,11 +360,11 @@ namespace librealsense
                             _buf_dispatch.set_md_attributes(0,nullptr);
                         }
 
-                        // Relax the required frame size for compressed formats, i.e. MJPG, H264, Z16H
+                        // Relax the required frame size for compressed formats
                         // The D5xx mapping streams need the same relaxation: their descriptor is one
                         // byte per pixel, while a point cloud carries 12 bytes per point (13 with labels).
                         // Without this every frame is rejected as incomplete.
-                        bool compressed_format = val_in_range(_profile.format, { 0x4d4a5047U, 0x48323634U, 0x5a313648U })
+                        bool compressed_format = val_in_range(_profile.format, { fourcc_mjpg, fourcc_h264, fourcc_z16h })
                                               || is_d5xx_mapping_interface( _info.pid, _info.mi );
 
                         // Compressed and kernel-reported variable-size formats deliver frames shorter than the buffer,

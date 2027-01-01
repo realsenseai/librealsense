@@ -255,9 +255,9 @@ namespace librealsense
 
         __u32 v4l_mipi_device::get_payload_size(const v4l2_buffer& buf, const buffer& video) const
         {
-            // The driver reports the encoded size of a compressed frame only in its own (MMAP) buffers; a USERPTR one is
-            // reported full. Zeros fill the rest of it, and neither a JPEG nor an H.264 frame ends with a zero byte.
-            bool const compressed = val_in_range( _profile.format, { 0x4d4a5047U, 0x48323634U } );  // MJPG, H264
+            // A USERPTR buffer can come back with its full length as the size of a compressed frame. Zeros fill the rest of
+            // it, and neither a JPEG nor an H.264 frame ends with a zero byte, so the last other byte ends the frame.
+            bool const compressed = val_in_range( _profile.format, { fourcc_mjpg, fourcc_h264 } );
             if( _use_memory_map || ! compressed )
                 return buf.bytesused;
 

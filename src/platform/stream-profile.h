@@ -3,12 +3,19 @@
 
 #pragma once
 
+#include <cstdint>
 #include <functional>  // std::hash
 #include <tuple>
 
 
 namespace librealsense {
 namespace platform {
+
+
+// stream_profile::format of the formats whose frames are smaller than the image they describe
+constexpr uint32_t fourcc_mjpg = 0x4d4a5047;  // 'MJPG'
+constexpr uint32_t fourcc_h264 = 0x48323634;  // 'H264'
+constexpr uint32_t fourcc_z16h = 0x5a313648;  // 'Z16H'
 
 
 typedef std::tuple< uint32_t, uint32_t, uint32_t, uint32_t > stream_profile_tuple;

@@ -420,6 +420,16 @@ def require_min_driver_version(dev, min_version, feature_name=""):
         pytest.skip(f"MIPI driver {driver} does not meet minimum >= {min_version}{feature_str}, skipping test...")
 
 
+def require_compressed_frame_size(dev, on_gpu):
+    """Skip the test over GMSL where a compressed frame's encoded size is unknown: zero-copy builds, whose frames are
+    on the GPU (rs.gpu_frame), find it themselves; other builds need it from the MIPI driver, since 1.0.9.3."""
+    import pyrealsense2 as rs
+    import pyrsutils as rsutils
+
+    if dev.get_info(rs.camera_info.connection_type) == "GMSL" and not on_gpu:
+        require_min_driver_version(dev, rsutils.version("1.0.9.3"), "encoded size of compressed frames")
+
+
 def is_d585_on_gmsl(dev):
     """True when the device is a D585 connected over GMSL"""
     import pyrealsense2 as rs

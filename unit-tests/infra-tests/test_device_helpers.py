@@ -12,6 +12,7 @@ Verifies how device markers resolve to serial numbers:
 - Union: multiple device_each markers combine their matches
 - Deduplication: overlapping patterns don't produce duplicate serials
 - require_min_driver_version: too-old and unreported drivers are skipped, equal or newer ones pass
+- require_compressed_frame_size: skipped only over GMSL, without zero-copy, on an old driver
 """
 
 import sys
@@ -21,7 +22,7 @@ import pytest
 from unittest.mock import MagicMock
 from rspy.pytest.device_helpers import (
     find_matching_devices, find_matching_devices_multi,
-    resolve_device_each_serials, split_cli_patterns, require_min_driver_version,
+    resolve_device_each_serials, split_cli_patterns, require_min_driver_version, require_compressed_frame_size,
     _MISSING_SENTINEL_PREFIX, _SKIP_SENTINEL_PREFIX,
 )
 from helpers import fake_by_spec, fake_get, make_device_marker, DEVICE_CONNECTION_TYPES
@@ -409,7 +410,8 @@ class TestRequireMinDriverVersion:
 
     @pytest.fixture(autouse=True)
     def fake_sdk_modules(self, monkeypatch):
-        rs = types.SimpleNamespace(camera_info=types.SimpleNamespace(mipi_driver_version=MIPI_DRIVER_VERSION))
+        rs = types.SimpleNamespace(camera_info=types.SimpleNamespace(
+            mipi_driver_version=MIPI_DRIVER_VERSION, connection_type='connection_type'))
         monkeypatch.setitem(sys.modules, 'pyrealsense2', rs)
         monkeypatch.setitem(sys.modules, 'pyrsutils', types.SimpleNamespace(version=FakeVersion))
 
@@ -432,3 +434,15 @@ class TestRequireMinDriverVersion:
     def test_unknown_driver_version_is_skipped(self):
         with pytest.raises(pytest.skip.Exception, match="MIPI driver version unknown"):
             require_min_driver_version(self.mock_device(None), self.MIN_DRIVER, "a feature")
+
+    @pytest.mark.parametrize("connection, driver_version, on_gpu, skips",
+                             [("GMSL", "1.0.9.2", False, True), ("GMSL", "1.0.9.3", False, False),
+                              ("GMSL", "1.0.7.18", True, False), ("USB", None, False, False)])
+    def test_compressed_frame_size_needs_a_driver_only_on_gmsl_without_zero_copy(self, connection, driver_version, on_gpu, skips):
+        dev = self.mock_device(driver_version)
+        dev.get_info.side_effect = lambda info: driver_version if info == MIPI_DRIVER_VERSION else connection
+        if skips:
+            with pytest.raises(pytest.skip.Exception, match="does not meet minimum >= 1.0.9.3"):
+                require_compressed_frame_size(dev, on_gpu)
+        else:
+            require_compressed_frame_size(dev, on_gpu)
