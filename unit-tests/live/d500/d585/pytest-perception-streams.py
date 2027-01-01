@@ -259,6 +259,23 @@ def test_xyzrgb_stream(device):
 
 
 @pytest.mark.device_exclude( "D555" )
+@pytest.mark.parametrize( 'width', [640, 1280] )
+def test_xyzrgb_color_delta_beyond_16_bits(device, width):
+    """In 2C at 15 fps Color is captured about 33.3 ms from Depth: the delta is exact, not saturated at 16 bits."""
+    if not is_2c( device ):
+        pytest.skip( "3C captures Color together with Depth" )
+    require_min_fw_version( device, rsutils.version( "7.63.59186.20318" ), "32-bit color sync delta" )
+    sensor, profile = perception( device, rs.stream.point_cloud, rs.format.xyzrgb32f, width, 15 )
+    frames = Collector()
+    clouds = frames.wait( rs.stream.point_cloud, start( sensor, profile, frames ), XYZRGB_FRAMES )
+    stop( sensor )
+    deltas = [i['color_delta'] for i in clouds if i['colored']]
+    assert deltas, "no colored point cloud"
+    assert None not in deltas, "a colored cloud has its Color capture delta"
+    assert any( abs( d ) > 32767 for d in deltas ), f"Color capture deltas fit in 16 bits: {deltas}"
+
+
+@pytest.mark.device_exclude( "D555" )
 def test_xyzrgb_vertices_and_ply(device, tmp_path):
     """get_vertices() is an x, y, z view over the colored points, and the PLY carries each point's own color."""
     sensor, profile = perception( device, rs.stream.point_cloud, rs.format.xyzrgb32f, 640 )
