@@ -33,6 +33,7 @@
 
 #include <rsutils/string/from.h>
 #include "media/ros_common.h"
+#include "media/health-report-message.h"
 
 
 namespace librealsense
@@ -478,6 +479,16 @@ namespace librealsense
         {
         }
     };
+
+    class HealthQuery : public RegexTopicQuery
+    {
+    public:
+        HealthQuery()
+            : RegexTopicQuery( HEALTH_TOPICS_REGEX )
+        {
+        }
+    };
+
     inline device_serializer::nanoseconds to_nanoseconds(const rs2rosinternal::Time& t)
     {
         if (t == rs2rosinternal::TIME_MIN)

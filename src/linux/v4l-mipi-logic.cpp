@@ -78,6 +78,8 @@ namespace librealsense
             static constexpr uint32_t RS_CAMERA_CID_DEPTH_MAPPING_PARAMS    = ( RS_CAMERA_CID_BASE + 79 );
             static constexpr uint32_t RS_CAMERA_CID_DUAL_RGB_RECTIFICATION  = ( RS_CAMERA_CID_BASE + 81 );
             static constexpr uint32_t RS_CAMERA_CID_PASSIVE_DEPTH           = ( RS_CAMERA_CID_BASE + 17 ); // D500 reuses D400's manual-exposure offset
+            static constexpr uint32_t RS_CAMERA_CID_HEALTH_FIRST_D400       = ( RS_CAMERA_CID_BASE + 56 );
+            static constexpr uint32_t RS_CAMERA_CID_HEALTH_FIRST_D500       = ( RS_CAMERA_CID_BASE + 67 );
             static constexpr uint32_t RS_CAMERA_CID_BOOT_PRIORITY           = ( RS_CAMERA_CID_BASE + 76 );
             static constexpr uint32_t RS_CAMERA_CID_INTENT                  = ( RS_CAMERA_CID_BASE + RS_INTENT_GMSL_INTENT_CID_OFFSET );
             static constexpr uint32_t RS_CAMERA_CID_INTENT_STATUS           = ( RS_CAMERA_CID_BASE + RS_INTENT_GMSL_STATUS_CID_OFFSET );
@@ -134,6 +136,10 @@ namespace librealsense
             static constexpr uint8_t RS_PCL_OCCLUSION_REMOVAL = 0x07;
             static constexpr uint8_t RS_MAPPING_PARAMS        = 0x0A;
             static constexpr uint8_t RS_PCL_SEGMENTATION      = 0x0C;
+
+            // Health controls of the IMU node (health::GMSL_HEALTH_XU): selectors 1 to 9, in the order of the CIDs
+            static constexpr uint8_t RS_HEALTH_XU_UNIT        = 0xF0;
+            static constexpr uint8_t RS_HEALTH_CONTROLS_COUNT = 9;
 
             bool is_auto_exposure_control( uint8_t control )
             {
@@ -458,6 +464,8 @@ namespace librealsense
                     return inference_xu_to_cid( control );
                 if( is_d5xx && xu.unit == RS_MAPPING_XU_UNIT )
                     return mapping_xu_to_cid( control );
+                if( xu.unit == RS_HEALTH_XU_UNIT && control >= 1 && control <= RS_HEALTH_CONTROLS_COUNT )
+                    return ( is_d5xx ? RS_CAMERA_CID_HEALTH_FIRST_D500 : RS_CAMERA_CID_HEALTH_FIRST_D400 ) + control - 1;
                 // Selectors repeat across XUs, so another unit must not be looked up in the depth table
                 if( xu.unit != RS_DEPTH_XU_UNIT )
                     throw not_implemented_exception( rsutils::string::from() << "no v4l2 mipi cid for XU unit " << std::dec << int( xu.unit ) << " control " << int( control ) );

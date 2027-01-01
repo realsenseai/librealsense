@@ -58,12 +58,13 @@ namespace librealsense
 
         virtual device_snapshot read_device_description(const nanoseconds& time, bool reset = false) = 0;
 
-        // Each subclass MUST implement all three topic getters (empty list if a
+        // Each subclass MUST implement all four topic getters (empty list if a
         // category doesn't apply) so omissions are intentional and visible.
         void prepare_for_streaming();
         virtual std::vector<std::string> get_stream_topics() const = 0;
         virtual std::vector<std::string> get_option_topics() const = 0;
         virtual std::vector<std::string> get_notification_topics() const = 0;
+        virtual std::vector<std::string> get_health_topics() const = 0;
 
         // Lookahead cache. Both readers' read_next_data go through here; ros2_reader also uses peek
         // for metadata-follows-data.
@@ -98,7 +99,7 @@ namespace librealsense
         bool                                          _initialized = false;
         std::set<stream_identifier>                   _enabled_streams;
 
-        // Filter applied to `_storage` for streaming (data + option + notification topics
+        // Filter applied to `_storage` for streaming (data + option + notification + health topics
         // for ros2_reader; image + IMU stream topics for native). Re-applied on reset().
         std::vector<std::string>                      _streaming_filter_topics;
 

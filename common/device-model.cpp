@@ -286,7 +286,8 @@ namespace rs2
         _dds_model(dev),
         _nn_upload_model(dev),
         _hdr_model(dev),
-        _intent(dev)
+        _intent(dev),
+        _health(dev, viewer)
     {
         auto name = get_device_name(dev);
         id = rsutils::string::from() << name.first << ", " << name.second;
@@ -3176,6 +3177,9 @@ namespace rs2
 
             ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 2);
         }
+
+        if( _health.supported() && ! show_depth_only )
+            _health.draw( window, viewer, id, windows_width, draw_later, error_message );
 
         for (auto&& sub : subdevices)
         {

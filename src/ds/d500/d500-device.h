@@ -17,6 +17,7 @@
 #include "fw-update/fw-update-device-interface.h"
 
 #include "ds/ds-device-common.h"
+#include "ds/ds-health.h"
 #include "backend-device.h"
 #include "d500-auto-calibration.h"
 #include <src/device-calibration.h>
@@ -131,7 +132,7 @@ namespace librealsense
         bool check_fw_compatibility( const std::vector<uint8_t>& image ) const override { return true; };
         std::string get_opcode_string(int opcode) const override;
 
-        // Runtime opt-in for update_device_interface on GMSL only (see d500_mipi_device).
+        // Runtime opt-in for update_device_interface on GMSL only (see d500_mipi_device), and for the health monitor.
         bool extend_to( rs2_extension extension_type, void ** ptr ) override;
 
         // What the sensor opened, plus its profiles that the camera runs according to GET_PROFILES
@@ -219,5 +220,7 @@ namespace librealsense
 
         // Populated in init() only when _is_mipi_device is true.
         std::unique_ptr< d500_mipi_device > _mipi_device;
+
+        ds_health _health;
     };
 }

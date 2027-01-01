@@ -1,6 +1,7 @@
 // License: Apache 2.0. See LICENSE file in root directory.
 // Copyright(c) 2017 RealSense, Inc. All Rights Reserved.
 
+#include <src/core/health-monitor-interface.h>
 #include <core/debug.h>
 #include <core/motion.h>
 #include <core/advanced_mode.h>
@@ -32,6 +33,17 @@ librealsense::record_device::record_device(std::shared_ptr<librealsense::device_
     write_header();  // up front, so a recording that gets no frames still loads
     (*m_write_thread)->start(); //Start thread before creating the sensors (since they might write right away)
     m_sensors = create_record_sensors(m_device);
+    // Next to the application's callback, so its order with the recording doesn't matter
+    m_health = As<health_monitor_interface>(m_device);
+    if (!m_health)
+        if (auto extendable = As<extendable_interface>(m_device))
+        {
+            void* ext = nullptr;
+            if (extendable->extend_to(RS2_EXTENSION_HEALTH_MONITOR, &ext) && ext)
+                m_health = std::shared_ptr<health_monitor_interface>(m_device, static_cast<health_monitor_interface*>(ext));
+        }
+    if (m_health)
+        m_health_listener = m_health->add_listener([this](const health::health_report& report) { write_health_report(report); });
     LOG_DEBUG("Created record_device");
 }
 
@@ -77,10 +89,13 @@ std::vector<std::shared_ptr<librealsense::record_sensor>> librealsense::record_d
 
 librealsense::record_device::~record_device()
 {
+    if (m_health)
+        m_health->remove_listener(m_health_listener);
     for (auto&& s : m_sensors)
     {
         s->disable_recording();
     }
+    (*m_write_thread)->invoke([this](dispatcher::cancellable_timer) { write_early_health_reports(); });
     flush_write_thread( **m_write_thread );
     (*m_write_thread)->stop();
     //Just in case someone still holds a reference to the sensors,
@@ -169,6 +184,11 @@ void librealsense::record_device::write_data(size_t sensor_index, librealsense::
         if (m_is_recording == false)
         {
             return; //Recording is paused
+        }
+        if (!m_has_frames)
+        {
+            m_has_frames = true;
+            write_early_health_reports();
         }
         try
         {
@@ -327,6 +347,47 @@ void librealsense::record_device::write_notification(size_t sensor_index, const 
 
 }
 
+void record_device::write_health_report(const health::health_report& report)
+{
+    auto now = std::chrono::high_resolution_clock::now();
+    (*m_write_thread)->invoke([this, now, report](dispatcher::cancellable_timer t)
+    {
+        if (m_is_recording == false)
+        {
+            return; //Recording is paused
+        }
+        // The first frame starts the recording's clock: before it, options are part of the initial state
+        if (m_has_frames)
+            write_health_report(std::max(now - m_capture_time_base - m_record_total_pause_duration, std::chrono::high_resolution_clock::duration::zero()), report);
+        else
+            m_early_health_reports.emplace_back(now, report);
+    });
+}
+
+void record_device::write_health_report(device_serializer::nanoseconds time, const health::health_report& report)
+{
+    m_last_health_time = std::max(time, m_last_health_time + device_serializer::nanoseconds(1));
+    try
+    {
+        m_ros_writer->write_health_report(0, m_last_health_time, report);
+    }
+    catch (const std::exception& e)
+    {
+        LOG_ERROR("Failed to write a health report: " << e.what());
+    }
+}
+
+// Together with the first frame, or as they came when there is none
+void record_device::write_early_health_reports()
+{
+    for (auto const& early : m_early_health_reports)
+    {
+        auto since_first = m_has_frames ? std::chrono::high_resolution_clock::duration(0) : early.first - m_early_health_reports.front().first;
+        write_health_report(since_first, early.second);
+    }
+    m_early_health_reports.clear();
+}
+
 template <rs2_extension E, typename P>
 bool librealsense::record_device::extend_to_aux(std::shared_ptr<P> p, void** ext)
 {
@@ -365,6 +426,10 @@ bool librealsense::record_device::extend_to(rs2_extension extension_type, void**
 
     case RS2_EXTENSION_ADVANCED_MODE   :
         *ext = As< typename ExtensionToType< RS2_EXTENSION_ADVANCED_MODE >::type >( m_device ).get();
+        return *ext;
+
+    case RS2_EXTENSION_HEALTH_MONITOR  :
+        *ext = m_health.get();
         return *ext;
 
     //Other cases are not extensions that we expect a device to have.

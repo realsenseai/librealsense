@@ -6,6 +6,7 @@
 #include <src/backend.h>
 #include <src/platform/platform-utils.h>
 
+#include <src/core/health-monitor-interface.h>
 #include "d500-device.h"
 #include "d500-mipi-device.h"
 #include "d500-private.h"
@@ -422,6 +423,9 @@ namespace librealsense
         // Signal background loops (polling_error_handler) so they exit cleanly on the
         // next tick instead of firing one more failing FW query before being joined.
         _is_alive->store( false );
+        _polling_error_handler->stop();  // it uses the health monitor
+        // Its thread uses the sensors
+        _health.reset();
     }
 
     bool d500_device::extend_to( rs2_extension extension_type, void ** ptr )
@@ -430,6 +434,11 @@ namespace librealsense
         {
             *ptr = static_cast< update_device_interface * >( _mipi_device.get() );
             return true;
+        }
+        if( extension_type == RS2_EXTENSION_HEALTH_MONITOR && ptr )
+        {
+            *ptr = _health.get();
+            return *ptr != nullptr;
         }
         return false;
     }
@@ -442,6 +451,9 @@ namespace librealsense
         auto raw_sensor = get_raw_depth_sensor();
         _pid = group.uvc_devices.front().pid;
         _is_mipi_device = group.uvc_devices.front().is_mipi;
+        if( ! _is_mipi_device )
+            _health.set( [this, info = group.uvc_devices.front()]
+                         { return create_usb_health_monitor( *get_backend(), info, d500_fw_error_report ); } );
 
         _color_calib_table_raw = [this]()
         {
@@ -670,7 +682,8 @@ namespace librealsense
                 error_control,
                 std::weak_ptr<std::atomic<bool>>( _is_alive ),
                 raw_depth_sensor->get_notifications_processor(),
-                std::make_shared< ds_notification_decoder >( d500_fw_error_report ) );
+                std::make_shared< ds_notification_decoder >( d500_fw_error_report ),
+                [this] { return _health.get_polling_pause(); } );
 
             depth_sensor.register_option( RS2_OPTION_ERROR_POLLING_ENABLED,
                                           std::make_shared< polling_errors_disable >( _polling_error_handler ) );

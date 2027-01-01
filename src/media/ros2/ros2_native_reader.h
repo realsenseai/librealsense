@@ -31,6 +31,7 @@ namespace librealsense
         std::vector<std::string> get_stream_topics() const override;
         std::vector<std::string> get_option_topics() const override;
         std::vector<std::string> get_notification_topics() const override;
+        std::vector<std::string> get_health_topics() const override;
 
         static rs2_stream native_stream_type_from_topic(const std::string& topic);
         static rs2_format native_format_from_image_encoding(const std::string& encoding, rs2_stream stream_type);

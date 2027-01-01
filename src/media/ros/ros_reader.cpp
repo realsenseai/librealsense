@@ -15,6 +15,7 @@
 #include <src/depth-mapping-sensor.h>
 #include <src/points.h>
 #include <src/labeled-points.h>
+#include <src/media/health-report-message.h>
 #include <src/context.h>
 
 #include <rsutils/string/from.h>
@@ -90,6 +91,21 @@ namespace librealsense
                 auto sensor_id = ros_topic::get_sensor_identifier(next_msg.getTopic());
                 auto notification = create_notification(m_file, next_msg);
                 return std::make_shared<serialized_notification>(timestamp, sensor_id, notification);
+            }
+
+            if (is_health_topic(next_msg.getTopic()))
+            {
+                LOG_DEBUG("Next message is a health report");
+                try
+                {
+                    return std::make_shared<serialized_health_report>(to_nanoseconds(next_msg.getTime()),
+                                                                      health_report_from_message(instantiate_msg<std_msgs::String>(next_msg)->data));
+                }
+                catch (const std::exception& e)
+                {
+                    LOG_WARNING(e.what());
+                }
+                return read_next_data(); //Skip the bad report
             }
         }
 
@@ -176,6 +192,7 @@ namespace librealsense
             m_samples_view = std::unique_ptr<rosbag::View>(new rosbag::View(m_file, FalseQuery()));
             m_samples_view->addQuery(m_file, OptionsQuery(), start_time);
             m_samples_view->addQuery(m_file, NotificationsQuery(), start_time);
+            m_samples_view->addQuery(m_file, HealthQuery(), start_time);
             m_samples_itrator = m_samples_view->begin();
         }
         else //Already streaming
@@ -208,6 +225,8 @@ namespace librealsense
         {
             m_samples_view->addQuery(m_file, rosbag::TopicQuery(topic), start_time);
         }
+        if (std::none_of(currently_streaming.begin(), currently_streaming.end(), is_health_topic)) //After a seek before the first start
+            m_samples_view->addQuery(m_file, HealthQuery(), start_time);
         m_samples_itrator = m_samples_view->begin();
         m_enabled_streams_topics = get_topics(m_samples_view);
     }
@@ -250,6 +269,15 @@ namespace librealsense
     const std::string& ros_reader::get_file_name() const
     {
         return m_file_path;
+    }
+
+    std::set<rs2_health_channel> ros_reader::get_health_channels() const
+    {
+        std::set<std::string> topics;
+        rosbag::View view(m_file, HealthQuery());
+        for (auto connection : view.getConnections())
+            topics.insert(connection->topic);
+        return find_health_channels(get_device_index(), [&](const std::string& name) { return topics.count(name) != 0; });
     }
 
     std::shared_ptr<serialized_frame> ros_reader::create_frame(const rosbag::MessageInstance& msg)
@@ -307,6 +335,7 @@ namespace librealsense
         else
             query = FrameQuery();
         rosbag::View all_frames_view(file, query);
+        all_frames_view.addQuery(file, HealthQuery());
         auto streaming_duration = all_frames_view.getEndTime() - all_frames_view.getBeginTime();
         return nanoseconds(streaming_duration.toNSec());
     }

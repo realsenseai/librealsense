@@ -10,7 +10,8 @@
 
 3. [Enumerate-Devices](./enumerate-devices) - Console application providing information about connected devices
 4. [Firmware-Logger](./fw-logger) - Console application for collecting internal camera logs.
-5. [Data-Collect](./data-collect) - Console application capable of generating CSV report of frame statistics
-6. [Terminal](./terminal) - Troubleshooting tool that sends commands to the camera firmware
-7. [Recording Inspector](./rosbag-inspector) - For inspecting `.db3` recordings use any third-party application that supports `.db3` files (e.g. [Foxglove](https://foxglove.dev/)); for legacy `.bag` files use `rs-rosbag-inspector`
-8. [dds-sniffer](./dds/dds-sniffer) - Console application providing information about active DDS domain entities
+5. [Health-Dashboard](./health-dashboard) - Console application showing the errors, FW logs and temperatures that the camera reports
+6. [Data-Collect](./data-collect) - Console application capable of generating CSV report of frame statistics
+7. [Terminal](./terminal) - Troubleshooting tool that sends commands to the camera firmware
+8. [Recording Inspector](./rosbag-inspector) - For inspecting `.db3` recordings use any third-party application that supports `.db3` files (e.g. [Foxglove](https://foxglove.dev/)); for legacy `.bag` files use `rs-rosbag-inspector`
+9. [dds-sniffer](./dds/dds-sniffer) - Console application providing information about active DDS domain entities

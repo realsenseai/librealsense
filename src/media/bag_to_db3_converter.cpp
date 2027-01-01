@@ -63,6 +63,10 @@ namespace librealsense
             {
                 writer->write_notification(notif->sensor_id, notif->get_timestamp(), notif->notif);
             }
+            else if (auto health = data->as<serialized_health_report>())
+            {
+                writer->write_health_report(get_device_index(), health->get_timestamp(), health->report);
+            }
         }
         if (progress_callback)
             progress_callback(1.0f);
