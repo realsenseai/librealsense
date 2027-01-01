@@ -168,9 +168,7 @@ namespace librealsense
                 template<class T>
                 void start(T callback)
                 {
-                    // Same order as open(): pose first, then producers, derived streams last. On USB the pipe is
-                    // established at open(); on DDS only at start() - a fixed order (rather than
-                    // reversing between open() and start()) is what's actually correct for both.
+                    // Follow the open order at start() too. DDS starts the hardware only here.
                     with_rollback( [&]
                     {
                         for( int index : ordered_sensor_indices( false ) )
@@ -255,8 +253,8 @@ namespace librealsense
                     }
                 }
 
-                // Opens in order: the pose alone first (the camera opens the other streams in tracker mode only once it is
-                // on), then producers (in the given direction), derived streams last with the rest of the pose's sensor
+                // Open producers first so Pose can use the active stereo profile.
+                // The remaining streams on the Pose sensor still join the derived streams last.
                 std::vector< std::pair< int, stream_profiles > > ordered_opens( bool reverse ) const
                 {
                     std::vector< std::pair< int, stream_profiles > > pose, producers, derived;
@@ -278,9 +276,9 @@ namespace librealsense
                     else
                         for( auto & kvp : _dev_to_profiles )
                             add( kvp.first );
-                    pose.insert( pose.end(), producers.begin(), producers.end() );
-                    pose.insert( pose.end(), derived.begin(), derived.end() );
-                    return pose;
+                    producers.insert( producers.end(), pose.begin(), pose.end() );
+                    producers.insert( producers.end(), derived.begin(), derived.end() );
+                    return producers;
                 }
 
                 // Sensor indices in the order of their first open

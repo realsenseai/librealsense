@@ -26,6 +26,7 @@ pytestmark = [
 
 POSE_FPS = 200
 RUNNING_TIMEOUT = 30   # seconds for a still camera's tracker to reach RUNNING
+POSE_AFTER_VIDEO_MIN_FW = rsutils.version("7.63.59017.0")
 
 
 def sensor_named(dev, name):
@@ -229,8 +230,9 @@ def test_depth_while_pose_on(test_device, pose_sensor):
 
 @pytest.mark.device_type_exclude("GMSL")   # the FW refuses Occupancy with the pose
 def test_pipeline_pose_depth_occupancy(test_device, pose_sensor):
-    """The pipeline opens the pose alone first, then depth, then Occupancy, which needs depth open."""
+    """Open Depth before Pose, then let Occupancy join the tracker."""
     dev, ctx = test_device
+    require_min_fw_version(dev, POSE_AFTER_VIDEO_MIN_FW, "Pose joining active video")
     if not occupancy_profile(dev, pose_sensor):
         pytest.skip("No Occupancy stream to join the pose")
     cfg = rs.config()
@@ -253,6 +255,39 @@ def test_pipeline_pose_depth_occupancy(test_device, pose_sensor):
     finally:
         pipe.stop()
     assert seen == {rs.stream.pose, rs.stream.depth, rs.stream.occupancy}
+
+
+@pytest.mark.device_type_exclude("GMSL")
+@pytest.mark.parametrize("width,height", [(848, 480), (640, 480), (1280, 720)])
+def test_pipeline_pose_depth_color(test_device, pose_sensor, width, height):
+    """Start all three streams in one call without asking for IR to select the stereo grid."""
+    dev, ctx = test_device
+    if (width, height) == (848, 480):
+        require_min_fw_version(dev, POSE_AFTER_VIDEO_MIN_FW, "Pose joining active video")
+    else:
+        require_min_fw_version(dev, rsutils.version("7.63.59235.20332"), "Pose using a non-default Depth grid")
+    cfg = rs.config()
+    cfg.enable_device(dev.get_info(rs.camera_info.serial_number))
+    cfg.enable_stream(rs.stream.pose, rs.format.six_dof, POSE_FPS)
+    cfg.enable_stream(rs.stream.color, 848, 480, rs.format.rgb8, 30)
+    cfg.enable_stream(rs.stream.depth, width, height, rs.format.z16, 30)
+    seen = {kind: set() for kind in (rs.stream.depth, rs.stream.color, rs.stream.pose)}
+    ready = threading.Event()
+
+    def on_frame(f):
+        for frame in (f.as_frameset() if f.is_frameset() else [f]):
+            seen[frame.profile.stream_type()].add(frame.frame_number)
+        if all(len(numbers) >= 15 for numbers in seen.values()):
+            ready.set()
+
+    pipe = rs.pipeline(ctx)
+    active = pipe.start(cfg, on_frame)
+    try:
+        depth = active.get_stream(rs.stream.depth).as_video_stream_profile()
+        assert (depth.width(), depth.height()) == (width, height)
+        assert ready.wait(5), {str(k): len(v) for k, v in seen.items()}
+    finally:
+        pipe.stop()
 
 
 def test_pipeline_pose_only(test_device, pose_sensor):
@@ -321,7 +356,7 @@ def test_pose_while_depth_streams(test_device, pose_sensor):
 def test_pose_joins_streaming_depth_and_color(test_device, pose_sensor):
     """The pose joins running depth and color without a gap of its own, and leaves them running."""
     dev, ctx = test_device
-    require_min_fw_version(dev, rsutils.version("7.63.59017.0"), "the pose joining a running depth")
+    require_min_fw_version(dev, POSE_AFTER_VIDEO_MIN_FW, "Pose joining active video")
     counts = {rs.stream.depth: 0, rs.stream.color: 0}
 
     def on_frame(f):

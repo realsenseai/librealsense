@@ -155,8 +155,7 @@ namespace librealsense
         if( requests.size() != 1 || requests.front()->get_stream_type() != RS2_STREAM_POSE )
             throw invalid_value_exception( "The pose sensor streams one pose profile" );
 
-        // The tracker starts here and not at start(): over USB, FW before 7.63.59017 refuses color and depth opens
-        // made before tracker mode, and the pipeline opens every sensor before it starts any (the pose first)
+        // Enter tracker mode at open() so derived streams can join it before start().
         _sequence.reset();
         _bad_reports = 0;
         _got_report = false;
