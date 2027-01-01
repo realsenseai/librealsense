@@ -47,7 +47,7 @@ Over USB and GMSL, `open()` on the Perception sensor while it is open or streami
 
 ### Streams
 
-The camera builds the depth mapping streams from its depth, and the RGB segmentation mask from color and depth. One depth mapping stream, or one mask, runs at a time. Object detection can run beside a depth mapping stream, but not beside the mask: the camera refuses Object Detection and Custom NN while the mask is open, and the mask while either of them is open.
+The camera builds the depth mapping streams from its depth, and the segmentation mask from color and depth. One depth mapping stream, or one mask, runs at a time. Object detection can run beside a depth mapping stream, but not beside the mask: the camera refuses Object Detection and Custom NN while the mask is open, and the mask while either of them is open.
 
 | Stream | `rs2_stream` | Description |
 | --- | --- | --- |
@@ -58,9 +58,9 @@ The camera builds the depth mapping streams from its depth, and the RGB segmenta
 
 #### Segmentation mask
 
-The mask lines up pixel for pixel with the color image of the RGB camera it is built from, at 640x360@15, over USB, and has the extrinsics of that color stream (Color 1 in dual RGB). Each pixel holds 0 for no class, or its `rs2_segmentation_class` + 1: 1 for floor, 2 for person, 3 for forklift. It comes from the camera's RGB-D segmentation model. `RS2_OPTION_SEGMENTATION_CLASS`, the only control, sets the classes, and each frame reports them in `RS2_FRAME_METADATA_SEGMENTATION_CLASSES`. `RS2_FRAME_METADATA_SEGMENTATION_MODE` is 1 (segmentation applied); `RS2_FRAME_METADATA_COLOR_FRAME_COUNTER` is the color frame it was built from.
+The mask lines up pixel for pixel with the color image of the RGB camera it is built from, at 640x360@15, and has the extrinsics of that color stream (Color 1 in dual RGB). Each pixel holds 0 for no class, or its `rs2_segmentation_class` + 1: 1 for floor, 2 for person, 3 for forklift. It comes from the camera's segmentation model. `RS2_OPTION_SEGMENTATION_CLASS`, the only control, sets the classes, and each frame reports them in `RS2_FRAME_METADATA_SEGMENTATION_CLASSES`. `RS2_FRAME_METADATA_SEGMENTATION_MODE` is 1 (segmentation applied); `RS2_FRAME_METADATA_COLOR_FRAME_COUNTER` is the color frame it was built from.
 
-The mask profiles are offered only on FW that can select the mask; frames whose size, profile or CRC don't match the opened profile are dropped.
+The mask profiles are offered, over USB and GMSL, only on FW that supports the mask on that connection. Over GMSL the camera starts the mask only with the floor class, and `RS2_OPTION_SEGMENTATION_CLASS` also needs a MIPI driver that publishes the FW's control. Frames whose size, profile or CRC don't match the opened profile are dropped.
 
 ```python
 perception_sensor.set_option( rs.option.segmentation_class, 1 << int( rs.segmentation_class.floor ) )

@@ -6,6 +6,7 @@
 #include "ds/ds-private.h"
 #include <src/core/notification.h>
 #include <src/intent/contract/rs_intent_tlv.h>
+#include <rsutils/type/fourcc.h>
 
 namespace librealsense
 {
@@ -61,7 +62,7 @@ namespace librealsense
 
         enum d500_mapping_xu_id : uint8_t
         {
-            STREAM_SELECT               = 0x01,  // Phase 2: 0 auto, 1 PCL, 2 LPCL, 3 OG, 4 RGB mask (SDK-internal)
+            STREAM_SELECT               = 0x01,  // Phase 2: 0 auto, 1 PCL, 2 LPCL, 3 OG, 4 segmentation mask (SDK-internal)
             SEGMENTATION_CLASS          = 0x03,  // bitmask of segmentation classes
             PCL_FORMAT                  = 0x04,  // Phase 2: 0 = XYZ, 1 = XYZRGB (SDK-internal)
             OCCUPANCY_GRID_SEGMENTATION = 0x05,  // Occupancy Grid Segmentation: 0 = off, 1 = on
@@ -71,13 +72,13 @@ namespace librealsense
             DEPTH_MAPPING_PARAMS        = 0x0A,  // OG/LPCL params as JSON (D5x5 family only)
             PCL_SEGMENTATION            = 0x0C   // PCL Segmentation: 0 = off, 1 = on
         };
-        // Several streams share a UVC tuple (GREY 640x360 is LPCL, XYZ PCL or the RGB mask); this selects one before the commit
+        // Several streams share a UVC tuple (GREY 640x360 is LPCL, XYZ PCL or the segmentation mask); this selects one before the commit
         enum d500_mapping_stream_select : uint8_t
         {
             MAPPING_STREAM_PCL = 1,
             MAPPING_STREAM_LPCL = 2,
             MAPPING_STREAM_OG = 3,
-            MAPPING_STREAM_RGB_MASK = 4
+            MAPPING_STREAM_SEGMENTATION = 4
         };
         const int DEPTH_MAPPING_PARAMS_LEN = 1024;  // fixed control length; caps the JSON
         const uint16_t DEPTH_MAPPING_PARAMS_VERSION = 1;
@@ -236,6 +237,11 @@ namespace librealsense
         const uint32_t MUX_DEPTH_STREAM = 10;  // Depth and Color run on the camera as dependencies of the streams above
         const uint32_t MUX_COLOR_STREAM = 11;
         const uint32_t MUX_POSE_STREAM = 13;  // has no profile and no GET_PROFILES record
+        const uint32_t MUX_SEGMENTATION_STREAM = 14;  // not in the Intent contract yet; has no GET_PROFILES record
+        // SDK-internal tags of GMSL MUX profiles, never sent to the driver or FW (the FW gets a format byte). They tell XYZRGB from
+        // XYZ (GREY), and the segmentation mask from Labeled PCL at 640x360; over USB all arrive as GREY
+        const uint32_t MUX_XYZRGB_FOURCC = rsutils::type::fourcc( 'X', 'Y', 'Z', 'C' );
+        const uint32_t MUX_SEGMENTATION_FOURCC = rsutils::type::fourcc( 'M', 'A', 'S', 'K' );
         // One entry per camera stream id: the SDK stream and the native format of each of the camera's format codes
         // (PCL: XYZ = 0, XYZRGB = 1, the same in the action 6 profile and the Mapping XU; Depth 10 and Color 11 run for the others)
         const size_t FORMATS_PER_STREAM = 2;

@@ -1,10 +1,11 @@
 # License: Apache 2.0. See LICENSE file in root directory.
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
-# GMSL Perception MUX: Object Detection (PD), Occupancy (OCC) and the Labeled Point Cloud (LPCL) time-share the GMSL
-# IR channel and are told apart by their metadata. They are streams of the one Perception sensor, each added with
-# open(p) and removed with close([p]); the camera starts the shared capture with the first and stops it with the last.
-# PD runs with OCC or an unsegmented LPCL: the camera refuses PD with a segmented LPCL.
+# GMSL Perception MUX: Object Detection (PD), Occupancy (OCC), the Labeled Point Cloud (LPCL) and, on FW that has it,
+# the segmentation mask time-share the GMSL IR channel and are told apart by their metadata. They are streams of the
+# one Perception sensor, each added with open(p) and removed with close([p]); the camera starts the shared capture with
+# the first and stops it with the last.
+# PD runs with OCC or an unsegmented LPCL: the camera refuses PD with a segmented LPCL, or with the mask.
 # This file covers what is specific to the MUX; the stream lifecycles and the Occupancy input rules on every
 # transport are in pytest-perception-streams.py.
 
@@ -27,10 +28,11 @@ pytestmark = [
 MIN_PD_FRAMES = 8                     # lifecycle minimum
 MIN_OCC_FRAMES = 15                   # OCC runs at ~30 fps
 MIN_LPCL_FRAMES = 15                  # LPCL runs at ~30 fps
+MIN_MASK_FRAMES = 15                  # the segmentation mask runs at 15 fps
 FRAME_TIMEOUT_S = 5                   # first frames of a fresh stream
 SWITCH_S = 0.6                        # frames already in flight around an enable or disable
 QUIET_S = 1.0                         # how long a disabled stream must stay silent
-PD_ID, OCC_ID, LPCL_ID, POSE_ID = 6, 7, 8, 13      # stream ids of the camera's MUX control (HWMC 0xC0)
+PD_ID, OCC_ID, LPCL_ID, POSE_ID, MASK_ID = 6, 7, 8, 13, 14   # stream ids of the camera's MUX control (HWMC 0xC0)
 MUX_CONTROL, MUX_SET_ENABLE, MUX_GET_STATE = 0xC0, 1, 2
 
 
@@ -105,6 +107,15 @@ def pose_profile(dev):
     p = next( ( p for p in perception( dev ).get_stream_profiles() if p.stream_type() == rs.stream.pose ), None )
     assert p, "no pose stream on FW with the tracker"
     return p
+
+
+def mask_profile(dev):
+    """Skips on FW without the mask. Not by version: FW numbers don't tell which builds have it"""
+    mask = next( ( p for p in perception( dev ).get_stream_profiles() if p.stream_type() == rs.stream.segmentation ), None )
+    if not mask:
+        pytest.skip( "This FW offers no segmentation mask over GMSL" )
+    assert mask.fps() == 15
+    return mask
 
 
 def mux_state(dev, stream_id):
@@ -207,22 +218,40 @@ def test_detection_distance(device):
     stop( inputs )
 
 
-def test_lpcl_refused_on_a_smaller_capture(device):
-    """LPCL's capture is sized only when it starts first; it cannot join one PD already sized."""
+@pytest.mark.parametrize( 'get_profile, stream_id', [
+    pytest.param( lpcl_profile, LPCL_ID, id="lpcl" ), pytest.param( mask_profile, MASK_ID, id="mask" ) ] )
+def test_refused_on_a_smaller_capture(device, get_profile, stream_id):
+    """The capture of LPCL or the segmentation mask is sized only when it starts first; neither can join one PD already sized."""
+    larger = get_profile( device )
     pd, frames = perception( device ), Collector()
     pd.open( pd_profile( device ) )
     pd.start( frames )
     with pytest.raises( RuntimeError, match="larger GMSL capture" ):
-        pd.open( lpcl_profile( device ) )
+        pd.open( larger )
     frames.wait( rs.stream.object_detection, time.monotonic(), MIN_PD_FRAMES )
-    assert mux_state( device, LPCL_ID )[0] == 0
+    assert mux_state( device, stream_id )[0] == 0
     stop( [pd] )
 
 
-@pytest.mark.known_issue( "RSDEV-18356", fw="7.63.59186", reason="the camera refuses to start the segmented LPCL" )
+def test_pd_refused_with_segmentation(device):
+    """The segmentation mask runs alone on the MUX: the camera refuses PD, and the mask keeps streaming until it is closed."""
+    mask, s, frames = mask_profile( device ), perception( device ), Collector()
+    s.open( mask )
+    s.start( frames )
+    frames.wait( rs.stream.segmentation, time.monotonic(), MIN_MASK_FRAMES )
+    with pytest.raises( RuntimeError, match="refused to start Object Detection" ):
+        s.open( pd_profile( device ) )
+    assert mux_state( device, PD_ID )[:2] == ( 0, 0 )
+    frames.wait( rs.stream.segmentation, time.monotonic(), MIN_MASK_FRAMES )
+    assert wait_state( device, MASK_ID, ( 1, 1, 1 ) ) == ( 1, 1, 1 )
+    stop( [s] )
+    assert wait_state( device, MASK_ID, ( 0, 0, 0 ) ) == ( 0, 0, 0 )
+
+
+@pytest.mark.known_issue( "RSDEV-18356", fw="7.63.59186", fw_below="7.63.59277.20380", reason="the camera refuses to start the segmented LPCL" )
 def test_pd_refused_with_segmented_lpcl(device, segmented_lpcl):
     """The camera refuses PD joining a running segmented LPCL, which keeps streaming.
-    PD started first is refused before the camera (test_lpcl_refused_on_a_smaller_capture)."""
+    PD started first is refused before the camera (test_refused_on_a_smaller_capture)."""
     require_min_fw_version( device, rsutils.version( "7.62.0.0" ), "PD + LPCL refusal" )   # older FW lets PD join
     mapping, frames = perception( device ), Collector()
     mapping.open( lpcl_profile( device ) )

@@ -1,10 +1,11 @@
 # License: Apache 2.0. See LICENSE file in root directory.
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
-# D585 segmentation over USB: the Class option, and the RGB mask stream (RS2_STREAM_SEGMENTATION).
-# The mask tests skip on FW that offers no mask (STREAM_SELECT below 4). The mask content depends on
-# the scene: only its values are checked.
+# D585 segmentation over USB and GMSL: the Class option, and the segmentation mask stream (RS2_STREAM_SEGMENTATION).
+# The mask tests skip on FW that offers no mask: over USB STREAM_SELECT is below 4, over GMSL the IR
+# node has no record for it. The mask content depends on the scene: only its values are checked.
 
+from contextlib import ExitStack, contextmanager
 import pytest
 import time
 import numpy as np
@@ -17,7 +18,6 @@ log = logging.getLogger(__name__)
 pytestmark = [
     pytest.mark.device_each( "D585" ),
     pytest.mark.device_exclude( "D585S" ),    # no segmentation on D585S
-    pytest.mark.device_type_exclude( "GMSL" ),  # no mask member over GMSL yet
     pytest.mark.requires( option=rs.option.segmentation_class ),
 ]
 
@@ -26,7 +26,7 @@ STREAM_TIME = 3     # [sec]
 FPS = 15            # the only rate the mask is offered at
 FLOOR = 1 << int( rs.segmentation_class.floor )             # as the Class option and the metadata hold it
 MASK_LABELS = { 0, int( rs.segmentation_class.floor ) + 1 }  # no class, floor
-MASK_FAILS = pytest.mark.known_issue( "RSDEV-18356", fw="7.63.59186", reason="the mask stream delivers no frames" )
+MASK_FAILS = pytest.mark.known_issue( "RSDEV-18356", fw="7.63.59186", fw_below="7.63.59277.20380", reason="the mask stream delivers no frames" )
 
 
 def perception( dev ):
@@ -41,7 +41,7 @@ def mask_profile( sensor ):
     """Skips on FW without the mask. Not by version: FW numbers don't tell which builds have it"""
     profiles = mask_profiles( sensor )
     if not profiles:
-        pytest.skip( "This FW offers no segmentation mask (STREAM_SELECT < 4)" )
+        pytest.skip( "This FW offers no segmentation mask" )
     assert [( p.stream_index(), p.fps() ) for p in profiles] == [( 0, FPS )]
     return profiles[0]
 
@@ -64,13 +64,49 @@ def find_color_sensor( dev ):
     return next( ( s for s in dev.query_sensors() if s.is_color_sensor() ), None )
 
 
+def video_profile( sensor, stream, fmt, indexes=( 0, ) ):
+    """:return: the 640x360 profile at the mask's rate"""
+    return next( p for p in sensor.profiles
+                 if p.stream_type() == stream and p.stream_index() in indexes and p.format() == fmt and p.fps() == FPS
+                 and ( p.as_video_stream_profile().width(), p.as_video_stream_profile().height() ) == ( 640, 360 ) )
+
+
 def color_profile( dev ):
     """:return: the color sensor and its 640x360 profile, the size the mask runs beside"""
     s = find_color_sensor( dev ) or dev.first_depth_sensor()
-    return s, next( p for p in s.profiles
-                    if p.stream_type() == rs.stream.color and p.stream_index() in ( 0, 1 )
-                    and p.format() == rs.format.rgb8 and p.fps() == FPS
-                    and ( p.as_video_stream_profile().width(), p.as_video_stream_profile().height() ) == ( 640, 360 ) )
+    return s, video_profile( s, rs.stream.color, rs.format.rgb8, indexes=( 0, 1 ) )
+
+
+@contextmanager
+def streaming( sensor, profile, on_frame ):
+    """Closes the sensor also when it opens but fails to start"""
+    sensor.open( profile )
+    try:
+        sensor.start( on_frame )
+        try:
+            yield
+        finally:
+            sensor.stop()
+    finally:
+        sensor.close()
+
+
+def check_both_stream( *streams ):
+    """Starts two ( sensor, profile ), the second once the first delivers frames, and checks the frame count of both"""
+    counts = { profile.stream_type(): 0 for _, profile in streams }
+
+    def on_frame( f ):
+        counts[f.get_profile().stream_type()] += 1
+
+    with ExitStack() as started:
+        for s, profile in streams:
+            started.enter_context( streaming( s, profile, on_frame ) )
+            wait_for( lambda: counts[profile.stream_type()] )
+        first = dict( counts )
+        time.sleep( STREAM_TIME )
+        streamed = { stream: counts[stream] - first[stream] for stream in counts }
+    for stream, count in streamed.items():
+        check.greater( count, FPS * STREAM_TIME * 0.8, f"{count} {stream} frames in {STREAM_TIME}s at {FPS} fps" )
 
 
 @pytest.fixture
@@ -110,7 +146,7 @@ def test_class_option( sensor ):
             sensor.set_option( rs.option.segmentation_class, unsupported & -unsupported )
 
 
-def test_rgb_mask_extrinsics( test_device, sensor, aligned_depth_off ):
+def test_segmentation_extrinsics( test_device, sensor, aligned_depth_off ):
     """The mask lines up with the color image it is built from (Color 1 in dual RGB), so it has the same extrinsics.
     Aligned depth has the extrinsics of color too, which would hide a mask registered as depth"""
     mask = mask_profile( sensor )
@@ -130,7 +166,7 @@ def test_rgb_mask_extrinsics( test_device, sensor, aligned_depth_off ):
 
 
 @MASK_FAILS
-def test_rgb_mask_streams( sensor ):
+def test_segmentation_streams( sensor ):
     profile = mask_profile( sensor )
     vsp = profile.as_video_stream_profile()
     assert ( vsp.width(), vsp.height(), profile.format() ) == ( 640, 360, rs.format.y8 )
@@ -149,20 +185,13 @@ def test_rgb_mask_streams( sensor ):
         except Exception as e:
             errors.append( str( e ) )
 
-    sensor.open( profile )
-    try:
-        sensor.start( on_frame )
-        try:
-            wait_for( lambda: frames )
-            first = len( frames )
-            time.sleep( STREAM_TIME )
-            count = len( frames ) - first
-            with pytest.raises( RuntimeError ):  # options are locked while a Mapping stream is open
-                sensor.set_option( rs.option.segmentation_class, FLOOR )
-        finally:
-            sensor.stop()
-    finally:
-        sensor.close()
+    with streaming( sensor, profile, on_frame ):
+        wait_for( lambda: frames )
+        first = len( frames )
+        time.sleep( STREAM_TIME )
+        count = len( frames ) - first
+        with pytest.raises( RuntimeError ):  # options are locked while a Mapping stream is open
+            sensor.set_option( rs.option.segmentation_class, FLOOR )
 
     check.equal( errors, [], "reading a mask frame threw" )
     assert frames, f"no mask frame within {TIMEOUT}s"
@@ -179,42 +208,42 @@ def test_rgb_mask_streams( sensor ):
 
 
 @MASK_FAILS
-def test_rgb_mask_with_color( test_device, sensor ):
-    """The mask beside the color image it is built from. Color streams first: in dual RGB the FW refuses
+def test_segmentation_with_color( test_device, sensor ):
+    """The mask beside the color image it is built from. Color streams first: in dual RGB over USB the FW refuses
     Color after the mask, and sends no mask frame when the mask opens before the first color frame"""
     mask = mask_profile( sensor )
     dev, _ = test_device
     color_sensor, color = color_profile( dev )
     select_floor( sensor )
+    check_both_stream( ( color_sensor, color ), ( sensor, mask ) )
 
-    counts = { rs.stream.color: 0, rs.stream.segmentation: 0 }
 
-    def on_frame( f ):
-        counts[f.get_profile().stream_type()] += 1
-
-    started = []
-    try:
-        for s, profile in ( ( color_sensor, color ), ( sensor, mask ) ):
-            s.open( profile )
-            started.append( s )
-            s.start( on_frame )
-            wait_for( lambda: counts[profile.stream_type()] )
-        first = dict( counts )
-        time.sleep( STREAM_TIME )
-        streamed = { stream: counts[stream] - first[stream] for stream in counts }
-    finally:
-        for s in reversed( started ):
-            s.stop()
-            s.close()
-    for stream, count in streamed.items():
-        check.greater( count, FPS * STREAM_TIME * 0.8, f"{count} {stream} frames in {STREAM_TIME}s at {FPS} fps" )
+@pytest.mark.parametrize( "depth_first", [
+    pytest.param( False, id="mask-depth", marks=[
+        pytest.mark.known_issue( "RSDEV-18517", device_type="USB", reason="the FW refuses Depth while the mask streams" ),
+        pytest.mark.known_issue( "RSDEV-18517", device_type="GMSL", run=False,
+            reason="the mask can stay on after both close, until a hardware reset" )] ),
+    pytest.param( True, id="depth-mask", marks=[
+        pytest.mark.known_issue( "RSDEV-18517", device_type="USB", reason="the FW refuses the mask while Depth streams" ),
+        pytest.mark.known_issue( "RSDEV-18517", device="Dual RGB", device_type="GMSL",
+            reason="the FW refuses the mask while Depth streams" ),
+        pytest.mark.known_issue( "RSDEV-18146", device_type="GMSL",
+            reason="no mask frames and no error when Depth streams first" )] ) ] )
+def test_segmentation_with_depth( test_device, sensor, depth_first ):
+    """The mask beside the depth it is built from, in both start orders"""
+    mask = mask_profile( sensor )
+    dev, _ = test_device
+    depth_sensor = dev.first_depth_sensor()
+    depth = video_profile( depth_sensor, rs.stream.depth, rs.format.z16 )
+    select_floor( sensor )
+    streams = [( sensor, mask ), ( depth_sensor, depth )]
+    check_both_stream( *( reversed( streams ) if depth_first else streams ) )
 
 
 @pytest.mark.parametrize( "with_color", [
     pytest.param( False, id="mask", marks=MASK_FAILS ),
-    pytest.param( True, id="mask-color", marks=[pytest.mark.known_issue( "RSDEV-18103", device="Dual RGB",
-        reason="no frames when the mask and Color start together" ), MASK_FAILS] ) ] )
-def test_rgb_mask_pipeline( test_device, sensor, with_color ):
+    pytest.param( True, id="mask-color", marks=MASK_FAILS ) ] )
+def test_segmentation_pipeline( test_device, sensor, with_color ):
     mask_profile( sensor )  # skips on FW without the mask
     dev, ctx = test_device
     select_floor( sensor )
@@ -246,7 +275,7 @@ def test_rgb_mask_pipeline( test_device, sensor, with_color ):
     assert complete > FPS * STREAM_TIME * 0.8, f"{complete} framesets with {expected} in {STREAM_TIME}s at {FPS} fps"
 
 
-def test_rgb_mask_is_alone_on_ep12( sensor ):
+def test_segmentation_excludes_mapping_streams( sensor ):
     profile = mask_profile( sensor )
     others = [p for p in sensor.profiles if p.stream_type() in
               ( rs.stream.occupancy, rs.stream.labeled_point_cloud, rs.stream.point_cloud )]
@@ -257,9 +286,9 @@ def test_rgb_mask_is_alone_on_ep12( sensor ):
 
 
 @MASK_FAILS
-def test_rgb_mask_and_xyz_cloud_switch( sensor ):
-    """The mask and the 640x360 XYZ cloud share the Labeled PCL transport, told apart only by STREAM_SELECT: they don't
-    open together, and one after the other on one sensor, each start delivers its own frames"""
+def test_segmentation_and_xyz_cloud_switch( sensor ):
+    """Over USB the mask and the 640x360 XYZ cloud share the Labeled PCL transport, told apart only by STREAM_SELECT. They
+    don't open together, and one after the other on one sensor, each start delivers its own frames"""
     mask = mask_profile( sensor )
     if not sensor.supports( rs.option.point_cloud_segmentation ):
         pytest.skip( "This FW has no 640x360 XYZ point cloud" )
@@ -277,21 +306,14 @@ def test_rgb_mask_and_xyz_cloud_switch( sensor ):
             kind = "points" if f.is_points() else "video" if f.is_video_frame() else "other"
             frames.append( ( f.get_profile().stream_type(), f.get_profile().format(), kind, f.get_data_size() ) )
 
-        sensor.open( profile )
-        try:
-            sensor.start( on_frame )
-            try:
-                assert wait_for( lambda: len( frames ) >= 10 ), f"{len( frames )} frames of {profile} within {TIMEOUT}s"
-            finally:
-                sensor.stop()
-        finally:
-            sensor.close()
+        with streaming( sensor, profile, on_frame ):
+            assert wait_for( lambda: len( frames ) >= 10 ), f"{len( frames )} frames of {profile} within {TIMEOUT}s"
         assert set( frames ) == { expected }, f"frames of {profile}"
 
 
 @MASK_FAILS
-def test_rgb_mask_record_playback( test_device, sensor, tmp_path ):
-    """The mask and the color beside it play back byte for byte. Color starts first, as in test_rgb_mask_with_color"""
+def test_segmentation_record_playback( test_device, sensor, tmp_path ):
+    """The mask and the color beside it play back byte for byte. Color starts first, as in test_segmentation_with_color"""
     mask = mask_profile( sensor )
     dev, _ = test_device
     color_sensor, color = color_profile( dev )
@@ -309,22 +331,16 @@ def test_rgb_mask_record_playback( test_device, sensor, tmp_path ):
             p = f.get_profile()
             frames[p.stream_type()][f.get_frame_number()] = ( p.stream_index(), p.fps(), p.format(), bytes( f.get_data() ) )
 
-        started = []
-        try:
+        with ExitStack() as started:
             for name, stream, profile in zip( names, streams, profiles ):
                 s = next( s for s in device.query_sensors() if s.get_info( rs.camera_info.name ) == name )
-                s.open( profile or next( p for p in s.get_stream_profiles() if p.stream_type() == stream ) )
-                started.append( s )
-                s.start( on_frame )
+                opened = profile or next( p for p in s.get_stream_profiles() if p.stream_type() == stream )
+                started.enter_context( streaming( s, opened, on_frame ) )
                 if profile:
                     assert wait_for( lambda: frames[stream] ), f"no {stream} frame within {TIMEOUT}s"
             if device.is_playback():
                 device.as_playback().resume()
             assert wait_for( lambda: done( frames ) ), f"{ { str( k ): len( v ) for k, v in frames.items() } } frames in {TIMEOUT}s"
-        finally:
-            for s in reversed( started ):
-                s.stop()
-                s.close()
         return frames
 
     recorder = rs.recorder( path, dev )
