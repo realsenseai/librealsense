@@ -18,12 +18,12 @@
 #include "../subdevice-model.h"  // subdevice_model::wait_for_stop
 #include <librealsense2/rs.hpp>  // rs2::rum::is_cloud_enabled, rs2::rum::get_report_path
 #include <rsutils/os/atomic-write-file.h>
+#include <rsutils/os/file-lock.h>
 #include <rsutils/json.h>
+#include <rsutils/json-config.h>
 #include <rsutils/string/hexdump.h>
 #include <rsutils/string/from.h>
 #include <imgui.h>
-#include <fstream>
-#include <sstream>
 #include <thread>
 #include <chrono>
 #endif  // ENABLE_STATS
@@ -43,7 +43,7 @@ std::string rum_uploader::saved_report() { return std::string(); }
 bool rum_uploader::saved_report_has_usage() { return false; }
 bool rum_uploader::upload( std::string const & ) { LOG_WARNING( "RUM upload unavailable: built without ENABLE_STATS" ); return false; }
 void rum_uploader::start() {}
-void rum_uploader::upload_async( std::string, std::function< void( bool ) > ) {}
+void rum_uploader::upload_async( std::function< void( bool ) > ) {}
 rum_uploader::~rum_uploader() {}
 void rum_uploader::upload_data( ux_window & ) {}
 void rum_uploader::draw_consent_popup( ux_window & ) {}
@@ -61,37 +61,79 @@ static const int  DEFAULT_UPLOAD_INTERVAL_HOURS = 24;   // 0 disables the thrott
 static const int  SECONDS_PER_HOUR = 3600;
 
 
-static void reset_saved_report( rsutils::json const & report )
+// The report in the file, or null if it has nothing to upload (missing, unreadable, or only a source_id).
+static rsutils::json load_report( std::string const & path )
 {
-    auto src = report.value( "source_id", std::string() );
-    rsutils::os::atomic_write_file( rs2::rum::get_report_path(), rsutils::json{ { "source_id", src } }.dump( 2 ) );
+    try
+    {
+        auto report = rsutils::json_config::load_from_file( path );
+        if( ! report.value( "devices", rsutils::json::object() ).empty()        // devices (streams/options nested)
+            || ! report.value( "notifications", rsutils::json::array() ).empty()   // notifications (top-level)
+            || ! report.value( "apps", rsutils::json::object() ).empty() )         // apps (a run with no camera)
+            return report;
+    }
+    catch( ... ) {}
+    return {};
 }
 
 
-static bool report_has_usage( rsutils::json const & report )
+// A file next to rum.json
+static std::string rum_file( char const * name )
 {
-    return ! report.value( "devices", rsutils::json::object() ).empty()        // devices (streams/options nested)
-        || ! report.value( "notifications", rsutils::json::array() ).empty()   // notifications (top-level)
-        || ! report.value( "apps", rsutils::json::object() ).empty();          // apps (a run with no camera)
+    auto path = rs2::rum::get_report_path();
+    return path.substr( 0, path.find_last_of( '/' ) + 1 ) + name;
 }
+
+
+// The report being uploaded: moved out of the way of running apps, and kept until it is delivered.
+static std::string upload_path() { return rum_file( "rum.upload.json" ); }
+
+
+// SDK apps hold the same lock while they save.
+static std::string lock_path() { return rum_file( "rum.lock" ); }
 
 
 std::string rum_uploader::saved_report()
 {
-    // Read the file exactly as saved (binary = no newline translation).
-    std::ifstream f( rs2::rum::get_report_path(), std::ios::binary );
-    if( ! f )
-        return std::string();
-    std::ostringstream ss;
-    ss << f.rdbuf();
-    return ss.str();
+    rsutils::os::file_lock lock( lock_path() );
+    auto report = load_report( rs2::rum::get_report_path() );
+    if( report.is_null() )
+        report = load_report( upload_path() );
+    return report.is_null() ? std::string() : report.dump( 2 );
 }
 
 
 bool rum_uploader::saved_report_has_usage()
 {
-    try { return report_has_usage( rsutils::json::parse( saved_report() ) ); }
-    catch( ... ) { return false; }  // no file / unparseable / reset stub -> nothing to send
+    try { return ! saved_report().empty(); }
+    catch( ... ) { return false; }  // can't lock: no report folder yet
+}
+
+
+// Move the saved report aside and return it, or null if there is nothing to send. One whose upload failed goes first.
+static rsutils::json take_report()
+{
+    rsutils::os::file_lock lock( lock_path() );
+    auto report = load_report( upload_path() );
+    if( ! report.is_null() )
+        return report;
+    report = load_report( rs2::rum::get_report_path() );
+    if( report.is_null() || ! rsutils::os::atomic_write_file( upload_path(), report.dump( 2 ) ) )
+        return {};
+    // Apps go on from an empty report with the same source_id
+    rsutils::json const empty = { { "source_id", report.value( "source_id", std::string() ) } };
+    if( rsutils::os::atomic_write_file( rs2::rum::get_report_path(), empty.dump( 2 ) ) )
+        return report;
+    std::remove( upload_path().c_str() );
+    return {};
+}
+
+
+static void delete_uploaded( rsutils::json const & report )
+{
+    rsutils::os::file_lock lock( lock_path() );
+    if( load_report( upload_path() ) == report )  // else another Viewer sent it too, and already moved a newer one here
+        std::remove( upload_path().c_str() );
 }
 
 
@@ -134,6 +176,25 @@ bool rum_uploader::upload( std::string const & json_report )
 }
 
 
+static bool upload_saved_reports()
+{
+    if( ! rum_uploader::saved_report_has_usage() )
+        return false;
+    // At most two: one left from an upload that failed, and the current one
+    for( int i = 0; i < 2; ++i )
+    {
+        auto report = take_report();
+        if( report.is_null() )
+            return i > 0;
+        if( ! rum_uploader::upload( report.dump() ) )
+            return false;
+        delete_uploaded( report );
+        LOG_INFO( "RUM report uploaded to " << RUM_ENDPOINT );
+    }
+    return true;
+}
+
+
 static void run_boot_upload()
 {
     try
@@ -153,18 +214,8 @@ static void run_boot_upload()
         if( interval_hours > 0 && now - last < (long long)interval_hours * SECONDS_PER_HOUR )
             return;  // uploaded recently
 
-        auto report = rum_uploader::saved_report();   // sessions accumulated on disk since the last upload
-        rsutils::json j;
-        try { j = rsutils::json::parse( report ); }
-        catch( ... ) { return; }  // no file / unparseable -> nothing to send
-        if( ! report_has_usage( j ) )
-            return;  // only source_id left after a reset, or empty
-        if( rum_uploader::upload( report ) )
-        {
-            reset_saved_report( j );  // clear the delivered batch; keep source_id
+        if( upload_saved_reports() )
             cfg.set( configurations::stats::rum_last_upload, now );
-            LOG_INFO( "RUM report uploaded to " << RUM_ENDPOINT );
-        }
     }
     catch( std::exception const & e ) { LOG_ERROR( "RUM upload error: " << e.what() ); }
 }
@@ -180,21 +231,19 @@ void rum_uploader::start()
 }
 
 
-void rum_uploader::upload_async( std::string report, std::function< void( bool ) > on_done )
+void rum_uploader::upload_async( std::function< void( bool ) > on_done )
 {
     if( _uploading.exchange( true ) )
         return;  // an upload is already running; don't block the caller
     if( _thread.joinable() )
         _thread.join();  // the previous worker has finished (gate was clear); join is instant
-    _thread = std::thread( [this, report = std::move( report ), on_done = std::move( on_done )]()
+    _thread = std::thread( [this, on_done = std::move( on_done )]()
     {
         bool ok = false;
         try
         {
-            ok = upload( report );
-            if( ok )
-                LOG_INFO( "RUM report uploaded to " << RUM_ENDPOINT );
-            else
+            ok = upload_saved_reports();
+            if( ! ok )
                 LOG_ERROR( "RUM upload failed" );
         }
         catch( std::exception const & e ) { LOG_ERROR( "RUM upload error: " << e.what() ); }

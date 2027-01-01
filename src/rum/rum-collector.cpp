@@ -7,6 +7,7 @@
 #include <librealsense2/rs.h>  // RS2_API_VERSION_STR
 
 #include <rsutils/os/atomic-write-file.h>
+#include <rsutils/os/file-lock.h>
 #include <rsutils/os/special-folder.h>
 #include <rsutils/os/os.h>  // get_os_name, cpu_arch
 #include <rsutils/json.h>
@@ -42,11 +43,19 @@ static constexpr size_t max_report_bytes = 64 * 1024;
 static constexpr size_t max_apps = 64;
 
 
-// Report file: <app-data>/rum/rum.json. Forward slashes work on Windows and POSIX.
-std::string report_path()
+// Forward slashes work on Windows and POSIX.
+static std::string report_directory()
 {
-    return rsutils::os::get_special_folder( rsutils::os::special_folder::app_data ) + "rum/rum.json";
+    return rsutils::os::get_special_folder( rsutils::os::special_folder::app_data ) + "rum";
 }
+
+
+// Report file: <app-data>/rum/rum.json
+std::string report_path() { return report_directory() + "/rum.json"; }
+
+
+// Held by every app and uploader while it uses the report
+static std::string lock_path() { return report_directory() + "/rum.lock"; }
 
 
 namespace {
@@ -55,7 +64,7 @@ namespace {
 // Create the report's parent directory; benign if it already exists.
 void ensure_report_directory()
 {
-    auto dir = rsutils::os::get_special_folder( rsutils::os::special_folder::app_data ) + "rum";
+    auto dir = report_directory();
 #ifdef _WIN32
     CreateDirectoryA( dir.c_str(), nullptr );
 #else
@@ -75,23 +84,6 @@ std::string generate_source_id()
     return std::string( buf );
 }
 
-
-// Reuse the id saved in rum.json, or make a new one on first run. Kept out of
-// realsense-config.json so the viewer's config writes can't overwrite it.
-std::string load_or_create_source_id()
-{
-    try
-    {
-        auto id = rsutils::json_config::load_from_file( report_path() )
-                      .nested( "source_id", &json::is_string ).string_ref_or_empty();
-        if( ! id.empty() )
-            return id;
-    }
-    catch( ... )
-    {
-    }
-    return generate_source_id();
-}
 
 char const * build_type()
 {
@@ -142,13 +134,6 @@ char const * backend()
 }  // namespace
 
 
-rum_collector::rum_collector()
-    : _source_id( load_or_create_source_id() )
-    , _session_id( generate_source_id() )
-{
-}
-
-
 rum_collector & rum_collector::instance()
 {
     // Never destroyed on purpose: on_context_closed() flushes through this from ~context, which can
@@ -172,7 +157,7 @@ void rum_collector::record_device( std::string const & device_key,
     d.connection = connection;
     d.fw_version = fw_version;
     d.mipi_driver_version = mipi_driver_version;
-    d.seen_this_session = true;
+    d.seen_this_session = d.unsaved = true;
     if( ! serial.empty() )
         d.serials.insert( serial );  // in memory only - distinct units this session; never serialized
 }
@@ -181,7 +166,10 @@ void rum_collector::record_device( std::string const & device_key,
 rum_collector::device_stat * rum_collector::find_device( std::string const & device_key )
 {
     auto it = _devices.find( device_key );
-    return it == _devices.end() ? nullptr : &it->second;
+    if( it == _devices.end() )
+        return nullptr;
+    it->second.unsaved = true;
+    return &it->second;
 }
 
 
@@ -244,21 +232,12 @@ void rum_collector::record_app( std::string const & name )
 }
 
 
-std::string rum_collector::get_report()
-{
-    std::lock_guard< std::mutex > lk( _mutex );
-    json report = build_report();
-    trim_to_limit( report );
-    return report.dump( 2 );   // stored readable; the uploader compacts it before sending
-}
-
-
 json rum_collector::build_report() const
 {
     json report = json::object();
     report["schema_version"] = rum_schema_version;
     report["source_id"] = _source_id;
-    report["session_id"] = _session_id;
+    report["session_id"] = generate_source_id();  // new per save: the server ignores a report whose id it already got
     report["generated_at"] = std::chrono::duration_cast< std::chrono::seconds >(
         std::chrono::system_clock::now().time_since_epoch() ).count();
     report["sdk"] = json::object();
@@ -278,6 +257,8 @@ json rum_collector::build_report() const
     for( auto const & de : _devices )
     {
         auto const & d = de.second;
+        if( ! d.unsaved )
+            continue;
         json device = json::object();
         device["connection"] = d.connection;
         device["fw_version"] = d.fw_version;
@@ -291,7 +272,7 @@ json rum_collector::build_report() const
         {
             json stream = json::object();
             stream["count"] = se.second.count;
-            stream["duration_seconds"] = std::round( se.second.duration_seconds * 10. ) / 10.;
+            stream["duration_seconds"] = std::round( se.second.duration_seconds * 1000. ) / 1000.;
             device["streams"][se.first] = stream;
         }
 
@@ -323,10 +304,25 @@ json rum_collector::build_report() const
     report["apps"] = json::object();
     for( auto const & entry : _app_counts )
         report["apps"][entry.first] = entry.second;
-    // This run counts once, under the last name set - a layer above (e.g. REST over pyrealsense2) overrides
-    if( ! _app_name.empty() && ( _app_counts.count( _app_name ) || _app_counts.size() < max_apps ) )
-        report["apps"][_app_name] = report["apps"].value( _app_name, 0 ) + 1;
     return report;
+}
+
+
+void rum_collector::count_app()
+{
+    if( _app_name == _counted_app_name )
+        return;
+    auto counted = _app_counts.find( _counted_app_name );
+    // A name that is gone was uploaded, and this run with it
+    if( _counted_app_name.empty() || counted != _app_counts.end() )
+    {
+        if( ! _app_counts.count( _app_name ) && _app_counts.size() >= max_apps )
+            return;
+        ++_app_counts[_app_name];
+        if( counted != _app_counts.end() && --counted->second <= 0 )
+            _app_counts.erase( counted );
+    }
+    _counted_app_name = _app_name;
 }
 
 
@@ -366,11 +362,6 @@ void rum_collector::trim_to_limit( json & report )
 
 void rum_collector::merge_saved_report()
 {
-    std::lock_guard< std::mutex > lk( _mutex );
-    if( _merged_from_disk )
-        return;  // fold in once per process; flush() runs per context close, re-merging would double
-    _merged_from_disk = true;
-
     json j;
     try
     {
@@ -383,11 +374,16 @@ void rum_collector::merge_saved_report()
     if( ! j.is_object() )
         return;
 
+    auto source_id = j.nested( "source_id", &json::is_string ).string_ref_or_empty();
+    if( ! source_id.empty() )
+        _source_id = source_id;
+
     auto devices = j.value( "devices", json::object() );
     for( auto dit = devices.begin(); dit != devices.end(); ++dit )
     {
         auto const & dobj = dit.value();
         auto & d = _devices[ dit.key() ];
+        d.unsaved = true;
         if( d.connection.empty() )          d.connection = dobj.value( "connection", std::string() );
         if( d.fw_version.empty() )          d.fw_version = dobj.value( "fw_version", std::string() );
         if( d.mipi_driver_version.empty() ) d.mipi_driver_version = dobj.value( "mipi_driver_version", std::string() );
@@ -431,9 +427,52 @@ void rum_collector::merge_saved_report()
 
 void rum_collector::flush()
 {
-    merge_saved_report();  // accumulate across sessions; a successful upload is what resets the file
     ensure_report_directory();
-    rsutils::os::atomic_write_file( report_path(), get_report() );
+    rsutils::os::file_lock file_lock( lock_path() );
+    std::lock_guard< std::mutex > lk( _mutex );
+    auto const devices = _devices;
+    auto const notification_counts = _notification_counts;
+    auto const counted_app_name = _counted_app_name;
+
+    bool saved = false;
+    try
+    {
+        merge_saved_report();
+        if( _source_id.empty() )
+            _source_id = generate_source_id();
+        count_app();
+        json report = build_report();
+        trim_to_limit( report );
+        // Stored readable; the uploader compacts it before sending
+        saved = rsutils::os::atomic_write_file( report_path(), report.dump( 2 ) );
+    }
+    catch( std::exception const & e )
+    {
+        LOG_WARNING( "RUM: " << e.what() );
+    }
+
+    _app_counts.clear();
+    if( ! saved )
+    {
+        // Keep what was recorded for the next flush
+        LOG_WARNING( "RUM: failed to update " << report_path() );
+        _devices = devices;
+        _notification_counts = notification_counts;
+        _counted_app_name = counted_app_name;
+        return;
+    }
+    // The file has it all now; remember only which devices this run knows
+    _notification_counts.clear();
+    for( auto it = _devices.begin(); it != _devices.end(); )
+    {
+        auto & d = it->second;
+        d.streams.clear();
+        d.options.clear();
+        d.filters.clear();
+        d.count = 0;
+        d.unsaved = false;
+        it = d.seen_this_session ? std::next( it ) : _devices.erase( it );
+    }
 }
 
 

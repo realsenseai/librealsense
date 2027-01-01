@@ -22,7 +22,7 @@ std::string report_path();
 
 // Process-wide collector of RUM data: SDK metadata plus per-device tallies filled by the hooks.
 // The report nests everything under the device it belongs to: device -> streams -> filters, and
-// device -> options. Builds the JSON report on demand. Thread-safe.
+// device -> options. Holds only what isn't in the report file yet. Thread-safe.
 class rum_collector
 {
 public:
@@ -58,23 +58,21 @@ public:
     // Name this application run; the last name set is the one counted, once per process.
     void record_app( std::string const & name );
 
-    // Write the current report to the local file. No network.
+    // Add what was recorded since the last flush to the local file. No network.
     void flush();
 
-    // The current in-memory report, rendered readable for the on-disk file flush() writes. The
-    // uploader sends the same report compacted. Drops recorded data if the report is over the size
-    // limit, so what is measured here is what gets written.
-    std::string get_report();
-
 private:
-    rum_collector();
+    rum_collector() = default;
 
-    // Fold a not-yet-uploaded report already on disk into the in-memory tallies, so data
-    // accumulates across sessions until a successful upload resets the file. Called from flush().
+    // Fold the report already on disk into the in-memory tallies, so data accumulates across sessions
+    // and apps until an upload takes the file. Call with _mutex and the file lock held.
     void merge_saved_report();
 
     // The report as it stands, with no size limit applied.
     rsutils::json build_report() const;
+
+    // Count this run once, under the last name set, moving it from the name it was counted under before.
+    void count_app();
 
     // Drop recorded data until the report's compact form fits the size limit, rebuilding it as it
     // goes. Call with _mutex held.
@@ -90,6 +88,7 @@ private:
         std::string connection, fw_version, mipi_driver_version;
         int count = 0;                        // peak distinct units, carried (max-merged) from prior batches
         bool seen_this_session = false;       // RAM only
+        bool unsaved = true;                  // RAM only; used since the last flush, so belongs in the report
         std::set< std::string > serials;      // distinct serials seen this session; RAM only, never serialized
         std::map< std::string, stream_stat > streams;                    // stream label -> stat
         std::map< std::string, std::pair< int, float > > options;        // option -> (set_count, last_value)
@@ -100,14 +99,13 @@ private:
     device_stat * find_device( std::string const & device_key );
 
     mutable std::mutex _mutex;
-    bool _merged_from_disk = false;  // fold the prior on-disk report in once per process, not per flush
-    std::string const _source_id;   // loaded from rum.json or created at construction; stable across runs
-    std::string const _session_id;  // new per run; lets the server dedup a report uploaded twice
+    std::string _source_id;         // the one in rum.json, or created on first run
     std::map< std::string, device_stat > _devices;    // "<name>-<connection>" -> tallies
     std::set< std::string > _recommended_filters;     // gate for record_filter
     std::map< std::string, int > _notification_counts;
-    std::map< std::string, int > _app_counts;         // app name -> runs, from earlier sessions
-    std::string _app_name;                            // this run's name; counted when the report is built
+    std::map< std::string, int > _app_counts;         // app name -> runs
+    std::string _app_name;                            // this run's name
+    std::string _counted_app_name;                    // the name this run is already counted under
 };
 
 

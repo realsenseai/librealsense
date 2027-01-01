@@ -91,6 +91,7 @@ def test_applied_filter_and_stream_duration( test_device, rum_report ):
     assert depth is not None                          # the profile we opened is in the report
     assert depth.get( "count", 0 ) >= 1
     assert depth.get( "duration_seconds", 0 ) > 0
+    assert device_entry( rum_report(), dev ) == entry   # saving again adds nothing
 
 
 @pytest.mark.parametrize( "setter", [ rs.sensor.set_option, set_with_option_value ], ids=[ "set_option", "set_option_value" ] )

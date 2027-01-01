@@ -78,7 +78,6 @@ def test_source_id_is_stable_across_calls( rum_report ):
 
 
 def test_oversized_report_is_capped( rum_report ):
-    # The saved report is folded in once per process, so the capping flush has to happen in a fresh one.
     rum_report()
     path = rs.rum.get_report_path()
     with open( path, encoding="utf-8" ) as f:
