@@ -41,12 +41,11 @@ void init_frame(py::module &m) {
     auto get_frame_data = [](const rs2::frame& self) ->  BufData
     {
         if (auto vf = self.as<rs2::video_frame>()) {
-            // Compressed (MJPEG, H264) and depth-mapping payloads don't follow height*stride.
-            // Hand those back flat and whole instead of truncating or over-reading.
-            // Software-device frames report size 0 (unknown); shape those from width/height/stride.
+            // Expose compressed, M420 and depth-mapping payloads as flat bytes to preserve the entire buffer.
+            // When the size is unknown, use the frame dimensions and stride below.
             auto size = static_cast<size_t>(self.get_data_size());
             auto format = vf.get_profile().format();
-            if (size && (format == RS2_FORMAT_MJPEG || format == RS2_FORMAT_H264
+            if (size && (format == RS2_FORMAT_MJPEG || format == RS2_FORMAT_H264 || format == RS2_FORMAT_M420
                          || size != static_cast<size_t>(vf.get_height()) * static_cast<size_t>(vf.get_stride_in_bytes())))
                 return BufData(const_cast<void*>(self.get_data()), 1, std::string("@B"), size);
 

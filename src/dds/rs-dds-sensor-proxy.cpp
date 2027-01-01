@@ -139,6 +139,7 @@ void dds_sensor_proxy::register_converters()
     // set in converter target profiles. Gather info for such stream types in one loop over all profiles.
     std::set< int > y8_indexes;
     std::set< int > y16_indexes;
+    std::set< int > m420_indexes;
     std::set< int > jpeg_indexes;
     std::set< int > z16_indexes;
     std::set< int > h264_indexes;
@@ -151,6 +152,8 @@ void dds_sensor_proxy::register_converters()
                     y8_indexes.insert( stream.first.index );
                 else if( vsp->encoding().to_rs2() == RS2_FORMAT_Y16 )
                     y16_indexes.insert( stream.first.index );
+                else if( vsp->encoding().to_rs2() == RS2_FORMAT_M420 )
+                    m420_indexes.insert( stream.first.index );
                 else if( vsp->encoding().to_rs2() == RS2_FORMAT_MJPEG )
                     jpeg_indexes.insert( stream.first.index );
                 else if( vsp->encoding().to_rs2() == RS2_FORMAT_Z16 )
@@ -177,6 +180,24 @@ void dds_sensor_proxy::register_converters()
             RS2_FORMAT_YUYV,
             { RS2_FORMAT_YUYV, RS2_FORMAT_RGB8, RS2_FORMAT_Y8, RS2_FORMAT_RGBA8, RS2_FORMAT_BGR8, RS2_FORMAT_BGRA8 },
             RS2_STREAM_COLOR ) );
+
+    if( ! m420_indexes.empty() )
+    {
+        std::vector< stream_profile > passthrough_profiles;
+        for( int index : m420_indexes )
+            passthrough_profiles.push_back( { RS2_FORMAT_M420, RS2_STREAM_COLOR, index } );
+        _formats_converter.register_converter( { { RS2_FORMAT_M420, RS2_STREAM_COLOR } }, passthrough_profiles,
+                                               []() { return std::make_shared< identity_processing_block >(); } );
+
+        for( auto format : { RS2_FORMAT_RGB8, RS2_FORMAT_RGBA8, RS2_FORMAT_BGR8, RS2_FORMAT_BGRA8 } )
+        {
+            std::vector< stream_profile > targets;
+            for( int index : m420_indexes )
+                targets.push_back( { format, RS2_STREAM_COLOR, index } );
+            _formats_converter.register_converter( { { RS2_FORMAT_M420, RS2_STREAM_COLOR } }, targets,
+                                                   [format]() { return std::make_shared< m420_converter >( format ); } );
+        }
+    }
 
     // Before JPEG on purpose: the two share a stream and a geometry, and both can produce RGB8, so the one
     // registered first wins the tie. H.264 costs far less bandwidth, so it is the better source where we can
@@ -468,8 +489,8 @@ void dds_sensor_proxy::handle_video_data( std::vector< uint8_t > && buffer,
     auto height = vid_profile->get_height();
     auto width = vid_profile->get_width();
     auto stride = static_cast< int >(height > 0 ? data.raw_size / height : data.raw_size );
-    auto expected_bpp = get_image_bpp( format ) / 8;
-    auto expected_size = height * width * expected_bpp;
+    auto const bits_per_pixel = get_image_bpp( format );
+    auto const expected_size = get_image_size( width, height, format );
     if( is_compressed_format( format ) )
     {
         // realdds already drops empty payloads; this guards in case that ever changes
@@ -479,7 +500,7 @@ void dds_sensor_proxy::handle_video_data( std::vector< uint8_t > && buffer,
     else if( data.raw_size != expected_size )
         throw invalid_value_exception( rsutils::string::from() << "Received frame with unexpected size " << data.raw_size << ", expected " << expected_size );
 
-    auto new_frame_interface = allocate_new_video_frame( vid_profile, stride, expected_bpp, std::move( data ) );    
+    auto new_frame_interface = allocate_new_video_frame( vid_profile, stride, bits_per_pixel, std::move( data ) );
     if( ! new_frame_interface )
         return;
 

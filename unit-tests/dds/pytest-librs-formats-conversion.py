@@ -73,6 +73,42 @@ def test_yuyv_conversion(remote_and_sensors):
 #
 #############################################################################################
 #
+@pytest.mark.parametrize( 'fmt', [rs.format.m420, rs.format.rgb8], ids=['m420', 'rgb8'] )
+@pytest.mark.parametrize( 'index,width', [(0, 16), (1, 24), (2, 24)] )
+def test_m420_conversion(remote_and_sensors, fmt, index, width):
+    remote, _, sensors = remote_and_sensors
+    sensor = sensors['M420-sensor']
+    profile, = [p for p in sensor.get_stream_profiles() if p.format() == fmt and p.stream_index() == index]
+    assert profile.is_default() == (index == 0 and fmt == rs.format.rgb8)
+    # Two Y rows followed by one interleaved UV row. Black, white, then two red rows.
+    data = bytes( [16] * width + [235] * width + [128] * width + [81] * (2 * width) + [90, 240] * (width // 2) )
+    queue = rs.frame_queue( 2 )
+    sensor.open( profile )
+    try:
+        sensor.start( queue )
+        try:
+            if fmt == rs.format.m420:
+                # A truncated frame used to pass the integer bytes-per-pixel check.
+                remote.run( f'publish_m420( {index}, {list(data[:4 * width])} )' )
+            remote.run( f'publish_m420( {index}, {list(data)} )' )
+            frame = queue.wait_for_frame( 3000 ).as_video_frame()
+            assert frame.get_profile().format() == fmt
+            assert frame.get_profile().stream_index() == index
+            assert frame.get_bits_per_pixel() == (12 if fmt == rs.format.m420 else 24)
+            pixels = bytes( frame.get_data() )
+            assert frame.get_data_size() == len( pixels )
+            if fmt == rs.format.m420:
+                assert pixels == data
+            else:
+                assert frame.get_stride_in_bytes() == width * 3
+                expected = [0] * (3 * width) + [255] * (3 * width) + [255, 0, 0] * (2 * width)
+                assert list(pixels) == pytest.approx( expected, abs=2 )
+        finally:
+            sensor.stop()
+    finally:
+        sensor.close()
+
+
 def test_uyvy_conversion(remote_and_sensors):
     _, _, sensors = remote_and_sensors
     if check.is_true( 'UYVY-sensor' in sensors ):

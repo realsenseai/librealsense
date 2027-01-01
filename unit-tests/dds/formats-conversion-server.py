@@ -1,6 +1,7 @@
 # License: Apache 2.0. See LICENSE file in root directory.
 # Copyright(c) 2023 RealSense, Inc. All Rights Reserved.
 
+from threading import Event
 import pyrealdds as dds
 from rspy import log, test, config_file
 import pyrealsense2 as rs
@@ -13,12 +14,15 @@ participant.init( config_file.get_domain_from_config_file_or_default(), "formats
 
 device_info = dds.message.device_info.from_json({
     "name": "formats-conversion-device",
-    "topic-root": "root_123",
+    "topic-root": "realdds/root_123",
     "product-line": "D400"
 })
 
 # Used to created a device_server per test case, but it currently creates problems when creating a second device while
 # the first did not yet close. Changing to one device_server with different sensor per test case.
+
+m420_streams = {}
+
 
 def create_server():
     stream_servers = []
@@ -46,6 +50,15 @@ def create_server():
     stream_server = dds.color_stream_server( "YUYV-stream", "YUYV-sensor" )
     stream_server.init_profiles( [ profile ], 0 )
     stream_servers.append( stream_server )
+
+    # Two indexed streams have identical profiles and exercise the scalar tail.
+    for index, width in enumerate( (16, 24, 24) ):
+        stream = dds.color_stream_server( f"Color_{index}", "M420-sensor" )
+        stream.init_profiles( [dds.video_stream_profile( 60, dds.video_encoding( "M420" ), width, 4 )], 0 )
+        reader = Event()
+        stream.on_readers_changed( lambda stream, count, ready=reader: ready.set() if count else ready.clear() )
+        m420_streams[index] = stream, reader
+        stream_servers.append( stream )
 
     # UYVY
     profile = dds.video_stream_profile( 30, dds.video_encoding.uyvy, 1280, 720 )
@@ -97,12 +110,26 @@ def create_server():
 
     global dev_server
     dev_server = dds.device_server( participant, device_info.topic_root )
+    dev_server.on_control( lambda server, id, control, reply: id == 'open-streams' )
     dev_server.init( stream_servers, [], {} )
     dev_server.broadcast( device_info )
 
 
+def publish_m420( index, data ):
+    stream, reader = m420_streams[index]
+    assert reader.wait( 3 )
+    if not stream.is_streaming():
+        profile = stream.default_profile()
+        stream.start_streaming( profile.format(), profile.width(), profile.height() )
+    image = dds.message.image()
+    image.timestamp = dds.now()
+    image.data = data
+    stream.publish_image( image )
+
+
 def close_server():
     global dev_server
+    m420_streams.clear()
     dev_server = None
 
 
