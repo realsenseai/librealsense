@@ -176,27 +176,22 @@ namespace librealsense
 
         switch( _native_format )
         {
-        case RS2_FORMAT_YUYV:
-            color_ep.register_processing_block( processing_block_factory::create_pbf_vector< yuy2_converter >(
-                RS2_FORMAT_YUYV,
-                map_supported_color_formats( RS2_FORMAT_YUYV ),
-                RS2_STREAM_COLOR ) );
-            break;
         case RS2_FORMAT_M420:
         case RS2_FORMAT_NV12:
-            // NV12 registered before M420 so RGB targets resolve to NV12 when present, and to M420 when it is not
-            // (converter breaks ties by registration order). YUY2 is exposed passthrough-only.
+            // Registration order breaks ties for RGB requests.
             color_ep.register_processing_block( processing_block_factory::create_pbf_vector< nv12_converter >(
                 RS2_FORMAT_NV12,
                 map_supported_color_formats( RS2_FORMAT_NV12 ),
                 RS2_STREAM_COLOR ) );
+            // Fall through
+        case RS2_FORMAT_YUYV:
+            // D555 also advertises M420 on USB. Prefer it for RGB and keep YUYV-only profiles usable.
             color_ep.register_processing_block( processing_block_factory::create_pbf_vector< m420_converter >(
                 RS2_FORMAT_M420,
                 map_supported_color_formats( RS2_FORMAT_M420 ),
                 RS2_STREAM_COLOR ) );
-            // MIPI FW currently delivers YUYV rather than NV12, so convert it to RGB until NV12 is supported.
-            // On USB, YUY2 remains exposed passthrough-only.
-            if( _is_mipi_device )
+            // MIPI firmware currently delivers YUYV rather than NV12.
+            if( _native_format == RS2_FORMAT_YUYV || _is_mipi_device )
                 color_ep.register_processing_block( processing_block_factory::create_pbf_vector< yuy2_converter >(
                     RS2_FORMAT_YUYV,
                     map_supported_color_formats( RS2_FORMAT_YUYV ),
