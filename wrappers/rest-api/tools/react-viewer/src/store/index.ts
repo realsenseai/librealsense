@@ -79,8 +79,8 @@ function buildStreamConfigs(sensors: SensorInfo[]): StreamConfig[] {
   return sensors.flatMap(sensor => startupProfiles(sensor).map(profile => {
     const streamTypeLower = profile.stream_type.toLowerCase()
     const enableByDefault = isPerception(sensor)
-      // As the legacy viewer: the first listed stream where the SDK has no default
-      ? profile.default || (!sensor.stream_profiles.some(p => p.default) && profile.stream_name === sensor.stream_profiles[0].stream_name) :
+      // As the legacy viewer: only the SDK's default, so none when it has none
+      ? profile.default :
       streamTypeLower === 'depth' || streamTypeLower === 'color' ||
       streamTypeLower === 'gyro' || streamTypeLower === 'accel'
     return {

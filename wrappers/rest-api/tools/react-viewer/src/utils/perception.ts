@@ -11,7 +11,7 @@ export const CLOUD_STREAMS = ['point_cloud', 'labeled_point_cloud']
 export const EXCLUSIVE_STREAMS = ['occupancy', ...CLOUD_STREAMS]
 
 /** Still maturing, as the legacy viewer's is_beta_stream */
-export const BETA_STREAMS = [...EXCLUSIVE_STREAMS, 'object_detection', 'pose']
+export const BETA_STREAMS = [...EXCLUSIVE_STREAMS, 'segmentation', 'object_detection', 'custom_nn', 'pose']
 
 /** A stream's title, as the legacy viewer's viewer_stream_name */
 export const streamTitle = (name: string) =>

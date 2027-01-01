@@ -30,7 +30,7 @@ const toggle = (stream: string, on: boolean) => useAppStore.getState().setPercep
 describe('Perception streams', () => {
   beforeEach(() => resetStore())
 
-  it('starts with the first stream selected, each at 30 fps, where the SDK has no defaults', async () => {
+  it('starts with no stream selected, each at 30 fps, where the SDK has no defaults', async () => {
     const ds = perceptionDevice()
     const profiles = [OD, { ...OG, default: false }, PCL_15, PCL]
     server.use(
@@ -39,7 +39,7 @@ describe('Perception streams', () => {
     await useAppStore.getState().fetchDevices()
     await vi.waitFor(() => expect(device()?.streamConfigs).toHaveLength(3))
     expect(device().streamConfigs.map(c => c.stream_type)).toEqual(['occupancy', 'point_cloud', 'object_detection']) // the legacy order
-    expect(enabled()).toEqual(['object_detection'])
+    expect(enabled()).toEqual([])
     expect(device().streamConfigs.map(c => c.framerate)).toEqual([30, 30, 30])
   })
 
