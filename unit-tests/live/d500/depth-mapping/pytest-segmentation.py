@@ -26,7 +26,6 @@ STREAM_TIME = 3     # [sec]
 FPS = 15            # the only rate the mask is offered at
 FLOOR = 1 << int( rs.segmentation_class.floor )             # as the Class option and the metadata hold it
 MASK_LABELS = { 0, int( rs.segmentation_class.floor ) + 1 }  # no class, floor
-MASK_FAILS = pytest.mark.known_issue( "RSDEV-18356", fw="7.63.59186", reason="the mask stream delivers no frames" )
 
 
 def perception( dev ):
@@ -129,7 +128,6 @@ def test_rgb_mask_extrinsics( test_device, sensor, aligned_depth_off ):
     assert mask_to_depth.translation == pytest.approx( color_to_depth.translation )
 
 
-@MASK_FAILS
 def test_rgb_mask_streams( sensor ):
     profile = mask_profile( sensor )
     vsp = profile.as_video_stream_profile()
@@ -178,7 +176,6 @@ def test_rgb_mask_streams( sensor ):
     log.info( f"{count} mask frames in {STREAM_TIME}s at {FPS} fps" )
 
 
-@MASK_FAILS
 def test_rgb_mask_with_color( test_device, sensor ):
     """The mask beside the color image it is built from. Color streams first: in dual RGB the FW refuses
     Color after the mask, and sends no mask frame when the mask opens before the first color frame"""
@@ -211,9 +208,9 @@ def test_rgb_mask_with_color( test_device, sensor ):
 
 
 @pytest.mark.parametrize( "with_color", [
-    pytest.param( False, id="mask", marks=MASK_FAILS ),
-    pytest.param( True, id="mask-color", marks=[pytest.mark.known_issue( "RSDEV-18103", device="Dual RGB",
-        reason="no frames when the mask and Color start together" ), MASK_FAILS] ) ] )
+    pytest.param( False, id="mask" ),
+    pytest.param( True, id="mask-color", marks=pytest.mark.known_issue( "RSDEV-18103", device="Dual RGB",
+        reason="no frames when the mask and Color start together" ) ) ] )
 def test_rgb_mask_pipeline( test_device, sensor, with_color ):
     mask_profile( sensor )  # skips on FW without the mask
     dev, ctx = test_device
@@ -256,7 +253,6 @@ def test_rgb_mask_is_alone_on_ep12( sensor ):
             sensor.open( [profile, other] )
 
 
-@MASK_FAILS
 def test_rgb_mask_and_xyz_cloud_switch( sensor ):
     """The mask and the 640x360 XYZ cloud share the Labeled PCL transport, told apart only by STREAM_SELECT: they don't
     open together, and one after the other on one sensor, each start delivers its own frames"""
@@ -289,7 +285,6 @@ def test_rgb_mask_and_xyz_cloud_switch( sensor ):
         assert set( frames ) == { expected }, f"frames of {profile}"
 
 
-@MASK_FAILS
 def test_rgb_mask_record_playback( test_device, sensor, tmp_path ):
     """The mask and the color beside it play back byte for byte. Color starts first, as in test_rgb_mask_with_color"""
     mask = mask_profile( sensor )
