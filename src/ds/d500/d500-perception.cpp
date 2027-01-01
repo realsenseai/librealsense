@@ -261,11 +261,6 @@ namespace librealsense
         if( mapping != requests.end() )
             _owner->select_mapping_stream( { *mapping } );
         synthetic_sensor::open( requests );
-        // Until the camera runs them, it refuses other commits, such as Depth's. A mask has no GET_PROFILES record
-        stream_profiles reported;
-        std::copy_if( requests.begin(), requests.end(), std::back_inserter( reported ),
-                      []( const std::shared_ptr< stream_profile_interface > & p ) { return p->get_stream_type() != RS2_STREAM_SEGMENTATION; } );
-        _owner->wait_for_streams( reported );
     }
 
     stream_profiles d500_perception_sensor::get_camera_active_streams() const

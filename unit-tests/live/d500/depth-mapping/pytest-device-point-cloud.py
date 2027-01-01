@@ -153,6 +153,7 @@ def test_pcl_allowed_while_depth_streams( pcl ):
 
 def test_depth_allowed_while_pcl_streams( pcl ):
     dev, sensor, profile = pcl
+    require_min_fw_version( dev, rsutils.version( "7.63.59179.0" ), "Depth right after point cloud" )
     depth_sensor = dev.first_depth_sensor()
     # Depth joins at the PCL source tuple; GMSL FW refuses another resolution or rate
     vsp = profile.as_video_stream_profile()

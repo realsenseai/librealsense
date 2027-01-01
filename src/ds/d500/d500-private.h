@@ -261,9 +261,6 @@ namespace librealsense
         // How long, and how often, a pose stop polls the state until the camera has stopped its tracker
         const std::chrono::milliseconds MUX_POSE_STOP_TIMEOUT{ 3000 };
         const std::chrono::milliseconds MUX_POSE_STOP_POLL{ 20 };
-        // How long, and how often, a Perception open polls GET_PROFILES until the camera runs the opened streams
-        const std::chrono::milliseconds STREAMS_START_TIMEOUT{ 1500 };
-        const std::chrono::milliseconds STREAMS_START_POLL{ 100 };
         enum d500_mux_action : uint32_t
         {
             MUX_SET_ENABLE = 1,
