@@ -330,7 +330,7 @@ def test_xyzrgb_geometry(device, request):
 
 
 @pytest.mark.device_exclude( "D555" )
-@pytest.mark.known_issue( "RSDEV-18567", device="Dual RGB", device_type="GMSL", reason="2C XYZRGB colors sampled 2 px off over GMSL" )
+@pytest.mark.known_issue( "RSDEV-18567", device="Dual RGB", reason="2C XYZRGB colors sampled 2 px off" )
 def test_xyzrgb_color_mapping(device, request):
     """Colored XYZRGB points carry the color of their projection, within one pixel, into the Color frame captured
     color_sync_delta before the cloud, at the FW's 640x360 and the XYZRGB rate: the RGB camera in 3C, Color 1 in 2C
