@@ -3,7 +3,7 @@
 
 # RS2_OPTION_DEPTH_AUTO_EXPOSURE_MODE is registered on global-shutter D400
 # devices only. The SDK gates on CAP_GLOBAL_SHUTTER (GVD byte 166 == 0x02).
-# Minimum FW: 5.15.0.0 on D455, 5.17.3.20 on the other SKUs.
+# Minimum FW: 5.15.0.0 on D455, 5.17.3.20 on the other SKUs (5.17.3.100 supports only D455 and D457).
 # See src/ds/d400/d400-device.cpp (search "DEPTH AUTO EXPOSURE MODE").
 
 import pytest
