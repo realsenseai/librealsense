@@ -330,6 +330,18 @@ namespace librealsense
         pose get_d400_color_stream_extrinsic(const std::vector<uint8_t>& raw_data);
         rs2_intrinsics get_d400_color_stream_intrinsic(const std::vector<uint8_t>& raw_data, uint32_t width, uint32_t height);
         rs2_intrinsics get_d405_color_stream_intrinsic(const std::vector<uint8_t>& raw_data, uint32_t width, uint32_t height);
+
+        // D401/D405 raw dual-RGB: the native size of the raw imagers; other resolutions are crop + scale of it
+        constexpr int dual_rgb_raw_width = 1288;
+        constexpr int dual_rgb_raw_height = 808;
+        // The raw calibration of the left / right stereo imager from the depth coefficients table, for the raw
+        // Color 1 / Color 2 (which are those imagers). Intrinsics are at the native raw size; the rotation is
+        // imager -> rectified (IR) frame, column-major as in rs2_extrinsics. Return false, with the reason logged,
+        // when the table holds no usable Brown-model calibration; throw when the table itself is invalid.
+        bool try_get_d400_raw_imager_intrinsics( const std::vector< uint8_t > & coefficients_table, bool right,
+                                                 rs2_intrinsics & intrinsics );
+        bool try_get_d400_raw_imager_rotation( const std::vector< uint8_t > & coefficients_table, bool right,
+                                               float rotation[9] );
         bool try_get_d400_intrinsic_by_resolution_new(const std::vector<uint8_t>& raw_data,
             uint32_t width, uint32_t height, rs2_intrinsics* result);
 

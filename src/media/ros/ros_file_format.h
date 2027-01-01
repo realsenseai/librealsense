@@ -216,6 +216,12 @@ namespace librealsense
             return create_from({ device_prefix(sensor_id.device_index), sensor_prefix(sensor_id.sensor_index), "post_processing" });
         }
 
+        // Only for the blocks that need more than their name: see pp_block_with_settings
+        static std::string post_processing_settings_topic(const device_serializer::sensor_identifier& sensor_id)
+        {
+            return create_from({ device_prefix(sensor_id.device_index), sensor_prefix(sensor_id.sensor_index), "post_processing_settings" });
+        }
+
         /*version 3 and up*/
         static std::string option_description_topic(const device_serializer::sensor_identifier& sensor_id, rs2_option option_type)
         {

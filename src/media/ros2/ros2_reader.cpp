@@ -556,7 +556,7 @@ namespace librealsense
         return sensor_options;
     }
 
-    std::shared_ptr<processing_block_interface> ros2_reader::create_processing_block(const std::string& name_in, bool& depth_to_disparity, std::shared_ptr<options_interface> options)
+    std::shared_ptr<processing_block_interface> ros2_reader::create_processing_block(const std::string& name_in, bool& depth_to_disparity, std::shared_ptr<options_interface> options, const std::string& recorded_settings)
     {
         std::string name = name_in;
         if (name == "Disparity Filter")
@@ -571,7 +571,7 @@ namespace librealsense
         }
         try
         {
-            auto block = m_context->create_pp_block(name, {});
+            auto block = m_context->create_pp_block(name, find_recorded_pp_settings(recorded_settings, name));
             if (!block)
                 LOG_DEBUG("unknown processing block '" << name << "'; ignored");
             return block;
@@ -746,7 +746,7 @@ namespace librealsense
         return true;
     }
 
-    std::shared_ptr<recommended_proccesing_blocks_snapshot> ros2_reader::update_proccesing_blocks(uint32_t sensor_index, std::shared_ptr<options_container> sensor_options)
+    std::shared_ptr<recommended_proccesing_blocks_snapshot> ros2_reader::update_proccesing_blocks(uint32_t sensor_index, std::shared_ptr<options_container> sensor_options, const std::string& recorded_settings)
     {
         auto options_snapshot = sensor_options;
         if (options_snapshot == nullptr)
@@ -760,7 +760,8 @@ namespace librealsense
         }
         auto proccesing_blocks = read_proccesing_blocks(
             {get_device_index(), sensor_index},
-            options_api
+            options_api,
+            recorded_settings
         );
         return proccesing_blocks;
     }
@@ -1010,7 +1011,7 @@ namespace librealsense
         }
     }
 
-    std::shared_ptr<recommended_proccesing_blocks_snapshot> ros2_reader::read_proccesing_blocks(device_serializer::sensor_identifier sensor_id, std::shared_ptr<options_interface> options)
+    std::shared_ptr<recommended_proccesing_blocks_snapshot> ros2_reader::read_proccesing_blocks(device_serializer::sensor_identifier sensor_id, std::shared_ptr<options_interface> options, const std::string& recorded_settings)
     {
         std::string proccesing_block_topic = ros2_topic::post_processing_blocks_topic(sensor_id);
         auto msg = peek_next_cached();
@@ -1022,7 +1023,7 @@ namespace librealsense
             auto payload = deserialize_message<std::string>(msg);
             for (auto& name : split_string(payload, ';'))
             {
-                auto block = create_processing_block(name, depth_to_disparity, options);
+                auto block = create_processing_block(name, depth_to_disparity, options, recorded_settings);
                 if (block)
                     blocks.push_back(block);
             }
@@ -1049,6 +1050,7 @@ namespace librealsense
         auto stream_info_regex_str               = (rsutils::string::from() << "^/device_" << get_device_index() << "/sensor_\\d+/[^/]+/info$").str();
         auto stream_info_intrinsics_regex_str    = (rsutils::string::from() << "^/device_" << get_device_index() << "/sensor_\\d+/[^/]+/(camera_info|imu_intrinsic)$").str();
         auto post_processing_blocks_regex_str    = (rsutils::string::from() << "^/device_" << get_device_index() << "/sensor_\\d+/post_processing$").str();
+        auto post_processing_settings_regex_str  = (rsutils::string::from() << "^/device_" << get_device_index() << "/sensor_\\d+/post_processing_settings$").str();
         auto extrinsics_regex_str                = (rsutils::string::from() << "^/device_" << get_device_index() << "/sensor_\\d+/[^/]+/tf/ref_\\d+$").str();
 
         auto regex_str = (rsutils::string::from() << "("
@@ -1059,6 +1061,7 @@ namespace librealsense
             << stream_info_regex_str << "|"
             << stream_info_intrinsics_regex_str << "|"
             << post_processing_blocks_regex_str << "|"
+            << post_processing_settings_regex_str << "|"
             << extrinsics_regex_str
             << ")").str();
         auto regex = std::regex(regex_str);
@@ -1072,6 +1075,7 @@ namespace librealsense
         auto sensors_info = std::map<uint32_t, std::shared_ptr<info_container>>();
         auto sensors_options = std::map<uint32_t, std::shared_ptr<options_container>>();
         auto sensors_processing_blocks = std::map<uint32_t, std::shared_ptr<recommended_proccesing_blocks_snapshot>>();
+        std::map<uint32_t, std::string> sensors_pp_settings;
         std::map<uint32_t, stream_profiles> sensor_to_streams;
         while (has_next_cached())
         {
@@ -1106,7 +1110,11 @@ namespace librealsense
             {
                 uint32_t sensor_index = ros2_topic::get_sensor_index(msg->topic_name);
                 auto sensor_options = sensors_options[sensor_index]; // Assuming options were already read
-                sensors_processing_blocks[sensor_index] = update_proccesing_blocks(sensor_index, sensor_options);
+                sensors_processing_blocks[sensor_index] = update_proccesing_blocks(sensor_index, sensor_options, sensors_pp_settings[sensor_index]);
+            }
+            else if (std::regex_match(msg->topic_name, std::regex(post_processing_settings_regex_str)))
+            {
+                sensors_pp_settings[ros2_topic::get_sensor_index(msg->topic_name)] = deserialize_message<std::string>(read_next_cached());
             }
             else if (std::regex_match(msg->topic_name, std::regex(extrinsics_regex_str)))
             {

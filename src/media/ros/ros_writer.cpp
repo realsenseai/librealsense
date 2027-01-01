@@ -605,6 +605,14 @@ namespace librealsense
 
     void ros_writer::write_sensor_processing_blocks(device_serializer::sensor_identifier sensor_id, const nanoseconds& timestamp, std::shared_ptr<recommended_proccesing_blocks_interface> proccesing_blocks)
     {
+        auto settings = get_recorded_pp_settings( proccesing_blocks->get_recommended_processing_blocks() );
+        if( ! settings.empty() )
+        {
+            std_msgs::String settings_msg;
+            settings_msg.data = settings;
+            write_message( ros_topic::post_processing_settings_topic( sensor_id ), timestamp, settings_msg );
+        }
+
         for (auto block : proccesing_blocks->get_recommended_processing_blocks())
         {
             std::string name = get_processing_block_extension_name( block );
