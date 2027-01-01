@@ -591,15 +591,15 @@ def mapping(device, request):
 
 SEGMENTED_NOT_READY = pytest.mark.known_issue( "RSDEV-17887", device_type="GMSL", fw_below="7.63.58822",
                                                reason="segmented Mapping stays not ready while Depth streams" )
-# Not run: a starved session can leave the camera stuck for later tests
-SEGMENTED_STARVES = pytest.mark.known_issue( "RSDEV-16467", device="Dual RGB", device_type="USB", run=False,
-                                             reason="segmentation starves Occupancy/LPCL unless Depth is 640x360" )
+# Not run: these sessions can kill the host USB controller, taking every camera on the bench down
+SEGMENTED_KILLS_USB = pytest.mark.known_issue( "RSDEV-18570", device="Dual RGB", device_type="USB", run=False,
+                                               reason="segmented Occupancy/LPCL with Depth other than 640x360 can kill the host USB controller" )
 
 
 def mapping_with_depth(*segmented_marks):
     """Every Mapping with every Depth source, with the given marks on the segmented ones"""
     return pytest.mark.parametrize( 'mapping, source', [pytest.param( m, s, id=f"{name}-{s[0]}x{s[1]}",
-        marks=[*segmented_marks, *( [SEGMENTED_STARVES] if s[:2] != ( 640, 360 ) else [] ),
+        marks=[*segmented_marks, *( [SEGMENTED_KILLS_USB] if s[:2] != ( 640, 360 ) else [] ),
                SEGMENTATION_FAILS] if m[1] else () )
         for ( name, m ), s in itertools.product( MAPPINGS.items(), DEPTH_SOURCES )], indirect=['mapping'] )
 
@@ -637,10 +637,10 @@ def test_depth_joins_occ(device, mapping, source):
 
 
 def ir_join_case(name, indices, source):
-    """Marks the starved cases, and where a stream sometimes stops: LPCL at 1280x720, and in 2C also Occupancy with one IR."""
+    """Marks the segmented cases off 640x360, and where a stream sometimes stops: LPCL at 1280x720, and in 2C also Occupancy with one IR."""
     marks, reason = [], "a stream sometimes stops when Depth + IR join Mapping"
     if MAPPINGS[name][1] and source != ( 640, 360 ):
-        marks.append( SEGMENTED_STARVES )   # first: the first matching known_issue wins
+        marks.append( SEGMENTED_KILLS_USB )   # first: the first matching known_issue wins
     if name.startswith( 'lpcl' ) and source == ( 1280, 720 ):
         marks.append( pytest.mark.known_issue( "RSDEV-17167", reason=reason ) )
     elif name == 'occupancy-seg-off' and len( indices ) == 1:
