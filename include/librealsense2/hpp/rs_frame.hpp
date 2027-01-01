@@ -1165,6 +1165,8 @@ namespace rs2
         }
     };
 
+    // A pose of a tracker. From an on-device tracker (D585), the timestamp is the time of the motion, on the clock of
+    // the device's video and motion frames and in their domain when their sensors have the same Global Time setting.
     class pose_frame : public frame
     {
     public:

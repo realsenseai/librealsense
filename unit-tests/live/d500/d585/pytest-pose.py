@@ -5,6 +5,7 @@
 # adding and closing it with the other Perception streams, the pipeline open order, and the IMU and depth around tracker mode.
 # Keep the camera still: the tracker reaches RUNNING only after its initialization.
 
+import bisect
 import math
 import threading
 import time
@@ -36,7 +37,7 @@ def sensor_named(dev, name):
 TRACKER_PIDS = {"0C02", "0C03", "0C05", "0C06", "0C08"}
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def pose_sensor(test_device):
     dev, ctx = test_device
     s = sensor_named(dev, "Perception")
@@ -45,7 +46,17 @@ def pose_sensor(test_device):
     pid = dev.get_info(rs.camera_info.product_id).upper()
     if pid not in TRACKER_PIDS:
         pytest.skip(f"PID {pid} is not a D5x5 3C: no tracker mode")
-    return s
+    # Linux powers the IMU for a few seconds after the camera enumerates, and the FW refuses tracker mode meanwhile
+    deadline = time.monotonic() + 10
+    while True:
+        try:
+            s.open(pose_profile(s))
+            s.close()
+            return s
+        except RuntimeError:
+            if time.monotonic() > deadline:
+                raise
+            time.sleep(0.5)
 
 
 def is_gmsl(dev):
@@ -79,9 +90,9 @@ def video_profile(sensor, stream, w, h, fps, fmt=None):
 def collect_poses(sensor, seconds):
     frames = []
     sensor.open(pose_profile(sensor))
-    sensor.start(lambda f: frames.append((f.get_frame_number(), f.get_timestamp(),
+    sensor.start(lambda f: frames.append((f.get_frame_number(), f.get_frame_metadata(rs.frame_metadata_value.frame_timestamp),
                                           f.get_frame_metadata(rs.frame_metadata_value.tracker_state),
-                                          f.as_pose_frame().get_pose_data())))
+                                          f.as_pose_frame().get_pose_data(), f.get_frame_timestamp_domain())))
     try:
         time.sleep(seconds)
     finally:
@@ -100,8 +111,10 @@ def test_pose_rate_and_decode(pose_sensor):
     dropped = numbers[-1] - numbers[0] + 1 - len(numbers)
     check.less_equal(dropped, len(numbers) * 0.01, "sequence gaps")
     stamps = [f[1] for f in frames]
-    check.is_true(all(b > a for a, b in zip(stamps, stamps[1:])), "timestamps increase")
-    for _, _, state, p in frames:
+    check.is_true(all(b > a for a, b in zip(stamps, stamps[1:])), "device timestamps increase")
+    # Global time is the default, and needs a few clock samples: judge the last second
+    check.equal({f[4] for f in frames[-POSE_FPS:]}, {rs.timestamp_domain.global_time}, "the pose alone gets global time")
+    for _, _, state, p, _ in frames:
         check.is_true(0 <= state <= int(rs.tracker_state.inertial_only), f"state {state}")
         q = p.rotation
         check.almost_equal(math.sqrt(q.x ** 2 + q.y ** 2 + q.z ** 2 + q.w ** 2), 1.0, abs=1e-3)
@@ -168,7 +181,7 @@ def test_pose_reaches_running(pose_sensor):
     t = running[-1][3].translation
     check.less(math.sqrt(t.x ** 2 + t.y ** 2 + t.z ** 2), 0.1)
     # State-only frames before RUNNING carry the identity pose and confidence 0
-    for _, _, state, p in frames:
+    for _, _, state, p, _ in frames:
         if state != int(rs.tracker_state.running):
             check.equal(p.tracker_confidence, 0)
 
@@ -225,6 +238,50 @@ def test_depth_while_pose_on(test_device, pose_sensor):
         check.greater(len(depth_frames), 30)
     finally:
         pose_sensor.close()
+
+
+@pytest.mark.parametrize("global_time", [True, False], ids=["global", "hardware"])
+def test_pose_timestamps_match_depth(test_device, pose_sensor, global_time):
+    """Pose and depth timestamps share one domain and clock, so each depth frame has a pose close to it."""
+    dev, ctx = test_device
+    depth = sensor_named(dev, "Stereo Module")
+    option = rs.option.global_time_enabled
+    saved_pose, saved_depth = pose_sensor.get_option(option), depth.get_option(option)
+    poses, depths = [], []
+    pose_sensor.open(pose_profile(pose_sensor))
+    pose_sensor.set_option(option, global_time)
+    pose_sensor.start(lambda f: poses.append((f.get_timestamp(), f.get_frame_timestamp_domain())))
+    try:
+        depth.open(video_profile(depth, rs.stream.depth, 848, 480, 30, rs.format.z16))
+        depth.set_option(option, global_time)
+        depth.start(lambda f: depths.append((f.get_timestamp(), f.get_frame_timestamp_domain())))
+        try:
+            time.sleep(4)
+        finally:
+            depth.stop()
+            poses_at_depth_stop = len(poses)
+            depth.set_option(option, saved_depth)
+            depth.close()
+    finally:
+        pose_sensor.stop()
+        pose_sensor.set_option(option, saved_pose)
+        pose_sensor.close()
+
+    # Global time is ready only after a few clock samples: judge the last second
+    expected = rs.timestamp_domain.global_time if global_time else rs.timestamp_domain.hardware_clock
+    # The pose keeps streaming while depth stops: take 2 s of poses, to cover the last second of depth
+    poses, depths = poses[:poses_at_depth_stop][-2 * POSE_FPS:], depths[-30:]
+    assert len(poses) > 2 * POSE_FPS * 0.9 and len(depths) > 20, f"{len(poses)} poses, {len(depths)} depth frames"
+    check.equal({d for _, d in poses[-POSE_FPS:]}, {expected}, "pose timestamp domains")
+    check.equal({d for _, d in depths}, {expected}, "depth timestamp domains")
+    pose_times = sorted(t for t, _ in poses)
+    gaps = []
+    for t, _ in depths:
+        i = bisect.bisect_left(pose_times, t)
+        gaps.append(min(abs(t - pose_times[j]) for j in (i - 1, i) if 0 <= j < len(pose_times)))
+    log.info(f"depth to nearest pose: max {max(gaps):.1f} ms, last depth - last pose {depths[-1][0] - pose_times[-1]:.1f} ms")
+    # A pose comes every 5 ms; the pose marks the motion, the depth frame its start of frame
+    check.less(max(gaps), 1000 / 30, "ms from a depth frame to the nearest pose")
 
 
 @pytest.mark.device_type_exclude("GMSL")   # the FW refuses Occupancy with the pose

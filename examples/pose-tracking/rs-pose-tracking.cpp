@@ -4,6 +4,7 @@
 // Prints the pose of the on-device tracker (D585 over USB or GMSL). The firmware runs color and depth for the tracker
 // itself, so enabling only the pose is enough.
 // Velocities are in the body (camera) frame; acceleration and mapper confidence are not provided.
+// The pose timestamp is in the domain of the color and depth timestamps (global time by default), for matching.
 
 #include <librealsense2/rs.hpp>
 #include "example-utils.hpp"
@@ -31,6 +32,7 @@ int main( int argc, char * argv[] ) try
     rs2::pipeline pipe( ctx );
     pipe.start( cfg );
 
+    long long reset_count = -1;   // none seen yet
     while( true )  // until the user stops it
     {
         auto frames = pipe.wait_for_frames();
@@ -39,6 +41,11 @@ int main( int argc, char * argv[] ) try
             continue;
         auto state = rs2_tracker_state( pf.get_frame_metadata( RS2_FRAME_METADATA_TRACKER_STATE ) );
         auto error = rs2_tracker_error( pf.get_frame_metadata( RS2_FRAME_METADATA_TRACKER_ERROR ) );
+        // The tracker restarted (e.g. when Object Detection or Occupancy opened): poses are in a new world frame
+        auto resets = pf.get_frame_metadata( RS2_FRAME_METADATA_TRACKER_RESET_COUNT );
+        if( reset_count >= 0 && resets != reset_count )
+            std::printf( "#%llu tracker reset: the world frame starts again\n", pf.get_frame_number() );
+        reset_count = resets;
         if( pf.get_frame_number() % std::max( 1, pf.get_profile().fps() / PRINT_HZ ) )
             continue;
         if( state != RS2_TRACKER_STATE_RUNNING )

@@ -4,6 +4,7 @@
 # Prints the pose of the on-device tracker (D585 over USB or GMSL). Enabling only the pose is enough: the firmware runs color
 # and depth for the tracker itself. Pose axes: x right, y down, z forward (as the camera streams).
 # Velocities are in the body (camera) frame; acceleration and mapper confidence are not provided.
+# The pose timestamp is in the domain of the color and depth timestamps (global time by default), for matching.
 
 import math
 import pyrealsense2 as rs
@@ -22,11 +23,19 @@ cfg.enable_device(dev.get_info(rs.camera_info.serial_number))
 cfg.enable_stream(rs.stream.pose, rs.format.six_dof, 200)
 pipe = rs.pipeline(ctx)
 pipe.start(cfg)
+reset_count = None  # none seen yet
 try:
     while True:  # until Ctrl+C
         frames = pipe.wait_for_frames()
         pf = frames.get_pose_frame()
-        if not pf or pf.frame_number % max(1, pf.profile.fps() // PRINT_HZ):
+        if not pf:
+            continue
+        # The tracker restarted (e.g. when Object Detection or Occupancy opened): poses are in a new world frame
+        resets = pf.get_frame_metadata(rs.frame_metadata_value.tracker_reset_count)
+        if reset_count is not None and resets != reset_count:
+            print(f'#{pf.frame_number} tracker reset: the world frame starts again')
+        reset_count = resets
+        if pf.frame_number % max(1, pf.profile.fps() // PRINT_HZ):
             continue
         state = rs.tracker_state(pf.get_frame_metadata(rs.frame_metadata_value.tracker_state))
         error = rs.tracker_error(pf.get_frame_metadata(rs.frame_metadata_value.tracker_error))

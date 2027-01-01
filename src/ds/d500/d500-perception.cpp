@@ -144,7 +144,10 @@ namespace librealsense
         // The pose reader joins as a part of the raw sensor, so the Perception sensor serves it like its other streams
         std::shared_ptr< raw_sensor_base > raw_ep = raw_od_ep;
         if( auto const & pose = get_pose_sensor() )
+        {
+            pose->use_global_time( _tf_keeper, enable_global_time_option );
             raw_ep = std::make_shared< uvc_and_pose_sensor >( raw_od_ep, pose, this );
+        }
         auto description = std::make_shared< custom_nn_description >(
             [hwm = _hw_monitor] { return nn_transport_hwm( hwm ).read_info( nn::CUSTOM_SLOT ); } );
         auto od_ep = std::make_shared< d500_perception_sensor >( this, raw_ep, _object_detection_stream, _pose_stream,
