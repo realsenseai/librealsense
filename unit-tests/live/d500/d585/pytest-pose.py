@@ -26,6 +26,7 @@ pytestmark = [
 
 POSE_FPS = 200
 RUNNING_TIMEOUT = 30   # seconds for a still camera's tracker to reach RUNNING
+POSE_AFTER_VIDEO_MIN_FW = rsutils.version("7.63.59017.0")
 
 
 def sensor_named(dev, name):
@@ -231,6 +232,7 @@ def test_depth_while_pose_on(test_device, pose_sensor):
 def test_pipeline_pose_depth_occupancy(test_device, pose_sensor):
     """Open Depth before Pose, then let Occupancy join the tracker."""
     dev, ctx = test_device
+    require_min_fw_version(dev, POSE_AFTER_VIDEO_MIN_FW, "Pose joining active video")
     if not occupancy_profile(dev, pose_sensor):
         pytest.skip("No Occupancy stream to join the pose")
     cfg = rs.config()
@@ -260,8 +262,9 @@ def test_pipeline_pose_depth_occupancy(test_device, pose_sensor):
 def test_pipeline_pose_depth_color(test_device, pose_sensor, width, height):
     """Start all three streams in one call without asking for IR to select the stereo grid."""
     dev, ctx = test_device
-    if (width, height) != (848, 480):
-        # First D585 daily containing tracker grid selection from active Depth (IO #1102).
+    if (width, height) == (848, 480):
+        require_min_fw_version(dev, POSE_AFTER_VIDEO_MIN_FW, "Pose joining active video")
+    else:
         require_min_fw_version(dev, rsutils.version("7.63.59235.20332"), "Pose using a non-default Depth grid")
     cfg = rs.config()
     cfg.enable_device(dev.get_info(rs.camera_info.serial_number))
@@ -353,7 +356,7 @@ def test_pose_while_depth_streams(test_device, pose_sensor):
 def test_pose_joins_streaming_depth_and_color(test_device, pose_sensor):
     """The pose joins running depth and color without a gap of its own, and leaves them running."""
     dev, ctx = test_device
-    require_min_fw_version(dev, rsutils.version("7.63.59017.0"), "the pose joining a running depth")
+    require_min_fw_version(dev, POSE_AFTER_VIDEO_MIN_FW, "Pose joining active video")
     counts = {rs.stream.depth: 0, rs.stream.color: 0}
 
     def on_frame(f):
