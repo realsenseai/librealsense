@@ -591,8 +591,8 @@ def mapping(device, request):
 
 SEGMENTED_NOT_READY = pytest.mark.known_issue( "RSDEV-17887", device_type="GMSL", fw_below="7.63.58822",
                                                reason="segmented Mapping stays not ready while Depth streams" )
-# Not run: a starved session can leave the camera stuck for later tests
-SEGMENTED_STARVES = pytest.mark.known_issue( "RSDEV-16467", device="Dual RGB", device_type="USB", run=False,
+# Not run below the FW with the fix (golden): a starved session can leave the camera stuck for later tests
+SEGMENTED_STARVES = pytest.mark.known_issue( "RSDEV-16467", device="Dual RGB", device_type="USB", run=False, fw_below="7.63.59277",
                                              reason="segmentation starves Occupancy/LPCL unless Depth is 640x360" )
 
 
