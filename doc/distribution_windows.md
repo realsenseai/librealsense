@@ -33,6 +33,8 @@ After plugging the camera into a USB3 port, you should be able to see the newly 
 
     ![Step 3](./img/win_step3.PNG)
 
+    The installer then asks whether to share anonymous usage data (see [what is collected](./rum.md)). The box is ticked by default; clear it to decline. It doesn't ask in a silent install, or if you already chose. The choice is saved only for the user who runs the installer. You can change it any time in the Viewer, under **Settings → Online Services**.
+
 4. Review before installing:
 
     ![Step 4](./img/win_step4.PNG)

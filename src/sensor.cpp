@@ -17,6 +17,7 @@
 #include "platform/uvc-option.h"
 #include "core/depth-frame.h"
 #include "core/stream-profile-interface.h"
+#include "core/intent-device-interface.h"
 #include "core/frame-callback.h"
 #include "core/notification.h"
 #include <src/metadata-parser.h>
@@ -285,19 +286,23 @@ void log_callback_end( uint32_t fps,
     }
 
     // TODO - make this method more efficient, using parralel computation, with SSE or CUDA, when available
-    std::vector<uint8_t> sensor_base::align_width_to_64(int width, int height, int bpp, rs2_format format, uint8_t * pix) const
+    std::vector<uint8_t> sensor_base::remove_line_padding(int width, int height, int bpp, rs2_format format, uint8_t const * pix, size_t frame_size) const
     {
         // Semi-planar 4:2:0 rows are `width` bytes and the image holds height*3/2 of them (Y plane
         // plus the interleaved chroma plane), unlike packed formats' single plane of width*bpp/8.
         bool const semi_planar_420 = ( format == RS2_FORMAT_NV12 || format == RS2_FORMAT_M420 );
         int const bytes_in_width = semi_planar_420 ? width : width * bpp >> 3;
         int const rows = semi_planar_420 ? height * 3 / 2 : height;
-        int const padded_bytes_in_width = ( bytes_in_width + 63 ) & ~63;
+        // The capture driver chooses the padding: Tegra pads a line to 64 bytes, Qualcomm CAMSS to 16.
+        // A longer line means the buffer has trailing bytes, not wider padding.
+        size_t const aligned_to_64 = size_t( bytes_in_width + 63 ) & ~size_t( 63 );
+        size_t const line_in_frame = frame_size / rows;
+        size_t const padded_bytes_in_width = ( frame_size % rows || line_in_frame > aligned_to_64 ) ? aligned_to_64 : line_in_frame;
         std::vector<uint8_t> pixels;
         pixels.reserve( size_t( rows ) * bytes_in_width );  // one allocation instead of the insert loop's growth
         for (int j = 0; j < rows; ++j)
         {
-            int start_index = j * padded_bytes_in_width;
+            size_t const start_index = j * padded_bytes_in_width;
             pixels.insert(pixels.end(), pix + start_index, pix + start_index + bytes_in_width);
         }
         return pixels;
@@ -546,40 +551,6 @@ void log_callback_end( uint32_t fps,
         });
     }
 
-    void synthetic_sensor::register_processing_block_options(const processing_block & pb)
-    {
-        // Register the missing processing block's options to the sensor
-        const auto&& options = pb.get_supported_options();
-
-        for (auto&& opt : options)
-        {
-            const auto&& already_registered_predicate = [&opt](const rs2_option& o) {return o == opt; };
-            if (std::none_of(begin(options), end(options), already_registered_predicate))
-            {
-                this->register_option(opt, std::shared_ptr<option>(const_cast<option*>(&pb.get_option(opt))));
-                _cached_processing_blocks_options.push_back(opt);
-            }
-        }
-    }
-
-    void synthetic_sensor::unregister_processing_block_options(const processing_block & pb)
-    {
-        const auto&& options = pb.get_supported_options();
-
-        // Unregister the cached options related to the processing blocks.
-        for (auto&& opt : options)
-        {
-            const auto&& cached_option_predicate = [&opt](const rs2_option& o) {return o == opt; };
-            auto&& cached_opt = std::find_if(begin(_cached_processing_blocks_options), end(_cached_processing_blocks_options), cached_option_predicate);
-
-            if (cached_opt != end(_cached_processing_blocks_options))
-            {
-                this->unregister_option(*cached_opt);
-                _cached_processing_blocks_options.erase(cached_opt);
-            }
-        }
-    }
-
     stream_profiles synthetic_sensor::init_stream_profiles()
     {
         stream_profiles result_profiles;
@@ -605,26 +576,92 @@ void log_callback_end( uint32_t fps,
         return result_profiles;
     }
 
+    std::vector< rs2_format > sensor_interface::get_wire_formats( const stream_profile_interface & profile ) const
+    {
+        return { profile.get_format() };
+    }
+
+    formats_converter::source_formats requested_wire_formats( const sensor_interface & sensor, const stream_profiles & requests,
+                                                              const std::vector< rs2_format > & wire_formats )
+    {
+        if( wire_formats.size() != requests.size() )
+            throw invalid_value_exception( "Expected a wire format for each stream profile" );
+        formats_converter::source_formats requested;
+        for( size_t i = 0; i < requests.size(); ++i )
+        {
+            if( wire_formats[i] == RS2_FORMAT_ANY )
+                continue;
+            auto const wires = sensor.get_wire_formats( *requests[i] );
+            if( std::find( wires.begin(), wires.end(), wire_formats[i] ) == wires.end() )
+            {
+                std::string names;
+                for( auto w : wires )
+                    names += ( names.empty() ? "" : " or " ) + std::string( rs2_format_to_string( w ) );
+                throw invalid_value_exception( rsutils::string::from() << requests[i] << " cannot be converted from "
+                                                                       << rs2_format_to_string( wire_formats[i] ) << ", only from " << names );
+            }
+            requested[to_profile( requests[i].get() )] = wire_formats[i];
+        }
+        return requested;
+    }
+
+    void sensor_interface::open_with_wire_formats( const stream_profiles & requests, const std::vector< rs2_format > & wire_formats )
+    {
+        requested_wire_formats( *this, requests, wire_formats );
+        open( requests );
+    }
+
+    std::vector< rs2_format > synthetic_sensor::get_wire_formats( const stream_profile_interface & profile ) const
+    {
+        if( get_format_conversion() == format_conversion::raw )
+            return sensor_interface::get_wire_formats( profile );
+        auto const p = to_profile( &profile );
+        for( auto & sp : get_stream_profiles() )
+            if( to_profile( sp.get() ) == p )
+                return _formats_converter.get_source_formats( sp );
+        throw invalid_value_exception( rsutils::string::from() << "Not a stream profile of " << get_info( RS2_CAMERA_INFO_NAME ) );
+    }
+
+    void synthetic_sensor::open_with_wire_formats( const stream_profiles & requests, const std::vector< rs2_format > & wire_formats )
+    {
+        std::lock_guard< std::recursive_mutex > lock( _synthetic_configure_lock );
+        _requested_wire_formats = requested_wire_formats( *this, requests, wire_formats );
+        rsutils::deferred clear( [this] { _requested_wire_formats.clear(); } );
+        open( requests );  // virtual: a device's sensor may add to it
+    }
+
     void synthetic_sensor::open(const stream_profiles & requests)
     {
         if( get_format_conversion() == format_conversion::raw )
             throw wrong_api_call_sequence_exception( "'raw' format-conversion is not meant for streaming" );
+        formats_converter::source_formats sources;
+        if( auto intent = As< intent_device_interface >( &get_device() ) )
+            sources = intent->declared_wire_formats_or_throw( requests );
 
         std::lock_guard< std::recursive_mutex > lock( _synthetic_configure_lock );
+        // A wire format requested through open_with_wire_formats() must be the one an Intent declares, if any
+        for( auto & requested : _requested_wire_formats )
+        {
+            auto declared = sources.find( requested.first );
+            if( declared != sources.end() && declared->second != requested.second )
+                throw invalid_value_exception( rsutils::string::from()
+                                               << rs2_stream_to_string( requested.first.stream )
+                                               << ( requested.first.index ? " " + std::to_string( requested.first.index ) : "" ) << " "
+                                               << rs2_format_to_string( requested.first.format ) << " is declared in the Intent from "
+                                               << rs2_format_to_string( declared->second ) << ", not from " << rs2_format_to_string( requested.second ) );
+            sources[requested.first] = requested.second;
+        }
         if( is_opened() && _raw_sensor->supports_incremental_streams() )
-            return add_streams( requests );
+            return add_streams( requests, sources );
 
-        _formats_converter.prepare_to_convert( requests );
+        _formats_converter.prepare_to_convert( requests, sources );
 
         const auto & resolved_req = _formats_converter.get_active_source_profiles();
-        std::vector< std::shared_ptr< processing_block > > active_pbs = _formats_converter.get_active_converters();
-        for( auto & pb : active_pbs )
-            register_processing_block_options( *pb );
 
         _raw_sensor->set_source_owner(this);
         try
         {
-            _raw_sensor->open( resolved_req );
+            open_raw( resolved_req );
         }
         catch (const std::runtime_error& e)
         {
@@ -644,15 +681,26 @@ void log_callback_end( uint32_t fps,
         rum::hooks::on_open( get_device(), requests );
     }
 
+    // Opening starts the raw streams; a device that admits them under an Intent says why it refused
+    void synthetic_sensor::open_raw( const stream_profiles & profiles )
+    {
+        try
+        {
+            _raw_sensor->open( profiles );
+        }
+        catch( const backend_exception & )
+        {
+            if( auto intent = As< intent_device_interface >( &get_device() ) )
+                intent->throw_if_start_refused();
+            throw;
+        }
+    }
+
     void synthetic_sensor::close()
     {
         std::lock_guard< std::recursive_mutex > lock( _synthetic_configure_lock );
         record_rum_stream_duration();  // closing while still streaming would otherwise drop the interval
         _raw_sensor->close();
-
-        std::vector< std::shared_ptr< processing_block > > active_pbs = _formats_converter.get_active_converters();
-        for( auto & pb : active_pbs )
-            unregister_processing_block_options( *pb );
 
         _formats_converter.set_frames_callback( nullptr );
         set_active_streams({});
@@ -667,7 +715,7 @@ void log_callback_end( uint32_t fps,
                              { return to_profile( sp.get() ) == to_profile( profile.get() ); } );
     }
 
-    void synthetic_sensor::add_streams( const stream_profiles & requests )
+    void synthetic_sensor::add_streams( const stream_profiles & requests, const formats_converter::source_formats & sources )
     {
         auto active = get_active_streams();
         for( auto & request : requests )
@@ -675,11 +723,11 @@ void log_callback_end( uint32_t fps,
                 throw wrong_api_call_sequence_exception( rsutils::string::from() << request << " is already open" );
 
         // Requests served by raw profiles that already stream only add converters
-        auto const sources = _formats_converter.add_to_convert( requests );
+        auto const raw = _formats_converter.add_to_convert( requests, sources );
         try
         {
-            if( ! sources.empty() )
-                _raw_sensor->open( sources );
+            if( ! raw.empty() )
+                open_raw( raw );
         }
         catch( ... )
         {
@@ -717,6 +765,7 @@ void log_callback_end( uint32_t fps,
         }
 
         // A raw profile closes only when none of the remaining streams uses it
+        auto const sources = _formats_converter.get_active_source_formats( closing );
         auto const unused = _formats_converter.remove_from_convert( closing );
         try
         {
@@ -725,7 +774,7 @@ void log_callback_end( uint32_t fps,
         }
         catch( ... )
         {
-            _formats_converter.add_to_convert( closing );
+            _formats_converter.add_to_convert( closing, sources );
             throw;
         }
         update_active_streams( remaining );

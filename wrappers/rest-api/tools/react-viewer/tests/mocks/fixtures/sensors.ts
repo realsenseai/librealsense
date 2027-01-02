@@ -1,4 +1,5 @@
 import type { SensorInfo, OptionInfo, SupportedStreamProfile } from '@/api/types'
+import { streamName } from '../../utils/test-utils'
 
 type Spec = [stream_type: string, stream_index: number, formats: string[], resolutions: [number, number][], fps: number[]]
 
@@ -9,7 +10,7 @@ function profiles(specs: Spec[], isDefault: (p: SupportedStreamProfile) => boole
     for (const format of formats)
       for (const [width, height] of resolutions)
         for (const fps of fpsList) {
-          const row = { stream_type, stream_index, format, width, height, fps, default: false }
+          const row = { stream_type, stream_index, format, width, height, fps, default: false, unique_id: 0, stream_name: streamName(stream_type, stream_index) }
           rows.push({ ...row, default: isDefault(row) })
         }
   return rows
@@ -33,27 +34,24 @@ export const mockMotionSensorProfiles: SupportedStreamProfile[] = profiles([
 ], (p) => (p.stream_type === 'accel' && p.fps === 100) || (p.stream_type === 'gyro' && p.fps === 200))
 
 export const mockDepthSensor: SensorInfo = {
-  sensor_id: '123456789-sensor-0',
+  sensor_index: 0,
   name: 'Stereo Module',
-  type: 'depth',
-  supported_stream_profiles: mockDepthSensorProfiles,
-  options: [],
+  stream_profiles: mockDepthSensorProfiles,
+  active_streams: [],
 }
 
 export const mockColorSensor: SensorInfo = {
-  sensor_id: '123456789-sensor-1',
+  sensor_index: 1,
   name: 'RGB Camera',
-  type: 'color',
-  supported_stream_profiles: mockColorSensorProfiles,
-  options: [],
+  stream_profiles: mockColorSensorProfiles,
+  active_streams: [],
 }
 
 export const mockMotionSensor: SensorInfo = {
-  sensor_id: '123456789-sensor-2',
+  sensor_index: 2,
   name: 'Motion Module',
-  type: 'motion',
-  supported_stream_profiles: mockMotionSensorProfiles,
-  options: [],
+  stream_profiles: mockMotionSensorProfiles,
+  active_streams: [],
 }
 
 export const mockSensors: SensorInfo[] = [
@@ -66,17 +64,18 @@ export const mockSensors: SensorInfo[] = [
 export const mockDepthOptions: OptionInfo[] = [
   {
     option_id: 'exposure',
+    name: 'Exposure',
     description: 'Depth exposure in microseconds',
     current_value: 8500,
     default_value: 8500,
     min_value: 1,
     max_value: 165000,
     step: 1,
-    units: 'μs',
     read_only: false,
   },
   {
     option_id: 'gain',
+    name: 'Gain',
     description: 'UVC image gain',
     current_value: 16,
     default_value: 16,
@@ -87,13 +86,13 @@ export const mockDepthOptions: OptionInfo[] = [
   },
   {
     option_id: 'laser_power',
+    name: 'Laser Power',
     description: 'Manual laser power in mW',
     current_value: 150,
     default_value: 150,
     min_value: 0,
     max_value: 360,
     step: 30,
-    units: 'mW',
     read_only: false,
   },
 ]
@@ -102,10 +101,10 @@ export const mockDepthOptions: OptionInfo[] = [
 export const mockFilters = {
   'Decimation Filter': {
     enabled: false,
-    default_enabled: false,
     options: [
       {
         option_id: 'filter_magnitude',
+        name: 'Filter Magnitude',
         description: 'Decimation filter magnitude',
         current_value: 2,
         default_value: 2,
@@ -121,20 +120,20 @@ export const mockFilters = {
       },
     ],
   },
-  'Spatial Filter': { enabled: false, default_enabled: false, options: [] },
-  'Temporal Filter': { enabled: false, default_enabled: false, options: [] },
+  'Spatial Filter': { enabled: false, options: [] },
+  'Temporal Filter': { enabled: false, options: [] },
 }
 
 export const mockColorOptions: OptionInfo[] = [
   {
     option_id: 'exposure',
+    name: 'Exposure',
     description: 'Color exposure in microseconds',
     current_value: 166,
     default_value: 166,
     min_value: 1,
     max_value: 10000,
     step: 1,
-    units: 'μs',
     read_only: false,
   },
   {

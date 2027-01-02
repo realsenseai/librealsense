@@ -37,8 +37,6 @@ namespace librealsense
         bool check_fw_compatibility( const std::vector< uint8_t > & image ) const override { return true; }
 
     private:
-        void hardware_reset() const;
-
         std::string _dfu_device_path;
         std::shared_ptr< ds_device_common > _device_common;
         ds_mipi_device _mipi;

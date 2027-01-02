@@ -17,6 +17,8 @@ log = logging.getLogger(__name__)
 pytestmark = [
     pytest.mark.device_each("D400*"),
     pytest.mark.device_each("D500*"),
+    pytest.mark.device_exclude("D585 Dual RGB"),   # no firmware commands in dual RGB
+    pytest.mark.device_exclude("D585 Proto Dual RGB"),
     pytest.mark.context("nightly"),
 ]
 
@@ -28,14 +30,25 @@ ERROR_ID_REC_ERROR = 25      # one-time error class: latched once, never re-rais
 NOTIFICATION_TIMEOUT_S = 5   # the handler polls every 1 s
 SETTLE_AFTER_FIRST_S = 3     # an uncleared error would be re-reported on each poll
 
-def get_known_errors_for_firmware(current_fw_version):
-    """Get list of known errors based on firmware version"""
-    known_errors = []
+# known_issue for single errors: a D585 reporting only these is XFAIL, any other error fails
+D585_KNOWN_ERRORS = {"IPU PS MEM NON FATAL ERROR", "SDP MEM NON FATAL ERROR", "IPU IS MEM NON FATAL ERROR"}
+D585_GMSL_KNOWN_ERRORS = {"HOM MEM FATAL ERROR"}  # raised around each reset over GMSL
+
+def get_known_errors(device, current_fw_version):
+    """Known errors for this device and firmware version"""
+    # D400 FW sometimes reports one MIPI error as Depth starts after power-on (frames keep flowing)
+    known_errors = ["Left MIPI error", "Right MIPI error"]
 
     # Motion Module failure is a known issue starting before firmware 5.17.0.12
     if (rsutils.version(current_fw_version) < rsutils.version(5, 17, 0, 12)):
         known_errors.append("Motion Module failure")  # See also RSDSO-20645
         # Add other version-specific known errors here as needed
+
+    name = device.get_info(rs.camera_info.name)
+    if "D585" in name and "D585S" not in name and rsutils.version(current_fw_version) >= rsutils.version(7, 63, 59186, 0):
+        known_errors.extend(D585_KNOWN_ERRORS)
+        if device.get_info(rs.camera_info.connection_type) == "GMSL":
+            known_errors.extend(D585_GMSL_KNOWN_ERRORS)
 
     return known_errors
 
@@ -122,6 +135,8 @@ class FirmwareErrorMonitor:
             }
 
 
+@pytest.mark.known_issue("RSDEV-18153", device="D585S", fw="8.63.58956",
+                          reason="APM COMMUNICATION FAILURE every 1-2 s while streaming")
 def test_firmware_error_monitoring(test_device):
     device, ctx = test_device
 
@@ -132,14 +147,10 @@ def test_firmware_error_monitoring(test_device):
 
     log.info("Testing device: %s (S/N: %s, FW: %s)", device_name, device_serial, firmware_version)
 
-    # Get known errors for this firmware version
-    known_errors = get_known_errors_for_firmware(firmware_version)
-    if known_errors:
-        log.info("Known errors for firmware %s: %s", firmware_version, ', '.join(known_errors))
-    else:
-        log.info("No known errors defined for firmware %s", firmware_version)
+    known_errors = get_known_errors(device, firmware_version)
+    log.info("Known errors for %s FW %s: %s", device_name, firmware_version, ', '.join(known_errors))
 
-    # Set up error monitor with firmware-specific known errors
+    # Set up error monitor with the known errors for this device and FW
     error_monitor = FirmwareErrorMonitor(known_errors)
 
     # Query all available sensors and register notification callbacks
@@ -236,6 +247,10 @@ def test_firmware_error_monitoring(test_device):
 
     # Test assertion - no firmware errors should be detected
     assert total_errors == ERROR_TOLERANCE
+
+    d585_errors = sorted((D585_KNOWN_ERRORS | D585_GMSL_KNOWN_ERRORS) & {e['description'] for e in error_summary['known_errors']})
+    if d585_errors:
+        pytest.xfail(f"RSDEV-18434, RSDEV-18358 (SDP over USB) - D585 reports {', '.join(d585_errors)}")
 
     log.info("Firmware error monitoring test completed successfully")
 

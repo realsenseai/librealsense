@@ -63,8 +63,8 @@ namespace librealsense
         uint8_t _tone[1024];
         float   _tone_gamma = -1.f;
         float   _tone_s_curve = -1.f;
-        // formats_converter shares one converter instance across BOTH color pins (Color 0 and
-        // Color 1), whose frames are delivered on separate backend threads. Serialize process_frame
+        // formats_converter shares one converter instance across BOTH color pins (Color 1 and
+        // Color 2), whose frames are delivered on separate backend threads. Serialize process_frame
         // so the per-instance scratch (_bayer/_rgb_native), the AWB gains and _src_data_size aren't
         // written concurrently. The shared AWB is intentional - it keeps the stereo pair color-matched.
         std::mutex _proc_mutex;

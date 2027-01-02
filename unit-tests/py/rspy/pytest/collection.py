@@ -3,9 +3,11 @@
 
 """Collection-phase filtering and sorting for RealSense tests."""
 
+from pathlib import Path
+
 import pytest
 
-from rspy.pytest.device_helpers import REQUIRES_FLAGS, check_fw_requirement
+from rspy.pytest.device_helpers import REQUIRES_FLAGS, KNOWN_ISSUE_FLAGS, check_fw_requirement, parse_fw_version
 
 
 # Module-scoped fixtures that are intentionally device-independent (not re-created per camera).
@@ -15,6 +17,25 @@ _PER_CAMERA_FIXTURE_ALLOWLIST = {
     # bypass below doesn't filter it out); per-repeat pass, device-independent.
     "__pytest_repeat_step_number",
 }
+
+
+# A --context word "changed:<path under unit-tests>" names a test file the PR under test changes.
+# LibCI adds one per changed test file, so gating also runs the nightly tests of those files.
+_CHANGED_PREFIX = "changed:"
+
+
+def context_for_file(config, path):
+    """Return the --context tags that apply to one test file.
+
+    Same as --context, plus "nightly" when the file is listed as "changed:".
+    """
+    context = config.getoption("--context", default="").split()
+    posix_path = Path(path).as_posix()
+    if "nightly" not in context and any(
+            posix_path.endswith("/" + word[len(_CHANGED_PREFIX):])
+            for word in context if word.startswith(_CHANGED_PREFIX)):
+        context.append("nightly")
+    return context
 
 
 def _fixture_reaches(fm, fixturedef, target, node, visited=None):
@@ -98,17 +119,34 @@ def assert_requires_markers_valid(items):
                 raise pytest.UsageError(f"{item.nodeid}: bad requires marker: {e}")
 
 
+def assert_known_issue_markers_valid(items):
+    """Fail collection on a ``known_issue`` marker without exactly one ticket, with an unknown flag, a bad fw= / fw_below=
+    or an empty FW range (fw= not below fw_below=)."""
+    for item in items:
+        for marker in item.iter_markers("known_issue"):
+            try:
+                if len(marker.args) != 1 or set(marker.kwargs) - set(KNOWN_ISSUE_FLAGS):
+                    raise ValueError("use pytest.mark.known_issue('RSDEV-123', device=..., fw=..., fw_below=..., device_type=..., "
+                                     "reason=..., run=...)")
+                low, high = (parse_fw_version(marker.kwargs[k]) if marker.kwargs.get(k) else None for k in ("fw", "fw_below"))
+                if low and high and low >= high:
+                    raise ValueError(f"fw={marker.kwargs['fw']!r} is not below fw_below={marker.kwargs['fw_below']!r}")
+            except ValueError as e:
+                raise pytest.UsageError(f"{item.nodeid}: bad known_issue marker: {e}")
+
+
 def filter_and_sort_items(config, items):
     """Auto-skip nightly/dds tests unless opted in, filter --live/--not-live, and sort by priority.
 
     Called from the pytest_collection_modifyitems hook.
     """
     markexpr = config.getoption("-m", default="")
-    context = config.getoption("--context", default="").split()
 
     # Generic context gating: tests marked with @pytest.mark.context("X") are skipped
     # unless "X" appears in --context or -m. No infra changes needed for new contexts.
+    # Files listed as "changed:" also get "nightly" (see context_for_file).
     for item in items:
+        context = context_for_file(config, item.path)
         for marker in item.iter_markers("context"):
             if not marker.args:
                 continue

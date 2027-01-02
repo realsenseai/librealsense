@@ -18,6 +18,7 @@
 #include "rect.h"
 #include "animated.h"
 #include "plane.h"
+#include "pose-renderer.h"
 
 #include <vector>
 #include <algorithm>
@@ -55,7 +56,7 @@ namespace rs2
     // Stream name shown in the viewer: the SDK name, shortened where the UI needs it
     inline std::string viewer_stream_name( const std::string & sdk_name )
     {
-        return sdk_name == "Labeled Point Cloud" ? "Labeled PCL" : sdk_name;
+        return sdk_name == "Labeled Point Cloud" ? "Labeled PCL" : sdk_name == "Occupancy" ? "Occupancy Grid" : sdk_name;
     }
 
     class fps_calc
@@ -396,8 +397,11 @@ namespace rs2
         rs2::frame_queue last_queue[2];
         mutable rs2::frame last[2];
         std::vector< uint8_t > raw16_preview;
+        std::vector< uint8_t > segmentation_rgba;
         std::vector< uint8_t > blank_preview;  // never written, stays zeroed
     public:
+        pose_renderer tracker_pose;  // on-device tracker pose (D585)
+        std::array< float3, RS2_SEGMENTATION_CLASS_COUNT > segmentation_colors{};  // mask color of each class
         std::shared_ptr<colorizer> colorize;
         std::shared_ptr<yuy_decoder> yuy2rgb;
         std::shared_ptr<m420_decoder> m420_to_rgb;
@@ -421,7 +425,7 @@ namespace rs2
         occupancy_geometry last_occupancy_geometry;
 
         // Signed cell values (-1/0/100), same (x,y) layout as the displayed texture - unlike
-        // the raw frame buffer, header/transpose already applied, so a hover-readout can index
+        // the raw frame buffer, transpose already applied, so a hover-readout can index
         // it directly with cursor coordinates.
         std::vector< int8_t > last_occupancy_raw;
 
@@ -542,6 +546,10 @@ namespace rs2
             else if (frame.get_profile().stream_type() == RS2_STREAM_OCCUPANCY)
             {
                 upload_occupancy_frame(frame, data);
+            }
+            else if (image && data && frame.get_profile().stream_type() == RS2_STREAM_SEGMENTATION)
+            {
+                upload_segmentation_mask(image);
             }
             else
             {
@@ -704,8 +712,10 @@ namespace rs2
                 {
                     if (auto pose = frame.as<pose_frame>())
                     {
-                        rs2_pose pose_data = pose.get_pose_data();
-                        draw_pose_data(pose_data, frame.get_profile().unique_id());
+                        if( pose.supports_frame_metadata( RS2_FRAME_METADATA_TRACKER_STATE ) )
+                            tracker_pose.upload( pose );
+                        else
+                            draw_pose_data( pose.get_pose_data(), frame.get_profile().unique_id() );
                     }
                     else
                     {
@@ -796,6 +806,8 @@ namespace rs2
         }
 
         void upload_occupancy_frame(const rs2::frame &frame, const void *data);
+        // Segmentation mask: each class in its color, no class (0) transparent so the mask can be drawn over color
+        void upload_segmentation_mask(const video_frame& mask);
         // Labeled point cloud tile: each point drawn in its label color, as in the 3D view
         void upload_label_colors(const labeled_points& lpc);
 
@@ -915,6 +927,24 @@ namespace rs2
             draw_text((int)(xy.x - w / 2), (int)xy.y, text);
         }
 
+        // The projection of the motion and pose tiles: the reference sphere seen from above, at an angle
+        static void set_orientation_tile_projection()
+        {
+            glMatrixMode( GL_PROJECTION );
+            glLoadIdentity();
+            glOrtho( -2.8, 2.8, -2.4, 2.4, -7, 7 );
+            glRotatef( 25, 1.0f, 0.0f, 0.0f );
+            glTranslatef( 0, -0.33f, -1.f );
+            glRotatef( -135, 0.0f, 1.0f, 0.0f );
+        }
+
+        static void draw_reference_circles()
+        {
+            draw_circle( 1, 0, 0, 0, 1, 0 );
+            draw_circle( 0, 1, 0, 0, 0, 1 );
+            draw_circle( 1, 0, 0, 0, 0, 1 );
+        }
+
         void draw_motion_data(float x, float y, float z, bool clear=true)
         {
             glMatrixMode(GL_PROJECTION);
@@ -927,26 +957,14 @@ namespace rs2
             if( clear )
                 glClear(GL_COLOR_BUFFER_BIT);
 
-            glMatrixMode(GL_PROJECTION);
-            glLoadIdentity();
-
-            glOrtho(-2.8, 2.8, -2.4, 2.4, -7, 7);
-
-            glRotatef(25, 1.0f, 0.0f, 0.0f);
-
-            glTranslatef(0, -0.33f, -1.f);
+            set_orientation_tile_projection();
 
             float norm = std::sqrt(x*x + y*y + z*z);
-
-            glRotatef(-135, 0.0f, 1.0f, 0.0f);
 
             if( clear )
             {
                 draw_axes();
-
-                draw_circle( 1, 0, 0, 0, 1, 0 );
-                draw_circle( 0, 1, 0, 0, 0, 1 );
-                draw_circle( 1, 0, 0, 0, 0, 1 );
+                draw_reference_circles();
             }
 
             const auto canvas_size = 230;
@@ -1072,8 +1090,8 @@ namespace rs2
 
             if (image.get_profile().stream_type() == RS2_STREAM_OCCUPANCY)
             {
-                // Raw frame buffer has a MAP1 header + axis transpose; last_occupancy_raw
-                // already accounts for both, indexed like the displayed texture.
+                // The grid may be transposed for display; last_occupancy_raw
+                // already accounts for it, indexed like the displayed texture.
                 if (!last_occupancy_geometry.valid
                     || x < 0 || x >= last_occupancy_geometry.tex_cols
                     || y < 0 || y >= last_occupancy_geometry.tex_rows)
@@ -1124,13 +1142,17 @@ namespace rs2
             glEnd();
         }
 
-        void show(const rect& r, float alpha, const rect& normalized_zoom = rect{0, 0, 1, 1}) const
+        // use_texture_alpha: transparent texture pixels keep what is already drawn under them
+        void show(const rect& r, float alpha, const rect& normalized_zoom = rect{0, 0, 1, 1}, bool use_texture_alpha = false) const
         {
             glEnable(GL_BLEND);
 
-            glBlendFunc(GL_ONE_MINUS_SRC_ALPHA, GL_SRC_ALPHA);
+            if (use_texture_alpha)
+                glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            else
+                glBlendFunc(GL_ONE_MINUS_SRC_ALPHA, GL_SRC_ALPHA);
             glBegin(GL_QUADS);
-            glColor4f(1.0f, 1.0f, 1.0f, 1 - alpha);
+            glColor4f(1.0f, 1.0f, 1.0f, use_texture_alpha ? alpha : 1 - alpha);
             glEnd();
 
             glBindTexture(GL_TEXTURE_2D, get_gl_handle());
@@ -1241,6 +1263,7 @@ namespace rs2
         {
             case RS2_FORMAT_ANY:
             case RS2_FORMAT_XYZ32F:
+            case RS2_FORMAT_XYZRGB32F:
             case RS2_FORMAT_MOTION_RAW:
             case RS2_FORMAT_MOTION_XYZ32F:
             case RS2_FORMAT_COMBINED_MOTION:
@@ -1256,6 +1279,8 @@ namespace rs2
     {
         return static_cast<float>(deg * (M_PI / 180.f));
     }
+
+    constexpr float RAD_TO_DEG = 180.f / float( M_PI );
 
     // Single-Wave - helper function that smoothly goes from 0 to 1 between 0 and 0.5,
     // and then smoothly returns from 1 to 0 between 0.5 and 1.0, and stays 0 anytime after

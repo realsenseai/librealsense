@@ -267,14 +267,14 @@ void hid_sensor::start( rs2_frame_callback_sptr callback )
                 data_size,
                 std::move( fr->additional_data ),
                 true );
-            memcpy( (void *)frame->get_frame_data(),
-                    sensor_data.fo.pixels,
-                    sizeof( uint8_t ) * sensor_data.fo.frame_size );
             if( ! frame )
             {
                 LOG_INFO( "Dropped frame. alloc_frame(...) returned nullptr" );
                 return;
             }
+            memcpy( (void *)frame->get_frame_data(),
+                    sensor_data.fo.pixels,
+                    sizeof( uint8_t ) * sensor_data.fo.frame_size );
             frame->set_stream( request );
             frame->set_timestamp_domain( timestamp_domain );
 

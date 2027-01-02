@@ -9,13 +9,15 @@ import pyrealsense2 as rs
 log = logging.getLogger(__name__)
 
 pytestmark = [
+    pytest.mark.extras_type_exclude("GMSL"),   # the USB dual RGB and GMSL dedicated sensor runs cover it
     pytest.mark.device_each("D400*"),
     pytest.mark.device_each("D500*"),
 ]
 
-# Streams with no pose of their own: FW reports object detections as color-frame pixels, so the
-# stream is deliberately absent from the extrinsics graph and get_extrinsics_to() on it throws.
-NON_SPATIAL_STREAMS = (rs.stream.object_detection,)
+# Streams with no pose of their own: FW reports object detections as color-frame pixels, and Custom NN
+# frames carry raw tensors of a network that runs on the Color frame, so these streams are deliberately
+# absent from the extrinsics graph and get_extrinsics_to() on them throws.
+NON_SPATIAL_STREAMS = (rs.stream.object_detection, rs.stream.custom_nn)
 
 # rotation tolerance - units are in cosinus of radians
 ROTATION_TOLERANCE = 1e-5

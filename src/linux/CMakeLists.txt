@@ -62,6 +62,7 @@ target_sources(${LRS_TARGET}
     PRIVATE
         ${LRS_V4L2_SOURCES}
         ${LRS_V4L2_HEADERS}
+        "${CMAKE_CURRENT_LIST_DIR}/hid-raw-linux.cpp"
 )
 
 include(libusb_config)

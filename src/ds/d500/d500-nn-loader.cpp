@@ -5,23 +5,17 @@
 #include "d500-info.h"
 #include "d500-private.h"
 
-#include <src/perception-sensor.h>
+#include <src/core/stream-profile-interface.h>
 #include <src/uvc-sensor.h>
 #include <src/nn/nn-transport-hwm.h>
+#include <src/nn/nn-info.h>
 
 #include <rsutils/string/from.h>
 
 namespace librealsense
 {
-    // First FW with the NN package tables; a placeholder until FW releases the feature
-    static const firmware_version NN_UPLOAD_MIN_FW( "7.60.0.0" );
-
-    // The FW answers the status read with -1 / -12 / -19 when it is built without the NN upload
-    static bool is_unsupported_firmware( int32_t err )
-    {
-        return err == ds::d500_hwmon_response::INVALID_COMMAND || err == ds::d500_hwmon_response::PARAMS_TABLE_ID_NOT_VALID
-            || err == ds::d500_hwmon_response::COMMAND_NOT_SUPPORTED;
-    }
+    // First FW line that always has the NN package tables: 7.60 builds (such as r58.6) may not
+    static const firmware_version NN_UPLOAD_MIN_FW( "7.61.0.0" );
 
     d500_nn_loader::d500_nn_loader( std::shared_ptr< const d500_info > const & dev_info )
         : device( dev_info )
@@ -29,10 +23,10 @@ namespace librealsense
     {
     }
 
-    // A FW version alone can't tell the products sharing the FW apart, so the product ID and connection decide first
+    // A FW version alone can't tell the products sharing the FW apart, so the product ID decides first
     bool d500_nn_loader::supports_nn_upload() const
     {
-        return ds::nn_upload_pids.count( get_pid() ) && ! _is_mipi_device;
+        return ds::nn_upload_pids.count( get_pid() );
     }
 
     std::string d500_nn_loader::unsupported_reason() const
@@ -53,19 +47,13 @@ namespace librealsense
         return reason;
     }
 
-    // The lock state is read fresh, as it can change while the device is connected
-    bool d500_nn_loader::is_locked_now() const
+    std::string d500_nn_loader::get_model_info( int slot )
     {
-        std::vector< uint8_t > gvd( HW_MONITOR_BUFFER_SIZE );
-        _hw_monitor->get_gvd( gvd.size(), gvd.data(), ds::fw_cmd::GVD );
-        return gvd[ds::d500_gvd_offsets::is_camera_locked_offset] != 0;
-    }
-
-    std::string d500_nn_loader::locked_reason() const
-    {
-        return rsutils::string::from() << nn::error_message( ds::d500_hwmon_response::UNAUTHORIZED_USER_ACTION ) << ". ("
-                                       << get_info( RS2_CAMERA_INFO_NAME ) << ", S/N "
-                                       << get_info( RS2_CAMERA_INFO_SERIAL_NUMBER ) << ", FW " << _fw_version << ")";
+        auto const unsupported = unsupported_reason();
+        if( ! unsupported.empty() )
+            throw not_implemented_exception( unsupported );
+        auto power = get_raw_depth_sensor()->bulk_operation();
+        return nn::to_json( nn_transport_hwm( _hw_monitor ).read_info( slot ) );
     }
 
     void d500_nn_loader::nn_upload( const uint8_t * file, size_t size, rs2_nn_target target, int slot, bool activate,
@@ -77,22 +65,22 @@ namespace librealsense
             throw not_implemented_exception( unsupported );
 
         std::lock_guard< std::mutex > lock( _nn_upload_mutex );
+        // Only a stream that runs a network blocks the upload: Occupancy, depth and the rest may keep streaming
         for( size_t i = 0; i < get_sensors_count(); ++i )
-        {
-            auto & sensor = get_sensor( i );
-            if( dynamic_cast< perception_sensor * >( &sensor ) && sensor.is_streaming() )
-                throw wrong_api_call_sequence_exception( "NN upload: stop the Perception sensor before uploading" );
-        }
-        if( is_locked_now() )
-            throw not_implemented_exception( locked_reason() );
+            for( auto const & profile : get_sensor( i ).get_active_streams() )
+                if( is_nn_stream( profile->get_stream_type() ) )
+                    throw wrong_api_call_sequence_exception( rsutils::string::from()
+                                                             << "NN upload: stop the "
+                                                             << rs2_stream_to_string( profile->get_stream_type() )
+                                                             << " stream before uploading" );
 
         {
             auto power = get_raw_depth_sensor()->bulk_operation();
             nn_transport_hwm transport( _hw_monitor );
             nn::status status;
-            if( is_unsupported_firmware( transport.read_status( status ) ) )
+            if( nn::is_unsupported_firmware( transport.read_status( status ) ) )
                 throw not_implemented_exception( firmware_reason() );
-            transport.send_table( nn::PACKAGE_TABLE_ID, nn::target_param( target ), nn::slot_param( slot, activate ),
+            transport.send_table( nn::PACKAGE_TABLE_ID, nn::target_param( target ), slot, activate,
                                   nn::build_table( nn::PACKAGE_TABLE_ID, file, size ),
                                   [&]( float progress ) { if( callback ) callback->on_update_progress( progress ); } );
         }
@@ -143,10 +131,9 @@ namespace librealsense
         try
         {
             nn::status status;
-            if( is_locked_now() )
-                reason = locked_reason();
-            else if( auto const err = nn_transport_hwm( _hw_monitor ).read_status( status ) )
-                reason = is_unsupported_firmware( err ) ? firmware_reason() : nn::error_message( err );
+            if( auto const err = nn_transport_hwm( _hw_monitor ).read_status( status ) )
+                reason = nn::is_unsupported_firmware( err ) ? firmware_reason()
+                                                        : nn::error_message( err, nn::DETECTION_SLOT );
         }
         catch( std::exception const & e )
         {

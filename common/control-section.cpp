@@ -81,11 +81,19 @@ namespace rs2
 
         // Shown open while searching, so the matches inside need no click; the open state ImGui
         // remembers is put back, so clearing the search returns the tree to how it was left
-        if( ! RsImGui::TreeNode( _label.c_str(), ! ctx.filter.empty() ) )
+        if( static_heading )
+        {
+            ImGui::TextDisabled( "%s", _title.c_str() );
+        }
+        else if( ! RsImGui::TreeNode( _label.c_str(), ! ctx.filter.empty() ) )
             return;
 
         // A failed write to the camera propagates out of on_close; the tree still has to close
-        struct tree_closer { ~tree_closer() { ImGui::TreePop(); } } close_tree;
+        struct tree_closer
+        {
+            bool tree;
+            ~tree_closer() { if( tree ) ImGui::TreePop(); }
+        } close_tree{ ! static_heading };
 
         // A matched heading shows everything under it, so its name is as searchable as the names
         // of the controls inside it
@@ -103,13 +111,15 @@ namespace rs2
 
         if( on_open )
             on_open();
+        if( content && content_first && show_all )
+            content( ctx );
         for( auto & control : _controls )
             if( control->drawable() && ( show_all || contains_ci( control->name(), ctx.filter ) ) )
                 control->draw( ctx );
         if( on_close )
             on_close( ctx );
 
-        if( content && show_all )
+        if( content && ! content_first && show_all )
             content( ctx );
 
         // Everything under a heading the search matched, nested groups included - otherwise a

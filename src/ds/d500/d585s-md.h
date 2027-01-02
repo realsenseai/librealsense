@@ -454,7 +454,7 @@ namespace librealsense
         int32_t     grid_origin_y_mm;                // Grid origin on the lateral axis, in millimeters
         uint16_t    profile_id;                      // Active EP12 profile
         uint16_t    stream_generation;               // Changes on every successful STREAMON
-        uint8_t     segmentation_mode;               // 0 = not applied; 1 / 2 = mode applied
+        uint8_t     segmentation_mode;               // 0 = not applied; 1 = segmentation applied
         uint8_t     segmentation_classes;            // Segmentation class bitmask applied
         uint8_t     segmentation_status;             // Depth post-processing status bitmask
         uint32_t    payload_crc32;                   // Crc32 for the occupancy grid payload data only, not including the metadata header.
@@ -529,7 +529,7 @@ namespace librealsense
         int16_t     color_sync_delta_us;             // Signed Depth - RGB capture timestamp delta, us
         uint8_t     point_stride;                    // Bytes per point: 12 XYZ, 16 XYZRGB, 13 XYZ + label
         uint8_t     point_format;                    // Bits 0-3: 0 XYZ, 1 XYZRGB, 2 XYZ + label; bits 4-7: encoding, 0 = raw
-        uint8_t     segmentation_mode;               // 0 = not applied; 1 / 2 = mode applied
+        uint8_t     segmentation_mode;               // 0 = not applied; 1 = segmentation applied
         uint8_t     segmentation_classes;            // Segmentation class bitmask applied
         uint8_t     occlusion_removal;               // XYZRGB: 0 = off, 1 = on
         uint8_t     segmentation_status;             // Depth post-processing status bitmask

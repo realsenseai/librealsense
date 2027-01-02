@@ -13,6 +13,7 @@
 #include <map>
 #include <mutex>
 #include <set>
+#include <utility>
 
 namespace librealsense
 {
@@ -271,7 +272,8 @@ namespace librealsense
                             _carrier->stop_callbacks();
                             _carrier->close( _carrier_profile );
                         }
-                        if( s->enabled )
+                        // Cleared even when the disable fails, or the next open would not enable the stream
+                        if( std::exchange( s->enabled, false ) )
                         {
                             try
                             {
@@ -541,6 +543,7 @@ namespace librealsense
                     std::string get_device_location() const override { return _mux->carrier().get_device_location(); }
                     usb_spec get_usb_specification() const override { return _mux->carrier().get_usb_specification(); }
                     bool is_platform_jetson() const override { return _mux->carrier().is_platform_jetson(); }
+                    bool is_platform_camss() const override { return _mux->carrier().is_platform_camss(); }
 
                 private:
                     // The node's controls belong to its own user; a muxed stream's live on the camera's control node

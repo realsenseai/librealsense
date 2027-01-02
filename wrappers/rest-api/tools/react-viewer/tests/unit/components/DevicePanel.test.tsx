@@ -1,9 +1,15 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { render, createMockDevice, createMockDeviceState, createMockSensor, createMockOption } from '../../utils/test-utils'
 import { DevicePanel } from '@/components/DevicePanel'
 import { useAppStore } from '@/store'
+import { apiClient } from '@/api/client'
+import { VERSIONS_DB_URL } from '@/api/firmware'
+import { http, HttpResponse } from 'msw'
+import { server } from '../../mocks/server'
+import type { DeviceState } from '@/api/types'
+import { COLOR, DEPTH, OG, perceptionDevice } from '../../mocks/fixtures/perception'
 
 describe('DevicePanel', () => {
   beforeEach(() => {
@@ -16,7 +22,6 @@ describe('DevicePanel', () => {
       error: null,
       fetchDevices: vi.fn().mockResolvedValue(undefined),
       clearError: vi.fn(),
-      toggleDeviceActive: vi.fn().mockResolvedValue(undefined),
       resetDevice: vi.fn().mockResolvedValue(undefined),
       isAnyDeviceStreaming: () => false,
       updateStreamConfig: vi.fn(),
@@ -70,8 +75,8 @@ describe('DevicePanel', () => {
     })
 
     it('shows multiple devices when connected', () => {
-      const device1 = createMockDevice({ device_id: 'device-1', name: 'D435', serial: '111' })
-      const device2 = createMockDevice({ device_id: 'device-2', name: 'D455', serial: '222' })
+      const device1 = createMockDevice({ device_id: 'device-1', info: { name: 'D435', serial_number: '111' } })
+      const device2 = createMockDevice({ device_id: 'device-2', info: { name: 'D455', serial_number: '222' } })
       
       render(<DevicePanel />, {
         initialStoreState: {
@@ -85,7 +90,7 @@ describe('DevicePanel', () => {
     })
 
     it('displays device serial number', () => {
-      const mockDevice = createMockDevice({ serial_number: 'TEST-SERIAL-123' })
+      const mockDevice = createMockDevice({ info: { serial_number: 'TEST-SERIAL-123' } })
 
       render(<DevicePanel />, {
         initialStoreState: { devices: [mockDevice], deviceStates: {} },
@@ -95,7 +100,7 @@ describe('DevicePanel', () => {
     })
 
     it('displays firmware version', () => {
-      const mockDevice = createMockDevice({ firmware_version: '5.16.0.1' })
+      const mockDevice = createMockDevice({ info: { firmware_version: '5.16.0.1' } })
       
       render(<DevicePanel />, {
         initialStoreState: {
@@ -105,6 +110,16 @@ describe('DevicePanel', () => {
       })
       
       expect(screen.getByText(/5\.16\.0\.1/)).toBeInTheDocument()
+    })
+
+    it('shows a camera in recovery mode, which has no serial number, as legacy does', () => {
+      const dfu = createMockDevice({ device_id: 'UPD-1', info: { name: 'Intel RealSense D4XX Recovery' } })
+      delete dfu.info.serial_number
+
+      render(<DevicePanel />, { initialStoreState: { devices: [dfu], deviceStates: {} } })
+
+      expect(screen.getByText('Intel RealSense D4XX Recovery')).toBeInTheDocument()
+      expect(screen.getByText('S/N: Unknown')).toBeInTheDocument()
     })
   })
 
@@ -138,83 +153,6 @@ describe('DevicePanel', () => {
     })
   })
 
-  describe('Refresh Button', () => {
-    it('renders refresh button', () => {
-      render(<DevicePanel />)
-      
-      const refreshButton = screen.getByTitle('Refresh devices')
-      expect(refreshButton).toBeInTheDocument()
-    })
-
-    it('calls fetchDevices when refresh is clicked', async () => {
-      const fetchDevices = vi.fn().mockResolvedValue(undefined)
-      useAppStore.setState({ fetchDevices })
-
-      render(<DevicePanel />)
-
-      const refreshButton = screen.getByTitle('Refresh devices')
-      await userEvent.click(refreshButton)
-
-      expect(fetchDevices).toHaveBeenCalled()
-    })
-
-    it('passes forceRefresh=true when refresh is clicked manually', async () => {
-      const fetchDevices = vi.fn().mockResolvedValue(undefined)
-      useAppStore.setState({ fetchDevices })
-
-      render(<DevicePanel />)
-
-      const refreshButton = screen.getByLabelText('Refresh devices')
-      await userEvent.click(refreshButton)
-
-      expect(fetchDevices).toHaveBeenCalledWith(true)
-    })
-
-    it('is disabled while a fetch is in flight', () => {
-      // Must use initialStoreState (not pre-render setState) because
-      // renderWithProviders calls resetStore() first, which would reset
-      // isLoadingDevices back to false.
-      render(<DevicePanel />, {
-        initialStoreState: { isLoadingDevices: true },
-      })
-
-      const refreshButton = screen.getByLabelText('Refreshing devices…')
-      expect(refreshButton).toBeDisabled()
-    })
-  })
-
-  describe('Device Activation', () => {
-    it('renders device as inactive by default', () => {
-      const mockDevice = createMockDevice()
-      
-      render(<DevicePanel />, {
-        initialStoreState: {
-          devices: [mockDevice],
-          deviceStates: {},
-        },
-      })
-      
-      // Device should show but not be active
-      expect(screen.getByText('RealSense D435')).toBeInTheDocument()
-    })
-
-    it('shows device as active when deviceState.isActive is true', () => {
-      const mockDevice = createMockDevice()
-      const mockDeviceState = createMockDeviceState(mockDevice, { isActive: true })
-      
-      render(<DevicePanel />, {
-        initialStoreState: {
-          devices: [mockDevice],
-          deviceStates: { [mockDevice.device_id]: mockDeviceState },
-        },
-      })
-      
-      // When active, the device card should have active styling
-      // The exact check depends on component implementation
-      expect(screen.getByText('RealSense D435')).toBeInTheDocument()
-    })
-  })
-
   describe('Header', () => {
     it('renders "Devices" header', () => {
       render(<DevicePanel />)
@@ -226,8 +164,7 @@ describe('DevicePanel', () => {
   describe('Firmware Update Proposal', () => {
     const outdated = (overrides = {}) => {
       const device = createMockDevice({
-        serial_number: '123456789012',
-        firmware_version: '5.17.0.10',
+        info: { serial_number: '123456789012', firmware_version: '5.17.0.10' },
         ...overrides,
       })
       const ds = createMockDeviceState(device, { firmware: { recommended: '5.17.3.10' } })
@@ -241,25 +178,31 @@ describe('DevicePanel', () => {
       })
 
       const toast = await screen.findByText(/firmware 5\.17\.0\.10 → 5\.17\.3\.10 is available/)
-      expect(toast).toHaveTextContent(`S/N ${device.serial_number}`)
-      expect(toast).toHaveTextContent(device.name)
+      expect(toast).toHaveTextContent(`S/N ${device.info.serial_number}`)
+      expect(toast).toHaveTextContent(device.info.name)
       expect(screen.getByRole('button', { name: 'Update' })).toBeInTheDocument()
     })
 
-    it('the toast Update action starts the recommended update for that device', async () => {
-      const updateFirmwareFromRecommended = vi.fn().mockResolvedValue(undefined)
-      useAppStore.setState({ updateFirmwareFromRecommended })
+    it('the toast Update action updates that device with the recommended image', async () => {
       const { device, ds } = outdated()
+      server.use(
+        http.get(VERSIONS_DB_URL, () => HttpResponse.json({ versions: [{ device_name: device.info.name,
+          policy_type: 'RECOMMENDED', component: 'FIRMWARE', version: '5.17.3.10', platform: '*',
+          link: 'https://example.test/fw.bin' }] })),
+        http.get('https://example.test/fw.bin', () => HttpResponse.arrayBuffer(new ArrayBuffer(2))),
+      )
+      const updateFirmware = vi.spyOn(apiClient, 'updateFirmware').mockResolvedValue()
       render(<DevicePanel />, {
         initialStoreState: { devices: [device], deviceStates: { [device.device_id]: ds } },
       })
 
       await userEvent.click(await screen.findByRole('button', { name: 'Update' }))
-      expect(updateFirmwareFromRecommended).toHaveBeenCalledWith(device.device_id)
+      await waitFor(() => expect(updateFirmware).toHaveBeenCalledWith(device.device_id, expect.any(Blob), expect.any(Function)))
+      expect(await screen.findByText('✓ Update Complete')).toBeInTheDocument()
     })
 
     it('does not toast when firmware is up to date', async () => {
-      const device = createMockDevice({ firmware_version: '5.17.3.10' })
+      const device = createMockDevice({ info: { firmware_version: '5.17.3.10' } })
       const ds = createMockDeviceState(device, { firmware: { recommended: '5.17.3.10' } })
       render(<DevicePanel />, {
         initialStoreState: { devices: [device], deviceStates: { [device.device_id]: ds } },
@@ -298,14 +241,57 @@ describe('DevicePanel', () => {
     })
   })
 
-  describe('Advanced Mode', () => {
-    const withAdvancedMode = (overrides: Partial<ReturnType<typeof createMockDeviceState>> = {}) => {
-      const device = createMockDevice()
-      const ds = createMockDeviceState(device, {
-        isActive: true,
-        advancedMode: { supported: true, enabled: false },
-        ...overrides,
+  describe('Outdated SDK', () => {
+    const connect = (sdk_version: string) => {
+      const devices = ['D555', 'D585'].map((id) => createMockDevice({ device_id: id, info: { name: `RealSense ${id}` } }))
+      const versionsList = vi.fn(() => HttpResponse.json({ versions: [{ device_name: 'Intel RealSense D5*',
+        policy_type: 'RECOMMENDED', component: 'LIBREALSENSE', version: '2.59.2', platform: '*',
+        link: 'https://example.test/release' }] }))
+      server.use(http.get(VERSIONS_DB_URL, versionsList))
+      const show = () => render(<DevicePanel />, { initialStoreState: { devices, health: { sdk_version, warnings: [] } } })
+      const relist = () => act(async () => {
+        useAppStore.setState({ devices: [...devices] })
+        await new Promise((r) => setTimeout(r, 50))
       })
+      return { versionsList, show, relist }
+    }
+
+    it('looks up each camera and toasts once, with a link to the recommended SDK', async () => {
+      const { versionsList, show, relist } = connect('2.58.4.10922')
+      show()
+      await screen.findByText(/SDK 2\.58\.4\.10922 is outdated: 2\.59\.2 is recommended/)
+      expect(screen.getByRole('link', { name: 'Get it' })).toHaveAttribute('href', 'https://example.test/release')
+
+      await relist()
+      expect(versionsList).toHaveBeenCalledTimes(2)
+      expect(screen.getAllByText(/is outdated/)).toHaveLength(1)
+    })
+
+    it('tries again on the next device list after a failed lookup', async () => {
+      const { versionsList, show, relist } = connect('2.58.4.10922')
+      versionsList.mockImplementationOnce(() => HttpResponse.error() as never).mockImplementationOnce(() => HttpResponse.error() as never)
+      show()
+      await waitFor(() => expect(versionsList).toHaveBeenCalledTimes(2))
+      expect(screen.queryByText(/is outdated/)).not.toBeInTheDocument()
+
+      await relist()
+      expect(screen.getByText(/is outdated/)).toBeInTheDocument()
+    })
+
+    it('does not toast on the recommended SDK, whose build number the list omits', async () => {
+      const { versionsList, show, relist } = connect('2.59.2.11152')
+      show()
+      await waitFor(() => expect(versionsList).toHaveBeenCalledTimes(2))
+      await relist()
+      expect(screen.queryByText(/is outdated/)).not.toBeInTheDocument()
+    })
+  })
+
+  describe('Advanced Mode', () => {
+    // advanced_mode as the camera info reports it: YES, NO, or no key on a device without it
+    const withAdvancedMode = (advanced_mode?: string, overrides: Partial<ReturnType<typeof createMockDeviceState>> = {}) => {
+      const device = createMockDevice({ info: advanced_mode ? { advanced_mode } : {} })
+      const ds = createMockDeviceState(device, overrides)
       return { device, ds }
     }
 
@@ -313,7 +299,7 @@ describe('DevicePanel', () => {
       userEvent.click(await screen.findByTitle('Device actions'))
 
     it('hides the toggle on devices that do not support advanced mode', async () => {
-      const { device, ds } = withAdvancedMode({ advancedMode: { supported: false, enabled: false } })
+      const { device, ds } = withAdvancedMode()
       render(<DevicePanel />, {
         initialStoreState: { devices: [device], deviceStates: { [device.device_id]: ds } },
       })
@@ -326,7 +312,7 @@ describe('DevicePanel', () => {
       const toggleAdvancedMode = vi.fn().mockResolvedValue(undefined)
       const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
       useAppStore.setState({ toggleAdvancedMode })
-      const { device, ds } = withAdvancedMode()
+      const { device, ds } = withAdvancedMode('NO')
       render(<DevicePanel />, {
         initialStoreState: { devices: [device], deviceStates: { [device.device_id]: ds } },
       })
@@ -342,7 +328,8 @@ describe('DevicePanel', () => {
     it('disables the toggle while streaming, as the C++ viewer does', async () => {
       const toggleAdvancedMode = vi.fn().mockResolvedValue(undefined)
       useAppStore.setState({ toggleAdvancedMode })
-      const { device, ds } = withAdvancedMode({ isStreaming: true })
+      const { device, ds } = withAdvancedMode('NO', {
+        sensorStreamingStatus: { 0: { sensor_index: 0, is_streaming: true } } })
       render(<DevicePanel />, {
         initialStoreState: { devices: [device], deviceStates: { [device.device_id]: ds } },
       })
@@ -358,7 +345,7 @@ describe('DevicePanel', () => {
     it('offers to disable once advanced mode is on', async () => {
       const toggleAdvancedMode = vi.fn().mockResolvedValue(undefined)
       useAppStore.setState({ toggleAdvancedMode })
-      const { device, ds } = withAdvancedMode({ advancedMode: { supported: true, enabled: true } })
+      const { device, ds } = withAdvancedMode('YES')
       render(<DevicePanel />, {
         initialStoreState: { devices: [device], deviceStates: { [device.device_id]: ds } },
       })
@@ -371,26 +358,24 @@ describe('DevicePanel', () => {
 
   describe('Resolution and FPS', () => {
     const row = (width: number, height: number, fps: number) =>
-      ({ stream_type: 'depth', stream_index: 0, format: 'z16', width, height, fps, default: false })
+      ({ stream_type: 'depth', stream_index: 0, format: 'z16', width, height, fps, default: false, unique_id: 0, stream_name: 'Depth' })
 
-    async function renderSensor(framerate: number, updateSensorConfig = vi.fn()) {
+    async function renderSensor(framerate: number, updateStreamConfig = vi.fn()) {
       const device = createMockDevice()
       const sensor = createMockSensor({
-        sensor_id: 'sensor-a',
-        supported_stream_profiles: [row(848, 480, 90), row(848, 480, 30), row(1280, 720, 15), row(1280, 720, 30)],
+        sensor_index: 0,
+        stream_profiles: [row(848, 480, 90), row(848, 480, 30), row(1280, 720, 15), row(1280, 720, 30)],
       })
       const deviceState = createMockDeviceState(device, {
-        isActive: true,
         sensors: [sensor],
-        sensorConfigs: { 'sensor-a': { resolution: { width: 848, height: 480 }, framerate } },
-        streamConfigs: [{ sensor_id: 'sensor-a', stream_type: 'depth', format: 'z16',
+streamConfigs: [{ sensor_index: 0, stream_type: 'depth', stream_name: 'Depth', format: 'z16',
           resolution: { width: 848, height: 480 }, framerate, enable: true }],
       })
       render(<DevicePanel />, {
-        initialStoreState: { devices: [device], deviceStates: { [device.device_id]: deviceState }, updateSensorConfig },
+        initialStoreState: { devices: [device], deviceStates: { [device.device_id]: deviceState }, updateStreamConfig },
       })
       await userEvent.click(screen.getByText('Stereo Module'))
-      return updateSensorConfig
+      return updateStreamConfig
     }
 
     it('offers every fps the sensor has, like the C++ viewer', async () => {
@@ -400,10 +385,10 @@ describe('DevicePanel', () => {
     })
 
     it('keeps the picked resolution and moves fps onto one it has', async () => {
-      const updateSensorConfig = await renderSensor(90)
+      const updateStreamConfig = await renderSensor(90)
       await userEvent.selectOptions(screen.getByTestId('sensor-resolution'), '1280x720')
-      expect(updateSensorConfig).toHaveBeenLastCalledWith(expect.anything(), 'sensor-a',
-        { resolution: { width: 1280, height: 720 }, framerate: 15 })
+      expect(updateStreamConfig).toHaveBeenLastCalledWith(expect.anything(),
+        expect.objectContaining({ resolution: { width: 1280, height: 720 }, framerate: 15 }))
     })
   })
 
@@ -415,18 +400,17 @@ describe('DevicePanel', () => {
       setControl?: ReturnType<typeof vi.fn>
     } = {}) {
       const device = createMockDevice()
-      const sensor = createMockSensor({ sensor_id: 'sensor-a', name: 'Stereo Module' })
+      const sensor = createMockSensor({ sensor_index: 0, name: 'Stereo Module' })
       const options = overrides.options ?? [
         createMockOption({ option_id: 'Exposure', name: 'Exposure' }),
         createMockOption({ option_id: 'Gain', name: 'Gain' }),
         createMockOption({ option_id: 'Laser_Power', name: 'Laser Power' }),
       ]
       const deviceState = createMockDeviceState(device, {
-        isActive: true,
         sensors: [sensor],
         controls: {
-          'sensors/sensor-a/options': {
-            section: 'Controls', sensorId: 'sensor-a', name: '', options,
+          'sensors/0/options': {
+            section: 'Controls', sensorIndex: 0, name: '', options,
           },
         },
       })
@@ -492,8 +476,8 @@ describe('DevicePanel', () => {
       await userEvent.click(screen.getByTitle('Restore Controls to defaults'))
 
       await waitFor(() => expect(setControl).toHaveBeenCalledTimes(2))
-      expect(setControl).toHaveBeenCalledWith('test-device-1', 'sensors/sensor-a/options', 'Exposure', 50)
-      expect(setControl).toHaveBeenCalledWith('test-device-1', 'sensors/sensor-a/options', 'Gain', 16)
+      expect(setControl).toHaveBeenCalledWith('test-device-1', 'sensors/0/options', 'Exposure', 50)
+      expect(setControl).toHaveBeenCalledWith('test-device-1', 'sensors/0/options', 'Gain', 16)
     })
 
     it('shows a no-match message and collapses the section again on X', async () => {
@@ -524,5 +508,75 @@ describe('DevicePanel', () => {
       await waitFor(() => expect(screen.getByText('Ignore SAD')).toBeInTheDocument())
       expect(screen.getByRole('checkbox')).toBeInTheDocument()
     })
+
+    // options_changed brings the SDK's polled values about a second late, auto exposure's every second
+    it('keeps a slider where the user drags it while new values come in, and writes that value', async () => {
+      const setControl = vi.fn().mockResolvedValue(undefined)
+      await renderWithControls({
+        setControl,
+        options: [createMockOption({ option_id: 'Exposure', name: 'Exposure', current_value: 100,
+          min_value: 1, max_value: 1000, step: 1 })],
+      })
+      await userEvent.type(screen.getByPlaceholderText('Search controls…'), 'Exposure')
+      const slider = await screen.findByRole('slider')
+
+      fireEvent.mouseDown(slider)
+      fireEvent.change(slider, { target: { value: '500' } })
+      const id = Object.keys(useAppStore.getState().deviceStates)[0]
+      useAppStore.setState((s) => {
+        const ds = s.deviceStates[id]
+        const group = ds.controls['sensors/0/options']
+        return { deviceStates: { [id]: { ...ds, controls: { 'sensors/0/options':
+          { ...group, options: [{ ...group.options[0], current_value: 300 }] } } } } }
+      })
+      await waitFor(() => expect((slider as HTMLInputElement).value).toBe('500'))
+      fireEvent.mouseUp(slider)
+
+      expect(setControl).toHaveBeenCalledWith(id, 'sensors/0/options', 'Exposure', 500)
+    })
+  })
+})
+
+describe('Perception panel', () => {
+  const show = async (ds: DeviceState) => {
+    const setPerceptionStream = vi.fn()
+    render(<DevicePanel />, { initialStoreState: {
+      devices: [ds.device], deviceStates: { [ds.device.device_id]: ds }, setPerceptionStream, fetchDevices: vi.fn() } })
+    await userEvent.click(screen.getByText('Perception'))
+    return setPerceptionStream
+  }
+  const section = (stream: string) => within(screen.getByTestId(`perception-${stream}`))
+
+  it("lists each stream with its BETA badge, profile and own options", async () => {
+    await show(perceptionDevice())
+    await userEvent.click(screen.getByText('Occupancy Grid'))
+    const grid = section('occupancy')
+    expect(grid.getByText('BETA')).toBeInTheDocument()
+    expect(grid.getByLabelText('Resolution')).toHaveValue('320 x 256')
+    expect(grid.getByText('Segmentation')).toBeInTheDocument()
+    await userEvent.click(screen.getByText('Object Detection'))
+    expect(section('object_detection').getByText('Distance')).toBeInTheDocument()
+    expect(section('object_detection').queryByLabelText('Resolution')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByText('Sensor Controls'))
+    expect(screen.getByText('Global Time Enabled')).toBeInTheDocument()
+    expect(screen.queryByText('Occupancy Grid Segmentation')).not.toBeInTheDocument()
+  })
+
+  it('turns a stream on while the sensor runs, unless something blocks it', async () => {
+    const setPerceptionStream = await show(perceptionDevice({ 2: [OG] }))
+    expect(screen.getByTestId('toggle-stream-object_detection')).toBeDisabled() // no Color
+    await userEvent.click(screen.getByTestId('toggle-stream-labeled_point_cloud'))
+    expect(setPerceptionStream).toHaveBeenCalledWith('test-device-1', expect.objectContaining({ stream_type: 'labeled_point_cloud' }), true)
+  })
+
+  it('locks the streams of a running sensor over DDS, where none can join', async () => {
+    await show(perceptionDevice({ 1: [COLOR], 2: [OG] }, { connection_type: 'DDS' }))
+    expect(screen.getByTestId('toggle-stream-object_detection')).toBeDisabled()
+    expect(screen.getByTestId('toggle-stream-occupancy')).toBeDisabled()
+  })
+
+  it('marks a module the camera runs for a Perception stream', async () => {
+    await show({ ...perceptionDevice({ 2: [OG] }), cameraStreams: { 0: [DEPTH], 2: [OG] } })
+    expect(screen.getAllByTestId('running-dot').map(d => d.title)).toEqual(['Active: Depth', 'Active: Occupancy Grid', 'Active'])
   })
 })

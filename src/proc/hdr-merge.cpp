@@ -2,6 +2,7 @@
 // Copyright(c) 2020 RealSense, Inc. All Rights Reserved.
 
 #include "hdr-merge.h"
+#include "frame-stride.h"
 #include <src/core/depth-frame.h>
 
 namespace librealsense
@@ -175,10 +176,14 @@ namespace librealsense
         auto first = first_fs;
         auto second = second_fs;
 
-        auto first_depth = first.get_depth_frame();
-        auto second_depth = second.get_depth_frame();
+        auto first_depth = repack_padded_frame(source, first.get_depth_frame()).as<rs2::depth_frame>();
+        auto second_depth = repack_padded_frame(source, second.get_depth_frame()).as<rs2::depth_frame>();
         auto first_ir = first.get_infrared_frame();
         auto second_ir = second.get_infrared_frame();
+        if (first_ir)
+            first_ir = repack_padded_frame(source, first_ir).as<rs2::video_frame>();
+        if (second_ir)
+            second_ir = repack_padded_frame(source, second_ir).as<rs2::video_frame>();
 
         // new frame allocation
         auto vf = first_depth.as<rs2::depth_frame>();

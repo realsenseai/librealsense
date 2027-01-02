@@ -99,8 +99,9 @@ namespace rs2
         ImGui::PopStyleColor(6);
     }
 
-    void progress_bar::draw(ux_window & win, int bar_width, int progress)
+    void progress_bar::draw(ux_window & win, int bar_width, int progress, bool complete)
     {
+        auto const fill = complete ? greenish : light_blue;
         auto now = system_clock::now();
         auto ellapsed = duration_cast<milliseconds>(now - last_progress_time).count() / 1000.f;
 
@@ -133,16 +134,16 @@ namespace rs2
                 auto a = curr_progress_value / 100.f;
                 ImGui::GetWindowDrawList()->AddRectFilled({ float(pos.x + 3 - i), float(pos.y + 3 - i) },
                 { float(pos.x + filled_w + i), float(pos.y + 17 + i) },
-                    ImColor(alpha(light_blue, sqrt(a) * 0.02f)), float(i));
+                    ImColor(alpha(fill, sqrt(a) * 0.02f)), float(i));
             }
 
             ImGui::GetWindowDrawList()->AddRectFilled({ float(pos.x + 3), float(pos.y + 3) },
-                { float(pos.x + filled_w), float(pos.y + 17) }, ImColor(light_blue));
+                { float(pos.x + filled_w), float(pos.y + 17) }, ImColor(fill));
 
             ImGui::GetWindowDrawList()->AddRectFilledMultiColor({ float(pos.x + 5), float(pos.y + 5) },
                 { float(pos.x + filled_w), float(pos.y + 15) },
-                ImColor(saturate(light_blue, 1.f)), ImColor(saturate(light_blue, 0.9f)),
-                ImColor(saturate(light_blue, 0.8f)), ImColor(saturate(light_blue, 1.f)));
+                ImColor(saturate(fill, 1.f)), ImColor(saturate(fill, 0.9f)),
+                ImColor(saturate(fill, 0.8f)), ImColor(saturate(fill, 1.f)));
 
             rs2::rect pbar{ float(pos.x + 3), float(pos.y + 3), float(bar_width), 17.f };
             auto mouse = win.get_mouse();
@@ -789,6 +790,47 @@ namespace rs2
         if (!sptr_q->dequeue(&res, 100000) || !res)
             throw std::runtime_error("Invoke operation failed!");
 
+    }
+
+    bool process_manager::check_for(
+        std::function<bool()> action, std::function<void()> cleanup,
+        std::chrono::system_clock::duration delta)
+    {
+        using namespace std;
+        using namespace std::chrono;
+
+        auto start = system_clock::now();
+        auto now = system_clock::now();
+        do
+        {
+            try
+            {
+
+                if (action()) return true;
+            }
+            catch (const error& e)
+            {
+                fail(error_to_string(e));
+                cleanup();
+                return false;
+            }
+            catch (const std::exception& ex)
+            {
+                fail(ex.what());
+                cleanup();
+                return false;
+            }
+            catch (...)
+            {
+                fail( _unknown_error );
+                cleanup();
+                return false;
+            }
+
+            now = system_clock::now();
+            this_thread::sleep_for(milliseconds(100));
+        } while (now - start < delta);
+        return false;
     }
 
     void process_manager::start(invoker invoke)

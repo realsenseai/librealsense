@@ -8,6 +8,7 @@
 #include "sensor_msgs/image_encodings.h"
 #include "sensor_msgs/Imu.h"
 #include "sensor_msgs/Image.h"
+#include "sensor_msgs/PointCloud2.h"
 #include "diagnostic_msgs/KeyValue.h"
 #include "std_msgs/UInt32.h"
 #include "std_msgs/Float32.h"
@@ -304,6 +305,7 @@ namespace librealsense
             case RS2_STREAM_COLOR:
             case RS2_STREAM_INFRARED:
             case RS2_STREAM_FISHEYE:
+            case RS2_STREAM_SEGMENTATION:
                 return ros_image_type_str();
 
             case RS2_STREAM_GYRO:

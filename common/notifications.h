@@ -113,7 +113,7 @@ namespace rs2
     {
     public:
         process_manager(std::string name)
-            : _process_name(name) {}
+            : _process_name(name), _unknown_error("Unknown error during " + name + " process!") {}
 
         virtual ~process_manager() = default;
 
@@ -135,6 +135,11 @@ namespace rs2
             std::function<void()> cleanup,
             invoker invoke) = 0;
 
+        // Polls the action until it returns true or delta passes; an exception from it fails the process
+        bool check_for(
+            std::function<bool()> action, std::function<void()> cleanup,
+            std::chrono::system_clock::duration delta);
+
         std::string _log;
         bool _started = false;
         bool _done = false;
@@ -144,11 +149,13 @@ namespace rs2
         mutable std::mutex _log_lock;
         std::string _last_error;
         std::string _process_name;
+        std::string _unknown_error;  // what check_for reports for an error it doesn't know
     };
 
     struct progress_bar
     {
-        void draw(ux_window& win, int w, int progress);
+        // complete: fills green instead of blue, for a process that finished
+        void draw(ux_window& win, int w, int progress, bool complete = false);
 
         float progress_speed = 5.f;
         std::chrono::system_clock::time_point last_progress_time;

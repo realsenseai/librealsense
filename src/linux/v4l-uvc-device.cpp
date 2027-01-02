@@ -361,9 +361,8 @@ namespace librealsense
                         }
 
                         // Relax the required frame size for compressed formats, i.e. MJPG, H264, Z16H
-                        // The D5xx mapping streams need the same relaxation: their descriptor
-                        // advertises the occupancy/point-cloud canvas, while the payload on the
-                        // wire is a MAP1 frame whose length is the data, not width*height*bpp.
+                        // The D5xx mapping streams need the same relaxation: their descriptor is one
+                        // byte per pixel, while a point cloud carries 12 bytes per point (13 with labels).
                         // Without this every frame is rejected as incomplete.
                         bool compressed_format = val_in_range(_profile.format, { 0x4d4a5047U, 0x48323634U, 0x5a313648U })
                                               || is_d5xx_mapping_interface( _info.pid, _info.mi );
@@ -585,7 +584,7 @@ namespace librealsense
                         }
 
                         // pulling synchronized video and metadata and uploading them to user's callback
-                        upload_video_and_metadata_from_syncer(buf_mgr);
+                        upload_video_and_metadata_from_syncer();
                     }
                 }
                 else // (val==0)
@@ -612,7 +611,7 @@ namespace librealsense
         }
 
 
-        void v4l_uvc_device::upload_video_and_metadata_from_syncer(buffers_mgr& buf_mgr)
+        void v4l_uvc_device::upload_video_and_metadata_from_syncer()
         {
             // uploading to user's callback
             std::shared_ptr<v4l2_buffer> video_v4l2_buffer;
@@ -627,40 +626,33 @@ namespace librealsense
                     auto video_buffer = get_video_buffer(video_v4l2_buffer->index);
                     video_buffer->attach_buffer(*video_v4l2_buffer);
 
-                    // happens when the video did not arrive on
-                    // the current polling iteration (was taken from the syncer's video queue)
-                    if (buf_mgr.get_buffers()[e_video_buf]._file_desc == -1)
-                    {
-                        buf_mgr.handle_buffer(e_video_buf, video_fd, *video_v4l2_buffer, video_buffer);
-                    }
-                    buf_mgr.handle_buffer(e_video_buf, -1); // transfer new buffer request to the frame callback
+                    // The pair may come from the syncer's queues, so it needs its own buffers_mgr: the one
+                    // of this polling iteration may still hold another buffer to give back
+                    buffers_mgr pair_mgr(_use_memory_map);
+                    pair_mgr.handle_buffer(e_video_buf, video_fd, *video_v4l2_buffer, video_buffer);
+                    pair_mgr.handle_buffer(e_video_buf, -1); // transfer new buffer request to the frame callback
 
                     // Preparing metadata buffer
                     auto metadata_buffer = get_md_buffer(md_v4l2_buffer->index);
-                    set_metadata_attributes(buf_mgr, md_v4l2_buffer->bytesused, metadata_buffer->get_frame_start());
+                    set_metadata_attributes(pair_mgr, md_v4l2_buffer->bytesused, metadata_buffer->get_frame_start());
                     metadata_buffer->attach_buffer(*md_v4l2_buffer);
 
-                    if (buf_mgr.get_buffers()[e_metadata_buf]._file_desc == -1)
-                    {
-                        buf_mgr.handle_buffer(e_metadata_buf, md_fd, *md_v4l2_buffer, metadata_buffer);
-                    }
-                    buf_mgr.handle_buffer(e_metadata_buf, -1); // transfer new buffer request to the frame callback
+                    pair_mgr.handle_buffer(e_metadata_buf, md_fd, *md_v4l2_buffer, metadata_buffer);
+                    pair_mgr.handle_buffer(e_metadata_buf, -1); // transfer new buffer request to the frame callback
 
-                    auto frame_sz = buf_mgr.md_node_present() ? video_v4l2_buffer->bytesused :
-                                        std::min(video_v4l2_buffer->bytesused - buf_mgr.metadata_size(),
+                    auto frame_sz = pair_mgr.md_node_present() ? video_v4l2_buffer->bytesused :
+                                        std::min(video_v4l2_buffer->bytesused - pair_mgr.metadata_size(),
                                                  video_buffer->get_length_frame_only());
 
                     auto timestamp = (double)video_v4l2_buffer->timestamp.tv_sec * 1000.f + (double)video_v4l2_buffer->timestamp.tv_usec / 1000.f;
                     timestamp = monotonic_to_realtime(timestamp);
 
-                    // D457 work - to work with "normal camera", use frame_sz as the first input to the following frame_object:
-                    //frame_object fo{ buf.bytesused - MAX_META_DATA_SIZE, buf_mgr.metadata_size(),
-                    frame_object fo{ frame_sz, buf_mgr.metadata_size(),
-                                     video_buffer->get_frame_start(), buf_mgr.metadata_start(), timestamp };
+                    frame_object fo{ frame_sz, pair_mgr.metadata_size(),
+                                     video_buffer->get_frame_start(), pair_mgr.metadata_start(), timestamp };
 
                     //Invoke user callback and enqueue next frame
-                    _callback(_profile, fo, [buf_mgr]() mutable {
-                        buf_mgr.request_next_frame();
+                    _callback(_profile, fo, [pair_mgr]() mutable {
+                        pair_mgr.request_next_frame();
                     });
                 }
                 else

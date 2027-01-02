@@ -66,7 +66,8 @@ namespace librealsense
                                   RS2_EXTENSION_POSE_FRAME,
                                   RS2_EXTENSION_LABELED_POINTS,
                                   RS2_EXTENSION_PERCEPTION_FRAME,
-                                  RS2_EXTENSION_OBJECT_DETECTION_FRAME };
+                                  RS2_EXTENSION_OBJECT_DETECTION_FRAME,
+                                  RS2_EXTENSION_CUSTOM_NN_FRAME };
 
         _metadata_parsers = metadata_parsers;
     }
@@ -102,17 +103,26 @@ namespace librealsense
     }
 
 
-    callback_invocation_holder frame_source::begin_callback( archive_id id )
+    // Callers hold _mutex while looking up and using the archive.
+    archive_interface & frame_source::get_or_create_archive( archive_id id )
     {
         normalize_extension_archive_id( id );
-
-        std::lock_guard< std::recursive_mutex > lock( _mutex );
-
         auto it = _archive.find( id );
         if( it == _archive.end() )
             it = create_archive( id );
+        return *it->second;
+    }
 
-        return it->second->begin_callback();
+    callback_invocation_holder frame_source::begin_callback( archive_id id )
+    {
+        std::lock_guard< std::recursive_mutex > lock( _mutex );
+        return get_or_create_archive( id ).begin_callback();
+    }
+
+    void frame_source::reserve_frame( archive_id id, size_t size )
+    {
+        std::lock_guard< std::recursive_mutex > lock( _mutex );
+        get_or_create_archive( id ).reserve_frame( size );
     }
 
     void frame_source::reset()
@@ -129,15 +139,8 @@ namespace librealsense
                                                  frame_additional_data && additional_data,
                                                  bool requires_memory )
     {
-        normalize_extension_archive_id( id );
-
         std::lock_guard< std::recursive_mutex > lock( _mutex );
-
-        auto it = _archive.find( id );
-        if( it == _archive.end() )
-            it = create_archive( id );
-
-        return it->second->alloc_and_track( size, std::move( additional_data ), requires_memory );
+        return get_or_create_archive( id ).alloc_and_track( size, std::move( additional_data ), requires_memory );
     }
 
     void frame_source::set_sensor( const std::weak_ptr< sensor_interface > & s )
@@ -221,15 +224,20 @@ namespace librealsense
 
         case RS2_STREAM_OBJECT_DETECTION:
             return RS2_EXTENSION_OBJECT_DETECTION_FRAME;
+        case RS2_STREAM_CUSTOM_NN:
+            return RS2_EXTENSION_CUSTOM_NN_FRAME;
+
+        case RS2_STREAM_POSE:
+            return RS2_EXTENSION_POSE_FRAME;
 
         case RS2_STREAM_COLOR:
         case RS2_STREAM_INFRARED:
         case RS2_STREAM_FISHEYE:
         case RS2_STREAM_GPIO:
-        case RS2_STREAM_POSE:
         case RS2_STREAM_CONFIDENCE:
         case RS2_STREAM_SAFETY:
         case RS2_STREAM_OCCUPANCY:
+        case RS2_STREAM_SEGMENTATION:
             return RS2_EXTENSION_VIDEO_FRAME;
 
         default:

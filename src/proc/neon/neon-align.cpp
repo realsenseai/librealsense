@@ -14,14 +14,6 @@ namespace librealsense
         uint8_t b[N];
     };
 
-    static inline bool is_special_resolution(const rs2_intrinsics &depth, const rs2_intrinsics &to)
-    {
-        if ((depth.width == 640 && depth.height == 240 && to.width == 320 && to.height == 180) ||
-            (depth.width == 640 && depth.height == 480 && to.width == 640 && to.height == 360))
-            return true;
-        return false;
-    }
-
     template <rs2_distortion dist>
     static inline void distorte_x_y(
         const float32x4_t &x, const float32x4_t &y,
@@ -172,9 +164,8 @@ namespace librealsense
         }
     }
 
-    align_neon_helper::align_neon_helper(const rs2_intrinsics &from, float depth_scale)
+    align_neon_helper::align_neon_helper(const rs2_intrinsics &from)
         : _depth(from),
-          _depth_scale(depth_scale),
           _pixel_top_left_int(from.width * from.height),
           _pixel_bottom_right_int(from.width * from.height)
     {
@@ -219,125 +210,83 @@ namespace librealsense
     }
 
     void align_neon_helper::align_depth_to_other(
-        const uint16_t *z_pixels, uint16_t *dest, int bpp, const rs2_intrinsics &depth,
+        const uint16_t *z_pixels, float depth_scale, uint16_t *dest, int bpp,
         const rs2_intrinsics &to, const rs2_extrinsics &from_to_other)
     {
         switch (to.model)
         {
         case RS2_DISTORTION_MODIFIED_BROWN_CONRADY:
-            align_depth_to_other_neon<RS2_DISTORTION_MODIFIED_BROWN_CONRADY>(z_pixels, dest, depth, to, from_to_other);
+            align_depth_to_other_neon<RS2_DISTORTION_MODIFIED_BROWN_CONRADY>(z_pixels, depth_scale, dest, to, from_to_other);
             break;
         default:
-            align_depth_to_other_neon(z_pixels, dest, depth, to, from_to_other);
+            align_depth_to_other_neon(z_pixels, depth_scale, dest, to, from_to_other);
             break;
-        }
-    }
-
-    inline void align_neon_helper::move_depth_to_other(
-        const uint16_t *z_pixels, uint16_t *dest, const rs2_intrinsics &to,
-        const std::vector<librealsense::int2> &pixel_top_left_int,
-        const std::vector<librealsense::int2> &pixel_bottom_right_int)
-    {
-        for (int y = 0; y < _depth.height; ++y)
-        {
-            for (int x = 0; x < _depth.width; ++x)
-            {
-                const auto depth_pixel_index = y * _depth.width + x;
-                // Skip over depth pixels with the value of zero, we have no depth data so we will not write anything into our aligned images
-                if (z_pixels[depth_pixel_index])
-                {
-                    for (int other_y = pixel_top_left_int[depth_pixel_index].y; other_y <= pixel_bottom_right_int[depth_pixel_index].y; ++other_y)
-                    {
-                        if (other_y < 0 || other_y >= to.height)
-                            continue;
-
-                        const auto y_width = other_y * to.width;
-                        for (int other_x = pixel_top_left_int[depth_pixel_index].x; other_x <= pixel_bottom_right_int[depth_pixel_index].x; ++other_x)
-                        {
-                            if (other_x < 0 || other_x >= to.width)
-                                continue;
-                            const auto other_ind = y_width + other_x;
-
-                            dest[other_ind] = dest[other_ind] ? std::min(dest[other_ind], z_pixels[depth_pixel_index]) : z_pixels[depth_pixel_index];
-                        }
-                    }
-                }
-            }
         }
     }
 
     void align_neon_helper::align_other_to_depth(
-        const uint16_t *z_pixels, const uint8_t *source, uint8_t *dest,
+        const uint16_t *z_pixels, float depth_scale, const uint8_t *source, uint8_t *dest,
         int bpp, const rs2_intrinsics &to, const rs2_extrinsics &from_to_other)
     {
         switch (to.model)
         {
         case RS2_DISTORTION_MODIFIED_BROWN_CONRADY:
         case RS2_DISTORTION_INVERSE_BROWN_CONRADY:
-            align_other_to_depth_neon<RS2_DISTORTION_MODIFIED_BROWN_CONRADY>(z_pixels, source, dest, bpp, to, from_to_other);
+            align_other_to_depth_neon<RS2_DISTORTION_MODIFIED_BROWN_CONRADY>(z_pixels, depth_scale, source, dest, bpp, to, from_to_other);
             break;
         default:
-            align_other_to_depth_neon(z_pixels, source, dest, bpp, to, from_to_other);
+            align_other_to_depth_neon(z_pixels, depth_scale, source, dest, bpp, to, from_to_other);
             break;
         }
     }
 
     template <rs2_distortion dist>
     inline void align_neon_helper::align_depth_to_other_neon(
-        const uint16_t *z_pixels, uint16_t *dest, const rs2_intrinsics &depth,
+        const uint16_t *z_pixels, float depth_scale, uint16_t *dest,
         const rs2_intrinsics &to, const rs2_extrinsics &from_to_other)
     {
-        // Map the top-left corner of the depth pixel onto the other image
-        get_texture_map_neon<dist>(
-            z_pixels, _depth_scale, _depth.height * _depth.width,
-            _pre_compute_map_x_top_left.data(), _pre_compute_map_y_top_left.data(),
-            (uint8_t *)_pixel_top_left_int.data(), to, from_to_other);
-
-        float fov[2];
-        rs2_fov(&depth, fov);
-        float2 pixels_per_angle_depth = {(float)depth.width / fov[0], (float)depth.height / fov[1]};
-
-        rs2_fov(&to, fov);
-        float2 pixels_per_angle_target = {(float)to.width / fov[0], (float)to.height / fov[1]};
-
-        if (pixels_per_angle_depth.x < pixels_per_angle_target.x || pixels_per_angle_depth.y < pixels_per_angle_target.y || is_special_resolution(depth, to))
+        const int size = _depth.height * _depth.width;
+        for (int start = 0; start < size; start += ALIGN_BLOCK_SIZE)
         {
-            // Map the bottom-right corner of the depth pixel onto the other image
-            get_texture_map_neon<dist>(
-                z_pixels, _depth_scale, _depth.height * _depth.width,
-                _pre_compute_map_x_bottom_right.data(), _pre_compute_map_y_bottom_right.data(),
+            const int count = std::min(ALIGN_BLOCK_SIZE, size - start);
+            const float *top_left_x = _pre_compute_map_x_top_left.data() + start;
+            const float *top_left_y = _pre_compute_map_y_top_left.data() + start;
+            const float *bottom_right_x = _pre_compute_map_x_bottom_right.data() + start;
+            const float *bottom_right_y = _pre_compute_map_y_bottom_right.data() + start;
+
+            // Every block reuses the start of the pixel buffers
+            get_texture_map_neon<dist>(z_pixels + start, depth_scale, count, top_left_x, top_left_y,
+                (uint8_t *)_pixel_top_left_int.data(), to, from_to_other);
+            get_texture_map_neon<dist>(z_pixels + start, depth_scale, count, bottom_right_x, bottom_right_y,
                 (uint8_t *)_pixel_bottom_right_int.data(), to, from_to_other);
 
-            move_depth_to_other(z_pixels, dest, to, _pixel_top_left_int, _pixel_bottom_right_int);
-        }
-        else
-        {
-            move_depth_to_other(z_pixels, dest, to, _pixel_top_left_int, _pixel_top_left_int);
+            move_depth_to_other(count, z_pixels + start, depth_scale, dest, to, from_to_other,
+                { top_left_x, top_left_y, _pixel_top_left_int.data() },
+                { bottom_right_x, bottom_right_y, _pixel_bottom_right_int.data() });
         }
     }
 
     template <rs2_distortion dist>
     inline void align_neon_helper::align_other_to_depth_neon(
-        const uint16_t *z_pixels, const uint8_t *source, uint8_t *dest,
+        const uint16_t *z_pixels, float depth_scale, const uint8_t *source, uint8_t *dest,
         int bpp, const rs2_intrinsics &to, const rs2_extrinsics &from_to_other)
     {
         // Map the top-left corner of the depth pixel onto the other image
         get_texture_map_neon<dist>(
-            z_pixels, _depth_scale, _depth.height * _depth.width,
+            z_pixels, depth_scale, _depth.height * _depth.width,
             _pre_compute_map_x_top_left.data(), _pre_compute_map_y_top_left.data(),
             (uint8_t *)_pixel_top_left_int.data(), to, from_to_other);
 
-        std::vector<int2> &bottom_right = _pixel_top_left_int;
-        if (to.height < _depth.height && to.width < _depth.width)
+        const bool map_bottom_right = to.height < _depth.height && to.width < _depth.width;
+        if (map_bottom_right)
         {
             // Map the bottom-right corner of the depth pixel onto the other image
             get_texture_map_neon<dist>(
-                z_pixels, _depth_scale, _depth.height * _depth.width,
+                z_pixels, depth_scale, _depth.height * _depth.width,
                 _pre_compute_map_x_bottom_right.data(), _pre_compute_map_y_bottom_right.data(),
                 (uint8_t *)_pixel_bottom_right_int.data(), to, from_to_other);
-
-            bottom_right = _pixel_bottom_right_int;
         }
+        const std::vector<int2> &bottom_right = map_bottom_right ? _pixel_bottom_right_int : _pixel_top_left_int;
 
         switch (bpp)
         {
@@ -384,24 +333,12 @@ namespace librealsense
             {
                 const auto depth_pixel_index = y * _depth.width + x;
                 // Skip over depth pixels with the value of zero, we have no depth data so we will not write anything into our aligned images
-                if (z_pixels[depth_pixel_index])
-                {
-                    for (int other_y = pixel_top_left_int[depth_pixel_index].y; other_y <= pixel_bottom_right_int[depth_pixel_index].y; ++other_y)
-                    {
-                        if (other_y < 0 || other_y >= to.height)
-                            continue;
-
-                        const auto y_width = other_y * to.width;
-                        for (int other_x = pixel_top_left_int[depth_pixel_index].x; other_x <= pixel_bottom_right_int[depth_pixel_index].x; ++other_x)
-                        {
-                            if (other_x < 0 || other_x >= to.width)
-                                continue;
-                            const auto other_ind = y_width + other_x;
-
-                            dest[depth_pixel_index] = source[other_ind];
-                        }
-                    }
-                }
+                if (!z_pixels[depth_pixel_index])
+                    continue;
+                const int other_index = other_pixel_index( pixel_top_left_int[depth_pixel_index],
+                                                           pixel_bottom_right_int[depth_pixel_index], to.width, to.height );
+                if( other_index >= 0 )
+                    dest[depth_pixel_index] = source[other_index];
             }
         }
     }
@@ -429,12 +366,12 @@ namespace librealsense
 
         if (_neon_helper == nullptr)
         {
-            _neon_helper = std::make_shared<align_neon_helper>(z_intrin, z_scale);
+            _neon_helper = std::make_shared<align_neon_helper>(z_intrin);
             _neon_helper->pre_compute_x_y_map_corners();
         }
         _neon_helper->align_depth_to_other(
-            z_pixels, reinterpret_cast<uint16_t *>(aligned_data), 2,
-            z_intrin, other_intrin, z_to_other);
+            z_pixels, z_scale, reinterpret_cast<uint16_t *>(aligned_data), 2,
+            other_intrin, z_to_other);
     }
 
     void align_neon::align_other_to_z(
@@ -457,12 +394,12 @@ namespace librealsense
 
         if (_neon_helper == nullptr)
         {
-            _neon_helper = std::make_shared<align_neon_helper>(z_intrin, z_scale);
+            _neon_helper = std::make_shared<align_neon_helper>(z_intrin);
             _neon_helper->pre_compute_x_y_map_corners();
         }
 
         _neon_helper->align_other_to_depth(
-            z_pixels, other_pixels, aligned_data, other.get_bytes_per_pixel(),
+            z_pixels, z_scale, other_pixels, aligned_data, other.get_bytes_per_pixel(),
             other_intrin, z_to_other);
     }
 } // namespace librealsense

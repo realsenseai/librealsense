@@ -42,8 +42,11 @@ namespace rs2
         // A section with something to say beyond its controls - shown when nothing is being
         // searched for, or when the search found this section by its own name
         std::function< void( control_draw_context & ) > content;
+        bool content_first = false;   // content above the controls instead of below them
         // Air above the heading, as the filter blocks have always had it; the denser lists opt out
         bool gap_above = true;
+        // A plain label above the controls instead of a collapsible heading: always open, nothing to click
+        bool static_heading = false;
 
         // Nothing to draw: no controls of its own, nothing to say, and no non-empty section under it
         bool empty() const;

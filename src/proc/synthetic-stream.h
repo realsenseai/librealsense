@@ -17,6 +17,8 @@
 
 namespace librealsense
 {
+    class video_stream_profile_interface;
+
 
 
     // A synthetic source is simply a wrapper around a new frame_source and its exposure thru the rs2_source APIs
@@ -82,6 +84,8 @@ namespace librealsense
 
         virtual bool should_process(const rs2::frame& frame) = 0;
         virtual rs2::frame process_frame(const rs2::frame_source& source, const rs2::frame& f) = 0;
+        // Repack padded inputs before process_frame() unless the block handles stride.
+        virtual bool needs_packed_input() const { return true; }
     };
 
     struct stream_filter
@@ -170,6 +174,8 @@ namespace librealsense
     class interleaved_functional_processing_block : public processing_block
     {
     public:
+        void reserve_output_frames( const video_stream_profile_interface & raw );
+
         interleaved_functional_processing_block(const char* name,
             rs2_format source_format,
             rs2_format left_target_format,
@@ -210,6 +216,8 @@ namespace librealsense
 
     protected:
         bool should_process(const rs2::frame& frame) override;
+        // Depth filters copy rows into their packed target, honoring input stride.
+        bool needs_packed_input() const override { return false; }
     };
 
 }

@@ -80,6 +80,9 @@ namespace librealsense
                                                                      const rosbag::MessageInstance& msg,
                                                                      frame_additional_data& additional_data);
         frame_holder create_image_from_message(const rosbag::MessageInstance &image_data) const;
+        frame_holder create_points_from_message(const rosbag::MessageInstance &points_data) const;
+        frame_holder create_cloud_frame(frame_interface* frame, const stream_identifier& stream_id, rs2_format format,
+                                        uint32_t width, uint32_t height, const std::vector<uint8_t>& data) const;
         frame_holder create_motion_sample(const rosbag::MessageInstance &motion_data) const;
         static inline float3 to_float3(const geometry_msgs::Vector3& v);
         static inline float4 to_float4(const geometry_msgs::Quaternion& q);

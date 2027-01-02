@@ -164,6 +164,28 @@ extern "C" {
     void rs2_config_disable_all_streams(rs2_config* config, rs2_error ** error);
 
     /**
+    * Run the pipeline under a Global Intent (see rs_intent.h). Off by default. When on, start() declares the resolved
+    * streams, with bound controls at their current values and replacing an Intent already set, and stop() clears it.
+    * start() then fails on a device without Intent support.
+    *
+    * \param[in] config     A pointer to an instance of a config
+    * \param[in] as_intent  Non-zero to run under an Intent
+    * \param[out] error  if non-null, receives any error that occurs during this call, otherwise, errors are ignored
+    */
+    void rs2_config_set_as_intent(rs2_config* config, int as_intent, rs2_error ** error);
+
+    /**
+    * Convert a stream enabled with rs2_config_enable_stream from the given wire format: one of rs2_get_wire_formats for
+    * its profiles, or RS2_FORMAT_ANY for the default. Resolving picks only profiles that can be converted from it.
+    * \param[in] config       A pointer to an instance of a config
+    * \param[in] stream       Stream type
+    * \param[in] index        Stream index, or -1 for any
+    * \param[in] wire_format  The wire format
+    * \param[out] error       If non-null, receives any error that occurs during this call, otherwise, errors are ignored
+    */
+    void rs2_config_set_wire_format( rs2_config * config, rs2_stream stream, int index, rs2_format wire_format, rs2_error ** error );
+
+    /**
     * Resolve the configuration filters, to find a matching device and streams profiles.
     * The method resolves the user configuration filters for the device and streams, and combines them with the requirements of
     * the computer vision modules and processing blocks attached to the pipeline. If there are no conflicts of requests, it looks

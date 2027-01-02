@@ -5,6 +5,7 @@
 
 #pragma once
 #include <string>
+#include <vector>
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -12,6 +13,7 @@
 #include "librealsense2/rs.h"
 #include "sensor_msgs/image_encodings.h"
 #include "core/serialization.h"
+#include "core/video.h"
 #include <rsutils/easylogging/easyloggingpp.h>
 
 
@@ -126,10 +128,42 @@ namespace librealsense
         return true;
     }
 
+    // Device point cloud as an organized sensor_msgs/PointCloud2 (ROS1 message; the ROS2 writer copies it) carrying the payload as-is:
+    // float32 x, y, z, and for XYZRGB the packed rgb float of ROS (bytes b, g, r, a)
+    template< class point_cloud2 >
+    void to_point_cloud2( frame_interface * frame, bool big_endian, point_cloud2 & cloud )
+    {
+        std::vector< std::string > names = { "x", "y", "z" };
+        if( frame->get_stream()->get_format() == RS2_FORMAT_XYZRGB32F )
+            names.push_back( "rgb" );
+        for( auto & name : names )
+        {
+            typename decltype( cloud.fields )::value_type field;
+            field.name = name;
+            field.offset = static_cast< uint32_t >( 4 * cloud.fields.size() );
+            field.datatype = field.FLOAT32;
+            field.count = 1;
+            cloud.fields.push_back( field );
+        }
+        cloud.is_bigendian = big_endian;
+        cloud.point_step = static_cast< uint32_t >( 4 * cloud.fields.size() );
+        auto data = frame->get_frame_data();
+        cloud.data.assign( data, data + frame->get_frame_data_size() );
+        // One row when the size is unknown (e.g. a .bag frame being converted, recorded before PointCloud2)
+        auto profile = As< video_stream_profile_interface >( frame->get_stream() );
+        bool const organized
+            = profile && size_t( profile->get_width() ) * profile->get_height() * cloud.point_step == cloud.data.size();
+        cloud.width = organized ? profile->get_width() : static_cast< uint32_t >( cloud.data.size() / cloud.point_step );
+        cloud.height = organized ? profile->get_height() : 1;
+        cloud.row_step = cloud.width * cloud.point_step;
+    }
+
     constexpr const char* FRAME_NUMBER_MD_STR = "Frame number";
     constexpr const char* TIMESTAMP_DOMAIN_MD_STR = "timestamp_domain";
     constexpr const char* SYSTEM_TIME_MD_STR = "system_time";
     constexpr const char* MAPPER_CONFIDENCE_MD_STR = "Mapper Confidence";
+    // Pose covariance (D585): "<valid> <21 floats>", full precision; absent for poses without covariance
+    constexpr const char* POSE_COVARIANCE_MD_STR = "Pose Covariance";
     constexpr const char* FRAME_TIMESTAMP_MD_STR = "frame_timestamp";
     constexpr const char* TRACKER_CONFIDENCE_MD_STR = "Tracker Confidence";
     constexpr const char* TIMESTAMP_MD_STR = "timestamp";

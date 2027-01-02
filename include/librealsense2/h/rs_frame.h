@@ -72,7 +72,7 @@ typedef enum rs2_frame_metadata_value
     RS2_FRAME_METADATA_SUB_PRESET_INFO                      , /**< Sub-preset information */
     RS2_FRAME_METADATA_CALIB_INFO                           , /**< FW-controlled frame counter to be using in Calibration scenarios */
     RS2_FRAME_METADATA_CRC                                  , /**< CRC checksum of the Metadata */
-    RS2_FRAME_METADATA_SAFETY_DEPTH_FRAME_COUNTER           , /**< Counter of the depth frame upon which the stream was calculated*/
+    RS2_FRAME_METADATA_DEPTH_FRAME_COUNTER                  , /**< Counter of the depth frame this frame was computed from, e.g. point cloud source */
     RS2_FRAME_METADATA_SAFETY_LEVEL1                        , /**< Designates the Yellow zone status: 0x1 - High, 0x0 - Low*/
     RS2_FRAME_METADATA_SAFETY_LEVEL1_ORIGIN                 , /**< When l1 is low - equals to frame_counter in safety_header - For l1=0x1 : hold the Frame id on last transition to "High" state */
     RS2_FRAME_METADATA_SAFETY_LEVEL2                        , /**< Designates the "Red" zone status: 0x1 - High, 0x0 - Low */
@@ -162,12 +162,19 @@ typedef enum rs2_frame_metadata_value
     RS2_FRAME_METADATA_EMBEDDED_FILTERS                     , /**< Bitmask, enumerated */
     RS2_FRAME_METADATA_OCCUPANCY_GRID_ORIGIN_X              , /**< Occupancy-grid origin on the forward axis, in millimeters */
     RS2_FRAME_METADATA_OCCUPANCY_GRID_ORIGIN_Y              , /**< Occupancy-grid origin on the lateral axis, in millimeters */
-    RS2_FRAME_METADATA_COLOR_FRAME_COUNTER                  , /**< Point cloud: RGB frame matched to the cloud, or used by the segmentation (LPCL) */
+    RS2_FRAME_METADATA_COLOR_FRAME_COUNTER                  , /**< Counter of the color frame this frame was computed from, e.g. point cloud or detections source */
     RS2_FRAME_METADATA_COLOR_SYNC_DELTA                     , /**< Point cloud: signed Depth - RGB capture timestamp delta, in microseconds */
-    RS2_FRAME_METADATA_SEGMENTATION_MODE                    , /**< OG / LPCL: 0 - segmentation not applied, otherwise the mode applied */
-    RS2_FRAME_METADATA_SEGMENTATION_CLASSES                 , /**< OG / LPCL: bitmask of the segmentation classes applied */
+    RS2_FRAME_METADATA_SEGMENTATION_MODE                    , /**< Occupancy grid, labeled and XYZ point cloud, segmentation mask: 0 - segmentation not applied, 1 - applied */
+    RS2_FRAME_METADATA_SEGMENTATION_CLASSES                 , /**< Occupancy grid, labeled and XYZ point cloud, segmentation mask: bitmask of the segmentation classes applied */
     RS2_FRAME_METADATA_PCL_OCCLUSION_REMOVAL                , /**< Point cloud: 0 - occlusion removal off, 1 - on */
     RS2_FRAME_METADATA_AE_POLICY                            , /**< AE policy applied by the FW, see rs2_colored_ir_auto_exposure_mode: 1 - depth priority, 2 - color priority, 3 - hybrid */
+    RS2_FRAME_METADATA_TRACKER_STATE                        , /**< Pose: tracker state, see rs2_tracker_state */
+    RS2_FRAME_METADATA_TRACKER_ERROR                        , /**< Pose: tracker error, see rs2_tracker_error */
+    RS2_FRAME_METADATA_TRACKER_RESET_COUNT                  , /**< Pose: tracker resets in this session; the world frame starts again when it changes */
+    RS2_FRAME_METADATA_NN_SOURCE_FRAME_ID                   , /**< Custom NN: the camera's number of the RGB frame the network ran on, counted from the Custom NN start; not the Color frame counter */
+    RS2_FRAME_METADATA_NN_MODEL_GENERATION                  , /**< Custom NN: generation (CRC-32 of the metadata) of the model that made the frame; 0 when none was loaded */
+    RS2_FRAME_METADATA_NN_STATUS                            , /**< Custom NN: inference status, an rs2_nn_status; see rs2_custom_nn_frame_get_status_message */
+    RS2_FRAME_METADATA_NN_MODEL_ID                          , /**< Custom NN: id of the model that made the frame, from its package; 0 when it has none */
     RS2_FRAME_METADATA_COUNT
 } rs2_frame_metadata_value;
 const char* rs2_frame_metadata_to_string(rs2_frame_metadata_value metadata);
@@ -426,6 +433,31 @@ unsigned int rs2_get_frame_labeled_points_height(const rs2_frame* frame, rs2_err
 unsigned int rs2_get_frame_labeled_points_bits_per_pixel(const rs2_frame* frame, rs2_error** error);
 
 /**
+* When called on a Colored Points frame (RS2_FORMAT_XYZRGB32F), returns its points, each with its color
+* \param[in] frame       Colored Points frame
+* \param[out] error      If non-null, receives any error that occurs during this call, otherwise, errors are ignored
+* \return                Pointer to an array of colored vertices, lifetime is managed by the frame
+*/
+const rs2_colored_vertex* rs2_get_frame_colored_vertices(const rs2_frame* frame, rs2_error** error);
+
+/**
+* When called on a Colored Points frame, returns the number of points in the frame
+* \param[in] frame       Colored Points frame
+* \param[out] error      If non-null, receives any error that occurs during this call, otherwise, errors are ignored
+* \return                Number of points
+*/
+int rs2_get_frame_colored_points_count(const rs2_frame* frame, rs2_error** error);
+
+/**
+* When called on a Colored Points frame, creates a ply file of the model with each point's own color
+* (black for a point with no color)
+* \param[in] frame       Colored Points frame
+* \param[in] fname       The name for the ply file
+* \param[out] error      If non-null, receives any error that occurs during this call, otherwise, errors are ignored
+*/
+void rs2_export_colored_points_to_ply(const rs2_frame* frame, const char* fname, rs2_error** error);
+
+/**
 * Returns the stream profile that was used to start the stream of this frame
 * \param[in] frame       frame reference, owned by the user
 * \param[out] error      If non-null, receives any error that occurs during this call, otherwise, errors are ignored
@@ -539,6 +571,14 @@ void rs2_synthetic_frame_ready(rs2_source* source, rs2_frame* frame, rs2_error**
 void rs2_pose_frame_get_pose_data(const rs2_frame* frame, rs2_pose* pose, rs2_error** error);
 
 /**
+* When called on Pose frame type, returns the covariance of the pose; valid is 0 when the device gives none
+* \param[in] frame       Pose frame
+* \param[out] covariance Pointer to a user allocated struct, which contains the covariance after a successful return
+* \param[out] error      If non-null, receives any error that occurs during this call, otherwise, errors are ignored
+*/
+void rs2_pose_frame_get_pose_covariance(const rs2_frame* frame, rs2_pose_covariance* covariance, rs2_error** error);
+
+/**
 * Extract the target dimensions on the specific target
 * \param[in] frame            Left or right camera frame of specified size based on the target type
 * \param[in] calib_type       Calibration target type
@@ -568,6 +608,32 @@ unsigned int rs2_get_frame_object_detection_count(const rs2_frame* frame, rs2_er
 * \param[out] error      If non-null, receives any error that occurs during this call, otherwise, errors are ignored
 */
 void rs2_get_frame_object_detection(const rs2_frame* frame, unsigned int index, rs2_object_detection* detection, rs2_error** error);
+
+/**
+* When called on Custom NN frame type, returns the number of output tensors in the frame; 0 for a frame with an error status
+* \param[in] frame       Custom NN frame
+* \param[out] error      If non-null, receives any error that occurs during this call, otherwise, errors are ignored
+* \return                Number of tensors
+*/
+int rs2_custom_nn_frame_get_tensor_count(const rs2_frame* frame, rs2_error** error);
+
+/**
+* When called on Custom NN frame type, describes one output tensor. The pointers in the result point into the frame and stay
+* valid while the frame is held.
+* \param[in] frame       Custom NN frame
+* \param[in] index       Tensor index, from 0 to the tensor count
+* \param[out] tensor     Receives the tensor
+* \param[out] error      If non-null, receives any error that occurs during this call, otherwise, errors are ignored
+*/
+void rs2_custom_nn_frame_get_tensor(const rs2_frame* frame, int index, rs2_nn_tensor* tensor, rs2_error** error);
+
+/**
+* When called on Custom NN frame type, explains its status
+* \param[in] frame       Custom NN frame
+* \param[out] error      If non-null, receives any error that occurs during this call, otherwise, errors are ignored
+* \return                What the status means and what to do about it; empty when the status is OK
+*/
+const char* rs2_custom_nn_frame_get_status_message(const rs2_frame* frame, rs2_error** error);
 
 
 #ifdef __cplusplus

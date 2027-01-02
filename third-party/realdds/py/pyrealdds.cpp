@@ -65,6 +65,14 @@ using rsutils::json;
 
 namespace {
 
+// py::init factory for objects whose destructor waits for a callback thread that may be blocked on the GIL
+template< class T, class... Args >
+std::shared_ptr< T > make_gil_releasing( Args... args )
+{
+    return std::shared_ptr< T >( new T( args... ), gil_releasing_deleter< T >() );
+}
+
+
 py::list get_vector3( geometry_msgs::msg::Vector3 const & v )
 {
     py::list obj( 3 );
@@ -147,6 +155,7 @@ PYBIND11_MODULE(NAME, m) {
         RealSense DDS Server Python Bindings
     )pbdoc";
     m.attr( "__version__" ) = "0.1";  // RS2_API_VERSION_STR;
+    rsutils::py::callback_gate::close_at_exit();
 
     // Configure the same logger as librealsense, and default to only errors by default...
     rsutils::configure_elpp_logger();
@@ -296,14 +305,20 @@ PYBIND11_MODULE(NAME, m) {
                 std::shared_ptr< dds_participant >  // handled with a shared_ptr
                 >
         participant( m, "participant" );
-    participant.def( py::init<>() )
+    participant.def( py::init( &make_gil_releasing< dds_participant > ) )
         .def( "init",
               []( dds_participant & self, json const & local_settings, realdds::dds_domain_id domain_id )
-                    { self.init( domain_id, script_name(), local_settings ); },
+                    {
+                        auto const name = script_name();  // needs the GIL
+                        py::gil_scoped_release release;
+                        self.init( domain_id, name, local_settings );
+                    },
               "local-settings"_a = json::object(), "domain-id"_a = -1 )
         .def( "init",
               py::overload_cast< realdds::dds_domain_id, std::string const &, json const & >( &dds_participant::init ),
-              "domain-id"_a, "participant-name"_a, "local-settings"_a = json::object() )
+              "domain-id"_a, "participant-name"_a, "local-settings"_a = json::object(),
+              // GIL release needed: FastDDS callbacks that take the GIL can hold FastDDS locks we wait for
+              py::call_guard< py::gil_scoped_release >() )
         .def( "is_valid", &dds_participant::is_valid )
         .def( "guid", &dds_participant::guid )
         .def( "create_guid", &dds_participant::create_guid )
@@ -466,7 +481,7 @@ PYBIND11_MODULE(NAME, m) {
 
     using realdds::dds_topic_reader;
     py::class_< dds_topic_reader, std::shared_ptr< dds_topic_reader > >( m, "topic_reader" )
-        .def( py::init< std::shared_ptr< dds_topic > const & >() )
+        .def( py::init( &make_gil_releasing< dds_topic_reader, std::shared_ptr< dds_topic > const & > ) )
         .def( FN_FWD( dds_topic_reader, on_data_available, (dds_topic_reader *), (), callback( self ); ) )
         .def( FN_FWD( dds_topic_reader,
                       on_subscription_matched,
@@ -479,8 +494,8 @@ PYBIND11_MODULE(NAME, m) {
                       (eprosima::fastdds::dds::SampleLostStatus const & status),
                       callback( self, status.total_count, status.total_count_change ); ) )
         .def( "topic", &dds_topic_reader::topic )
-        .def( "run", &dds_topic_reader::run )
-        .def( "wait_for_writers", &dds_topic_reader::wait_for_writers )
+        .def( "run", &dds_topic_reader::run, py::call_guard< py::gil_scoped_release >() )
+        .def( "wait_for_writers", &dds_topic_reader::wait_for_writers, py::call_guard< py::gil_scoped_release >() )
         .def( "stop", &dds_topic_reader::stop, 
               // GIL release needed: stop will wait and cause a hang if we're inside a callback
               py::call_guard< py::gil_scoped_release >() )
@@ -510,7 +525,7 @@ PYBIND11_MODULE(NAME, m) {
 
     using realdds::dds_topic_writer;
     py::class_< dds_topic_writer, std::shared_ptr< dds_topic_writer > >( m, "topic_writer" )
-        .def( py::init< std::shared_ptr< dds_topic > const & >() )
+        .def( py::init( &make_gil_releasing< dds_topic_writer, std::shared_ptr< dds_topic > const & > ) )
         .def( "guid", &dds_topic_writer::guid )
         .def( FN_FWD( dds_topic_writer,
                       on_publication_matched,
@@ -519,10 +534,10 @@ PYBIND11_MODULE(NAME, m) {
                       callback( self, status.current_count_change ); ) )
         .def( "topic", &dds_topic_writer::topic )
         .def( "override_qos_from_json", &dds_topic_writer::override_qos_from_json )
-        .def( "run", &dds_topic_writer::run )
+        .def( "run", &dds_topic_writer::run, py::call_guard< py::gil_scoped_release >() )
         .def( "has_readers", &dds_topic_writer::has_readers )
-        .def( "wait_for_readers", &dds_topic_writer::wait_for_readers )
-        .def( "wait_for_acks", &dds_topic_writer::wait_for_acks )
+        .def( "wait_for_readers", &dds_topic_writer::wait_for_readers, py::call_guard< py::gil_scoped_release >() )
+        .def( "wait_for_acks", &dds_topic_writer::wait_for_acks, py::call_guard< py::gil_scoped_release >() )
         .def_static( "qos", []() { return writer_qos(); } )
         .def_static( "qos", []( reliability r, durability d ) { return writer_qos( r, d ); } );
 
@@ -537,7 +552,7 @@ PYBIND11_MODULE(NAME, m) {
 
     py::class_< device_info >( message, "device_info" )
         .def( py::init<>() )
-        .def_static( "create_topic", static_cast< flexible_msg_create_topic * >( &flexible_msg::create_topic ) )
+        .def_static( "create_topic", static_cast< flexible_msg_create_topic * >( &flexible_msg::create_topic ), py::call_guard< py::gil_scoped_release >() )
         .def_property( "name", &device_info::name, &device_info::set_name )
         .def_property( "topic_root", &device_info::topic_root, &device_info::set_topic_root )
         .def_property( "serial", &device_info::serial_number, &device_info::set_serial_number )
@@ -597,7 +612,7 @@ PYBIND11_MODULE(NAME, m) {
         .def( py::init( []( std::string const & json_string ) {
             return flexible_msg( flexible_msg::data_format::JSON, json::parse( json_string ) );
         } ) )
-        .def_static( "create_topic", static_cast< flexible_msg_create_topic * >( &flexible_msg::create_topic ) )
+        .def_static( "create_topic", static_cast< flexible_msg_create_topic * >( &flexible_msg::create_topic ), py::call_guard< py::gil_scoped_release >() )
         .def_readwrite( "data_format", &flexible_msg::_data_format )
         .def_readwrite( "version", &flexible_msg::_version )
         .def_readwrite( "data", &flexible_msg::_data )
@@ -660,13 +675,14 @@ PYBIND11_MODULE(NAME, m) {
               []( flexible_msg const & self )
               { return std::string( (char const *)self._data.data(), self._data.size() ); } )
         .def( "write_to",
-              []( flexible_msg & self, dds_topic_writer & writer ) { std::move( self ).write_to( writer ); } );
+              []( flexible_msg & self, dds_topic_writer & writer ) { std::move( self ).write_to( writer ); },
+              py::call_guard< py::gil_scoped_release >() );
 
 
     using image_msg = realdds::topics::image_msg;
     py::class_< image_msg, std::shared_ptr< image_msg > >( message, "image" )
         .def( py::init<>() )
-        .def_static( "create_topic", &image_msg::create_topic )
+        .def_static( "create_topic", &image_msg::create_topic, py::call_guard< py::gil_scoped_release >() )
         .def_property(
             "data",
             []( image_msg const & self ) { return py::memoryview::from_memory( self.raw().data().data(), self.raw().data().size() ); },
@@ -726,7 +742,7 @@ PYBIND11_MODULE(NAME, m) {
     using compressed_image_msg = realdds::topics::compressed_image_msg;
     py::class_< compressed_image_msg, std::shared_ptr< compressed_image_msg > >( message, "compressed_image" )
         .def( py::init<>() )
-        .def_static( "create_topic", &compressed_image_msg::create_topic )
+        .def_static( "create_topic", &compressed_image_msg::create_topic, py::call_guard< py::gil_scoped_release >() )
         .def_property(
             "data",
             []( compressed_image_msg const & self ) { return py::memoryview::from_memory( self.raw().data().data(), self.raw().data().size() ); },
@@ -771,7 +787,7 @@ PYBIND11_MODULE(NAME, m) {
     using participant_entities_info_msg = realdds::topics::ros2::participant_entities_info_msg;
     py::class_< participant_entities_info_msg, std::shared_ptr< participant_entities_info_msg > >( message, "participant_entities_info" )
         .def( py::init<>() )
-        .def_static( "create_topic", &participant_entities_info_msg::create_topic )
+        .def_static( "create_topic", &participant_entities_info_msg::create_topic, py::call_guard< py::gil_scoped_release >() )
         .def_property( "gid", &participant_entities_info_msg::gid, &participant_entities_info_msg::set_gid )
         .def( "__bool__", &participant_entities_info_msg::is_valid )
         .def( "__repr__",
@@ -834,7 +850,8 @@ PYBIND11_MODULE(NAME, m) {
         .def_static(
             "create_topic",
             static_cast< std::shared_ptr< dds_topic > ( * )( std::shared_ptr< dds_participant > const &,
-                                                             std::string const & ) >( &blob_msg::create_topic ) )
+                                                             std::string const & ) >( &blob_msg::create_topic ),
+            py::call_guard< py::gil_scoped_release >() )
         .def( "data", []( blob_msg const & self ) { return self.data(); } )
         .def( "size", []( blob_msg const & self ) { return self.data().size(); } )
         .def( "crc", []( blob_msg const & self ) { return rsutils::number::calc_crc32( self.data().data(), self.data().size() ); } )
@@ -886,7 +903,7 @@ PYBIND11_MODULE(NAME, m) {
     using imu_msg = realdds::topics::imu_msg;
     py::class_< imu_msg, std::shared_ptr< imu_msg > >( message, "imu" )
         .def( py::init<>() )
-        .def_static( "create_topic", &imu_msg::create_topic )
+        .def_static( "create_topic", &imu_msg::create_topic, py::call_guard< py::gil_scoped_release >() )
         .def_property(
             "gyro_data",
             []( imu_msg const & self ) { return get_vector3( self.gyro_data() ); },
@@ -928,7 +945,10 @@ PYBIND11_MODULE(NAME, m) {
     using realdds::dds_device_broadcaster;
     py::class_< dds_device_broadcaster, std::shared_ptr< dds_device_broadcaster > >( m, "device_broadcaster" )
         .def( py::init<>( []( std::shared_ptr< dds_publisher > const & publisher, device_info const & device_info )
-                          { return std::make_shared< dds_device_broadcaster >( publisher, device_info, nullptr ); } ) );
+                          {
+                              py::gil_scoped_release release;
+                              return std::make_shared< dds_device_broadcaster >( publisher, device_info, nullptr );
+                          } ) );
 
     using realdds::dds_option;
     py::class_< dds_option, std::shared_ptr< dds_option > >( m, "option" )
@@ -1153,8 +1173,9 @@ PYBIND11_MODULE(NAME, m) {
 
     using realdds::dds_device_server;
     py::class_< dds_device_server, std::shared_ptr< dds_device_server > >( m, "device_server" )
-        .def( py::init< std::shared_ptr< dds_participant > const&, std::string const& >() )
-        .def( "init", &dds_device_server::init )
+        .def( py::init( &make_gil_releasing< dds_device_server,
+                                             std::shared_ptr< dds_participant > const &, std::string const & > ) )
+        .def( "init", &dds_device_server::init, py::call_guard< py::gil_scoped_release >() )
         .def( "guid", &dds_device_server::guid )
         .def( "streams",
               []( dds_device_server const & self )
@@ -1169,8 +1190,8 @@ PYBIND11_MODULE(NAME, m) {
             []( dds_device_server & self, json const & j ) { self.publish_notification( j ); },
             py::call_guard< py::gil_scoped_release >() )
         .def( "publish_metadata", &dds_device_server::publish_metadata, py::call_guard< py::gil_scoped_release >() )
-        .def( "broadcast", &dds_device_server::broadcast )
-        .def( "broadcast_disconnect", &dds_device_server::broadcast_disconnect, py::arg( "ack-timeout" ) = dds_time() )
+        .def( "broadcast", &dds_device_server::broadcast, py::call_guard< py::gil_scoped_release >() )
+        .def( "broadcast_disconnect", &dds_device_server::broadcast_disconnect, py::arg( "ack-timeout" ) = dds_time(), py::call_guard< py::gil_scoped_release >() )
         .def( FN_FWD( dds_device_server, on_set_option,
                       (dds_device_server *, std::shared_ptr< realdds::dds_option > const &, json_ref &&),
                       ( std::shared_ptr< realdds::dds_option > const & option, json & value ),
@@ -1213,19 +1234,19 @@ PYBIND11_MODULE(NAME, m) {
 
     using realdds::dds_depth_stream;
     py::class_< dds_depth_stream, std::shared_ptr< dds_depth_stream > >( m, "depth_stream", video_stream_client_base )
-        .def( py::init< std::string const &, std::string const & >(), "stream_name"_a, "sensor_name"_a );
+        .def( py::init( &make_gil_releasing< dds_depth_stream, std::string const &, std::string const & > ), "stream_name"_a, "sensor_name"_a );
 
     using realdds::dds_ir_stream;
     py::class_< dds_ir_stream, std::shared_ptr< dds_ir_stream > >( m, "ir_stream", video_stream_client_base )
-        .def( py::init< std::string const &, std::string const & >(), "stream_name"_a, "sensor_name"_a );
+        .def( py::init( &make_gil_releasing< dds_ir_stream, std::string const &, std::string const & > ), "stream_name"_a, "sensor_name"_a );
 
     using realdds::dds_color_stream;
     py::class_< dds_color_stream, std::shared_ptr< dds_color_stream > >( m, "color_stream", video_stream_client_base )
-        .def( py::init< std::string const &, std::string const & >(), "stream_name"_a, "sensor_name"_a );
+        .def( py::init( &make_gil_releasing< dds_color_stream, std::string const &, std::string const & > ), "stream_name"_a, "sensor_name"_a );
 
     using realdds::dds_confidence_stream;
     py::class_< dds_confidence_stream, std::shared_ptr< dds_confidence_stream > >( m, "confidence_stream", video_stream_client_base )
-        .def( py::init< std::string const &, std::string const & >(), "stream_name"_a, "sensor_name"_a );
+        .def( py::init( &make_gil_releasing< dds_confidence_stream, std::string const &, std::string const & > ), "stream_name"_a, "sensor_name"_a );
 
     using realdds::dds_motion_stream;
     py::class_< dds_motion_stream, std::shared_ptr< dds_motion_stream > >
@@ -1252,7 +1273,7 @@ PYBIND11_MODULE(NAME, m) {
     using realdds::dds_object_detection_stream;
     py::class_< dds_object_detection_stream, std::shared_ptr< dds_object_detection_stream > >(
         m, "object_detection_stream", perception_stream_client_base )
-        .def( py::init< std::string const &, std::string const & >(), "stream_name"_a, "sensor_name"_a );
+        .def( py::init( &make_gil_releasing< dds_object_detection_stream, std::string const &, std::string const & > ), "stream_name"_a, "sensor_name"_a );
 
 
     using subscription = rsutils::subscription;
@@ -1277,7 +1298,8 @@ PYBIND11_MODULE(NAME, m) {
     py::class_< dds_device,
         std::shared_ptr< dds_device >  // handled with a shared_ptr
     >( m, "device" )
-        .def( py::init< std::shared_ptr< dds_participant > const &, device_info const & >() )
+        .def( py::init( &make_gil_releasing< dds_device,
+                                             std::shared_ptr< dds_participant > const &, device_info const & > ) )
         .def( "device_info", &dds_device::device_info )
         .def( "participant", &dds_device::participant )
         .def( "server_guid", &dds_device::server_guid )
@@ -1301,21 +1323,21 @@ PYBIND11_MODULE(NAME, m) {
               []( dds_device & self, std::function< void( dds_device &, py::object && ) > callback )
               {
                   return std::make_shared< subscription >( self.on_metadata_available(
-                      [&self, callback]( std::shared_ptr< const json > const & pj )
+                      [&self, callback = rsutils::py::gated( std::move( callback ) )]( std::shared_ptr< const json > const & pj )
                       { FN_FWD_CALL( dds_device, "on_metadata_available", callback( self, json_to_py( *pj ) ); ) } ) );
               } )
         .def( "on_device_log",
               []( dds_device & self, std::function< void( dds_device &, dds_nsec, char, std::string const &, py::object && ) > callback )
               {
                   return std::make_shared< subscription >( self.on_device_log(
-                      [&self, callback]( dds_nsec timestamp, char type, std::string const & text, json const & data )
+                      [&self, callback = rsutils::py::gated( std::move( callback ) )]( dds_nsec timestamp, char type, std::string const & text, json const & data )
                       { FN_FWD_CALL( dds_device, "on_device_log", callback( self, timestamp, type, text, json_to_py( data ) ); ) } ) );
               } )
         .def( "on_notification",
               []( dds_device & self, std::function< void( dds_device &, std::string const &, py::object && ) > callback )
               {
                   return std::make_shared< subscription >( self.on_notification(
-                      [&self, callback]( std::string const & id, json const & data )
+                      [&self, callback = rsutils::py::gated( std::move( callback ) )]( std::string const & id, json const & data )
                       { FN_FWD_CALL( dds_device, "on_notification", callback( self, id, json_to_py( data ) ); ) } ) );
               } )
         .def( "n_streams", &dds_device::number_of_streams )
@@ -1332,10 +1354,10 @@ PYBIND11_MODULE(NAME, m) {
                   self.foreach_option( [&]( std::shared_ptr< dds_option > const & option ) { options.push_back( option ); } );
                   return options;
               } )
-        .def( "set_option_value", &dds_device::set_option_value )
-        .def( "query_option_value", &dds_device::query_option_value )
-        .def( "set_filter_value", &dds_device::set_embedded_filter)
-        .def( "query_filter_value", &dds_device::query_embedded_filter)
+        .def( "set_option_value", &dds_device::set_option_value, py::call_guard< py::gil_scoped_release >() )
+        .def( "query_option_value", &dds_device::query_option_value, py::call_guard< py::gil_scoped_release >() )
+        .def( "set_filter_value", &dds_device::set_embedded_filter, py::call_guard< py::gil_scoped_release >() )
+        .def( "query_filter_value", &dds_device::query_embedded_filter, py::call_guard< py::gil_scoped_release >() )
         .def(
             "send_control",
             []( dds_device & self, json const & j, bool wait_for_reply )
@@ -1359,10 +1381,10 @@ PYBIND11_MODULE(NAME, m) {
         } );
 
     using realdds::dds_device_watcher;
-    py::class_< dds_device_watcher >( m, "device_watcher" )
-        .def( py::init< std::shared_ptr< dds_participant > const & >() )
-        .def( "start", &dds_device_watcher::start )
-        .def( "stop", &dds_device_watcher::stop )
+    py::class_< dds_device_watcher, std::shared_ptr< dds_device_watcher > >( m, "device_watcher" )
+        .def( py::init( &make_gil_releasing< dds_device_watcher, std::shared_ptr< dds_participant > const & > ) )
+        .def( "start", &dds_device_watcher::start, py::call_guard< py::gil_scoped_release >() )
+        .def( "stop", &dds_device_watcher::stop, py::call_guard< py::gil_scoped_release >() )
         .def( "is_stopped", &dds_device_watcher::is_stopped )
         .def( FN_FWD( dds_device_watcher,
                       on_device_added,

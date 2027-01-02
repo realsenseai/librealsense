@@ -22,5 +22,16 @@
         "surface_height_slope": 0.0,
         "surface_height_slope_start": 1.0,
         "surface_height_max": 0.1
+    },
+    "planefit_params": {
+        "enable": false,
+        "hold_frames": 15,
+        "fit_interval": 1,
+        "search_angle": 60.0,
+        "search_below": 0.4,
+        "search_above": 0.4,
+        "guard_height": 0.1,
+        "guard_angle": 10.0,
+        "fallback_widen": 0.5
     }
 }

@@ -20,6 +20,7 @@ import pyrealsense2 as rs
 log = logging.getLogger(__name__)
 
 pytestmark = [
+    pytest.mark.extras_type_exclude("GMSL"),   # the USB dual RGB and GMSL dedicated sensor runs cover it
     pytest.mark.device("D400*"),
     pytest.mark.device_each("D500*"),
 ]
@@ -152,8 +153,8 @@ def _deserialize_blob(blob, lane="depth_png"):
         assert img is not None, "cv2.imdecode failed on recorded PNG"
         assert img.dtype == np.uint16, f"expected 16-bit depth PNG, got {img.dtype}"
         return img.tobytes()
-    if lane in ("color_png_bgr", "color_png_rgb"):
-        assert "png compressed bgr8" in fmt, f"unexpected format string: '{fmt}'"
+    if lane in ("color_png_bgr", "color_png_rgb", "mono_png"):
+        assert ("mono8; png compressed mono8" if lane == "mono_png" else "png compressed bgr8") in fmt, f"unexpected format string: '{fmt}'"
         assert payload[:8] == PNG_MAGIC, f"expected PNG magic, got {payload[:8].hex()}"
         img = cv2.imdecode(np.frombuffer(payload, np.uint8), cv2.IMREAD_UNCHANGED)
         assert img is not None, "cv2.imdecode failed on recorded PNG"
@@ -199,6 +200,7 @@ def _playback_frames(filename, stream_type):
     (rs.stream.color, rs.format.bgr8, 3, "color_png_bgr", "Color_0", "/Color_0/image/data/compressed"),
     (rs.stream.color, rs.format.rgb8, 3, "color_png_rgb", "Color_0", "/Color_0/image/data/compressed"),
     (rs.stream.color, rs.format.yuyv, 2, "zstd", "Color_0", "/Color_0/image/data/compressed"),
+    (rs.stream.segmentation, rs.format.y8, 1, "mono_png", "Segmentation_0", "/Segmentation_0/image/data/compressed"),
 ])
 def test_compressed_frames_match_playback(tmp_path, stream_type, fmt, bpp, lane, stream_name, topic_suffix):
     bag = str(tmp_path / "recording.db3")
@@ -240,6 +242,7 @@ def _record_live_bag(filename, dev):
     depth_sensor.open(depth_profile)
     depth_sensor.start(frame_queue)
 
+    frame_queue.wait_for_frame(5000)  # record only once streaming has started
     time.sleep(LIVE_RECORD_SECONDS)
 
     recorder.pause()
@@ -255,10 +258,10 @@ def test_live_compressed_frames_match_playback(tmp_path, test_device):
     _record_live_bag(bag, dev)
 
     blobs = _read_frame_blobs(bag)
+    assert blobs, "no frames recorded"
     sqlite_pixels = [_deserialize_blob(b) for b in blobs]
     playback_pixels = _playback_frames(bag, rs.stream.depth)
 
-    assert sqlite_pixels, "no frames recorded"
     assert len(sqlite_pixels) == len(playback_pixels), \
         f"frame count mismatch: {len(sqlite_pixels)} blobs vs {len(playback_pixels)} playback frames"
 

@@ -9,6 +9,7 @@ import time
 from contextlib import ExitStack, contextmanager
 import pytest
 import pyrealsense2 as rs
+import pyrsutils as rsutils
 from rspy.timer import Timer
 import logging
 log = logging.getLogger(__name__)
@@ -243,7 +244,7 @@ def test_enable_while_streaming(filters, mode):
 
 
 @pytest.mark.context("nightly")
-def test_downscale_x4_with_decimation_stream_smoke(filters):
+def test_downscale_x4_with_decimation_stream_smoke(test_device, filters):
     """Check SDK admission, depth frame delivery, and ICR application with Decimation configured."""
     sensor, icr, decimation = filters
     profile = next((p for p in _depth_profiles(sensor) if _describe(p) == "640x360@30"), None)
@@ -254,7 +255,7 @@ def test_downscale_x4_with_decimation_stream_smoke(filters):
     _set_icr(icr, "downscale_x4", 1)
     queue = rs.frame_queue(10)
     with _streaming(sensor, profile, queue.enqueue):
-        frame_numbers = []
+        frame_numbers, metadata = [], []
         for _ in range(30):
             frame = queue.wait_for_frame(5000)
             video = frame.as_video_frame()
@@ -262,6 +263,14 @@ def test_downscale_x4_with_decimation_stream_smoke(filters):
             assert (video.get_width(), video.get_height()) == (640, 360)
             assert frame.get_data_size() == 640 * 360 * 2
             frame_numbers.append(frame.get_frame_number())
+            if frame.supports_frame_metadata(rs.frame_metadata_value.embedded_filters):  # DDS can miss a frame's metadata
+                metadata.append(frame.get_frame_metadata(rs.frame_metadata_value.embedded_filters))
         assert all(b > a for a, b in zip(frame_numbers, frame_numbers[1:])), f"frame numbers not increasing: {frame_numbers}"
-        metadata = frame.get_frame_metadata(rs.frame_metadata_value.embedded_filters)
-        assert metadata & ICR_APPLIED_BIT, f"ICR not applied: {metadata:#x}"
+        log.info(f"{len(metadata)} of 30 frames carried the embedded_filters metadata")
+        assert len(metadata) >= 15, f"only {len(metadata)} of 30 frames carried the embedded_filters metadata"
+        # Golden FW below 7.63 can apply ICR a few frames late: once applied, it must stay applied
+        dev, _ = test_device
+        first = 0 if rsutils.version(dev.get_info(rs.camera_info.firmware_version)) >= rsutils.version(7, 63, 0, 0) \
+            else next((i for i, m in enumerate(metadata) if m & ICR_APPLIED_BIT), len(metadata))
+        assert first < len(metadata) and all(m & ICR_APPLIED_BIT for m in metadata[first:]), \
+            f"ICR not applied: {[f'{m:#x}' for m in metadata]}"

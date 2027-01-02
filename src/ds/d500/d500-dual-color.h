@@ -38,11 +38,13 @@ namespace librealsense
         void frame_rates_allowed_or_throw( const stream_profiles & requests ) const;
         static void color_resolutions_allowed_or_throw( const stream_profiles & requests );
         bool color_shares_imagers();
+        bool laser_off() const { return ! has_projector() || ( _passive_depth_mode && _passive_depth_mode->is_full_passive() ); }
 
         void register_color_extrinsics();
         void register_color_metadata();
         void register_passive_depth_option();
         void register_ae_policy_option();
+        void register_rectification_option();
         void register_color_options( std::shared_ptr< const d500_info > const & dev_info );
         std::shared_ptr< uvc_sensor > pick_rgb_pu_raw_endpoint(
             std::shared_ptr< const d500_info > const & dev_info,

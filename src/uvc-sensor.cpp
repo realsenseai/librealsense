@@ -240,9 +240,6 @@ void uvc_sensor::open( const stream_profiles & requests )
     auto all_requests = get_active_streams();
     if( adding )
     {
-        // Checked here, not at opt-in: the pins are known only once the device is powered
-        if( ! std::static_pointer_cast< platform::multi_pins_uvc_device >( _device )->has_pin_per_device() )
-            throw not_implemented_exception( "Adding streams one by one needs a device with a pin per stream" );
         for( auto && req : requests )
             for( auto && cfg : _internal_config )
                 if( std::dynamic_pointer_cast< stream_profile_base >( req )->get_backend_profile().pin_index == cfg.pin_index )
@@ -270,7 +267,7 @@ void uvc_sensor::open( const stream_profiles & requests )
         {
             try
             {
-                _device->close( profile );
+                adding ? _device->close_pin( profile ) : _device->close( profile );  // the other pins keep streaming
             }
             catch( ... )
             {
@@ -280,6 +277,10 @@ void uvc_sensor::open( const stream_profiles & requests )
         update_per_stream_color_fn( get_active_streams() );
     };
 
+    // A GMSL pin needs an owned buffer for padded rows and when callers retain driver buffers.
+    bool const reserve_capture_storage = ! _is_opened && capture_zerocopy_enabled()
+        && get_device().supports_info( RS2_CAMERA_INFO_CONNECTION_TYPE )
+        && get_device().get_info( RS2_CAMERA_INFO_CONNECTION_TYPE ) == "GMSL";
     for( auto && streams : group_by_pin( requests ) )
     {
         auto && pin_profile = streams.front().base;  // a multiplexed pin's streams share one backend profile
@@ -291,6 +292,18 @@ void uvc_sensor::open( const stream_profiles & requests )
             // it outlives the lambda if a frame is released later, on another thread.
             auto zc_inflight = std::make_shared< std::atomic< int > >( 0 );
             _zc_inflight[pin_profile->get_backend_profile().pin_index] = zc_inflight;  // drained before buffers are freed
+            if( reserve_capture_storage )
+                for( auto const & stream : streams )
+                {
+                    auto const format = stream.base->get_format();
+                    bool const dual_raw16 = format == RS2_FORMAT_RAW16 && streams.size() > 1;
+                    if( format != RS2_FORMAT_NV12 && format != RS2_FORMAT_Y8I && format != RS2_FORMAT_Z16 && ! dual_raw16 )
+                        continue;
+                    auto const & video = dynamic_cast< video_stream_profile_interface const & >( *stream.profile );
+                    auto const type = stream.base->get_stream_type();
+                    _source.reserve_frame( { type, stream.base->get_stream_index(), frame_source::stream_to_frame_types( type ) },
+                                           compute_frame_expected_size( video.get_width(), video.get_height(), get_image_bpp( format ) ) );
+                }
             _device->probe_and_commit(
                 pin_profile->get_backend_profile(),
                 [this, streams, resolver, zc_inflight, reported_unnamed = false](
@@ -395,15 +408,21 @@ void uvc_sensor::open( const stream_profiles & requests )
                     if( req_profile->get_stream_type() == RS2_STREAM_CONFIDENCE )
                         bpp = 4;
 
-                    auto extension = frame_source::stream_to_frame_types( req_profile_base->get_stream_type() );
-                    const bool is_perception = ( extension == RS2_EXTENSION_OBJECT_DETECTION_FRAME );
-                    // The depth-mapping streams are the same case: the profile describes the
-                    // occupancy canvas / point-cloud geometry, while the wire carries a framed
-                    // payload with its own headers, so width*height*bpp is not its length.
+                    auto frame_type = req_profile_base->get_stream_type();
+                    if( _frame_type_resolver )
+                        frame_type = _frame_type_resolver( frame_type );
+                    auto extension = frame_source::stream_to_frame_types( frame_type );
+                    const bool is_perception
+                        = ( extension == RS2_EXTENSION_OBJECT_DETECTION_FRAME || extension == RS2_EXTENSION_CUSTOM_NN_FRAME );
+                    // The depth-mapping streams are the same case: their profile is one byte per pixel, while a
+                    // point cloud carries 12 bytes per point (13 with labels).
+                    // The segmentation mask is a plain Y8 image, but mapping_relabel_block checks its size and CRC,
+                    // so it is copied as received too.
                     const bool is_depth_mapping
                         = ( extension == RS2_EXTENSION_LABELED_POINTS )
-                       || ( req_profile_base->get_stream_type() == RS2_STREAM_OCCUPANCY )
-                       || ( req_profile_base->get_stream_type() == RS2_STREAM_POINT_CLOUD );
+                       || ( frame_type == RS2_STREAM_OCCUPANCY )
+                       || ( frame_type == RS2_STREAM_POINT_CLOUD )
+                       || ( frame_type == RS2_STREAM_SEGMENTATION );
 
                     if( ! msp )
                         expected_size = compute_frame_expected_size( width, height, bpp );
@@ -418,15 +437,21 @@ void uvc_sensor::open( const stream_profiles & requests )
 
                     // D401 raw color (GMSL pBAA, USB pRAA) is packed MIPI RAW10 but sized at 16 bpp
                     // (unpacked) here; copy the packed payload verbatim, the rggb converter
-                    // unpacks it downstream. Applies to any raw color frame (e.g. Depth + Color 1,
+                    // unpacks it downstream. Applies to any raw color frame (e.g. Depth + Color 2,
                     // a single color stream), not only the multi-color path.
                     if( req_profile_base->get_format() == RS2_FORMAT_RAW10
                         && req_profile_base->get_stream_type() == RS2_STREAM_COLOR )
                         expected_size = f.frame_size;
 
-                    // The MIPI 64-byte width realignment path must copy (it rewrites the pixel
-                    // layout into a tightly-packed buffer), so it is never eligible for zero-copy.
-                    const bool align64 = ( ( width * bpp >> 3 ) % 64 != 0 && f.frame_size > expected_size );
+                    // Y12I is sized at 32 bpp, the layout of the Jetson VI. A smaller frame holds the camera's own
+                    // 24 bpp pixels, as over USB and from Qualcomm CAMSS.
+                    const bool y12i_24bpp = req_profile_base->get_format() == RS2_FORMAT_Y12I && f.frame_size < expected_size;
+                    const int wire_bpp = y12i_24bpp ? 24 : bpp;
+                    const size_t packed_size = y12i_24bpp ? compute_frame_expected_size( width, height, wire_bpp ) : expected_size;
+
+                    // Removing the line padding must copy (it rewrites the pixel layout into a
+                    // tightly-packed buffer), so it is never eligible for zero-copy.
+                    const bool padded_lines = ( ( width * wire_bpp >> 3 ) % 64 != 0 && f.frame_size > packed_size );
 
                     // Zero-copy capture is taken only on the clean branch where the frame is a
                     // verbatim view of the backend buffer (sizes match exactly, not motion, not
@@ -434,11 +459,11 @@ void uvc_sensor::open( const stream_profiles & requests )
                     const bool do_zc = capture_zerocopy_enabled()
                                        && ! msp  // split IMU reports share one buffer, requeued after the last copy (v4l-uvc-device.cpp)
                                        && ! is_depth_mapping && ! is_perception  // CPU-read payloads; GMSL capture memory is uncached
-                                       && ! align64
+                                       && ! padded_lines
                                        && expected_size == sizeof( uint8_t ) * f.frame_size
                                        && zc_inflight->load( std::memory_order_relaxed ) < ZC_MAX_INFLIGHT;
                     frame_holder fh = _source.alloc_frame(
-                        { req_profile_base->get_stream_type(), req_profile_base->get_stream_index(), extension },
+                        { frame_type, req_profile_base->get_stream_index(), extension },
                         expected_size,
                         std::move( fr->additional_data ),
                         ! do_zc );  // requires_memory=false for zero-copy: the frame points at the backend buffer
@@ -477,30 +502,20 @@ void uvc_sensor::open( const stream_profiles & requests )
                             }
                         }
                         // method should be limited to use of MIPI - not for USB
-                        // the aim is to grab the data from a bigger buffer, which is aligned to 64 bytes,
-                        // when the resolution's width is not aligned to 64
-                        else if( align64 )
+                        // the aim is to grab the pixels from a bigger buffer, whose lines the capture driver padded
+                        else if( padded_lines )
                         {
-                            std::vector< uint8_t > pixels = align_width_to_64(
-                                width, height, bpp, req_profile_base->get_format(), (uint8_t *)f.pixels );
+                            std::vector< uint8_t > pixels = remove_line_padding(
+                                width, height, wire_bpp, req_profile_base->get_format(), (const uint8_t *)f.pixels, f.frame_size );
                             // Clamp rather than trust the layout: a short repack would otherwise read past the buffer
-                            if( pixels.size() < expected_size )
-                                LOG_ERROR( "Realigned frame is " << pixels.size() << " bytes, expected " << expected_size );
-                            memcpy( (void *)fh->get_frame_data(), pixels.data(), std::min( expected_size, pixels.size() ) );
+                            if( pixels.size() < packed_size )
+                                LOG_ERROR( "Repacked frame is " << pixels.size() << " bytes, expected " << packed_size );
+                            memcpy( (void *)fh->get_frame_data(), pixels.data(), std::min( packed_size, pixels.size() ) );
                         }
                         else
                         {
-                            // The calibration format Y12BPP is modified to be 32 bits instead of 24 due to an issue
-                            // with MIPI driver and padding that occurs in transmission. For D4xx cameras the original
-                            // 24 bit support is achieved by comparing actual vs expected size: when it is exactly 75%
-                            // of the MIPI-generated size (24/32bpp), then 24bpp-sized image will be processed
-                            if( req_profile_base->get_format() == RS2_FORMAT_Y12I )
-                                if( ( ( expected_size >> 2 ) * 3 ) == sizeof( uint8_t ) * f.frame_size )
-                                    expected_size = sizeof( uint8_t ) * f.frame_size;
-
-                            assert( is_perception || msp
-                                    || expected_size == sizeof( uint8_t ) * f.frame_size );
-                            memcpy( (void *)fh->get_frame_data(), f.pixels, expected_size );
+                            assert( is_perception || msp || packed_size == sizeof( uint8_t ) * f.frame_size );
+                            memcpy( (void *)fh->get_frame_data(), f.pixels, packed_size );
                         }
 
                         auto && video = dynamic_cast< video_frame * >( fh.frame );
@@ -714,7 +729,7 @@ void uvc_sensor::close_streams( const stream_profiles & profiles )
     {
         try  // Handle disconnect event
         {
-            _device->close( profile );
+            _device->close_pin( profile );
         }
         catch( ... )
         {

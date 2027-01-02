@@ -671,7 +671,15 @@ namespace librealsense
         rsutils::deferred preset_recover;
         if( apply_preset )
         {
-            preset_recover = change_preset();
+            auto preset = RS2_RS400_VISUAL_PRESET_HIGH_ACCURACY;
+            // Fall back to Default when the USB preset range stops below High Accuracy (DDS presets are strings, not preset IDs)
+            if( _depth_sensor && _depth_sensor->supports_option( RS2_OPTION_VISUAL_PRESET ) )
+            {
+                auto & opt = _depth_sensor->get_option( RS2_OPTION_VISUAL_PRESET );
+                if( opt.get_value_type() == RS2_OPTION_TYPE_FLOAT && opt.get_range().max < preset )
+                    preset = RS2_RS400_VISUAL_PRESET_DEFAULT;
+            }
+            preset_recover = change_preset( preset );
             std::this_thread::sleep_for( std::chrono::milliseconds( 200 ) );
         }
 
@@ -1018,7 +1026,9 @@ namespace librealsense
         return calib;
     }
 
-    rsutils::deferred d500_auto_calibrated::change_preset()
+    const char * get_string( rs2_rs400_visual_preset value );  // rs_advanced_mode.cpp
+
+    rsutils::deferred d500_auto_calibrated::change_preset( rs2_rs400_visual_preset visual_preset )
     {
         if( ! _depth_sensor )
             throw not_implemented_exception( "Depth sensor must be supplied to d500_auto_calibrated" );
@@ -1027,16 +1037,16 @@ namespace librealsense
         {
             auto & opt = _depth_sensor->get_option( RS2_OPTION_VISUAL_PRESET );
             auto old_preset = opt.get_value();
-            rsutils::json custom, high_accuracy;
+            rsutils::json custom, target;
             switch( opt.get_value_type() )
             {
                 case RS2_OPTION_TYPE_FLOAT: // USB visual preset type is float
                     custom = RS2_RS400_VISUAL_PRESET_CUSTOM;
-                    high_accuracy = RS2_RS400_VISUAL_PRESET_HIGH_ACCURACY;
+                    target = visual_preset;
                     break;
                 case RS2_OPTION_TYPE_STRING:  // DDS visual preset type is a string
                     custom = "Custom";
-                    high_accuracy = "High Accuracy";
+                    target = get_string( visual_preset );
                     break;
                 default:
                     throw invalid_value_exception( "Unsupported option type" );
@@ -1052,7 +1062,7 @@ namespace librealsense
                     throw not_implemented_exception( "Calibration with custom visual preset requires advanced mode support" );
                 old_preset_values = advanced_mode->get_all();
             }
-            opt.set_value( high_accuracy );
+            opt.set_value( target );
 
             return rsutils::deferred( [&opt, old_preset, is_custom, advanced_mode, old_preset_values]
             {

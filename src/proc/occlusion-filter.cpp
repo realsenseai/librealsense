@@ -179,7 +179,9 @@ namespace librealsense
            // after rotation : height = points_width , width = points_height
            for (int i = 0; i < rotated_depth_height; i++)
            {
-               for (int j = 0; j < rotated_depth_width; j++)
+               // Each pixel is compared with the next one in its row, so the last pixel of a row has none: comparing
+               // it read the next row, and past the end of the image on the last row
+               for (int j = 0; j + 1 < rotated_depth_width; j++)
                {
                    // before depth frame rotation: occlusion detected in the positive direction of Y
                    // after rotation : scan from right to left (positive direction of X) to detect occlusion

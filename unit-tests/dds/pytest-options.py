@@ -226,3 +226,23 @@ else:
 
         remote.run( 'close_server()' )
 #############################################################################################
+    def test_option_reply_with_notification_subscriber(remote_server_and_participant):
+        # Subscribers are called before the reply reaches the waiting thread, so a binding that
+        # holds the GIL while it waits blocks its own reply and times out
+        remote, participant = remote_server_and_participant
+
+        remote.run( 'test_device_options_discovery( [1] )' )
+        device = dds.device( participant, info )
+        device.wait_until_ready()
+        option = device.options()[0]
+
+        notifications = []
+        subscription = device.on_notification( lambda device, id, data: notifications.append( id ) )
+
+        device.set_option_value( option, 2 )
+        check.equal( option.get_value(), 2 )
+        check.equal( device.query_option_value( option ), 2 )
+        check.equal( notifications, ['set-option', 'query-option'] )
+
+        remote.run( 'close_server()' )
+        device = None

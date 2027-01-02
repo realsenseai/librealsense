@@ -43,6 +43,8 @@ namespace rs2
         return strcasecmp(a.c_str(), b.c_str()) == 0;
     }
 
+    static const std::string VID_REALSENSE_CAMERA = "38E5";
+
     inline bool operator==(const device_id& a, const device_id& b)
     {
         return equal(a.vid, b.vid) &&
@@ -147,7 +149,11 @@ namespace rs2
                             {
                                 for (auto&& did : kvp.second)
                                 {
-                                    if (rdid == did)
+                                    // RealSense vendor ID cameras: every interface, as one sensor may stream from several
+                                    auto want = did;
+                                    if( equal( did.vid, VID_REALSENSE_CAMERA ) )
+                                        want.mi = rdid.mi;
+                                    if( rdid == want )
                                     {
                                         std::wstringstream ss;
                                         ss << prefix << "\\" << suffix << "\\#GLOBAL\\Device Parameters";
@@ -169,7 +175,6 @@ namespace rs2
             // Return the max metadata-key count on every interface (all MIs), for all cameras, so new PIDs need no update.
             // Unneeded pins create a very small overhead (~5KB per pin that exists but does not need metadata),
             // Current max count is 4 - depth+IR+color1+color2.
-            static const std::string VID_REALSENSE_CAMERA = "38E5";
             if (equal(vid, VID_REALSENSE_CAMERA)) return 4;
 
             // Not changing previous (D400) cameras behavior
@@ -255,8 +260,8 @@ namespace rs2
                 // If it's not parsed, it's not a valid USB device; return the default
                 return super::is_enabled( id );
 
-            bool res = false;
-            foreach_device_path({ did }, [&res, did](const device_id&, std::wstring path) {
+            bool res = false, all = true;
+            foreach_device_path({ did }, [&res, &all, did](const device_id&, std::wstring path) {
 
                 HKEY key;
                 if (RegOpenKeyEx(HKEY_LOCAL_MACHINE, path.c_str(), 0, KEY_READ | KEY_WOW64_64KEY, &key) == ERROR_SUCCESS)
@@ -285,11 +290,12 @@ namespace rs2
                         found = found && MetadataBufferSizeInKB;
                     }
 
-                    if (found) res = true;
+                    res = true;
+                    all = all && found;
                 }
             });
 
-            return res;
+            return res && all;
         }
 
         void enable_metadata() override

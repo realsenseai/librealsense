@@ -130,6 +130,37 @@ namespace librealsense
         std::weak_ptr< sensor_base > _sensor;
     };
     
+    // Debug: the pose tracker draws its features on the color frames
+    class tracker_overlay_option : public option_base
+    {
+    public:
+        explicit tracker_overlay_option( std::shared_ptr< hw_monitor > hwm );
+
+        static int const GET_OVERLAY_STATE = 0;
+        static int const SET_OVERLAY_STATE = 1;
+
+        void set( float value ) override;
+        float query() const override;
+        bool is_enabled() const override { return true; }
+        const char * get_description() const override
+        {
+            return "Debug: the pose tracker draws its features on the color frames";
+        }
+        const char * get_value_description( float value ) const override
+        {
+            switch( int( value ) )
+            {
+            case 0: return "Off";
+            case 1: return "On";
+            case 2: return "Test pattern";
+            }
+            return nullptr;
+        }
+
+    private:
+        std::weak_ptr< hw_monitor > _hwm;
+    };
+
     class d500_thermal_compensation_option : public bool_option
     {
     public:
@@ -142,27 +173,6 @@ namespace librealsense
         std::weak_ptr< hw_monitor > _hwm;
     };
     
-    // Dual-RGB rectification toggle, sent over the HWM CUSTOM_CMD with the DUAL_RGB_RECTIFY sub-command.
-    // Temporary until FW exposes a dedicated XU: there is no matching read command, so query() returns
-    // the last value set.
-    class dual_rgb_rectification_option : public bool_option
-    {
-    public:
-        dual_rgb_rectification_option( std::shared_ptr< hw_monitor > hwm, const std::weak_ptr< sensor_base > & ep );
-
-        void set( float value ) override;
-        const char * get_description() const override
-        {
-            return "Dual RGB rectification enabling ON (1) / OFF (0). Can only be set before streaming";
-        }
-
-        static uint32_t const DUAL_RGB_RECTIFY_SUB_CMD = 0x29;
-
-    private:
-        std::shared_ptr< hw_monitor > _hwm;
-        std::weak_ptr< sensor_base > _sensor;
-    };
-
     // Device-side depth-to-color alignment. Enabling it replaces the raw depth payload (over USB) with Z16 projected into the color viewport,
     // so the mode may only change while the sensor is closed. Last known value is cached because intrinsics lookups consult it per frame.
     class d500_enable_aligned_depth_option : public uvc_xu_option< uint8_t >
@@ -186,9 +196,8 @@ namespace librealsense
         std::vector< std::function< void( bool ) > > _observers;
     };
 
-    // Which exposure classes produce depth. The firmware applies the mode at stream start, and in Full Passive
-    // it takes the laser and the AE policy over - the policy is moved to Color Priority along with the mode,
-    // since the firmware keeps reporting whatever was selected before.
+    // Which depth frames are delivered: active, both, or passive. Set with the streams stopped; entering Full Passive
+    // moves the AE policy to Color Priority, since the firmware does not.
     class passive_depth_mode_option : public uvc_xu_option< uint8_t >
     {
     public:
@@ -200,7 +209,8 @@ namespace librealsense
 
         // Cached state, free of a firmware round-trip: the gated controls consult it on every UI refresh,
         // and it only changes under set() below.
-        bool is_full_passive() const { return _full_passive; }
+        bool is_full_passive() const { return _mode == RS2_PASSIVE_DEPTH_MODE_FULL; }
+        bool is_alternating() const { return _mode == RS2_PASSIVE_DEPTH_MODE_ALTERNATING; }
 
         // Wired once while the device is built, before it is reachable by any other thread - the same
         // contract as d500_enable_aligned_depth_option::add_observer.
@@ -208,14 +218,15 @@ namespace librealsense
 
     private:
         std::weak_ptr< option > _ae_policy;
-        std::atomic< bool > _full_passive;
+        std::atomic< int > _mode;
         // Pairs the write with its read-back, so concurrent sets cannot leave the cache on the losing value.
         std::mutex _set_mutex;
     };
 
-    // A control that Full Passive Depth takes over: the firmware forces the laser off there, so the host
+    // A laser control that Full Passive Depth locks: that mode delivers only laser-off frames, so the host
     // refuses changes and reports the control locked instead of letting a write silently do nothing.
-    // raw_ep is passed for a control the firmware also fixes for the duration of a stream.
+    // raw_ep is passed for the emitter, which is also locked while streaming in Alternating: turning it off there
+    // stops the alternation and every frame is reported active.
     class passive_depth_locked_option : public proxy_option
     {
     public:
@@ -227,32 +238,33 @@ namespace librealsense
         bool is_read_only() const override;
 
     private:
+        bool alternating_while_streaming() const;
+
         std::weak_ptr< passive_depth_mode_option > _passive_depth_mode;
         std::weak_ptr< uvc_sensor > _raw_ep;
     };
 
-    // Auto-exposure policy of a dual-RGB depth sensor. Full Passive Depth locks the policy to Color Priority in
-    // firmware, so Hybrid drops out of the reported range and is refused while that mode is active.
+    // Auto-exposure policy of a dual-RGB depth sensor; Hybrid is refused while the laser is off (Full Passive Depth or no
+    // projector), as the design requires and the firmware does not enforce yet.
     class colored_ir_ae_policy_option : public uvc_xu_option< uint8_t >
     {
     public:
         colored_ir_ae_policy_option( const std::weak_ptr< uvc_sensor > & raw_ep,
                                      const std::map< float, std::string > & description_per_value,
-                                     const std::weak_ptr< passive_depth_mode_option > & passive_depth_mode );
+                                     std::function< bool() > laser_off );
 
         void set( float value ) override;
         option_range get_range() const override;
         bool is_read_only() const override;
 
     private:
-        std::weak_ptr< passive_depth_mode_option > _passive_depth_mode;
+        std::function< bool() > _laser_off;
     };
 
     class power_line_freq_option : public uvc_pu_option
     {
     public:
-        explicit power_line_freq_option(const std::weak_ptr< uvc_sensor >& ep, rs2_option id,
-            const std::map< float, std::string >& description_per_value);
+        using uvc_pu_option::uvc_pu_option;
 
         virtual option_range get_range() const override
         {

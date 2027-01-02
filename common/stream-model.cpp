@@ -3,6 +3,8 @@
 
 #include "stream-model.h"
 #include "subdevice-model.h"
+#include "labeled-point-cloud-utilities.h"
+#include "segmentation-colors.h"
 #include "viewer.h"
 #include "os.h"
 #include <imgui_internal.h>
@@ -87,6 +89,8 @@ namespace rs2
                 frame_md.md_attributes[i].first = false;
         }
         create_graph(profile.stream_type());
+        if( profile.stream_type() == RS2_STREAM_POSE && dev && ! texture->tracker_pose.has_camera_shape() )
+            texture->tracker_pose.set_camera_shape( pose_renderer::get_camera_shape( dev->dev ) );
         texture->upload(f);
         return texture;
     }
@@ -192,10 +196,11 @@ namespace rs2
         if (profile.stream_type() == RS2_STREAM_OBJECT_DETECTION)
             return false;
 
+        auto const uid = original_profile.unique_id();
         if (dev &&
             (dev->is_paused() ||
             (dev->streaming && dev->dev.is<playback>()) ||
-                (dev->streaming /*&& texture->get_last_frame()*/)))
+                (dev->streaming && (!dev->incremental_streams || (dev->stream_enabled.count(uid) && dev->stream_enabled.at(uid))) /*&& texture->get_last_frame()*/)))
         {
             return true;
         }
@@ -515,6 +520,7 @@ namespace rs2
         if (RS2_STREAM_DEPTH == profile.stream_type()) ++num_of_buttons; // Color map ruler button
         if (RS2_FORMAT_MOTION_XYZ32F == profile.format()) ++num_of_buttons; // Motion graph button
         if (show_safety_zones_button) ++num_of_buttons;
+        if (RS2_STREAM_SEGMENTATION == profile.stream_type()) ++num_of_buttons; // Overlay on color button
         if (show_distance_grid_button)
         {
             ++num_of_buttons; // Distance grid button
@@ -836,6 +842,18 @@ namespace rs2
                     RsImGui::CustomTooltip("Show safety polygons");
                 }
             }
+            ImGui::SameLine();
+        }
+
+        if (RS2_STREAM_SEGMENTATION == profile.stream_type())
+        {
+            label = rsutils::string::from() << textual_icons::adjust << "##Overlay on color " << ui_key;
+            ImGui::PushStyleColor(ImGuiCol_Text, overlay_on_color ? light_blue : light_grey);
+            if (ImGui::Button(label.c_str(), { 24, top_bar_height }))
+                overlay_on_color = ! overlay_on_color;
+            if (ImGui::IsItemHovered())
+                RsImGui::CustomTooltip(overlay_on_color ? "Hide the mask on the color stream" : "Show the mask on the color stream");
+            ImGui::PopStyleColor();
             ImGui::SameLine();
         }
 
@@ -1307,7 +1325,7 @@ namespace rs2
                 auto val = (rs2_frame_metadata_value)i;
                 std::string name = rs2_frame_metadata_to_string(val);
                 if( use_depth_mapping_metadata_adaptations )
-                    name = adapt_depth_mapping_metadata_name( name, dev->safety_camera );  // adaptations imply dev
+                    name = adapt_depth_mapping_metadata_name( name );
                 std::string desc;
                 if( descriptions.find( val ) != descriptions.end() )
                     desc = descriptions[val];
@@ -1439,7 +1457,7 @@ namespace rs2
     void stream_model::add_depth_mapping_metadata_descriptions(std::map<rs2_frame_metadata_value, std::string>& descriptions) const
     {
         std::vector<std::string> meanings;
-        descriptions[RS2_FRAME_METADATA_SAFETY_DEPTH_FRAME_COUNTER] = "Counter of the depth frame upon which the stream was calculated";
+        descriptions[RS2_FRAME_METADATA_DEPTH_FRAME_COUNTER] = "Counter of the depth frame this frame was computed from";
         descriptions[RS2_FRAME_METADATA_SAFETY_LEVEL1] = "Designates the \"Yellow\" zone status: 1 - High, 0 - Low";
         descriptions[RS2_FRAME_METADATA_SAFETY_LEVEL1_ORIGIN] = "When l1 is low - equals to frame_counter in safety_header - For l1=0x1 : hold the Frame id on last transition to High state";
         descriptions[RS2_FRAME_METADATA_SAFETY_LEVEL2] = "Designates the \"Red\" zone status: 1 - High, 0 - Low";
@@ -1510,12 +1528,17 @@ namespace rs2
         descriptions[RS2_FRAME_METADATA_OCCUPANCY_GRID_COLUMNS] = "Number of columns in the grid. Max value is 320 (corresponding to ~6.5M depth with 2cm tile)";
         descriptions[RS2_FRAME_METADATA_OCCUPANCY_CELL_SIZE] = "Edge size of each tile, measured in cm";
         descriptions[RS2_FRAME_METADATA_NUMBER_OF_3D_VERTICES] = "W x H of the organized cloud";
-        descriptions[RS2_FRAME_METADATA_COLOR_FRAME_COUNTER] = "RGB frame matched to the cloud, or used by the segmentation";
+        descriptions[RS2_FRAME_METADATA_COLOR_FRAME_COUNTER] = "Counter of the color frame this frame was computed from";
         descriptions[RS2_FRAME_METADATA_COLOR_SYNC_DELTA] = "Signed Depth - RGB capture timestamp delta, in microseconds";
-        descriptions[RS2_FRAME_METADATA_SEGMENTATION_MODE] = "0 - segmentation not applied, otherwise the mode applied";
-        descriptions[RS2_FRAME_METADATA_SEGMENTATION_CLASSES] = "Bitmask of the segmentation classes applied";
+        descriptions[RS2_FRAME_METADATA_SEGMENTATION_MODE] = "Occupancy grid, labeled and XYZ point cloud, segmentation mask: 0 - segmentation not applied, 1 - applied";
+        descriptions[RS2_FRAME_METADATA_SEGMENTATION_CLASSES] = "Occupancy grid, labeled and XYZ point cloud, segmentation mask: bitmask of the segmentation classes applied";
         descriptions[RS2_FRAME_METADATA_PCL_OCCLUSION_REMOVAL] = "0 - occlusion removal off, 1 - on";
         descriptions[RS2_FRAME_METADATA_AE_POLICY] = "AE policy applied by the FW: 1 - depth priority, 2 - color priority, 3 - hybrid";
+        descriptions[RS2_FRAME_METADATA_NN_SOURCE_FRAME_ID] = "The camera's number of the RGB frame the network ran on, counted from the Custom NN start";
+        descriptions[RS2_FRAME_METADATA_NN_MODEL_GENERATION] = "CRC-32 of the model's metadata; 0 when no model was loaded";
+        for( int s = 0; s < RS2_NN_STATUS_COUNT; ++s )
+            descriptions[RS2_FRAME_METADATA_NN_STATUS] += ( s ? ", " : "" ) + std::to_string( s ) + " - " + rs2_nn_status_to_string( rs2_nn_status( s ) );
+        descriptions[RS2_FRAME_METADATA_NN_MODEL_ID] = "Id of the Custom NN model, from its package; 0 when it has none";
 
         meanings =
         {
@@ -1598,12 +1621,10 @@ namespace rs2
         descriptions[RS2_FRAME_METADATA_SAFETY_SMCU_SW_MONITOR_STATUS] = "SMCU SW Monitor Status:" + get_meaning(RS2_FRAME_METADATA_SAFETY_SMCU_SW_MONITOR_STATUS, meanings, "None");
     }
 
-    std::string stream_model::adapt_depth_mapping_metadata_name( const std::string & name, bool safety_camera ) const
+    std::string stream_model::adapt_depth_mapping_metadata_name( const std::string & name ) const
     {
         if( name == "Manual White Balance" )
             return "White Balance"; // D585S also outputs auto white balance values in this fields so the "manual" in the name is wrong
-        if( name == "Safety Depth Frame Counter" && ! safety_camera )
-            return "Depth Frame Counter";
 
         return name;
     }
@@ -1719,7 +1740,7 @@ namespace rs2
             std::stringstream ss;
             rect cursor_rect{ mouse.cursor.x, mouse.cursor.y };
             auto ts = cursor_rect.normalize(stream_rect);
-            // MAP1 frames are transposed for display (decode_occupancy_cells), so the displayed
+            // Occupancy grids may be transposed for display (decode_occupancy_cells), so the displayed
             // texture is tex_cols x tex_rows, not this stream's native size.
             auto occ_geom = texture->last_occupancy_geometry;
             auto pixel_bounds = (profile.stream_type() == RS2_STREAM_OCCUPANCY && occ_geom.valid)
@@ -1737,6 +1758,10 @@ namespace rs2
                 if (profile.stream_type() == RS2_STREAM_OCCUPANCY)
                 {
                     ss << " " << static_cast< int >( round( val ) );
+                }
+                else if (profile.stream_type() == RS2_STREAM_SEGMENTATION)
+                {
+                    ss << " " << ( val ? rs2_segmentation_class_to_string( labeled_point_cloud_utilities::get_segmentation_pixel_class( int( val ) ) ) : "None" );
                 }
                 else
                 {
@@ -1914,8 +1939,6 @@ namespace rs2
         float total_h = 0.f;
         if (stream_rect.contains(mouse.cursor) && !show_metadata)
         {
-            const auto precision = 3;
-
             ImGui::PushStyleColor(ImGuiCol_Text, light_grey);
             ImGui::PushStyleColor(ImGuiCol_TextSelectedBg, white);
 
@@ -1928,76 +1951,93 @@ namespace rs2
                 y_offset += 30;
             }
 
-            std::string label = rsutils::string::from() << "IMU Stream Info of " << ui_key;
-
-            int const line_h = 18;
-
-            ImVec2 pos{ stream_rect.x, stream_rect.y + y_offset };
-            ImGui::SetCursorScreenPos({ pos.x + 5, pos.y + 5 });
-            if( title )
-            {
-                auto rc = ImGui::GetCursorPos();
-                ImGui::SetCursorPos( { rc.x + 12, rc.y + 4 } );
-                ImGui::PushStyleColor( ImGuiCol_Text, from_rgba( 255, 255, 255, 255, true ) );
-                ImGui::Text( "%s", title );
-                ImGui::PopStyleColor( 1 );
-                ImGui::SetCursorPos( { rc.x, rc.y + line_h } );
-                total_h += line_h;
-            }
-
-            struct motion_data {
-                std::string name;
-                float coordinate;
-                std::string units;
-                std::string toolTip;
-                ImVec4 colorFg;
-                ImVec4 colorBg;
-                int nameExtraSpace;
-            };
-
             float norm = std::sqrt((axis.x*axis.x) + (axis.y*axis.y) + (axis.z*axis.z));
-
-            std::vector<motion_data> motion_vector = { { "X", axis.x, units, "Vector X", from_rgba(233, 0, 0, 255, true) , from_rgba(233, 0, 0, 255, true), 0},
-                                                    { "Y", axis.y, units, "Vector Y", from_rgba(0, 255, 0, 255, true) , from_rgba(2, 100, 2, 255, true), 0},
-                                                    { "Z", axis.z, units, "Vector Z", from_rgba(85, 89, 245, 255, true) , from_rgba(0, 0, 245, 255, true), 0},
-                                                    { "N", norm, "Norm", "||V|| = SQRT(X^2 + Y^2 + Z^2)",from_rgba(255, 255, 255, 255, true) , from_rgba(255, 255, 255, 255, true), 0} };
-
-            for (auto&& motion : motion_vector)
-            {
-                auto rc = ImGui::GetCursorPos();
-                ImGui::SetCursorPos({ rc.x + 12, rc.y + 4 });
-                ImGui::PushStyleColor(ImGuiCol_Text, motion.colorFg);
-                ImGui::Text("%s:", motion.name.c_str());
-                if (ImGui::IsItemHovered())
-                {
-                    RsImGui::CustomTooltip("%s", motion.toolTip.c_str());
-                }
-                ImGui::PopStyleColor(1);
-
-                ImGui::SameLine();
-                ImGui::PushStyleColor(ImGuiCol_FrameBg, transparent);
-                ImGui::PushStyleColor(ImGuiCol_TextSelectedBg, motion.colorBg);
-
-                ImGui::PushItemWidth(100);
-                ImGui::SetCursorPos({ rc.x + 27 + motion.nameExtraSpace, rc.y + 1 });
-                std::string label = rsutils::string::from() << "##" << ui_key << "." << rc.y << " " << motion.name.c_str();
-                std::string coordinate = rsutils::string::from() << std::fixed << std::setprecision(precision) << std::showpos << motion.coordinate;
-                ImGui::InputText(label.c_str(), (char*)coordinate.c_str(), coordinate.size() + 1, ImGuiInputTextFlags_AutoSelectAll | ImGuiInputTextFlags_ReadOnly);
-                ImGui::PopItemWidth();
-
-                ImGui::SetCursorPos({ rc.x + 80 + motion.nameExtraSpace, rc.y + 4 });
-                ImGui::PushStyleColor(ImGuiCol_Text, from_rgba(255, 255, 255, 100, true));
-                ImGui::Text("(%s)", motion.units.c_str());
-
-                ImGui::PopStyleColor(3);
-                ImGui::SetCursorPos({ rc.x, rc.y + line_h });
-                total_h += line_h;
-            }
+            total_h = show_value_rows( { stream_rect.x, stream_rect.y + y_offset }, title,
+                { { "X", axis.x, units, "Vector X", from_rgba(233, 0, 0, 255, true), from_rgba(233, 0, 0, 255, true), 3 },
+                  { "Y", axis.y, units, "Vector Y", from_rgba(0, 255, 0, 255, true), from_rgba(2, 100, 2, 255, true), 3 },
+                  { "Z", axis.z, units, "Vector Z", from_rgba(85, 89, 245, 255, true), from_rgba(0, 0, 245, 255, true), 3 },
+                  { "N", norm, "Norm", "||V|| = SQRT(X^2 + Y^2 + Z^2)", from_rgba(255, 255, 255, 255, true), from_rgba(255, 255, 255, 255, true), 3 } } );
 
             ImGui::PopStyleColor(5);
         }
         return total_h;
     }
+
+    float stream_model::show_value_rows( ImVec2 pos, char const * title, const std::vector< value_row > & rows )
+    {
+        int const line_h = 18;
+        float total_h = 0.f;
+        // Values and units move right when a name is longer than one letter
+        float extra = 0.f;
+        for( auto && row : rows )
+            extra = std::max( extra, ImGui::CalcTextSize( ( row.name + ":" ).c_str() ).x - ImGui::CalcTextSize( "X:" ).x );
+        ImGui::SetCursorScreenPos( { pos.x + 5, pos.y + 5 } );
+        if( title )
+        {
+            auto rc = ImGui::GetCursorPos();
+            ImGui::SetCursorPos( { rc.x + 12, rc.y + 4 } );
+            ImGui::PushStyleColor( ImGuiCol_Text, from_rgba( 255, 255, 255, 255, true ) );
+            ImGui::Text( "%s", title );
+            ImGui::PopStyleColor( 1 );
+            ImGui::SetCursorPos( { rc.x, rc.y + line_h } );
+            total_h += line_h;
+        }
+
+        for( auto && row : rows )
+        {
+            auto rc = ImGui::GetCursorPos();
+            ImGui::SetCursorPos( { rc.x + 12, rc.y + 4 } );
+            ImGui::PushStyleColor( ImGuiCol_Text, row.fg );
+            ImGui::Text( "%s:", row.name.c_str() );
+            if( ImGui::IsItemHovered() )
+                RsImGui::CustomTooltip( "%s", row.tooltip.c_str() );
+            ImGui::PopStyleColor( 1 );
+
+            ImGui::SameLine();
+            ImGui::PushStyleColor( ImGuiCol_FrameBg, transparent );
+            ImGui::PushStyleColor( ImGuiCol_TextSelectedBg, row.bg );
+
+            ImGui::PushItemWidth( 100 );
+            ImGui::SetCursorPos( { rc.x + 27 + extra, rc.y + 1 } );
+            std::string label = rsutils::string::from() << "##" << ui_key << "." << rc.y << " " << row.name;
+            std::string value = rsutils::string::from() << std::fixed << std::setprecision( row.precision ) << std::showpos << row.value;
+            ImGui::InputText( label.c_str(), (char *)value.c_str(), value.size() + 1,
+                              ImGuiInputTextFlags_AutoSelectAll | ImGuiInputTextFlags_ReadOnly );
+            ImGui::PopItemWidth();
+
+            ImGui::SetCursorPos( { rc.x + 80 + extra, rc.y + 4 } );
+            ImGui::PushStyleColor( ImGuiCol_Text, from_rgba( 255, 255, 255, 100, true ) );
+            ImGui::Text( "(%s)", row.units.c_str() );
+
+            ImGui::PopStyleColor( 3 );
+            ImGui::SetCursorPos( { rc.x, rc.y + line_h } );
+            total_h += line_h;
+        }
+        return total_h;
+    }
+
+
+    float stream_model::show_pose_values( ImVec2 pos, const rs2_pose & pose )
+    {
+        auto const ypr = pose_renderer::to_yaw_pitch_roll( pose.rotation );
+
+        auto const red = from_rgba( 233, 0, 0, 255, true ), green = from_rgba( 0, 255, 0, 255, true ),
+                   blue = from_rgba( 85, 89, 245, 255, true );
+        auto const dark_green = from_rgba( 2, 100, 2, 255, true ), dark_blue = from_rgba( 0, 0, 245, 255, true );
+
+        ImGui::PushStyleColor( ImGuiCol_Text, light_grey );
+        ImGui::PushStyleColor( ImGuiCol_TextSelectedBg, white );
+        auto const h = show_value_rows( pos, nullptr,
+            { { "X", pose.translation.x, "m", "Right", red, red, 3 },
+              { "Y", pose.translation.y, "m", "Down", green, dark_green, 3 },
+              { "Z", pose.translation.z, "m", "Forward", blue, dark_blue, 3 },
+              { "Yaw", ypr.x, "deg", "Yaw (about Y): nose right is positive", green, dark_green, 1 },
+              { "Pitch", ypr.y, "deg", "Pitch (about X): nose up is positive", red, red, 1 },
+              { "Roll", ypr.z, "deg", "Roll (about Z): right side down is positive", blue, dark_blue, 1 } } );
+        ImGui::PopStyleColor( 2 );
+        return h;
+    }
+
 
     void stream_model::show_stream_pose(ImFont* font, const rect &stream_rect,
         const rs2_pose& pose_frame, rs2_stream stream_type, bool fullScreen, float y_offset,
@@ -2296,6 +2336,15 @@ namespace rs2
             dev->normalized_zoom = zoomed_rect.normalize(stream_rect);
         }
         return dev->normalized_zoom;
+    }
+
+    void stream_model::refresh_segmentation_colors()
+    {
+        if( profile.stream_type() != RS2_STREAM_SEGMENTATION || texture->segmentation_colors == get_segmentation_colors() )
+            return;
+        texture->segmentation_colors = get_segmentation_colors();
+        if( auto f = texture->get_last_frame() )
+            texture->upload( f );
     }
 
     void stream_model::show_frame(const rect& stream_rect, const mouse_info& g, std::string& error_message)

@@ -103,14 +103,19 @@ namespace librealsense {
         colorizer();
 
         template<typename T>
-        static void update_histogram(int* hist, const T* depth_data, int w, int h)
+        static void update_histogram(int* hist, const T* depth_data, int w, int h, int stride_in_bytes)
         {
             memset(hist, 0, MAX_DEPTH * sizeof(int));
-            for (auto i = 0; i < w*h; ++i)
+            auto data = reinterpret_cast<const uint8_t*>(depth_data);
+            for (int y = 0; y < h; ++y)
             {
-                T depth_val = depth_data[i];
-                int index = static_cast< int >( depth_val );
-                hist[index] += 1;
+                auto row = reinterpret_cast<const T*>(data + static_cast<size_t>(y) * stride_in_bytes);
+                for (int x = 0; x < w; ++x)
+                {
+                    T depth_val = row[x];
+                    int index = static_cast<int>(depth_val);
+                    hist[index] += 1;
+                }
             }
 
             for (auto i = 2; i < MAX_DEPTH; ++i) hist[i] += hist[i - 1]; // Build a cumulative histogram for the indices in [1,0xFFFF]
@@ -118,6 +123,10 @@ namespace librealsense {
 
         static const int MAX_DEPTH = 0x10000;
         static const int MAX_DISPARITY = 0x2710;
+
+        // The RGB color of every Z16 depth value (MAX_DEPTH * 3 bytes) as this colorizer would paint
+        // the frame: its color scheme, min/max and, when equalizing, the frame's own histogram.
+        void get_color_table( const rs2::frame & depth, uint8_t * table );
 
     protected:
         colorizer(const char* name);
@@ -163,13 +172,11 @@ namespace librealsense {
 
         std::vector<int> _histogram;
         int* _hist_data;
+        std::vector< uint8_t > _z16_table;
 
         int _preset = 0;
         rs2::stream_profile _target_stream_profile;
         rs2::stream_profile _source_stream_profile;
-
-        float   _depth_units = 0.f;
-        float   _d2d_convert_factor = 0.f;
 
         const std::set<rs2_format> _supported_formats = {RS2_FORMAT_Z16, RS2_FORMAT_DISPARITY32};
     };

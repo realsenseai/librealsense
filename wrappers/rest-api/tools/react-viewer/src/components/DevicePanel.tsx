@@ -1,16 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { MutableRefObject, ReactElement } from 'react'
 import { useAppStore } from '../store'
-import type { ControlGroup, DeviceInfo, SensorInfo, OptionInfo, StreamConfig, DeviceState, FirmwareState, SensorConfig } from '../api/types'
-import { SECTIONS, firmwareStatus, optionLabel } from '../api/types'
+import { apiClient } from '../api/client'
+import { downloadFirmware, recommendedFirmware, recommendedSdk } from '../api/firmware'
+import type { ControlGroup, DeviceInfo, SensorInfo, OptionInfo, StreamConfig, DeviceState, FirmwareState, FirmwarePhase } from '../api/types'
+import { SECTIONS, versionStatus, isStreaming, optionLabel } from '../api/types'
 import {
-  applyFormat, applyFps, applyResolution, applyToggle, withStream,
+  applyFormat, applyFps, applyResolution, applyToggle, applyToStream, withStream,
   formatOptions, fpsOptions, resolutionOptions, sharedFps, type Selection,
 } from '../utils/streamSelection'
-import { RefreshCcw, Search, X } from 'lucide-react'
+import { RefreshCcw, Search, Usb, X } from 'lucide-react'
 import { FirmwareProgressModal } from './FirmwareProgressModal'
 import { ToastContainer, type ToastType, type ToastAction } from './Toast'
 import { searchGroup } from '../utils/optionSearch'
+import { addsStreams, BETA_STREAMS, isPerception, labelInStream, streamBlocker, streamTitle } from '../utils/perception'
 import { Collapsible, ToggleSwitch } from './Collapsible'
 
 interface Toast {
@@ -22,18 +25,13 @@ interface Toast {
 
 // Toast once per disabled-device set; re-arm when the set becomes empty.
 function showMetadataEnablePromptIfNeeded(
-  devices: DeviceInfo[],
+  disabledIds: string,
   promptedSetRef: MutableRefObject<string>,
   enableInFlightRef: MutableRefObject<boolean>,
   addToast: (type: ToastType, message: string, action?: ToastAction) => void,
   removeToast: (id: string) => void,
-  enableMetadata: () => Promise<{ status: string; note?: string }>,
+  enableMetadata: () => Promise<void>,
 ): void {
-  const disabledIds = devices
-    .filter(d => d.device_id && d.metadata_enabled === false)
-    .map(d => d.device_id)
-    .sort()
-    .join(' ')
   if (!disabledIds) { promptedSetRef.current = ''; return }
   if (disabledIds === promptedSetRef.current) return
   promptedSetRef.current = disabledIds
@@ -47,13 +45,12 @@ function showMetadataEnablePromptIfNeeded(
         if (enableInFlightRef.current) return
         enableInFlightRef.current = true
         try {
-          const result = await enableMetadata()
+          await enableMetadata()
           removeToast(toastId)
-          const variant = result.status === 'ok' ? 'success' : 'info'
-          addToast(variant, result.note ?? 'Done.')
+          addToast('success', 'Metadata enabled.')
         } catch (err: any) {
           removeToast(toastId)
-          addToast('error', `Failed to enable metadata: ${err?.response?.data?.detail ?? err?.message ?? 'unknown error'}`)
+          addToast('error', `Failed to enable metadata: ${err?.message ?? 'unknown error'}`)
         } finally {
           enableInFlightRef.current = false
         }
@@ -76,14 +73,14 @@ function showFirmwareUpdatePromptsIfNeeded(
   const live = new Set<string>()
   for (const ds of Object.values(deviceStates)) {
     const fw = ds.firmware
-    if (firmwareStatus(ds.device.firmware_version, fw?.recommended) !== 'outdated') continue
+    if (versionStatus(ds.device.info.firmware_version, fw?.recommended) !== 'outdated') continue
     const key = `${ds.device.device_id}:${fw?.recommended ?? ''}`
     live.add(key)
     if (promptedRef.current.has(key)) continue
     promptedRef.current.add(key)
     addToast(
       'info',
-      `${ds.device.name} (S/N ${ds.device.serial_number}): firmware ${ds.device.firmware_version ?? '?'} → ${fw?.recommended ?? '?'} is available.`,
+      `${ds.device.info.name} (S/N ${ds.device.info.serial_number ?? 'Unknown'}): firmware ${ds.device.info.firmware_version ?? '?'} → ${fw?.recommended ?? '?'} is available.`,
       {
         label: 'Update',
         onClick: (toastId) => {
@@ -128,26 +125,22 @@ export function DevicePanel() {
   const {
     devices,
     deviceStates,
+    health,
     isLoadingDevices,
     fetchDevices,
     enableMetadata,
-    toggleDeviceActive,
     resetDevice,
     error,
     clearError,
     updateStreamConfig,
-    updateSensorConfig,
-    startSensorStreaming,
+startSensorStreaming,
     stopSensorStreaming,
     checkFirmwareUpdates,
-    updateFirmwareFromFile,
-    updateFirmwareFromRecommended,
     toggleAdvancedMode,
   } = useAppStore()
 
   const [toasts, setToasts] = useState<Toast[]>([])
-  // Only one FW update can run at a time, so a single-value state is enough.
-  // Snapshot, not a lookup: the camera leaves the device list while it is in DFU.
+  // Snapshot, not a lookup: the camera leaves the device list for a moment each way in and out of recovery mode.
   const [firmwareProgressDevice, setFirmwareProgressDevice] = useState<DeviceInfo | null>(null)
   const [firmwareProgressState, setFirmwareProgressState] = useState<FirmwareState | null>(null)
   const [firmwareFileName, setFirmwareFileName] = useState<string | null>(null)
@@ -155,47 +148,48 @@ export function DevicePanel() {
   // Counter, not just Date.now(): several cameras can raise a firmware proposal in the
   // same tick, and duplicate keys would make React drop all but one toast.
   const toastSeqRef = useRef(0)
-  const addToast = (type: ToastType, message: string, action?: ToastAction) => {
+  const addToast = useCallback((type: ToastType, message: string, action?: ToastAction) => {
     const id = `${Date.now()}-${toastSeqRef.current++}`
     setToasts((prev) => [...prev, { id, type, message, action }])
-  }
+  }, [])
 
   const removeToast = (id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id))
   }
 
-  const handleFirmwareProgressUpdate = (progress: number, phase?: 'downloading' | 'installing') => {
+  const handleFirmwareProgressUpdate = useCallback((progress: number, phase?: FirmwarePhase) => {
     setFirmwareProgressState((prev) =>
       prev
         ? { ...prev, progress, ...(phase ? { phase } : {}) }
         : { is_updating: true, progress, phase }
     )
-  }
+  }, [])
 
-  const handleFirmwareSuccess = (fwVersion: string | null) => {
+  // A new step starts its bar at 0; only 'installing' then fills it, from the firmware_progress events
+  const handleFirmwareStep = useCallback((phase: FirmwarePhase) => handleFirmwareProgressUpdate(0, phase),
+    [handleFirmwareProgressUpdate])
+
+  const handleFirmwareSuccess = useCallback(() => {
     setFirmwareProgressState((prev) =>
       prev
-        ? { ...prev, progress: 1.0, is_updating: false }
+        ? { ...prev, progress: 1.0, is_updating: false, last_error: null }
         : { is_updating: false, progress: 1.0 }
     )
-    addToast('success', `Firmware update successful! Version: ${fwVersion || 'Unknown'}`)
-    // Backend has already refreshed the device list (in _refresh_until_device_returns)
-    // by the time it emits firmware_update_success; pull the new device_infos so
-    // the UI shows the updated firmware_version without a manual Refresh click.
-    fetchDevices(true)
-  }
+    addToast('success', 'Firmware update successful!')
+    // The camera is back by now: pull the new device list so it shows its new firmware_version
+    fetchDevices()
+  }, [addToast, fetchDevices])
 
-  const handleFirmwareError = (error: string) => {
+  const handleFirmwareError = useCallback((error: string) => {
     setFirmwareProgressState((prev) =>
       prev
         ? { ...prev, is_updating: false, last_error: error }
         : { is_updating: false, progress: 0, last_error: error }
     )
     addToast('error', `Firmware update failed: ${error}`)
-    // Device may or may not have returned; refresh so the UI reflects the
-    // current connection state (e.g. stuck-in-DFU disappears from the list).
-    fetchDevices(true)
-  }
+    // It may be back, or left in recovery mode, where it is listed to be updated again
+    fetchDevices()
+  }, [addToast, fetchDevices])
 
   const handleCloseFirmwareModal = () => {
     setFirmwareProgressDevice(null)
@@ -208,28 +202,40 @@ export function DevicePanel() {
       setFirmwareFileName(label)
       setFirmwareProgressDevice(device)
       setFirmwareProgressState({ is_updating: true, phase, progress: 0, last_error: null })
-      // Rejected outright: no Socket.IO event will arrive, so close the modal ourselves.
-      run(device.device_id).catch((error: Error) => {
-        handleCloseFirmwareModal()
-        addToast('error', error.message)
-      })
+      run(device.device_id).then(handleFirmwareSuccess, (err: any) =>
+        handleFirmwareError(err?.message ?? 'Firmware update failed'))
     },
-    [],
+    [handleFirmwareSuccess, handleFirmwareError],
   )
 
   const handleUpdateFirmwareFromFile = (device: DeviceInfo, file: File) =>
-    startFirmwareUpdate(device, file.name, undefined, (deviceId) => updateFirmwareFromFile(deviceId, file))
+    startFirmwareUpdate(device, file.name, undefined,
+      (deviceId) => apiClient.updateFirmware(deviceId, file, handleFirmwareStep))
 
   const handleUpdateFromRecommended = useCallback((device: DeviceInfo) => {
     const recommended = useAppStore.getState().deviceStates[device.device_id]?.firmware?.recommended
     const label = recommended ? `Firmware ${recommended}` : 'Recommended firmware'
-    startFirmwareUpdate(device, label, 'downloading', updateFirmwareFromRecommended)
-  }, [startFirmwareUpdate, updateFirmwareFromRecommended])
+    startFirmwareUpdate(device, label, 'downloading', async (deviceId) => {
+      const firmware = await recommendedFirmware(device.info.name)
+      if (!firmware) throw new Error('No recommended firmware for this camera')
+      const image = await downloadFirmware(firmware.link, handleFirmwareProgressUpdate)
+      await apiClient.updateFirmware(deviceId, image, handleFirmwareStep)
+    })
+  }, [startFirmwareUpdate, handleFirmwareProgressUpdate, handleFirmwareStep])
 
   const promptedSetRef = useRef<string>('')
   const enableInFlightRef = useRef<boolean>(false)
   useEffect(() => {
-    showMetadataEnablePromptIfNeeded(devices, promptedSetRef, enableInFlightRef, addToast, removeToast, enableMetadata)
+    // Asked again on each new device list: enabling metadata refreshes it. One gone meanwhile counts as enabled;
+    // answers for a list already replaced are dropped.
+    let stale = false
+    Promise.all(devices.map((d) => apiClient.getMetadataEnabled(d.device_id).catch(() => true)))
+      .then((enabled) => {
+        if (stale) return
+        const disabledIds = devices.filter((_, i) => !enabled[i]).map((d) => d.device_id).sort().join(' ')
+        showMetadataEnablePromptIfNeeded(disabledIds, promptedSetRef, enableInFlightRef, addToast, removeToast, enableMetadata)
+      })
+    return () => { stale = true }
   }, [devices])
 
   // Explicit "Check for Firmware Updates": an outdated result raises the proposal toast
@@ -243,7 +249,7 @@ export function DevicePanel() {
       return
     }
     const device = deviceStates[deviceId]?.device ?? devices.find((d) => d.device_id === deviceId)
-    const status = firmwareStatus(device?.firmware_version, recommended)
+    const status = versionStatus(device?.info.firmware_version, recommended)
     if (status === 'up_to_date') addToast('success', 'Firmware is up to date.')
     else if (status === 'unknown') addToast('info', 'No firmware recommendation available for this device.')
   }
@@ -251,23 +257,33 @@ export function DevicePanel() {
   const promptedFirmwareRef = useRef<Set<string>>(new Set())
   useEffect(() => {
     showFirmwareUpdatePromptsIfNeeded(deviceStates, promptedFirmwareRef, addToast, removeToast, handleUpdateFromRecommended)
-  }, [deviceStates, handleUpdateFromRecommended])
+  }, [deviceStates, handleUpdateFromRecommended, addToast])
+
+  // Each camera name is looked up once, and each recommended version prompted once: all cameras share the server's SDK
+  const checkedSdkNamesRef = useRef<Set<string>>(new Set())
+  const promptedSdkRef = useRef<Set<string>>(new Set())
+  const sdkVersion = health?.sdk_version
+  useEffect(() => {
+    if (!sdkVersion) return
+    devices.forEach(async ({ info: { name } }) => {
+      if (checkedSdkNamesRef.current.has(name)) return
+      checkedSdkNamesRef.current.add(name)
+      try {
+        const sdk = await recommendedSdk(name)
+        if (!sdk || versionStatus(sdkVersion, sdk.version) !== 'outdated' || promptedSdkRef.current.has(sdk.version)) return
+        promptedSdkRef.current.add(sdk.version)
+        addToast('info', `The server's librealsense SDK ${sdkVersion} is outdated: ${sdk.version} is recommended for ${name}.`,
+          { label: 'Get it', href: sdk.link })
+      } catch { // e.g. offline: tried again on the next device list
+        checkedSdkNamesRef.current.delete(name)
+      }
+    })
+  }, [devices, sdkVersion, addToast])
 
   return (
     <div className="p-4">
-      <div className="flex items-center justify-between mb-4">
-        <h2 className="panel-header mb-0">Devices</h2>
-        <button
-          onClick={() => fetchDevices(true)}
-          disabled={isLoadingDevices}
-          aria-label={isLoadingDevices ? 'Refreshing devices…' : 'Refresh devices'}
-          aria-busy={isLoadingDevices}
-          className="p-2 text-rs-muted hover:text-rs-text hover:bg-rs-inset rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-          title={isLoadingDevices ? 'Refreshing…' : 'Refresh devices'}
-        >
-          <RefreshCcw className={`w-5 h-5 ${isLoadingDevices ? 'animate-spin' : ''}`} />
-        </button>
-      </div>
+      {/* The list follows devices_changed: nothing to refresh by hand */}
+      <h2 className="panel-header mb-4">Devices</h2>
 
       {/* Error Display */}
       {error && (
@@ -318,12 +334,10 @@ export function DevicePanel() {
                 key={device.device_id}
                 device={device}
                 deviceState={deviceState}
-                onToggle={() => toggleDeviceActive(device)}
                 onReset={() => resetDevice(device.device_id)}
                 onUpdateStreamConfig={(config) => updateStreamConfig(device.device_id, config)}
-                onUpdateSensorConfig={(sensorId, config) => updateSensorConfig(device.device_id, sensorId, config)}
-                onStartSensorStreaming={(sensorId) => startSensorStreaming(device.device_id, sensorId)}
-                onStopSensorStreaming={(sensorId) => stopSensorStreaming(device.device_id, sensorId)}
+onStartSensorStreaming={(sensorIndex) => startSensorStreaming(device.device_id, sensorIndex)}
+                onStopSensorStreaming={(sensorIndex) => stopSensorStreaming(device.device_id, sensorIndex)}
                 onCheckFirmwareUpdates={() => handleCheckFirmwareUpdates(device.device_id)}
                 onUpdateFirmwareFromFile={(file) => handleUpdateFirmwareFromFile(device, file)}
                 onToggleAdvancedMode={(enable) => toggleAdvancedMode(device.device_id, enable)}
@@ -342,8 +356,6 @@ export function DevicePanel() {
           fileName={firmwareFileName || undefined}
           onClose={handleCloseFirmwareModal}
           onProgressUpdate={handleFirmwareProgressUpdate}
-          onSuccess={handleFirmwareSuccess}
-          onError={handleFirmwareError}
         />
       )}
 
@@ -356,12 +368,10 @@ export function DevicePanel() {
 interface DeviceCardProps {
   device: DeviceInfo
   deviceState?: DeviceState
-  onToggle: () => void
   onReset: () => void
   onUpdateStreamConfig: (config: StreamConfig) => void
-  onUpdateSensorConfig: (sensorId: string, config: Partial<SensorConfig>) => void
-  onStartSensorStreaming: (sensorId: string) => void
-  onStopSensorStreaming: (sensorId: string) => void
+  onStartSensorStreaming: (sensorIndex: number) => void
+  onStopSensorStreaming: (sensorIndex: number) => void
   onCheckFirmwareUpdates: () => void
   onUpdateFirmwareFromFile: (file: File) => void
   onToggleAdvancedMode: (enable: boolean) => void
@@ -371,10 +381,8 @@ interface DeviceCardProps {
 function DeviceCard({
   device,
   deviceState,
-  onToggle,
   onReset,
   onUpdateStreamConfig,
-  onUpdateSensorConfig,
   onStartSensorStreaming,
   onStopSensorStreaming,
   onCheckFirmwareUpdates,
@@ -385,22 +393,24 @@ function DeviceCard({
   const [showMenu, setShowMenu] = useState(false)
   const fwPicker = useFilePicker(onUpdateFirmwareFromFile, '.bin')
 
-  const isActive = deviceState?.isActive || false
   const isLoading = deviceState?.isLoading || false
-  const isStreaming = deviceState?.isStreaming || false
+  const streaming = !!deviceState && isStreaming(deviceState)
   const sensors = deviceState?.sensors || []
   const controls = deviceState?.controls || {}
   const streamConfigs = deviceState?.streamConfigs || []
-  const sensorConfigs = deviceState?.sensorConfigs || {}
-  const sensorStreamingStatus = deviceState?.sensorStreamingStatus || {}
+const sensorStreamingStatus = deviceState?.sensorStreamingStatus || {}
+  const usb = device.info.usb_type_descriptor
+  const slowUsb = !!usb && !usb.startsWith('3.')
+  const usbTitle = `The camera was detected by the OS as connected to a USB ${usb} port` +
+    (slowUsb ? '\nResolutions and frame rates are limited: connect it to a USB 3 port for full speed' : '')
 
   // Group stream configs by sensor
   const streamsBySensor: Record<string, StreamConfig[]> = {}
   for (const config of streamConfigs) {
-    if (!streamsBySensor[config.sensor_id]) {
-      streamsBySensor[config.sensor_id] = []
+    if (!streamsBySensor[config.sensor_index]) {
+      streamsBySensor[config.sensor_index] = []
     }
-    streamsBySensor[config.sensor_id].push(config)
+    streamsBySensor[config.sensor_index].push(config)
   }
 
   const handleCheckFirmwareUpdates = () => {
@@ -409,13 +419,8 @@ function DeviceCard({
 
   return (
     <div
-      className={`device-card rounded-lg transition-all ${
-        isActive
-          ? 'bg-rs-blue/[0.07] border border-rs-blue/70 shadow-[0_0_0_1px_rgba(0,113,197,0.15)]'
-          : 'bg-rs-inset border border-rs-border hover:border-rs-dim cursor-pointer'
-      }`}
+      className="device-card rounded-lg bg-rs-blue/[0.07] border border-rs-blue/70 shadow-[0_0_0_1px_rgba(0,113,197,0.15)]"
       data-testid="device-card"
-      onClick={!isActive && !isLoading ? onToggle : undefined}
     >
       {/* Hidden file input — rendered at card root so it persists when the
           hamburger menu closes; otherwise the OS file picker resolves into
@@ -425,15 +430,24 @@ function DeviceCard({
       <div className="p-3">
         <div className="flex items-start justify-between">
           <div className="flex-1 min-w-0">
-            <h3 className="font-semibold text-rs-text truncate">{device.name}</h3>
-            <p className="text-sm text-rs-muted truncate nums">S/N: {device.serial_number}</p>
+            <h3 className="font-semibold text-rs-text truncate">{device.info.name}</h3>
+            <p className="text-sm text-rs-muted truncate nums">S/N: {device.info.serial_number ?? 'Unknown'}</p>
           </div>
           <div className="flex items-center gap-2 ml-2">
-            {isStreaming && (
-              <span className="w-2 h-2 bg-rs-ok rounded-full animate-pulse" title="Streaming" />
+            {/* Yellow below USB 3, as the legacy viewer */}
+            {usb && (
+              <span
+                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[11px] ${
+                  slowUsb ? 'text-rs-warn border-rs-warn/60 bg-rs-warn/10' : 'text-rs-muted border-rs-border'}`}
+                title={usbTitle}
+                aria-label={usbTitle}
+              >
+                <Usb className="w-3.5 h-3.5" aria-hidden />
+                {usb}
+              </span>
             )}
-            {isLoading && (
-              <div className="w-4 h-4 border-2 border-rs-blue border-t-transparent rounded-full animate-spin" title="Loading..." />
+            {streaming && (
+              <span className="w-2 h-2 bg-rs-ok rounded-full animate-pulse" title="Streaming" />
             )}
             
             {/* Hamburger Menu */}
@@ -492,18 +506,18 @@ function DeviceCard({
                       </svg>
                       Check for Firmware Updates
                     </button>
-                    {deviceState?.advancedMode?.supported && (
+                    {deviceState?.device.info.advanced_mode && (
                       <button
                         onClick={() => {
                           setShowMenu(false)
-                          onToggleAdvancedMode(!deviceState.advancedMode?.enabled)
+                          onToggleAdvancedMode(deviceState.device.info.advanced_mode !== 'YES')
                         }}
                         // Toggling either way restarts the device, so the C++ viewer keeps this
                         // item disabled while streaming (device-model.cpp) - do the same here.
-                        disabled={isStreaming}
-                        title={isStreaming ? 'Disabled while streaming' : undefined}
+                        disabled={streaming}
+                        title={streaming ? 'Disabled while streaming' : undefined}
                         className={`w-full px-4 py-2 text-left text-sm flex items-center gap-2 ${
-                          isStreaming
+                          streaming
                             ? 'text-rs-dim cursor-not-allowed'
                             : 'text-rs-text hover:bg-rs-border/60'
                         }`}
@@ -512,7 +526,7 @@ function DeviceCard({
                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
                         </svg>
-                        {deviceState.advancedMode.enabled ? 'Disable Advanced Mode' : 'Enable Advanced Mode'}
+                        {deviceState.device.info.advanced_mode === 'YES' ? 'Disable Advanced Mode' : 'Enable Advanced Mode'}
                       </button>
                     )}
                     <button
@@ -522,9 +536,9 @@ function DeviceCard({
                         // file input lives outside the menu and persists.
                         setTimeout(() => fwPicker.open(), 0)
                       }}
-                      disabled={isStreaming}
+                      disabled={streaming}
                       className={`w-full px-4 py-2 text-left text-sm flex items-center gap-2 ${
-                        isStreaming
+                        streaming
                           ? 'text-rs-dim cursor-not-allowed'
                           : 'text-rs-text hover:bg-rs-border/60'
                       }`}
@@ -540,9 +554,9 @@ function DeviceCard({
                         setShowMenu(false)
                         onReset()
                       }}
-                      disabled={isStreaming}
+                      disabled={streaming}
                       className={`w-full px-4 py-2 text-left text-sm flex items-center gap-2 ${
-                        isStreaming ? 'text-rs-dim cursor-not-allowed' : 'text-rs-err hover:bg-rs-err/10'
+                        streaming ? 'text-rs-dim cursor-not-allowed' : 'text-rs-err hover:bg-rs-err/10'
                       }`}
                     >
                       <RefreshCcw className="w-4 h-4" />
@@ -553,63 +567,29 @@ function DeviceCard({
               )}
             </div>
             
-            {/* Toggle switch */}
-            <button
-              onClick={(e) => { e.stopPropagation(); onToggle(); }}
-              disabled={isLoading || isStreaming}
-              className={`relative w-10 h-5 rounded-full transition-colors ${
-                isActive ? 'bg-rs-blue' : 'bg-rs-border'
-              } ${isLoading || isStreaming ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer hover:opacity-90'}`}
-              title={isActive ? 'Deactivate device' : 'Activate device'}
-            >
-              <span
-                className={`absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full transition-transform ${
-                  isActive ? 'translate-x-5' : 'translate-x-0'
-                }`}
-              />
-            </button>
           </div>
         </div>
 
         {/* Device Details */}
-        <div className="mt-2 grid grid-cols-2 gap-1 text-xs text-rs-muted nums">
-          {device.firmware_version && (
-            <span>FW: {device.firmware_version}</span>
-          )}
-          {device.usb_type && <span>USB: {device.usb_type}</span>}
-        </div>
-
-        {/* Sensors Tags */}
-        {device.sensors.length > 0 && !isActive && (
-          <div className="mt-2 flex flex-wrap gap-1">
-            {device.sensors.map((sensor) => (
-              <span
-                key={sensor}
-                className="px-2 py-0.5 bg-rs-border/50 border border-rs-border rounded text-xs text-rs-muted"
-              >
-                {sensor}
-              </span>
-            ))}
-          </div>
+        {device.info.firmware_version && (
+          <p className="mt-2 text-xs text-rs-muted nums">FW: {device.info.firmware_version}</p>
         )}
       </div>
 
-      {/* Device Controls - shown when active */}
-      {isActive && !isLoading && (
+      {/* Device Controls - shown once loaded */}
+      {deviceState && !isLoading && (
         <div className="border-t border-rs-border p-3 space-y-1.5">
           {sensors.map((sensor) => (
             <SensorPanel
-              key={sensor.sensor_id}
+              key={sensor.sensor_index}
               deviceId={device.device_id}
               sensor={sensor}
-              groups={Object.entries(controls).filter(([, g]) => g.sensorId === sensor.sensor_id)}
-              streams={streamsBySensor[sensor.sensor_id] || []}
-              sensorConfig={sensorConfigs[sensor.sensor_id]}
-              status={sensorStreamingStatus[sensor.sensor_id]}
+              groups={Object.entries(controls).filter(([, g]) => g.sensorIndex === sensor.sensor_index)}
+              streams={streamsBySensor[sensor.sensor_index] || []}
+status={sensorStreamingStatus[sensor.sensor_index]}
               onUpdateStreamConfig={onUpdateStreamConfig}
-              onUpdateSensorConfig={onUpdateSensorConfig}
-              onStartStreaming={() => onStartSensorStreaming(sensor.sensor_id)}
-              onStopStreaming={() => onStopSensorStreaming(sensor.sensor_id)}
+onStartStreaming={() => onStartSensorStreaming(sensor.sensor_index)}
+              onStopStreaming={() => onStopSensorStreaming(sensor.sensor_index)}
             />
           ))}
         </div>
@@ -624,10 +604,8 @@ interface SensorPanelProps {
   /** The sensor's control groups, each with the key its writes go to. */
   groups: [string, ControlGroup][]
   streams: StreamConfig[]
-  sensorConfig?: SensorConfig
   status?: { is_streaming: boolean; pendingOp?: string | null; error?: string | null }
   onUpdateStreamConfig: (config: StreamConfig) => void
-  onUpdateSensorConfig: (sensorId: string, config: Partial<SensorConfig>) => void
   onStartStreaming: () => void
   onStopStreaming: () => void
 }
@@ -637,15 +615,19 @@ interface SensorPanelProps {
  * C++ viewer draws a sensor (device-model.cpp) rather than listing every sensor twice.
  */
 function SensorPanel({
-  deviceId, sensor, groups, streams, sensorConfig, status,
-  onUpdateStreamConfig, onUpdateSensorConfig, onStartStreaming, onStopStreaming,
+  deviceId, sensor, groups, streams, status,
+  onUpdateStreamConfig, onStartStreaming, onStopStreaming,
 }: SensorPanelProps) {
   const { setControl, setControlEnabled, setPostProcessing, deviceStates } = useAppStore()
-  const postProcessing = deviceStates[deviceId]?.postProcessing?.[sensor.sensor_id] !== false
+  const deviceState = deviceStates[deviceId]
+  const postProcessing = deviceState?.postProcessing?.[sensor.sensor_index] !== false
+  // What the camera runs for this sensor: also without it streaming, for a Perception stream
+  const running = [...new Set((deviceState?.cameraStreams?.[sensor.sensor_index] ?? []).map(p => p.stream_name))]
   // The search covers this sensor's controls, so it lives with them, as in the C++ viewer.
   const [searchQuery, setSearchQuery] = useState('')
   const searching = searchQuery.trim().length > 0
   const nothingMatches = searching && !groups.some(([, g]) => searchGroup(g, searchQuery))
+    && !(isPerception(sensor) && streams.some(c => searchGroup({ name: streamTitle(c.stream_name), options: [] }, searchQuery)))
 
   /** Put every control of these groups back to the value the device reports as default. */
   const restore = async (gs: [string, ControlGroup][]) => {
@@ -654,26 +636,29 @@ function SensorPanel({
         await setControlEnabled(deviceId, key, group.default_enabled!)
       }
       for (const option of group.options.filter(isModified)) {
-        await setControl(deviceId, key, option.option_id, option.default_value)
+        await setControl(deviceId, key, option.option_id, option.default_value!)
       }
     }
   }
 
   const isSensorStreaming = status?.is_streaming || false
-  const isSensorPending = status?.pendingOp === 'stopping'
+  const isSensorPending = !!status?.pendingOp
   const sensorError = status?.error
   const canStartSensor = streams.some(c => c.enable)
+  const perception = isPerception(sensor)
+  const blocker = perception && !isSensorStreaming
+    ? streams.filter(c => c.enable).map(c => streamBlocker(deviceState, c.stream_type)).find(Boolean) : undefined
 
   const modifiedCount = groups.flatMap(([, g]) => g.options).filter(isModified).length
 
   // Every change goes through streamSelection, which keeps the pick and moves the rest onto real SDK profiles
-  const profiles = sensor.supported_stream_profiles
-  const sel: Selection | undefined = sensorConfig && { ...sensorConfig, streams }
+  const profiles = sensor.stream_profiles
+  // A shared resolution/fps is each stream's: the first enabled one's, written to all on change
+  const first = streams.find(c => c.enable) ?? streams[0]
+  const sel: Selection | undefined = first && { resolution: first.resolution, framerate: first.framerate, streams }
   const shared = sharedFps(profiles)
-  const commit = (next: Selection) => {
-    next.streams.forEach(onUpdateStreamConfig)
-    onUpdateSensorConfig(sensor.sensor_id, { resolution: next.resolution, framerate: next.framerate })
-  }
+  const commit = (next: Selection) => next.streams.forEach(c => onUpdateStreamConfig(
+    shared ? { ...c, resolution: next.resolution, framerate: next.framerate } : c))
 
   return (
     <Collapsible
@@ -682,8 +667,8 @@ function SensorPanel({
       label={
         <>
           <span className="text-sm font-semibold text-rs-text truncate">{sensor.name}</span>
-          {isSensorStreaming && (
-            <span className="w-1.5 h-1.5 bg-rs-ok rounded-full animate-pulse shrink-0" />
+          {(isSensorStreaming || running.length > 0) && (
+            <RunningDot title={running.length ? `Active: ${running.map(streamTitle).join(', ')}` : undefined} />
           )}
           {modifiedCount > 0 && (
             <span className="px-1.5 py-0.5 bg-rs-blue/15 border border-rs-blue/30 text-rs-accent rounded text-[11px] shrink-0">
@@ -695,9 +680,9 @@ function SensorPanel({
       aside={
         <ToggleSwitch
           enabled={isSensorStreaming}
-          disabled={isSensorPending || (!canStartSensor && !isSensorStreaming)}
+          disabled={isSensorPending || !!blocker || (!canStartSensor && !isSensorStreaming)}
           onClick={() => (isSensorStreaming ? onStopStreaming() : onStartStreaming())}
-          title={isSensorStreaming ? 'Stop' : 'Start'}
+          title={blocker ?? (isSensorStreaming ? 'Stop' : 'Start')}
           data-testid={isSensorStreaming ? 'stop-streaming' : 'start-streaming'}
         />
       }
@@ -708,7 +693,7 @@ function SensorPanel({
       )}
     >
       <div className="mt-2 space-y-1">
-            {sel && shared && (
+            {sel && shared && !perception && (
               <div className="mb-2 flex items-center gap-2 text-xs">
                 <div className="flex items-center gap-1">
                   <label className="text-rs-muted font-semibold uppercase tracking-wide text-xs">Res</label>
@@ -749,15 +734,15 @@ function SensorPanel({
             )}
 
             <div className="space-y-1">
-              {sel && streams.map((config) => (
+              {sel && !perception && streams.map((config) => (
                 <StreamConfigItem
-                  key={`${config.sensor_id}-${config.stream_type}`}
+                  key={`${config.sensor_index}-${config.stream_name}`}
                   config={config}
-                  formats={formatOptions(profiles, config.stream_type)}
-                  fpsChoices={fpsOptions(profiles, config.stream_type)}
-                  onToggle={(enable) => commit(applyToggle(profiles, sel, config.stream_type, enable))}
-                  onFormat={(format) => commit(applyFormat(profiles, sel, config.stream_type, format))}
-                  onFps={(framerate) => commit(withStream(sel, config.stream_type, { framerate }))}
+                  formats={formatOptions(profiles, config.stream_name)}
+                  fpsChoices={fpsOptions(profiles, config.stream_name)}
+                  onToggle={(enable) => commit(applyToggle(profiles, sel, config.stream_name, enable))}
+                  onFormat={(format) => commit(applyFormat(profiles, sel, config.stream_name, format))}
+                  onFps={(framerate) => commit(withStream(sel, config.stream_name, { framerate }))}
                   disabled={isSensorStreaming}
                   perStreamFps={!shared}
                 />
@@ -776,18 +761,31 @@ function SensorPanel({
           </button>
         )}
 
+        {perception && streams.map((config) => (
+          <PerceptionStream
+            key={config.stream_name}
+            deviceState={deviceState}
+            sensor={sensor}
+            config={config}
+            searchQuery={searchQuery}
+          />
+        ))}
+
         {/* SECTIONS is in the order the C++ viewer draws them (device-model.cpp). */}
         {SECTIONS.map((title) => {
-          const mine = groups.filter(([, g]) => g.section === title)
+          let mine = groups.filter(([, g]) => g.section === title)
+          // A Perception stream's options are in its own section
+          if (perception) mine = mine.map(([key, g]) =>
+            [key, { ...g, options: g.options.filter(o => !streams.some(c => c.stream_type === o.stream)) }])
           return (
             <ControlSection
               key={title}
-              title={title}
+              title={perception && title === 'Controls' ? 'Sensor Controls' : title}
               groups={mine}
               // Post-processing is the one section the viewer can bypass wholesale.
               sectionSwitch={title === 'Post-Processing' ? {
                 enabled: postProcessing,
-                onToggle: () => setPostProcessing(deviceId, sensor.sensor_id, !postProcessing),
+                onToggle: () => setPostProcessing(deviceId, sensor.sensor_index, !postProcessing),
               } : undefined}
               searchQuery={searchQuery}
               onSet={(key, optionId, value) => setControl(deviceId, key, optionId, value)}
@@ -802,6 +800,106 @@ function SensorPanel({
             No controls match “{searchQuery.trim()}”.
           </p>
         )}
+      </div>
+    </Collapsible>
+  )
+}
+
+/** Lit while the camera runs the stream, whoever asked for it */
+function RunningDot({ title }: { title?: string }) {
+  return <span className="w-1.5 h-1.5 bg-rs-ok rounded-full animate-pulse shrink-0" title={title} data-testid="running-dot" />
+}
+
+interface PerceptionStreamProps {
+  deviceState: DeviceState
+  sensor: SensorInfo
+  config: StreamConfig
+  searchQuery: string
+}
+
+/** One Perception stream: its on/off, its profile and its options, as the legacy viewer's stream section */
+function PerceptionStream({ deviceState, sensor, config, searchQuery }: PerceptionStreamProps) {
+  const { setControl, setPerceptionStream, updateStreamConfig } = useAppStore()
+  const deviceId = deviceState.device.device_id
+  const stream = config.stream_type
+  const controls = `sensors/${sensor.sensor_index}/options`
+  const options = (deviceState.controls[controls]?.options ?? []).filter(o => o.stream === stream)
+  const running = deviceState.cameraStreams?.[sensor.sensor_index]?.some(p => p.stream_name === config.stream_name)
+  const onChange = (change: StreamConfig) => updateStreamConfig(deviceId, change)
+  const searching = searchQuery.trim().length > 0
+  const shown = searchGroup({ name: streamTitle(config.stream_name), options }, searchQuery)
+  if (!shown) return null
+
+  const status = deviceState.sensorStreamingStatus[sensor.sensor_index]
+  const streaming = !!status?.is_streaming
+  const blocker = config.enable ? undefined : streamBlocker(deviceState, stream)
+  const profiles = sensor.stream_profiles.filter(p => p.stream_name === config.stream_name)
+  const select = (label: string, value: string | number, choices: (string | number)[], onPick: (value: string) => void) => (
+    <label className="flex items-center justify-between gap-2 text-xs text-rs-muted">
+      {label}
+      <select
+        value={value}
+        onChange={(e) => onPick(e.target.value)}
+        disabled={streaming}
+        title={streaming ? "Can't modify while streaming" : undefined}
+        className="select-rs text-xs py-0.5"
+      >
+        {choices.map(c => <option key={c} value={c}>{c}</option>)}
+      </select>
+    </label>
+  )
+
+  return (
+    <Collapsible
+      variant="group"
+      testId={`perception-${stream}`}
+      forcedOpen={searching}
+      label={
+        <>
+          <span className="text-xs font-medium text-rs-text truncate">{streamTitle(config.stream_name)}</span>
+          {BETA_STREAMS.includes(stream) && (
+            <span
+              className="px-1 bg-rs-warn/10 border border-rs-warn/60 text-rs-warn rounded text-[10px] shrink-0"
+              title="Beta feature - still maturing, behavior and output may change"
+            >
+              BETA
+            </span>
+          )}
+          {running && <RunningDot title="Active" />}
+        </>
+      }
+      aside={
+        <ToggleSwitch
+          enabled={config.enable}
+          // Before the sensor runs a stream is only selected; its Start says what blocks it
+          disabled={!!status?.pendingOp || (streaming && (!!blocker || !addsStreams(deviceState)))}
+          onClick={() => setPerceptionStream(deviceId, config, !config.enable)}
+          title={(streaming && blocker) || (config.enable ? 'Stop' : 'Start')}
+          data-testid={`toggle-stream-${stream}`}
+        />
+      }
+    >
+      <div className="p-1.5 space-y-1 bg-rs-darker/50">
+        {/* Object Detection is a list of detections: the size of its buffer is no resolution */}
+        {stream !== 'object_detection' && select('Resolution',
+          `${config.resolution.width} x ${config.resolution.height}`,
+          resolutionOptions(profiles).map(r => `${r.width} x ${r.height}`),
+          (value) => {
+            const [width, height] = value.split(' x ').map(Number)
+            onChange(applyToStream(profiles, config, { resolution: { width, height } }))
+          })}
+        {select('Format', config.format, formatOptions(profiles, config.stream_name),
+          (format) => onChange(applyToStream(profiles, config, { format })))}
+        {select('Frame Rate (FPS)', config.framerate, fpsOptions(profiles),
+          (value) => onChange(applyToStream(profiles, config, { framerate: Number(value) })))}
+        {shown.map((option) => (
+          <OptionControl
+            key={option.option_id}
+            option={option}
+            label={labelInStream(option, config)}
+            onSet={(optionId, value) => setControl(deviceId, controls, optionId, value)}
+          />
+        ))}
       </div>
     </Collapsible>
   )
@@ -828,11 +926,11 @@ function StreamConfigItem({ config, formats, fpsChoices, onToggle, onFormat, onF
           onChange={(e) => onToggle(e.target.checked)}
           disabled={disabled}
           className="control-checkbox w-3 h-3 flex-shrink-0"
-          data-testid={`toggle-stream-${config.stream_type.toLowerCase()}`}
+          data-testid={`toggle-stream-${config.stream_name.toLowerCase()}`}
         />
         {/* Same color whether or not the stream is selected; the checkbox carries that state. */}
         <span className="text-xs font-semibold min-w-[50px] text-rs-muted">
-          {config.stream_type.toUpperCase()}
+          {config.stream_name.toUpperCase()}
         </span>
       </label>
       {/* Format selector - only shown when enabled */}
@@ -988,22 +1086,24 @@ function ControlSection({
   )
 }
 
-/** Whether a writable control sits away from the default the device reports for it. */
+/** Whether a writable control sits away from the default the device reports for it, if it reports one. */
 function isModified(option: OptionInfo): boolean {
-  return !option.read_only && option.current_value !== option.default_value
+  return !option.read_only && option.default_value !== undefined && option.current_value !== option.default_value
 }
 
 interface OptionControlProps {
   option: OptionInfo
+  label?: string // its name where it is drawn, if not its own
   onSet: (optionId: string, value: number | boolean | string) => Promise<void>
 }
 
-function OptionControl({ option, onSet }: OptionControlProps) {
+function OptionControl({ option, label, onSet }: OptionControlProps) {
   const [localValue, setLocalValue] = useState(option.current_value)
+  const dragging = useRef(false)
 
-  // Sync with external changes (e.g., from chatbot)
+  // Sync with external changes (another client, auto exposure), except under a slider being dragged
   useEffect(() => {
-    setLocalValue(option.current_value)
+    if (!dragging.current) setLocalValue(option.current_value)
   }, [option.current_value])
 
   const handleChange = async (value: number | boolean | string) => {
@@ -1016,10 +1116,10 @@ function OptionControl({ option, onSet }: OptionControlProps) {
   }
 
   const handleRestoreDefault = async () => {
-    await handleChange(option.default_value)
+    await handleChange(option.default_value!)
   }
 
-  const isModified = localValue !== option.default_value
+  const isModified = option.default_value !== undefined && localValue !== option.default_value
   // A dropdown only makes sense when every value the option accepts has a label; the
   // backend reports the labels the SDK has, which for a slider is a leading few or none.
   const labelCount = Object.keys(option.value_descriptions || {}).length
@@ -1044,10 +1144,9 @@ function OptionControl({ option, onSet }: OptionControlProps) {
     <div className="bg-rs-inset/50 border border-rs-border/50 rounded p-1.5 text-xs" data-testid={`option-${option.option_id}`}>
       <div className="flex items-center justify-between mb-0.5">
         <label className="font-medium truncate text-rs-text flex-1" title={option.description}>
-          {optionLabel(option.option_id)}
+          {label ?? option.name}
         </label>
         <div className="flex items-center gap-1">
-          {option.units && <span className="text-rs-muted">{option.units}</span>}
           {!option.read_only && isModified && (
             <button
               onClick={handleRestoreDefault}
@@ -1092,9 +1191,11 @@ function OptionControl({ option, onSet }: OptionControlProps) {
             max={option.max_value}
             step={option.step ?? 'any'}
             value={Number(localValue)}
+            onMouseDown={() => { dragging.current = true }}
+            onTouchStart={() => { dragging.current = true }}
             onChange={(e) => setLocalValue(Number(e.target.value))}
-            onMouseUp={() => handleChange(Number(localValue))}
-            onTouchEnd={() => handleChange(Number(localValue))}
+            onMouseUp={() => { dragging.current = false; handleChange(Number(localValue)) }}
+            onTouchEnd={() => { dragging.current = false; handleChange(Number(localValue)) }}
             className="flex-1 h-1"
           />
           <span className="text-rs-text w-10 text-right nums">

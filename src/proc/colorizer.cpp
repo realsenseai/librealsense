@@ -13,6 +13,11 @@
 
 namespace librealsense
 {
+    // Workaround for D457: a fixed depth-to-disparity factor instead of the camera's. It is for these depth units,
+    // whatever the frame's units are: disparity does not depend on them.
+    static const float D457_D2D_CONVERT_FACTOR = 681678.625f;
+    static const float D457_D2D_DEPTH_UNITS = 0.001f;
+
     static color_map hue{ {
         { 255, 0, 0 },
         { 255, 255, 0 },
@@ -145,6 +150,7 @@ namespace librealsense
     {
         _histogram = std::vector<int>(MAX_DEPTH, 0);
         _hist_data = _histogram.data();
+        _z16_table = std::vector< uint8_t >( MAX_DEPTH * 3 );
         _stream_filter.stream = RS2_STREAM_DEPTH;
         _stream_filter.format = RS2_FORMAT_Z16;
 
@@ -252,19 +258,37 @@ namespace librealsense
         return false;
     }
 
+    void colorizer::get_color_table( const rs2::frame & f, uint8_t * table )
+    {
+        auto depth = f.as< rs2::depth_frame >();
+        if( ! depth || depth.get_profile().format() != RS2_FORMAT_Z16 )
+            throw invalid_value_exception( "a color table is only defined for Z16 depth frames" );
+        auto units = depth.get_units();
+        auto equalize = _equalize;
+        auto min = _min, max = _max;
+        auto cm = _maps[_map_index];
+        // Its own histogram, not the shared _hist_data: called directly, this can run beside colorize()
+        std::vector< int > hist( MAX_DEPTH );
+        if( equalize )
+            update_histogram( hist.data(), reinterpret_cast< const uint16_t * >( depth.get_data() ),
+                              depth.get_width(), depth.get_height(), depth.get_stride_in_bytes() );
+        auto pixels = (float)hist.back();
+        for( int d = 0; d < MAX_DEPTH; ++d )
+            colorize_pixel( table, d, cm, d, [&]( int data ) {
+                if( equalize )
+                    return hist[data] / pixels;
+                if( min >= max )
+                    return 0.f;
+                return ( float( data ) * units - min ) / ( max - min );
+            } );
+    }
+
     rs2::frame colorizer::process_frame(const rs2::frame_source& source, const rs2::frame& f)
     {
-        if (f.as<rs2::depth_frame>())
-            _depth_units = ((depth_frame*)f.get())->get_units();
         if (f.get_profile().get() != _source_stream_profile.get())
         {
             _source_stream_profile = f.get_profile();
             _target_stream_profile = f.get_profile().clone(RS2_STREAM_DEPTH, f.get_profile().stream_index(), RS2_FORMAT_RGB8);
-
-            // workaround for D457
-            //auto info = disparity_info::update_info_from_frame(f);
-            //_d2d_convert_factor = info.d2d_convert_factor;
-            _d2d_convert_factor = 681678.625;
         }
 
         auto make_equalized_histogram = [this](const rs2::video_frame& depth, rs2::video_frame rgb)
@@ -281,14 +305,8 @@ namespace librealsense
             if (depth_format == RS2_FORMAT_DISPARITY32)
             {
                 auto depth_data = reinterpret_cast<const float*>(depth.get_data());
-                update_histogram(_hist_data, depth_data, w, h);
+                update_histogram(_hist_data, depth_data, w, h, depth.get_stride_in_bytes());
                 make_rgb_data<float>(depth_data, rgb_data, w, h, coloring_function);
-            }
-            else if (depth_format == RS2_FORMAT_Z16)
-            {
-                auto depth_data = reinterpret_cast<const uint16_t*>(depth.get_data());
-                update_histogram(_hist_data, depth_data, w, h);
-                make_rgb_data<uint16_t>(depth_data, rgb_data, w, h, coloring_function);
             }
         };
 
@@ -305,23 +323,12 @@ namespace librealsense
                 // note: max min value is inverted in disparity domain
                 auto __min = _min;
                 if (__min < 1e-6f) { __min = 1e-6f; } // Min value set to prevent zero division. only when _min is zero. 
-                auto max = (_d2d_convert_factor / (__min)) * _depth_units + .5f;
-                auto min = (_d2d_convert_factor / (_max)) * _depth_units + .5f;
+                auto max = ( D457_D2D_CONVERT_FACTOR / __min ) * D457_D2D_DEPTH_UNITS + .5f;
+                auto min = ( D457_D2D_CONVERT_FACTOR / _max ) * D457_D2D_DEPTH_UNITS + .5f;
                 auto coloring_function = [&, this](float data) {
                     return (data - min) / (max - min);
                 };
                 make_rgb_data<float>(depth_data, rgb_data, w, h, coloring_function);
-            }
-            else if (depth_format == RS2_FORMAT_Z16)
-            {
-                auto depth_data = reinterpret_cast<const uint16_t*>(depth.get_data());
-                auto min = _min;
-                auto max = _max;
-                auto coloring_function = [&, this](float data) {
-                    if (min >= max) return 0.f;
-                    return (data * _depth_units - min) / (max - min);
-                };
-                make_rgb_data<uint16_t>(depth_data, rgb_data, w, h, coloring_function);
             }
         };
 
@@ -330,7 +337,15 @@ namespace librealsense
         auto vf = f.as<rs2::video_frame>();
         ret = source.allocate_video_frame(_target_stream_profile, f, 3, vf.get_width(), vf.get_height(), vf.get_width() * 3, RS2_EXTENSION_VIDEO_FRAME);
 
-        if (_equalize)
+        if( vf.get_profile().format() == RS2_FORMAT_Z16 )
+        {
+            get_color_table( f, _z16_table.data() );
+            auto depth_data = reinterpret_cast< const uint16_t * >( vf.get_data() );
+            auto rgb_data = reinterpret_cast< uint8_t * >( const_cast< void * >( ret.get_data() ) );
+            for( int i = 0, n = vf.get_width() * vf.get_height(); i < n; ++i )
+                memcpy( rgb_data + i * 3, &_z16_table[depth_data[i] * 3], 3 );
+        }
+        else if (_equalize)
             make_equalized_histogram(f, ret);
         else
             make_value_cropped_frame(f, ret);

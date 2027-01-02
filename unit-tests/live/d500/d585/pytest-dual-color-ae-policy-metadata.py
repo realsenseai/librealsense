@@ -89,6 +89,8 @@ def test_color_only_reports_color_priority(depth_sensor):
     pytest.param( HYBRID, HYBRID, id="hybrid" ),
 ] )
 def test_depth_and_color_report_the_selected_policy(depth_sensor, requested, expected):
+    if requested < depth_sensor.get_option_range( AE_MODE ).min:
+        pytest.skip( "FW does not offer this policy" )
     depth_sensor.set_option( AE_MODE, requested )
     profiles = [profile( depth_sensor, rs.stream.depth, 0, rs.format.z16 ), profile( depth_sensor, rs.stream.color, 1, rs.format.rgb8 )]
     policies = collect_policies( depth_sensor, profiles )

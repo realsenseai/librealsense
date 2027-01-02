@@ -294,6 +294,28 @@ namespace rs2
         }
 
         /**
+        * Run the pipeline under a Global Intent: start() declares the resolved streams and stop() clears it. Off by default.
+        */
+        void set_as_intent(bool as_intent)
+        {
+            rs2_error* e = nullptr;
+            rs2_config_set_as_intent(_config.get(), as_intent, &e);
+            error::handle(e);
+        }
+
+        /**
+        * Convert a stream enabled with enable_stream() from the given wire format: one of sensor::get_wire_formats() for
+        * its profiles, or RS2_FORMAT_ANY for the default. Resolving picks only profiles that can be converted from it.
+        * \param[in] index  Stream index, or -1 for any
+        */
+        void set_wire_format( rs2_stream stream, rs2_format wire_format, int index = -1 )
+        {
+            rs2_error * e = nullptr;
+            rs2_config_set_wire_format( _config.get(), stream, index, wire_format, &e );
+            error::handle( e );
+        }
+
+        /**
         * Resolve the configuration filters, to find a matching device and streams profiles.
         * The method resolves the user configuration filters for the device and streams, and combines them with the requirements
         * of the computer vision modules and processing blocks attached to the pipeline. If there are no conflicts of requests,
@@ -512,6 +534,9 @@ namespace rs2
         * The method blocks the calling thread, and fetches the latest unread frames set.
         * Device frames, which were produced while the function wasn't called, are dropped. To avoid frame drops, this method
         * should be called as fast as the device frame rate.
+        * When streams run at different frame rates and one stream arrives later than the others, several frames sets can
+        * become available at once. Only the latest is kept, so frames of the faster stream are dropped even when called at the device frame rate.
+        * To receive every frames set, start the pipeline with a callback.
         * The application can maintain the frames handles to defer processing. However, if the application maintains too long
         * history, the device may lack memory resources to produce new frames, and the following call to this method shall fail
         * to retrieve new frames, until resources become available.
@@ -535,6 +560,9 @@ namespace rs2
         * If available, it fetches the latest frames set.
         * Device frames, which were produced while the function wasn't called, are dropped.
         * To avoid frame drops, this method should be called as fast as the device frame rate.
+        * When streams run at different frame rates and one stream arrives later than the others, several frames sets can
+        * become available at once. Only the latest is kept, so frames of the faster stream are dropped even when called at the device frame rate.
+        * To receive every frames set, start the pipeline with a callback.
         * The application can maintain the frames handles to defer processing. However, if the application maintains too long
         * history, the device may lack memory resources to produce new frames, and the following calls to this method shall
         * return no new frames, until resources become available.

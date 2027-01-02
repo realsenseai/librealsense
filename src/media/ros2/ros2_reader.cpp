@@ -3,7 +3,8 @@
 
 #include "ros2_reader.h"
 #include "ros2_image_codec.h"
-#include <sensor_msgs/msg/CompressedImage.h>
+#include <realdds/topics/ros2/sensor_msgs/msg/CompressedImage.h>
+#include <realdds/topics/ros2/sensor_msgs/msg/PointCloud2.h>
 #include <zstd.h>
 #include "image.h"
 #include "ds/ds-device-common.h"
@@ -61,7 +62,7 @@ namespace librealsense
 
     std::map< std::string, std::string > ros2_reader::parse_msg_payload(const std::shared_ptr<rosbag2_storage::SerializedBagMessage> msg)
     {
-        auto payload_str = deserialize_message<cdr_string>(msg).value;
+        auto payload_str = deserialize_message<std::string>(msg);
         std::map< std::string, std::string > kv_map;
         auto pairs = split_string(payload_str, ';');
         for (const auto& pair : pairs)
@@ -161,7 +162,7 @@ namespace librealsense
         return std::make_shared<serialized_end_of_file>();
     }
 
-    // Reverses write_compressed_video_frame: zstd payloads carry the raw pixels; PNG payloads
+    // Reverses ros2_writer::encode_compressed_frame: zstd payloads carry the raw pixels; PNG payloads
     // (optionally behind a compressedDepth ConfigHeader) are decoded and restored to the
     // source channel order.
     static std::vector<uint8_t> decode_compressed_image(const sensor_msgs::msg::CompressedImage& ci)
@@ -224,11 +225,15 @@ namespace librealsense
             auto ci = deserialize_message<sensor_msgs::msg::CompressedImage>(msg);
             data = decode_compressed_image(ci);
         }
+        else if( stream_id.stream_type == RS2_STREAM_POSE )
+        {
+            data = parse_pose_payload( parse_msg_payload( msg ) );
+        }
         else if (is_perception_topic)
         {
             // Perception frames are stored as a JSON string (std_msgs/msg/String).
             // Re-parse using the same format written by ros2_writer and construct the binary payload.
-            auto json_str = deserialize_message<cdr_string>(msg).value;
+            auto json_str = deserialize_message<std::string>(msg);
             auto j = rsutils::json::parse( json_str );
 
             auto n_detections = j.value( "number_of_detections", uint16_t(0) );
@@ -334,8 +339,14 @@ namespace librealsense
                 }
             }
         }
+        else if( std::any_of( _topics_cache.begin(), _topics_cache.end(), [&]( const rosbag2_storage::TopicMetadata & t )
+                              { return t.name == msg->topic_name && t.type == "sensor_msgs/msg/PointCloud2"; } ) )
+        {
+            data = std::move( deserialize_message< sensor_msgs::msg::PointCloud2 >( msg ).data() );
+        }
         else
         {
+            // Image, also of device point clouds recorded before they were PointCloud2
             auto img = deserialize_message<sensor_msgs::msg::Image>(msg);
             data = std::move(img.data());
         }
@@ -348,6 +359,44 @@ namespace librealsense
         }
 
         return std::make_shared<serialized_frame>(timestamp, stream_id, std::move(frame));
+    }
+
+    // Reverses the pose string written by ros2_writer into the pose_frame buffer (pose_info, then the optional covariance)
+    std::vector< uint8_t > ros2_reader::parse_pose_payload( std::map< std::string, std::string > const & kv )
+    {
+        auto floats = [&]( char const * key, float * out, size_t n )
+        {
+            auto const it = kv.find( key );
+            if( it == kv.end() )
+                return false;
+            auto const vals = split_string( it->second, ',' );
+            if( vals.size() != n )
+                return false;
+            for( size_t i = 0; i < n; ++i )
+                out[i] = std::stof( vals[i] );
+            return true;
+        };
+        pose_frame::pose_info info = {};
+        float v[4];
+        if( floats( "translation", v, 3 ) ) info.translation = { v[0], v[1], v[2] };
+        if( floats( "rotation", v, 4 ) ) info.rotation = { v[0], v[1], v[2], v[3] };
+        if( floats( "velocity", v, 3 ) ) info.velocity = { v[0], v[1], v[2] };
+        if( floats( "acceleration", v, 3 ) ) info.acceleration = { v[0], v[1], v[2] };
+        if( floats( "angular_velocity", v, 3 ) ) info.angular_velocity = { v[0], v[1], v[2] };
+        if( floats( "angular_acceleration", v, 3 ) ) info.angular_acceleration = { v[0], v[1], v[2] };
+        auto const u32 = [&]( char const * key ) { auto it = kv.find( key ); return it == kv.end() ? 0u : uint32_t( std::stoul( it->second ) ); };
+        info.tracker_confidence = u32( "tracker_confidence" );
+        info.mapper_confidence = u32( "mapper_confidence" );
+
+        pose_frame::pose_covariance cov = {};
+        bool const has_cov = floats( "covariance", cov.pose, pose_frame::COVARIANCE_SIZE );
+        cov.valid = int32_t( u32( "covariance_valid" ) );
+
+        std::vector< uint8_t > data( sizeof( info ) + ( has_cov ? sizeof( cov ) : 0 ) );
+        std::memcpy( data.data(), &info, sizeof( info ) );
+        if( has_cov )
+            std::memcpy( data.data() + sizeof( info ), &cov, sizeof( cov ) );
+        return data;
     }
 
     std::shared_ptr<stream_profile_interface> ros2_reader::read_next_stream_profile()
@@ -382,6 +431,16 @@ namespace librealsense
             {
                 return create_video_stream_profile(stream_id, format, fps, intrinsics_kv);
             }
+        }
+
+        if( stream_id.stream_type == RS2_STREAM_POSE )
+        {
+            auto profile = std::make_shared< pose_stream_profile >();
+            profile->set_framerate( fps );
+            profile->set_format( format );
+            profile->set_stream_index( int( stream_id.stream_index ) );
+            profile->set_stream_type( stream_id.stream_type );
+            return profile;
         }
 
         // Bare stream profile — e.g. perception streams
@@ -452,7 +511,7 @@ namespace librealsense
         rs2_option id;
         std::replace(option_name.begin(), option_name.end(), '_', ' ');
         convert(option_name, id);
-        auto message_payload = deserialize_message<cdr_string>(msg).value;
+        auto message_payload = deserialize_message<std::string>(msg);
         float value = std::stof(message_payload);
         std::string description = read_option_description(sensor_id.sensor_index, id);
         return std::make_pair(id, std::make_shared<const_value_option>(description, value));
@@ -643,7 +702,7 @@ namespace librealsense
     uint32_t ros2_reader::read_file_version()
     {
         auto msg = read_next_cached();
-        return deserialize_message<cdr_uint32>(msg).value;
+        return deserialize_message<uint32_t>(msg);
     }
 
     bool ros2_reader::try_read_stream_extrinsic(const stream_identifier& stream_id, uint32_t& group_id, rs2_extrinsics& extrinsic)
@@ -960,7 +1019,7 @@ namespace librealsense
         if (msg && msg->topic_name == proccesing_block_topic)
         {
             msg = read_next_cached();
-            auto payload = deserialize_message<cdr_string>(msg).value;
+            auto payload = deserialize_message<std::string>(msg);
             for (auto& name : split_string(payload, ';'))
             {
                 auto block = create_processing_block(name, depth_to_disparity, options);
@@ -1004,6 +1063,8 @@ namespace librealsense
             << ")").str();
         auto regex = std::regex(regex_str);
         auto filter_topics = filter_topics_by_regex(regex);
+        if (filter_topics.empty())  // no device description - not a valid recording
+            throw io_exception("Invalid file: no device description found in recording");
 
         _storage->set_filter({filter_topics});
 
@@ -1032,12 +1093,14 @@ namespace librealsense
             else if (std::regex_match(msg->topic_name, std::regex(sensor_option_regex_str)))
             {
                 uint32_t sensor_index = ros2_topic::get_sensor_index(msg->topic_name);
-                // An option re-written mid-recording starts a second, partial scan; keep the first, full
-                // snapshot - later changes still reach playback as serialized_option messages.
+                // A later, partial scan is an option change: one at time 0 (set before the first frame) is part of
+                // the initial state; later ones still reach playback as serialized_option messages.
                 auto options = read_sensor_options({ get_device_index(), sensor_index });
                 auto & recorded_options = sensors_options[sensor_index];
                 if( ! recorded_options )
                     recorded_options = options;
+                else if( msg->time_stamp == 0 )
+                    recorded_options->update( options );
             }
             else if (std::regex_match(msg->topic_name, std::regex(post_processing_blocks_regex_str)))
             {
@@ -1064,6 +1127,8 @@ namespace librealsense
 
                 sensor_to_streams[stream_id.sensor_index].push_back(stream_profile);
             }
+            if (peek_next_cached() == msg)
+                read_next_cached();  // skip anything no branch consumed so the loop always advances
         }
 
         // Build sensor descriptions from info and streams
@@ -1077,7 +1142,7 @@ namespace librealsense
 
             auto& sensor_options = sensors_options[sensor_index];
             sensor_extensions[RS2_EXTENSION_OPTIONS] = sensor_options;
-            if (sensor_options->supports_option(RS2_OPTION_DEPTH_UNITS))
+            if (sensor_options && sensor_options->supports_option(RS2_OPTION_DEPTH_UNITS))
             {
                 auto&& dpt_opt = sensor_options->get_option(RS2_OPTION_DEPTH_UNITS);
                 sensor_extensions[RS2_EXTENSION_DEPTH_SENSOR] = std::make_shared<depth_sensor_snapshot>(dpt_opt.query());
@@ -1227,7 +1292,7 @@ namespace librealsense
         {
             // If the next message is the description topic, read it and return the description
             msg = read_next_cached();
-            auto description = deserialize_message<cdr_string>(msg).value;
+            auto description = deserialize_message<std::string>(msg);
             m_read_options_descriptions[sensor_index][id] = description;
             return description;
         }

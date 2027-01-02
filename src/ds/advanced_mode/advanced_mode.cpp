@@ -178,8 +178,11 @@ namespace librealsense
                 }
                 break;
             case ds::D585S_PID:
+                default_585S( p );
+                break;
             case ds::D585_LEGACY_PID:
             case ds::D535_2C_PID:
+            case ds::D535_2C_PASSIVE_PID:
             case ds::D585_2C_PID:
             case ds::D585_2C_PROTO_PID:
             case ds::D535_3C_PID:
@@ -187,7 +190,7 @@ namespace librealsense
             case ds::D585_3C_PID:
             case ds::D585F_PID:
             case ds::D585_3C_PROTO_PID:
-                default_585S( p );
+                default_585( p );
                 break;
             case ds::RS405U_PID:
                 default_405u( p );
@@ -679,13 +682,13 @@ namespace librealsense
 
     void ds_advanced_mode_base::set_laser_power( const laser_power_control & val )
     {
-        if( val.was_set )
+        if( val.was_set && supports_option( _depth_sensor, RS2_OPTION_LASER_POWER ) )
             _depth_sensor->get_option( RS2_OPTION_LASER_POWER ).set( val.laser_power );
     }
 
     void ds_advanced_mode_base::set_laser_state( const laser_state_control & val )
     {
-        if( val.was_set )
+        if( val.was_set && supports_option( _depth_sensor, RS2_OPTION_EMITTER_ENABLED ) )
             _depth_sensor->get_option( RS2_OPTION_EMITTER_ENABLED ).set( (float)val.laser_state );
     }
 

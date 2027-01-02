@@ -13,6 +13,7 @@ count_frames = False
 TIME_FOR_STEADY_STATE = 5
 TIME_TO_COUNT_FRAMES = 5
 TIME_BETWEEN_PERMUTATIONS = 2
+TIME_TO_FIRST_FRAME = 10
 
 
 ##########################################
@@ -138,6 +139,10 @@ def measure_fps(sensor_profiles_dict):
         sensor.start(funcs_dict[sensor])
         log.debug(f"Sensor {sensor.name} started successfully")
 
+    # Settle from the first frame of every stream, so a slow stream start does not read as a low frame rate
+    deadline = time.time() + TIME_TO_FIRST_FRAME
+    while -1 in profile_prev_frame_dict.values() and time.time() < deadline:
+        time.sleep(0.05)
     # the core of the test - frames are counted during sleep when count_frames is on
     time.sleep(TIME_FOR_STEADY_STATE)
     count_frames = True  # Start counting frames

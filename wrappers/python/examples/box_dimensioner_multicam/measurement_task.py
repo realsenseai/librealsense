@@ -51,7 +51,10 @@ def calculate_cumulative_pointcloud(frames_devices, calibration_info_devices, ro
 		device = device_info[0]
 		# Filter the depth_frame using the Temporal filter and get the corresponding pointcloud for each frame
 		filtered_depth_frame = post_process_depth_frame(frame[rs.stream.depth], temporal_smooth_alpha=0.1, temporal_smooth_delta=80)	
-		point_cloud = convert_depth_frame_to_pointcloud( np.asarray( filtered_depth_frame.get_data()), calibration_info_devices[device][1][rs.stream.depth])
+		point_cloud = convert_depth_frame_to_pointcloud(
+			np.asarray(filtered_depth_frame.get_data()),
+			calibration_info_devices[device][1][rs.stream.depth],
+			filtered_depth_frame.as_depth_frame().get_units())
 		point_cloud = np.asanyarray(point_cloud)
 
 		# Get the point cloud in the world-coordinates using the transformation

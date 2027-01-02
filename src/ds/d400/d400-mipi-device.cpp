@@ -17,7 +17,7 @@ namespace librealsense
 
     void d400_mipi_device::hardware_reset()
     {
-        _ds_device_common->hardware_reset( std::chrono::seconds( 5 ) );
+        _ds_device_common->hardware_reset();
     }
 
     void d400_mipi_device::update_signed_firmware(const std::vector<uint8_t>& image,
@@ -50,10 +50,8 @@ namespace librealsense
                      "sudo rmmod d4xx && sudo modprobe d4xx\n"\
                      "and restart the realsense-viewer");
         }
-        // Restart the device to reconstruct with the new version information
-        // simulate_device_reconnect takes 5 seconds to fake the reconnect cycle
-        hardware_reset();
-        std::this_thread::sleep_for( std::chrono::seconds( 5 ) );
+        // Restart the device and wait for the reconnect thread before reporting 100%.
+        _ds_device_common->hardware_reset( /* synchronous */ true );
         if (callback)
             callback->on_update_progress(1.f);
     }

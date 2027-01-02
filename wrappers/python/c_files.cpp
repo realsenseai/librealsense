@@ -9,10 +9,12 @@ std::string make_pythonic_str(std::string str)
 {
     std::transform(begin(str), end(str), begin(str), ::tolower); //Make lower case
     std::replace(begin(str), end(str), ' ', '_'); //replace spaces with underscore
-    if (str == "6dof") //Currently this is the only enum that starts with a digit
+    if (str == "6dof") // Python names can't start with a digit
     {
         return "six_dof";
     }
+    if (str == "3g" || str == "6g" || str == "12g" || str == "24g") // accel sensitivity ranges
+        return "range_" + str;
     return str;
 }
 
@@ -31,6 +33,8 @@ void init_c_files(py::module &m) {
     BIND_ENUM(m, rs2_timestamp_domain, RS2_TIMESTAMP_DOMAIN_COUNT, "Specifies the clock in relation to which the frame timestamp was measured.")
     BIND_ENUM(m, rs2_frame_metadata_value, RS2_FRAME_METADATA_COUNT, "Per-Frame-Metadata is the set of read-only properties that might be exposed for each individual frame.")
     BIND_ENUM(m, rs2_calib_target_type, RS2_CALIB_TARGET_COUNT, "Calibration target type.")
+    BIND_ENUM(m, rs2_nn_dtype, RS2_NN_DTYPE_COUNT, "Element type of a neural-network output tensor.")
+    BIND_ENUM(m, rs2_nn_status, RS2_NN_STATUS_COUNT, "Inference status of a Custom NN frame.")
 
     BIND_ENUM(m, rs2_option, RS2_OPTION_COUNT+1, "Defines general configuration controls. These can generally be mapped to camera UVC controls, and can be set / queried at any time unless stated otherwise.")
     // Without __repr__ and __str__, we get the default 'enum_base' showing '???'
@@ -71,8 +75,12 @@ void init_c_files(py::module &m) {
     BIND_ENUM(m, rs2_d500_intercam_sync_mode, RS2_D500_INTERCAM_SYNC_COUNT, "For D500: intercamera synchronization mode")
     BIND_ENUM(m, rs2_colored_ir_auto_exposure_mode, RS2_COLORED_IR_AUTO_EXPOSURE_COUNT, "For colored-IR devices: how auto exposure is arbitrated between the color and depth pipelines")
     BIND_ENUM(m, rs2_emitter_mode, RS2_EMITTER_MODE_COUNT, "Values for the emitter mode option")
-    BIND_ENUM(m, rs2_passive_depth_mode, RS2_PASSIVE_DEPTH_MODE_COUNT, "Which exposure classes produce depth, for the passive depth mode option")
+    BIND_ENUM(m, rs2_passive_depth_mode, RS2_PASSIVE_DEPTH_MODE_COUNT, "Which depth frames (active / passive) are delivered, for the passive depth mode option")
     BIND_ENUM(m, rs2_accel_sensitivity, RS2_ACCEL_SENSITIVITY_COUNT, "Accelerometer full-scale range levels, for the accel sensitivity option")
+    BIND_ENUM(m, rs2_segmentation_class, RS2_SEGMENTATION_CLASS_COUNT, "Classes of the segmentation class option, a mask of 1 << class; a segmentation mask pixel holds class + 1, or 0")
+    BIND_ENUM(m, rs2_tracker_state, RS2_TRACKER_STATE_COUNT, "State of an on-device pose tracker, in the tracker_state frame metadata")
+    BIND_ENUM(m, rs2_tracker_error, RS2_TRACKER_ERROR_COUNT, "Error of an on-device pose tracker, in the tracker_error frame metadata")
+    BIND_ENUM(m, rs2_tracker_confidence, RS2_TRACKER_CONFIDENCE_COUNT, "Confidence of an on-device pose tracker in a pose, the value of pose_data.tracker_confidence")
 
     /** rs_types.h **/
     py::class_<rs2_intrinsics> intrinsics(m, "intrinsics", "Video stream intrinsics.");
@@ -185,6 +193,11 @@ void init_c_files(py::module &m) {
         .def_readwrite("angular_acceleration", &rs2_pose::angular_acceleration, "X, Y, Z values of angular acceleration, in radians/sec^2")
         .def_readwrite("tracker_confidence", &rs2_pose::tracker_confidence, "Pose confidence 0x0 - Failed, 0x1 - Low, 0x2 - Medium, 0x3 - High")
         .def_readwrite("mapper_confidence", &rs2_pose::mapper_confidence, "Pose map confidence 0x0 - Failed, 0x1 - Low, 0x2 - Medium, 0x3 - High");
+
+    py::class_<rs2_pose_covariance> pose_covariance(m, "pose_covariance", "Covariance of a pose: 6x6 over [translation, rotation], upper triangle row by row");
+    pose_covariance.def(py::init<>())
+        .def_property(BIND_RAW_ARRAY_PROPERTY(rs2_pose_covariance, pose, float, sizeof(rs2_pose_covariance::pose) / sizeof(float)), "21 values: (0,0) (0,1) .. (0,5) (1,1) .. (5,5)")
+        .def_readwrite("valid", &rs2_pose_covariance::valid, "0 when the device gives no covariance");
     /** end rs_types.h **/
 
     /** rs_sensor.h **/

@@ -11,14 +11,10 @@ namespace rs2
     namespace
     {
         // Occupancy cells are one signed byte each: -1 unknown, 0 free, 100 occupied.
-        // Two carriers exist. A MAP1 frame is self-describing -- the OCCG sub-header that
-        // follows the 20-byte common header holds the geometry -- while the legacy stream
-        // reports it out-of-band in UVC metadata. Framing is being retired: MAP1 presence
-        // must not be used to decide anything about the PRODUCT, only about the payload.
+        // The grid geometry comes in UVC metadata.
         struct occupancy_layout
         {
             bool valid = false;
-            bool map1 = false;      // true if this specific payload happened to be MAP1-framed
             bool transpose = true;  // display orientation -- see resolve_display_transpose()
             int cols = 0;
             int rows = 0;
@@ -29,10 +25,7 @@ namespace rs2
 
         // D585S and D585_LEGACY publish the occupancy grid with lateral on the width axis
         // (their original, pre-NAV2 convention). Every other D5xx Mapping product publishes
-        // X forward on the width axis (REP-103). This used to be inferred from MAP1 presence,
-        // which happened to correlate with the product -- but framing is a transport detail,
-        // not a product identifier, and pure-payload frames carry no such signal at all. Ask
-        // the product directly instead.
+        // X forward on the width axis (REP-103).
         bool resolve_display_transpose( const rs2::frame & frame )
         {
             auto sens = rs2::sensor_from_frame( frame );
@@ -50,52 +43,20 @@ namespace rs2
             occupancy_layout out;
             out.transpose = resolve_display_transpose( frame );
 
-            static const uint32_t MAP1_MAGIC = 0x3150414DU;   // "MAP1"
-            static const size_t MAP1_HEADER_LEN = 20;
-            static const size_t MAP1_OCCG_SUBHEADER_LEN = 32;
-            static const uint8_t MAP1_DATA_TYPE_OCCG = 2;
+            // Never throw from here: this runs once per frame inside the render loop, so a
+            // frame we cannot describe must be skipped, not turned into an exception storm.
+            if( ! frame.supports_frame_metadata( RS2_FRAME_METADATA_OCCUPANCY_GRID_ROWS )
+                || ! frame.supports_frame_metadata( RS2_FRAME_METADATA_OCCUPANCY_GRID_COLUMNS ) )
+                return out;
 
-            const uint8_t * cells = static_cast< const uint8_t * >( data );
-            const size_t frame_bytes = static_cast< size_t >( frame.get_data_size() );
+            out.cols = static_cast< int >( frame.get_frame_metadata( RS2_FRAME_METADATA_OCCUPANCY_GRID_COLUMNS ) );
+            out.rows = static_cast< int >( frame.get_frame_metadata( RS2_FRAME_METADATA_OCCUPANCY_GRID_ROWS ) );
+            out.cells = static_cast< const uint8_t * >( data );
+            if( frame.supports_frame_metadata( RS2_FRAME_METADATA_OCCUPANCY_CELL_SIZE ) )
+                out.cell_size_cm
+                    = static_cast< float >( frame.get_frame_metadata( RS2_FRAME_METADATA_OCCUPANCY_CELL_SIZE ) );
 
-            if( data && frame_bytes >= MAP1_HEADER_LEN + MAP1_OCCG_SUBHEADER_LEN )
-            {
-                uint32_t magic = 0;
-                std::memcpy( &magic, cells, sizeof( magic ) );
-                if( magic == MAP1_MAGIC && cells[6] == MAP1_DATA_TYPE_OCCG )
-                {
-                    // OCCG subheader layout per hkr_fw's map1.py (_OCCG_HDR = "<HHHHiiIQI"):
-                    // width, height, res_mm, cell_stride, origin_x_mm, origin_y_mm,
-                    // source_frame_id, timestamp_us, cell_count.
-                    uint16_t w = 0, h = 0, cell_size_mm = 0;
-                    std::memcpy( &w, cells + MAP1_HEADER_LEN + 0, sizeof( w ) );
-                    std::memcpy( &h, cells + MAP1_HEADER_LEN + 2, sizeof( h ) );
-                    std::memcpy( &cell_size_mm, cells + MAP1_HEADER_LEN + 4, sizeof( cell_size_mm ) );
-                    out.cols = w;
-                    out.rows = h;
-                    out.cells = cells + MAP1_HEADER_LEN + MAP1_OCCG_SUBHEADER_LEN;
-                    out.map1 = true;
-                    out.cell_size_cm = cell_size_mm / 10.f;
-                }
-            }
-
-            if( ! out.map1 )
-            {
-                // Never throw from here: this runs once per frame inside the render loop, so a
-                // frame we cannot describe must be skipped, not turned into an exception storm.
-                if( ! frame.supports_frame_metadata( RS2_FRAME_METADATA_OCCUPANCY_GRID_ROWS )
-                    || ! frame.supports_frame_metadata( RS2_FRAME_METADATA_OCCUPANCY_GRID_COLUMNS ) )
-                    return out;
-
-                out.cols = static_cast< int >( frame.get_frame_metadata( RS2_FRAME_METADATA_OCCUPANCY_GRID_COLUMNS ) );
-                out.rows = static_cast< int >( frame.get_frame_metadata( RS2_FRAME_METADATA_OCCUPANCY_GRID_ROWS ) );
-                out.cells = cells;
-                if( frame.supports_frame_metadata( RS2_FRAME_METADATA_OCCUPANCY_CELL_SIZE ) )
-                    out.cell_size_cm
-                        = static_cast< float >( frame.get_frame_metadata( RS2_FRAME_METADATA_OCCUPANCY_CELL_SIZE ) );
-            }
-
-            // Sanity bound, both carriers: reject an implausible cell size (real occupancy
+            // Sanity bound: reject an implausible cell size (real occupancy
             // cells are a few cm across) rather than scale a 2D overlay by a wild value.
             if( out.cell_size_cm < 0.5f || out.cell_size_cm > 50.f )
                 out.cell_size_cm = 0.f;
@@ -104,8 +65,7 @@ namespace rs2
                 return occupancy_layout{};
 
             out.cell_count = static_cast< size_t >( out.cols ) * out.rows;
-            const size_t available = frame_bytes - static_cast< size_t >( out.cells - cells );
-            if( available < out.cell_count )
+            if( static_cast< size_t >( frame.get_data_size() ) < out.cell_count )
                 return occupancy_layout{};
 
             out.valid = true;
@@ -208,6 +168,30 @@ namespace rs2
 
         // Restore default alignment
         glPixelStorei(GL_UNPACK_ALIGNMENT, unpackAlignment);
+    }
+
+    void texture_buffer::upload_segmentation_mask( const video_frame & mask )
+    {
+        std::array< std::array< uint8_t, 4 >, 256 > lut;
+        lut[0] = { 0, 0, 0, 0 };  // no class
+        for( int i = 1; i < 256; ++i )
+        {
+            auto const cls = labeled_point_cloud_utilities::get_segmentation_pixel_class( i );
+            auto const c = cls < RS2_SEGMENTATION_CLASS_COUNT ? segmentation_colors[cls]
+                                                              : labeled_point_cloud_utilities::get_segmentation_class_color3f( cls );
+            lut[i] = { to_color_byte( c.x ), to_color_byte( c.y ), to_color_byte( c.z ), 255 };
+        }
+
+        const int w = mask.get_width(), h = mask.get_height(), stride = mask.get_stride_in_bytes();
+        auto labels = static_cast< const uint8_t * >( mask.get_data() );
+        segmentation_rgba.resize( size_t( w ) * h * 4 );
+        for( int y = 0; y < h; ++y )
+            for( int x = 0; x < w; ++x )
+                std::memcpy( &segmentation_rgba[( size_t( y ) * w + x ) * 4], lut[labels[y * stride + x]].data(), 4 );
+
+        glTexImage2D( GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, segmentation_rgba.data() );
+        glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST );
+        glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST );
     }
 
     void texture_buffer::upload_label_colors( const labeled_points & lpc )

@@ -5,6 +5,7 @@
 
 #include <src/ds/d500/d585-mipi-matching-time.h>
 #include <src/stream.h>
+#include <src/sync.h>
 #include <unit-tests/catch.h>
 #include <cstring>
 #include <cmath>
@@ -78,4 +79,38 @@ TEST_CASE( "D585 MIPI uses the exposure slot only for internal timestamp matchin
     f.has_capture_time = true;
     f.additional_data.metadata_size = 0;
     CHECK( ds::d585_mipi_matching_time( f, RS2_PASSIVE_DEPTH_MODE_DISABLED ) == 1000. );
+}
+
+TEST_CASE( "D585 video keeps its matching clock alongside object detection" )
+{
+    stream depth( RS2_STREAM_DEPTH ), color( RS2_STREAM_COLOR ), detection( RS2_STREAM_OBJECT_DETECTION );
+    auto setup = []( mipi_frame & f, stream const & s, uint32_t us )
+    {
+        auto profile = std::make_shared< video_stream_profile >();
+        profile->set_stream_type( s.get_stream_type() );
+        profile->set_unique_id( s.get_unique_id() );
+        profile->set_framerate( 30 );
+        f.set_stream( profile );
+        f.set_header_time( us );
+        f.capture_us = us;
+        f.additional_data.timestamp = us / 1000.;
+    };
+    mipi_frame d, c;
+    setup( d, depth, 1000000 );
+    setup( c, color, 1017000 );
+    auto dh = frame_holder::acquire( &d );
+    auto ch = frame_holder::acquire( &c );
+
+    // At 30 FPS a 17 ms offset falls outside the default half-period window.
+    auto clock = []( frame_interface const & f )
+    {
+        return ds::d585_mipi_matching_time( f, RS2_PASSIVE_DEPTH_MODE_DISABLED );
+    };
+    auto root = matcher_factory::create( RS2_MATCHER_DEFAULT, { &depth, &color, &detection }, clock );
+    auto group = std::dynamic_pointer_cast< composite_matcher >( root );
+    REQUIRE( group );
+    auto video = std::dynamic_pointer_cast< timestamp_composite_matcher >( group->find_matcher( dh ) );
+    REQUIRE( video );
+    CHECK( video->are_equivalent( dh, ch ) );
+    CHECK( ch->get_frame_timestamp() == 1017. );
 }

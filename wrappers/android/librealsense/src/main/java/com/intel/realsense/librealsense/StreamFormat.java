@@ -36,7 +36,8 @@ public enum StreamFormat {
     M420(32),
     COMBINED_MOTION(33),
     NV12(34),
-    H264(35);
+    H264(35),
+    XYZRGB32F(36);
     private final int mValue;
 
     private StreamFormat(int value) { mValue = value; }

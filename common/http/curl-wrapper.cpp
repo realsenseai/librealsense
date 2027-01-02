@@ -4,6 +4,9 @@
 #ifdef BUILD_WITH_LIBCURL
 #include <curl/curl.h>
 #include <mutex>
+#ifndef _WIN32
+#include <openssl/crypto.h>  // libcurl's TLS backend on every non-Windows platform
+#endif
 #endif
 
 #include "curl-wrapper.h"
@@ -18,7 +21,7 @@ namespace rs2
 #ifndef BUILD_WITH_LIBCURL
 
         // Dummy - built without libcurl.
-        curl_wrapper::curl_wrapper() : _curl( nullptr ) {}
+        curl_wrapper::curl_wrapper( const std::atomic< bool > * ) : _curl( nullptr ), _abort( nullptr ) {}
         curl_wrapper::~curl_wrapper() {}
         bool curl_wrapper::get( const std::string &, const write_func &, const progress_func &, bool, long ) { return false; }
         bool curl_wrapper::post_json( const std::string &, const std::string &, const std::string &, long * out_http_status )
@@ -84,31 +87,52 @@ namespace rs2
             return headers;
         }
 
-        struct progress_state { curl_wrapper::progress_func fn; CURL * curl; curl_off_t last_time; };
+        struct progress_state { curl_wrapper::progress_func fn; CURL * curl; curl_off_t last_time; const std::atomic< bool > * abort; };
 
-        // Throttled to one call per PROGRESS_MIN_INTERVAL; return non-zero to abort (curl convention).
+        // `fn` is throttled to one call per PROGRESS_MIN_INTERVAL; `abort` is checked on every call.
+        // Return non-zero to abort (curl convention).
         static int progress_callback( void * p, curl_off_t dltotal, curl_off_t dlnow, curl_off_t, curl_off_t )
         {
             if( ! p )
                 return 0;  // no progress state -> keep the transfer going
             auto * st = static_cast< progress_state * >( p );
+            if( st->abort && *st->abort )
+                return 1;
             curl_off_t curtime = 0;
-            if( curl_easy_getinfo( st->curl, CURLINFO_TOTAL_TIME_T, &curtime ) == CURLE_OK )
+            if( st->fn && curl_easy_getinfo( st->curl, CURLINFO_TOTAL_TIME_T, &curtime ) == CURLE_OK )
                 if( dltotal != 0 && curtime - st->last_time > PROGRESS_MIN_INTERVAL )
                 {
                     st->last_time = curtime;
-                    return ( st->fn && st->fn( static_cast< uint64_t >( dlnow ),
-                                               static_cast< uint64_t >( dltotal ) ) ) ? 0 : 1;
+                    return st->fn( static_cast< uint64_t >( dlnow ), static_cast< uint64_t >( dltotal ) ) ? 0 : 1;
                 }
             return 0;
         }
 
-        curl_wrapper::curl_wrapper()
+        // `st` must outlive the transfer. Set on every request, since the easy handle may be reused.
+        static void configure_progress( CURL * curl, progress_state & st )
+        {
+            curl_easy_setopt( curl, CURLOPT_XFERINFOFUNCTION, progress_callback );
+            curl_easy_setopt( curl, CURLOPT_XFERINFODATA, &st );
+            curl_easy_setopt( curl, CURLOPT_NOPROGRESS, ( st.fn || st.abort ) ? 0L : 1L );
+            // An aborted transfer must not wait for a DNS lookup that never answers
+            curl_easy_setopt( curl, CURLOPT_QUICK_EXIT, st.abort ? 1L : 0L );
+        }
+
+        curl_wrapper::curl_wrapper( const std::atomic< bool > * abort )
+            : _abort( abort )
         {
             // One-time libcurl init before the first curl_easy_init anywhere. Thread-safe on the
             // libcurl we build (>=7.84), so callers never touch curl global state themselves.
             static std::once_flag curl_global_once;
-            std::call_once( curl_global_once, []() { curl_global_init( CURL_GLOBAL_DEFAULT ); } );
+            std::call_once( curl_global_once, []()
+            {
+#ifndef _WIN32
+                // A detached request thread may still be inside OpenSSL at exit, so skip its exit-time
+                // cleanup. Only the first OpenSSL init in the process decides this: keep it first.
+                OPENSSL_init_crypto( OPENSSL_INIT_NO_ATEXIT, nullptr );
+#endif
+                curl_global_init( CURL_GLOBAL_DEFAULT );
+            } );
             _curl = curl_easy_init();
         }
 
@@ -139,17 +163,8 @@ namespace rs2
                 curl_easy_setopt( curl, CURLOPT_SSL_VERIFYHOST, 0L );
             }
 
-            progress_state st{ on_progress, curl, 0 };
-            if( on_progress )
-            {
-                curl_easy_setopt( curl, CURLOPT_XFERINFOFUNCTION, progress_callback );
-                curl_easy_setopt( curl, CURLOPT_XFERINFODATA, &st );
-                curl_easy_setopt( curl, CURLOPT_NOPROGRESS, 0L );
-            }
-            else
-            {
-                curl_easy_setopt( curl, CURLOPT_NOPROGRESS, 1L );
-            }
+            progress_state st{ on_progress, curl, 0, _abort };
+            configure_progress( curl, st );
 
             auto res = curl_easy_perform( curl );
             if( res != CURLE_OK )
@@ -174,6 +189,8 @@ namespace rs2
 
             curl_easy_setopt( curl, CURLOPT_FAILONERROR, 1L );
             curl_easy_setopt( curl, CURLOPT_WRITEFUNCTION, discard_callback );
+            progress_state st{ {}, curl, 0, _abort };
+            configure_progress( curl, st );
 
             auto res = curl_easy_perform( curl );
             bool ok = ( res == CURLE_OK );
@@ -214,6 +231,8 @@ namespace rs2
             // of HTTP status, and decides what to do based on out_http_status after the fact.
             curl_easy_setopt( curl, CURLOPT_WRITEFUNCTION, write_callback );
             curl_easy_setopt( curl, CURLOPT_WRITEDATA, (void *)&on_data );
+            progress_state st{ {}, curl, 0, _abort };
+            configure_progress( curl, st );
 
             auto res = curl_easy_perform( curl );
             bool ok = ( res == CURLE_OK );

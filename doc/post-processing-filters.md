@@ -69,7 +69,16 @@ The filter obtains the four immediate pixel "neighbors" (up, down, left, right),
 
 Controls | Operation |  Range | Default
 :------: | :-------- | :---- | :----:
-Hole Filling| Control the data that will be used to fill the invalid pixels | [0-2] enumerated:<br/>__*fill_from_left*__ - Use the value from the left neighbor pixel to fill the hole<br/>__*farest_from_around*__ - Use the value from the neighboring pixel which is furthest away from the sensor<br/>__*nearest_from_around*__ - - Use the value from the neighboring pixel closest to the sensor| 1 (Farest from around)
+Hole Filling| Control the data that will be used to fill the invalid pixels | [0-3] enumerated:<br/>__*fill_from_left*__ - Use the value from the left neighbor pixel to fill the hole<br/>__*farest_from_around*__ - Use the value from the neighboring pixel which is furthest away from the sensor<br/>__*nearest_from_around*__ - - Use the value from the neighboring pixel closest to the sensor<br/>__*farest_from_around_bounded*__ - Like farest_from_around, but fills at most 16 pixels into a hole, ignores noisy depth and handles the left edge separately| 1 (Farest from around)
+
+**Bounded mode (`farest_from_around_bounded`)**
+
+- **Fill:** uses the same five neighbors as `farest_from_around` and `nearest_from_around` (top-left, top, left, bottom-left, bottom). The farthest value wins, and a fill spreads at most 16 pixels from a measured pixel.
+- **Noise check:** a measured pixel is used as a source only if at least 40% of the 41x41 window around it has valid depth. Other measured pixels keep their value but fill nothing.
+- **Left edge:** holes to the left of the first 16 consecutive source pixels in a row are filled from all eight directions, with the same 16-pixel limit. Measured pixels in that area keep their value but fill nothing.
+- **Limitations:** larger holes stay partly empty, and sparse but correct depth may not be used. The limits were tuned mainly on a D415 at 1280x720. Some smearing near depth edges remains.
+- Do not combine this mode with the spatial filter's hole filling, because the two spread limits add up.
+- Filled values are estimates. Do not treat them as measurements.
 
 ### Rotation filter
 

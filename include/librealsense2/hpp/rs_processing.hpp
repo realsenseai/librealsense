@@ -908,6 +908,19 @@ namespace rs2
         {
             return process(depth);
         }
+        /**
+        * The color of every Z16 depth value, as colorize() would paint this depth frame
+        * \param[in] depth - a Z16 depth frame
+        * \return 3 bytes (R, G, B) for each depth value 0..0xFFFF; value 0 is black
+        */
+        std::vector< uint8_t > get_color_table( const depth_frame & depth ) const
+        {
+            std::vector< uint8_t > table( 0x10000 * 3 );
+            rs2_error * e = nullptr;
+            rs2_get_colorizer_color_table( get(), depth.get(), table.data(), int( table.size() ), &e );
+            error::handle( e );
+            return table;
+        }
 
     protected:
         colorizer(std::shared_ptr<rs2_processing_block> block) : filter(block, 1) {}
@@ -1227,6 +1240,22 @@ namespace rs2
         * 0 - fill_from_left - Use the value from the left neighbor pixel to fill the hole
         * 1 - farest_from_around - Use the value from the neighboring pixel which is furthest away from the sensor
         * 2 - nearest_from_around - - Use the value from the neighboring pixel closest to the sensor
+        * 3 - farest_from_around_bounded - Bounded farest-from-around fill: away from the left edge, a
+        *     single top-to-bottom, left-to-right pass from the same five neighbors as modes 1 and 2
+        *     (top-left, top, left, bottom-left, bottom), farthest wins; holes left of the first run of
+        *     16 consecutive valid pixels in their row are filled from all eight directions, computed
+        *     from the original input. A fill spreads at most 16 pixels from a measured pixel, and
+        *     measured pixels before that run are never used as a fill source. A measured pixel is
+        *     only a fill source if at least 40% of the 41x41 window around it (clipped at the image
+        *     borders, computed from the original input) has valid depth; measured pixels that fail
+        *     this keep their value but count as invalid for the run above and never seed a fill, so
+        *     a noise patch in an otherwise empty area fills nothing. In a mostly-empty image this
+        *     can also skip sparse good depth. The left-edge rule is
+        *     based on valid pixels, not camera geometry, and was tuned on a D415 at 1280x720, so on
+        *     other cameras it may skip some good depth; some smearing near depth edges remains. Do not
+        *     combine with the spatial filter's hole filling, because the two spread limits add up.
+        *     Filled values are estimates and can differ significantly from the true depth; do not
+        *     treat them as measurements.
         */
         hole_filling_filter(int mode) : filter(init(), 1)
         {

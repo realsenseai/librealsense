@@ -1,42 +1,27 @@
 # License: Apache 2.0. See LICENSE file in root directory.
 # Copyright(c) 2026 RealSense, Inc. All Rights Reserved.
 
-import logging
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
+from typing import List
 
-from app.api.dependencies import get_realsense_manager
-from app.models.hwm import HwmRequest, HwmResponse
-from app.services.rs_manager import RealSenseManager, RealSenseError
+from app.api.dependencies import get_camera
+from app.services.camera import Camera
+from app.models.hwm import HwmRequest
 
 router = APIRouter()
 
 
-@router.post("/", response_model=HwmResponse)
-async def send_hwm_command(
-    device_id: str,
+@router.post("/", response_model=List[int])
+def send_hwm_command(
     request: HwmRequest,
-    rs_manager: RealSenseManager = Depends(get_realsense_manager)
+    camera: Camera = Depends(get_camera),
 ):
     """
     Send a hardware monitor (HWM) command to a specific RealSense device.
 
     Requires the device to support the ``RS2_EXTENSION_DEBUG`` extension.
-    Returns 400 if the device does not support hardware monitor commands.
+    Returns the firmware's raw reply, as bytes, as the SDK's send_and_receive_raw_data: its first uint32 echoes the
+    opcode, or is the firmware's error code, for the caller to compare. 400 if the device has no hardware monitor.
     """
-    try:
-        response_bytes = rs_manager.send_hwm_command(
-            device_id,
-            request.opcode,
-            request.param1,
-            request.param2,
-            request.param3,
-            request.param4,
-            request.data,
-        )
-        return HwmResponse(device_id=device_id, response=response_bytes)
-    except RealSenseError as e:
-        raise HTTPException(status_code=e.status_code, detail=e.detail)
-    except Exception as e:
-        logging.exception("Unexpected error sending HWM command to %s", device_id)
-        raise HTTPException(status_code=500, detail=f"Unexpected error while sending HWM command: {e}")
+    return camera.send_hwm_command(request)

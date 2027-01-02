@@ -35,7 +35,7 @@ pytestmark = [
 
 STANDALONE_DURATION_S = 3
 VIDEO_DURATION_S = 10
-TIMESTAMP_GAP_FACTOR = 1.5
+TIMESTAMP_GAP_FACTOR = 3.5  # 3+ samples lost in a row (RSDSO-21807 lost 10-26); GMSL can lose 1-2 now and then
 RATE_TOLERANCE = 0.02
 MIN_FRAMES_PER_STREAM = 10
 TIMESTAMP_WRAP_MS = 2 ** 32 / 1000.0  # 32-bit microsecond counter; a nightly can outlast one wrap (~71.6 min)

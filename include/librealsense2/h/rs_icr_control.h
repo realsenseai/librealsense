@@ -49,7 +49,7 @@ typedef struct rs2_icr_control
                                      * Range [0,256]. Default 126 */
     int32_t  smoothing_offset_mm;   /**< Close Range Smoothing: depth range above the min depth, in mm, where secondary-frame
                                      * data overrides the primary. 0 disables it. Meaningful when mode == Downscale
-                                     * HDR. Range [0,10000]. Default 0 */
+                                     * HDR. Range [0,1000]. Default 500 */
     int32_t  completion_offset_mm;  /**< Close Range Completion: depth range above the min depth, in mm, where holes are filled
                                      * from the secondary frame. 0 disables it. Meaningful when mode != Off.
                                      * Range [0,10000]. Default 0 */

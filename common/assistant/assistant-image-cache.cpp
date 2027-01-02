@@ -3,7 +3,6 @@
 
 #ifdef ENABLE_AI_ASSISTANT
 #include "../http/curl-wrapper.h"
-#include <thread>
 #endif
 
 #include "assistant-image-cache.h"
@@ -34,10 +33,10 @@ namespace rs2
         {
             // Transfer + decode only, no cache/UI knowledge - an empty result (frames.empty())
             // covers every failure (transfer error, size cap exceeded, decode failure) uniformly.
-            assistant_detail::decoded_image fetch_and_decode(const std::string& url)
+            assistant_detail::decoded_image fetch_and_decode(const std::string& url, const std::atomic<bool>* abort)
             {
                 std::vector<uint8_t> bytes;
-                http::curl_wrapper curl;
+                http::curl_wrapper curl(abort);
                 bool ok = curl.get(url, [&bytes](const char* data, size_t len) {
                     if (bytes.size() + len > MAX_IMAGE_BYTES)
                         return false; // abort the transfer: response grew past the size cap
@@ -52,14 +51,14 @@ namespace rs2
 
         // On invoke() timing out (UI thread didn't drain in time), one best-effort retry to mark
         // the entry failed instead of leaving it "loading" forever with no retry/fallback.
-        void assistant_image_cache::apply_fetch_result(std::shared_ptr<assistant_image_cache> me,
-            const std::string& url, invoke_fn invoke, assistant_detail::decoded_image decoded)
+        void assistant_image_cache::apply_fetch_result(const std::string& url, invoke_fn invoke,
+            assistant_detail::decoded_image decoded)
         {
             try
             {
-                invoke([me, url, decoded = std::move(decoded)]() {
-                    auto found = me->_entries.find(url);
-                    if (found == me->_entries.end())
+                invoke([this, url, decoded = std::move(decoded)]() {
+                    auto found = _entries.find(url);
+                    if (found == _entries.end())
                         return; // shouldn't happen; defensive
                     auto& entry = found->second;
 
@@ -83,9 +82,9 @@ namespace rs2
             }
             catch (const std::exception&)
             {
-                safe_invoke(invoke, [me, url]() {
-                    auto found = me->_entries.find(url);
-                    if (found != me->_entries.end() && found->second.state == image_load_state::loading)
+                safe_invoke(invoke, [this, url]() {
+                    auto found = _entries.find(url);
+                    if (found != _entries.end() && found->second.state == image_load_state::loading)
                         found->second.state = image_load_state::failed;
                 });
             }
@@ -104,12 +103,10 @@ namespace rs2
 
         void assistant_image_cache::fetch(const std::string& url, invoke_fn invoke)
         {
-            auto me = shared_from_this();
-            std::thread t([me, url, invoke]() {
+            _workers.start([this, url, invoke]() {
                 try
                 {
-                    auto decoded = fetch_and_decode(url);
-                    apply_fetch_result(me, url, invoke, std::move(decoded));
+                    apply_fetch_result(url, invoke, fetch_and_decode(url, _workers.abort_flag()));
                 }
                 catch (...)
                 {
@@ -117,7 +114,6 @@ namespace rs2
                     // that never completes - not a new failure mode, just not a crash either.
                 }
             });
-            t.detach();
         }
 #endif
     }

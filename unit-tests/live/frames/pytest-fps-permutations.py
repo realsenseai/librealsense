@@ -77,6 +77,7 @@ def get_sensors_and_profiles(dev):
 
 
 @pytest.mark.timeout(300)
+@pytest.mark.known_issue("RSDSO-20465", device="D436", reason="color drops frames while depth streams at HD")
 def test_fps_permutations(test_device):
     dev, ctx = test_device
     if "D585" in dev.get_info( rs.camera_info.name ) and dev.get_info( rs.camera_info.connection_type ) == "GMSL":

@@ -35,18 +35,9 @@ namespace librealsense
                                      std::this_thread::sleep_for( std::chrono::seconds( 10 ) );
                                  } );
 
-        // Run HWRST after perform_dfu_write returns so ds_device_common::
-        // hardware_reset()'s inner options_watcher_pause_guard is not nested
-        // inside the outer one (plain-bool pause would unpause the surroundings
-        // on the inner dtor).
-        hardware_reset();
-        std::this_thread::sleep_for( std::chrono::seconds( 5 ) );
+        // Reset outside perform_dfu_write. A nested guard would resume watchers while the outer guard is active.
+        _device_common->hardware_reset( /* synchronous */ true );
         if( update_progress_callback )
             update_progress_callback->on_update_progress( 1.f );
-    }
-
-    void d500_mipi_device::hardware_reset() const
-    {
-        _device_common->hardware_reset( std::chrono::seconds( 5 ) );
     }
 }

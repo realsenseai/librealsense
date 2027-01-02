@@ -6,6 +6,7 @@
 
 #include <src/ds/ds-timestamp.h>
 #include "proc/color-formats-converter.h"
+#include "proc/h264-decoder.h"
 #include "d500-options.h"
 #include "d500-color.h"
 #include "d500-info.h"
@@ -212,6 +213,13 @@ namespace librealsense
             processing_block_factory::create_id_pbf( RS2_FORMAT_RAW16, RS2_STREAM_COLOR ) );
         color_ep.register_processing_block( processing_block_factory::create_id_pbf( RS2_FORMAT_MJPEG, RS2_STREAM_COLOR ) );
         color_ep.register_processing_block( processing_block_factory::create_id_pbf( RS2_FORMAT_H264, RS2_STREAM_COLOR ) );
+        // Decoded too, for an application that names them as the wire format; registered last, so they are the default
+        // only for a mode the camera sends compressed only
+        if( h264_decoder::is_supported() )
+            color_ep.register_processing_block( processing_block_factory::create_pbf_vector< h264_decoder >(
+                RS2_FORMAT_H264, { RS2_FORMAT_RGB8, RS2_FORMAT_RGBA8, RS2_FORMAT_BGR8, RS2_FORMAT_BGRA8 }, RS2_STREAM_COLOR ) );
+        color_ep.register_processing_block(
+            processing_block_factory::create_pbf_vector< mjpeg_converter >( RS2_FORMAT_MJPEG, { RS2_FORMAT_RGB8 }, RS2_STREAM_COLOR ) );
     }
 
     void d500_color::register_options()
@@ -235,6 +243,21 @@ namespace librealsense
         _ds_color_common->register_standard_options();
 
         color_ep.register_pu(RS2_OPTION_HUE);
+
+        // Only a FW with the pose tracker answers the overlay command
+        if( ds::is_tracker_pid( _pid ) )
+        {
+            auto overlay = std::make_shared< tracker_overlay_option >( _hw_monitor );
+            try
+            {
+                overlay->query();
+                color_ep.register_option( RS2_OPTION_TRACKER_FEATURE_OVERLAY, overlay );
+            }
+            catch( std::exception const & e )
+            {
+                LOG_DEBUG( "Tracker overlay not supported: " << e.what() );
+            }
+        }
 
         if( _thermal_monitor )
             _thermal_monitor->add_observer( [&]( float ) { _color_calib_table_raw.reset(); } );
@@ -320,5 +343,10 @@ namespace librealsense
     processing_blocks d500_color_sensor::get_recommended_processing_blocks() const
     {
         return get_color_recommended_proccesing_blocks();
+    }
+
+    stream_profiles d500_color_sensor::get_camera_active_streams() const
+    {
+        return _owner->camera_active_streams( *this );
     }
 }

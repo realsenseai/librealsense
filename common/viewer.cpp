@@ -26,6 +26,7 @@
 #include <rsutils/string/split.h>
 #include <common/utilities/imgui/wrap.h>
 #include <common/labeled-point-cloud-utilities.h>
+#include "segmentation-colors.h"
 #include <common/utilities/com/center-of-mass.h>
 #include <librealsense2/rsutil.h>
 
@@ -416,7 +417,7 @@ namespace rs2
                     // Same name as the stream's tile, so raw and device-aligned depth can be told apart
                     std::string stream_name = viewer_stream_name( s.second.profile.stream_name() );
                     if (s.second.profile.stream_type() == RS2_STREAM_POINT_CLOUD)
-                        stream_name += " (depth colors)";
+                        stream_name += s.second.profile.format() == RS2_FORMAT_XYZRGB32F ? " (colors)" : " (depth colors)";
                     else if (s.second.profile.stream_type() == RS2_STREAM_LABELED_POINT_CLOUD)
                         stream_name += " (labels)";
                     tex_sources_str.push_back( rsutils::string::from() << dev_name << " " << stream_name );
@@ -430,6 +431,8 @@ namespace rs2
         {
             auto id = tex_sources[i];
             auto it = std::find(begin(last_tex_sources), end(last_tex_sources), id);
+            if( selected_tex_source_uid == -1 && tex_profiles[i].stream_type() == RS2_STREAM_INFRARED )
+                selected_tex_source_uid = id;  // nothing selected: IR textures the cloud, whichever starts first
             if (it == last_tex_sources.end())
             {
                 // Don't auto-switch to IR stream, to depth (when the source changes it would override the user's texture),
@@ -717,6 +720,16 @@ namespace rs2
 
         left += button_width;
 
+        // -------------------- Pose camera ------------------
+
+        if( pose_render )
+        {
+            if( big_button( &show_pose_frustum, win, 5 + left, 0, textual_icons::video_camera, "FOV", false, true,
+                            "Show or hide the camera field of view" ) )  // the button flips the flag itself
+                config_file::instance().set( configurations::viewer::show_pose_frustum, show_pose_frustum );
+            left += button_width;
+        }
+
         //-----------------------------
         // -------------------- LPC Settings ----------------
         if (last_labeled_points)
@@ -974,6 +987,7 @@ namespace rs2
     {
         if (new_cfg)
             config_file::instance() = *new_cfg;
+        load_segmentation_colors();
         rs2_error* e = nullptr;
         auto version = rs2_get_api_version(&e);
         if (e) rs2::error::handle(e);
@@ -995,6 +1009,9 @@ namespace rs2
 
         is_3d_view = config_file::instance().get_or_default(
             configurations::viewer::is_3d_view, true);
+
+        show_pose_frustum = config_file::instance().get_or_default(
+            configurations::viewer::show_pose_frustum, false);
 
         // Re-read on every settings reload too, so Restore Defaults / Import Settings apply to the pane
         _panel_width_pref = config_file::instance().get_or_default(
@@ -1090,7 +1107,7 @@ namespace rs2
         for (auto&& kvp : streams)
         {
             if (!kvp.second.is_stream_visible() &&
-                (!kvp.second.dev || (!kvp.second.dev->is_paused() && !kvp.second.dev->streaming)))
+                !is_stream_streaming(kvp.first))
             {
                 if (kvp.first == selected_depth_source_uid)
                 {
@@ -1115,7 +1132,7 @@ namespace rs2
 
             if (last_device_points && last_device_points.get_profile().unique_id() == i)
             {
-                last_device_points = points();
+                last_device_points = rs2::frame();
             }
 
             if (selected_tex_source_uid == i)
@@ -1171,7 +1188,7 @@ namespace rs2
 
             if (!is_stream_streaming(key))
             {
-                last_device_points = points();
+                last_device_points = rs2::frame();
                 _device_pc_colors = rs2::frame();
                 _device_pc_host_points = points();
                 _device_pc_frame_number = 0;
@@ -1787,7 +1804,8 @@ namespace rs2
             {
                 auto f = frame.second;
 
-                const bool device_pc = f.is< points >() && f.get_profile().stream_type() == RS2_STREAM_POINT_CLOUD;
+                const bool device_pc = ( f.is< points >() || f.is< colored_points >() )
+                                    && f.get_profile().stream_type() == RS2_STREAM_POINT_CLOUD;
                 if (device_pc)
                 {
                     // Device point cloud: drawn on its own in 3D; still uploaded below for its 2D tile
@@ -1796,7 +1814,7 @@ namespace rs2
                         // A point cloud has no 2D picture of its own: go to 3D when the stream starts (once, so
                         // switching back to 2D while it streams is respected)
                         const bool starting = !last_device_points;
-                        update_device_points(f.as< points >());
+                        update_device_points(f);
                         if (starting)
                             switch_to_3d_view(window, viewer_rect);
                     }
@@ -2383,13 +2401,16 @@ namespace rs2
         }
         const mouse_info& active_mouse = reorder_mode ? neutral_mouse : mouse;
 
+        for (auto&& s : streams)
+            s.second.refresh_segmentation_colors();
+
         for (auto &&kvp : layout)
         {
             auto&& view_rect = kvp.second;
             auto stream = kvp.first;
             auto&& stream_mv = streams[stream];
             auto stream_size = stream_mv.size;
-            // MAP1 frames are transposed for display, so fit the tile to the actual texture size,
+            // Occupancy grids may be transposed for display, so fit the tile to the actual texture size,
             // not stream_mv.size (which stays native - it also drives "Display Size" UI text).
             auto occ_geom = stream_mv.texture->last_occupancy_geometry;
             if (stream_mv.profile.stream_type() == RS2_STREAM_OCCUPANCY && occ_geom.valid)
@@ -2399,6 +2420,16 @@ namespace rs2
             if (should_render_frame(stream_mv)) {
                 stream_mv.show_frame(stream_rect, active_mouse, error_message);
             }
+
+            // The color stream object detection runs on: its boxes, and the RGB mask that lines up with it, go over it
+            bool const od_color_tile = stream_mv.profile.stream_type() == RS2_STREAM_COLOR && stream_mv.dev
+                && stream_mv.profile.stream_index() == od_color_stream_index(stream_mv.dev->dev_model);
+            if (od_color_tile)
+                for (auto&& s : streams)
+                    if (s.second.profile.stream_type() == RS2_STREAM_SEGMENTATION && s.second.overlay_on_color
+                        && s.second.dev && s.second.dev->streaming && s.second.dev->dev_model == stream_mv.dev->dev_model
+                        && s.second.is_stream_alive() && s.second.texture->get_last_frame())
+                        s.second.texture->show(stream_rect, stream_model::overlay_alpha, stream_mv._normalized_zoom, true);
 
             auto p = stream_mv.dev->dev.as<playback>();
             float posX = stream_rect.x + 9;
@@ -2484,17 +2515,15 @@ namespace rs2
 
                     case RS2_STREAM_POSE:
                     {
-                        if (streams[stream].show_stream_details)
+                        auto pose = streams[stream].texture->get_last_frame().as<pose_frame>();
+                        if (pose.get() && !stream_mv.show_metadata)
                         {
-                            auto pose = streams[stream].texture->get_last_frame().as<pose_frame>();
-                            if (pose.get())
-                            {
-                                auto pose_data = pose.get_pose_data();
-                                if (stream_rect.contains(win.get_mouse().cursor))
-                                    stream_mv.show_stream_pose(font1,
-                                    stream_rect, pose_data,
-                                    stream_type, (*this).fullscreen, 30.0f, *this);
-                            }
+                            auto pose_data = pose.get_pose_data();
+                            auto const values_h = stream_mv.show_pose_values({ stream_rect.x, stream_rect.y }, pose_data);
+                            if (streams[stream].show_stream_details && stream_rect.contains(win.get_mouse().cursor))
+                                stream_mv.show_stream_pose(font1,
+                                stream_rect, pose_data,
+                                stream_type, (*this).fullscreen, values_h + 30.0f, *this);
                         }
 
                         break;
@@ -2523,9 +2552,8 @@ namespace rs2
                 }
             }
 
-            // Detection overlays only make sense on the color stream object detection runs on; bbox coords are in that stream's frame space.
-            if( stream_mv.profile.stream_type() == RS2_STREAM_COLOR && stream_mv.dev
-                && stream_mv.profile.stream_index() == od_color_stream_index( stream_mv.dev->dev_model ) )
+            // bbox coords are in that stream's frame space
+            if( od_color_tile )
             {
                 static std::vector< std::pair< ImColor, bool > > colors =
                 {
@@ -2599,8 +2627,12 @@ namespace rs2
 
                 for( object_in_frame & object : *p_objects )
                 {
-                    rect const unbbox = object.normalized_color_bbox.unnormalize( stream_rect );
-                    rect bbox = unbbox.grow( 10, 5 );  // Allow more text, and easier identification of the face
+                    // Map through the zoom window, as the texture is drawn, and skip boxes outside it
+                    rect const unbbox = object.normalized_color_bbox.normalize( stream_mv.dev->normalized_zoom )
+                                            .unnormalize( stream_rect ).cut_by( stream_rect );
+                    if( ! unbbox )
+                        continue;
+                    rect bbox = unbbox.grow( 10, 5 ).cut_by( stream_rect );  // Allow more text, and easier identification of the face
 
                     float a = 0.75f;
                     auto frame_color = colors[2].first; // Green by default, good contrast.
@@ -2681,12 +2713,19 @@ namespace rs2
                                  rgb_per_distance_vec, bounds, depth_units);
             }
 
-            if (stream_mv.profile.stream_type() == RS2_STREAM_LABELED_POINT_CLOUD)
+            if (stream_mv.profile.stream_type() == RS2_STREAM_LABELED_POINT_CLOUD
+                || stream_mv.profile.stream_type() == RS2_STREAM_SEGMENTATION)
             {
                 float top = stream_rect.y + 50;
                 if (streams[stream].show_stream_details)
                     top = streams[stream].curr_info_rect.y + streams[stream].curr_info_rect.h + 10;
-                draw_label_legend(stream_rect.x + stream_rect.w - 10, top, true, false);
+                // The mask legend lists only the classes its Class option enables
+                int classes = -1;
+                auto cls = stream_mv.dev->options_metadata.find( RS2_OPTION_SEGMENTATION_CLASS );
+                if( cls != stream_mv.dev->options_metadata.end() )
+                    classes = int( cls->second.value_as_float() );
+                draw_label_legend(stream_rect.x + stream_rect.w - 10, top, true, false,
+                                  stream_mv.profile.stream_type() == RS2_STREAM_SEGMENTATION ? segmentation_legend( classes ) : lpcl_legend());
             }
         }
 
@@ -2788,6 +2827,20 @@ namespace rs2
         matrix4 view_mat;
         memcpy(&view_mat, view, sizeof(matrix4));
 
+        // The live cloud and the camera model are in the camera frame: while a pose runs, place them where the camera is
+        matrix4 cloud_view = view_mat;
+        auto const pose_stream = get_visible_pose_stream();
+        float pose[16];
+        if( pose_stream && pose_stream->texture->tracker_pose.get_pose_matrix( pose ) )
+        {
+            glMatrixMode( GL_MODELVIEW );
+            glPushMatrix();
+            glLoadMatrixf( view_mat );
+            glMultMatrixf( pose );
+            glGetFloatv( GL_MODELVIEW_MATRIX, cloud_view );
+            glPopMatrix();
+        }
+
         glDisable(GL_TEXTURE_2D);
 
         glEnable(GL_DEPTH_TEST);
@@ -2857,12 +2910,22 @@ namespace rs2
 
         check_gl_error();
 
-        if (!_pc_selected)
+        // A pose draws its own origin, so the sensor-origin axes would be a third set
+        if (!_pc_selected && !pose_stream)
         {
             glMatrixMode(GL_MODELVIEW);
             glPushMatrix();
             glLoadMatrixf(r1 * view_mat);
             texture_buffer::draw_axes(0.4f, 1);
+            glPopMatrix();
+        }
+
+        if( pose_stream )
+        {
+            glMatrixMode( GL_MODELVIEW );
+            glPushMatrix();
+            glLoadMatrixf( r1 * view_mat );
+            pose_stream->texture->tracker_pose.draw_3d( show_pose_frustum );
             glPopMatrix();
         }
 
@@ -2872,7 +2935,7 @@ namespace rs2
 
         glMatrixMode(GL_MODELVIEW);
         glPushMatrix();
-        glLoadMatrixf(r1 * view_mat);
+        glLoadMatrixf(r1 * cloud_view);
         if (draw_frustrum && last_points)
         {
             glLineWidth(1.f);
@@ -2934,7 +2997,7 @@ namespace rs2
             _pc_renderer.set_option(gl::pointcloud_renderer::OPTION_FILLED, selected_shader != shader_type::points ? 1.f : 0.f);
             _pc_renderer.set_option(gl::pointcloud_renderer::OPTION_SHADED, selected_shader == shader_type::diffuse ? 1.f : 0.f);
 
-            _pc_renderer.set_matrix(RS2_GL_MATRIX_CAMERA, r2 * view_mat);
+            _pc_renderer.set_matrix(RS2_GL_MATRIX_CAMERA, r2 * cloud_view);
             _pc_renderer.set_matrix(RS2_GL_MATRIX_PROJECTION, perspective_mat);
 
             _pc_renderer.set_option(gl::pointcloud_renderer::OPTION_SELECTED, _pc_selected ? 1.f : 0.f);
@@ -2977,7 +3040,7 @@ namespace rs2
 
             glDisable(GL_TEXTURE_2D);
 
-            _cam_renderer.set_matrix(RS2_GL_MATRIX_CAMERA, r2 * view_mat);
+            _cam_renderer.set_matrix(RS2_GL_MATRIX_CAMERA, r2 * cloud_view);
             _cam_renderer.set_matrix(RS2_GL_MATRIX_PROJECTION, perspective_mat);
 
             if (streams.find(selected_depth_source_uid) != streams.end())
@@ -3029,7 +3092,7 @@ namespace rs2
             if (profile && profile.width() > 0 && tex)
                 picked |= render_hkr_cloud(_device_pc_renderer, _device_pc_host_points, *tex,
                                            std::sqrt(viewer_rect.w / profile.width()), viewer_rect, win,
-                                           r2 * view_mat, perspective_mat, !picked);
+                                           r2 * cloud_view, perspective_mat, !picked);
         }
 
         if (last_labeled_points)
@@ -3046,7 +3109,7 @@ namespace rs2
                 else if (selected_lpc_points_size == lpc_points_size::lpc_large)
                     point_size *= 5.f;
                 picked |= render_hkr_cloud(_lpcl_renderer, _lpcl_host_points, *lpcl_tex, point_size, viewer_rect, win,
-                                           r2 * view_mat, perspective_mat, !picked);
+                                           r2 * cloud_view, perspective_mat, !picked);
             }
 
             glPushMatrix();
@@ -3056,7 +3119,7 @@ namespace rs2
             if (_lpcl_tex_uid < 0)  // drawn in label colors; viewer_rect is in framebuffer pixels, the legend in window pixels
             {
                 const float sx = float(win.width()) / win.framebuf_width(), sy = float(win.height()) / win.framebuf_height();
-                draw_label_legend((viewer_rect.x + 10) * sx, (viewer_rect.y + viewer_rect.h - 10) * sy, false, true);
+                draw_label_legend((viewer_rect.x + 10) * sx, (viewer_rect.y + viewer_rect.h - 10) * sy, false, true, lpcl_legend());
             }
         }
 
@@ -3074,6 +3137,14 @@ namespace rs2
         {
             reset_camera();
         }
+    }
+
+    stream_model * viewer_model::get_visible_pose_stream()
+    {
+        for( auto && s : streams )
+            if( s.second.is_stream_visible() && s.second.profile.stream_type() == RS2_STREAM_POSE && s.second.texture )
+                return &s.second;
+        return nullptr;
     }
 
     bool viewer_model::should_render_frame(const rs2::stream_model& model) const
@@ -4703,7 +4774,8 @@ namespace rs2
                     // Below minZ, calculate() can lock onto a background object instead of the
                     // subject; is_minz_violation() is not FW-mirrored — kept as a reference for FW.
                     if( com::center_of_mass_calculator::is_minz_violation(
-                            com_raw, com_bbox, com_intrin, com_result.mean_body_depth ) )
+                            com_raw, com_bbox, com_intrin, com_result.mean_body_depth,
+                            com_result.is_primary ) )
                     {
                         viewer_depth_m = 0.f;
                         minz_violation = true;
@@ -4715,8 +4787,9 @@ namespace rs2
                 float const mean_depth
                     = minz_violation ? 0.f : pick_detection_distance( distance_source, hkr_depth_m, viewer_depth_m );
 
-                std::string name = object_type_to_string( static_cast< object_type >( det.class_id ) );
-                new_objects.emplace_back( obj_id++, name, normalized_color_bbox, mean_depth,
+                // No class label on the boxes: an uploaded model keeps the built-in class ids, so the built-in
+                // names (Person) would be wrong for it, and a one-class model needs no label
+                new_objects.emplace_back( obj_id++, std::string(), normalized_color_bbox, mean_depth,
                                           hkr_depth_m, det.score,
                                           static_cast< object_type >( det.class_id ) );
             }
@@ -4770,6 +4843,11 @@ namespace rs2
             rect new_rect = viewer_rect.normalize(window_size).unnormalize(fb_size);
 
             render_3d_view(new_rect, window, texture, points, labeled_points);
+
+            // Below the 3D header
+            if( auto pose_stream = get_visible_pose_stream() )
+                if( auto pose = pose_stream->texture->get_last_frame().as< pose_frame >() )
+                    pose_stream->show_pose_values( { viewer_rect.x, viewer_rect.y + 60 }, pose.get_pose_data() );
 
             auto rect_copy = viewer_rect;
             rect_copy.y += 60;
@@ -4912,24 +4990,39 @@ namespace rs2
         glLineWidth(1.0f);
     }
 
-    void viewer_model::draw_label_legend(float x, float y, bool right, bool bottom)
+    viewer_model::label_legend const & viewer_model::lpcl_legend()
     {
-        struct entry { const char * name; rs2_point_cloud_label label; };
-        static const entry entries[] = {
-            { "Ground", RS2_POINT_CLOUD_LABEL_GROUND },
-            { "Obstacle", RS2_POINT_CLOUD_LABEL_OBSTACLE },
-            { "Overhead", RS2_POINT_CLOUD_LABEL_OVERHEAD },
-            { "Unknown / invalid", RS2_POINT_CLOUD_LABEL_UNKNOWN },
-        };
-        static const auto colors = labeled_point_cloud_utilities::get_label_to_color3f();
+        static const label_legend entries = []()
+        {
+            auto colors = labeled_point_cloud_utilities::get_label_to_color3f();
+            return label_legend{ { "Ground", colors[RS2_POINT_CLOUD_LABEL_GROUND] },
+                                 { "Obstacle", colors[RS2_POINT_CLOUD_LABEL_OBSTACLE] },
+                                 { "Overhead", colors[RS2_POINT_CLOUD_LABEL_OVERHEAD] },
+                                 { "Unknown / invalid", colors[RS2_POINT_CLOUD_LABEL_UNKNOWN] } };
+        }();
+        return entries;
+    }
+
+    viewer_model::label_legend viewer_model::segmentation_legend( int classes )
+    {
+        label_legend res;
+        for( auto c : labeled_point_cloud_utilities::get_segmentation_classes( classes ) )
+            res.emplace_back( rs2_segmentation_class_to_string( c ), get_segmentation_colors()[c] );
+        return res;
+    }
+
+    void viewer_model::draw_label_legend(float x, float y, bool right, bool bottom, label_legend const & entries)
+    {
+        if( entries.empty() )
+            return;
 
         const float font = ImGui::GetFontSize();
         const float pad = 6.f, swatch = font * 0.8f, gap = 6.f, line = font + 3.f;
         float text_w = 0.f;
         for (auto& e : entries)
-            text_w = std::max(text_w, ImGui::CalcTextSize(e.name).x);
+            text_w = std::max(text_w, ImGui::CalcTextSize(e.first.c_str()).x);
         const float w = pad * 2 + swatch + gap + text_w;
-        const float h = pad * 2 + line * (sizeof(entries) / sizeof(entries[0])) - 3.f;
+        const float h = pad * 2 + line * entries.size() - 3.f;
         const float x0 = right ? x - w : x;
         const float y0 = bottom ? y - h : y;
 
@@ -4938,11 +5031,10 @@ namespace rs2
         float ly = y0 + pad;
         for (auto& e : entries)
         {
-            auto c = colors.find(e.label);
-            const float3 col = c != colors.end() ? c->second : float3{ 1.f, 1.f, 1.f };
+            const float3 & col = e.second;
             const float sy = ly + (font - swatch) / 2;
             dl->AddRectFilled({ x0 + pad, sy }, { x0 + pad + swatch, sy + swatch }, ImColor(col.x, col.y, col.z));
-            dl->AddText({ x0 + pad + swatch + gap, ly }, ImColor(1.f, 1.f, 1.f), e.name);
+            dl->AddText({ x0 + pad + swatch + gap, ly }, ImColor(1.f, 1.f, 1.f), e.first.c_str());
             ly += line;
         }
     }
@@ -5026,8 +5118,27 @@ namespace rs2
         return _device_pc_colorizer->colorize( depth );
     }
 
+    // A device cloud's points, rs2::points or rs2::colored_points: x of the first point (y, z follow), the floats from
+    // one point to the next, and the point count; nullptr when the frame is neither
+    static const float * device_cloud_xyz( const rs2::frame & cloud, size_t & step, size_t & count )
+    {
+        step = count = 0;
+        if( auto colored = cloud.as< rs2::colored_points >() )
+        {
+            step = sizeof( rs2::colored_vertex ) / sizeof( float );
+            count = colored.size();
+            return &colored.get_colored_vertices()->x;
+        }
+        auto points = cloud.as< rs2::points >();
+        if( ! points )
+            return nullptr;
+        step = sizeof( rs2::vertex ) / sizeof( float );
+        count = points.size();
+        return &points.get_vertices()->x;
+    }
+
     // A new device point-cloud frame: keep it and colorize it once, for both the 3D view and the 2D tile
-    void viewer_model::update_device_points( rs2::points pc )
+    void viewer_model::update_device_points( rs2::frame pc )
     {
         last_device_points = pc;
         _device_pc_colors = rs2::frame();
@@ -5037,27 +5148,25 @@ namespace rs2
             return;
         const int width = profile.width(), height = profile.height();
 
-        const rs2::vertex * vertices = nullptr;
-        size_t count = 0;
+        const float * xyz = nullptr;
+        size_t step = 0, count = 0;
         try
         {
-            vertices = pc.get_vertices();
-            count = pc.size();
+            xyz = device_cloud_xyz( pc, step, count );
         }
         catch( const std::exception & e )
         {
             LOG_ERROR( "Failed to read device point cloud data: " << e.what() );
             return;
         }
-        if( count != size_t( width ) * height )
+        if( ! xyz || count != size_t( width ) * height )
             return;  // not organized: no image to colorize
 
         _device_pc_z16.assign( count, 0 );
-        for( size_t i = 0; i < count; ++i )
+        for( size_t i = 0; i < count; ++i, xyz += step )
         {
-            const auto & v = vertices[i];
-            if( v.z > 0.f && std::isfinite( v.x ) && std::isfinite( v.y ) && std::isfinite( v.z ) )
-                _device_pc_z16[i] = static_cast< uint16_t >( std::min( v.z * 1000.f + .5f, 65535.f ) );
+            if( xyz[2] > 0.f && std::isfinite( xyz[0] ) && std::isfinite( xyz[1] ) && std::isfinite( xyz[2] ) )
+                _device_pc_z16[i] = static_cast< uint16_t >( std::min( xyz[2] * 1000.f + .5f, 65535.f ) );
         }
         try
         {
@@ -5066,6 +5175,23 @@ namespace rs2
         catch( const std::exception & e )
         {
             LOG_ERROR( "Failed to colorize device point cloud: " << e.what() );
+        }
+
+        // XYZRGB: each point's own color, black for points without one (alpha 0); a frame with no color at all keeps the
+        // depth colors
+        auto colored = pc.as< rs2::colored_points >();
+        auto vertices = colored ? colored.get_colored_vertices() : nullptr;
+        if( _device_pc_colors && vertices
+            && std::any_of( vertices, vertices + count, []( const rs2::colored_vertex & v ) { return v.a != 0; } ) )
+        {
+            auto rgb = static_cast< uint8_t * >( const_cast< void * >( _device_pc_colors.get_data() ) );
+            for( size_t i = 0; i < count; ++i, rgb += 3 )
+            {
+                const auto & v = vertices[i];
+                rgb[0] = v.a ? v.r : 0;
+                rgb[1] = v.a ? v.g : 0;
+                rgb[2] = v.a ? v.b : 0;
+            }
         }
     }
 
@@ -5178,7 +5304,7 @@ namespace rs2
     }
 
     // Device point cloud: host-style points (invalid -> 0,0,0), once per frame. Texture: the selected Color / IR
-    // stream, each point projected into it as rs2::pointcloud does; else the colorized depth
+    // stream, each point projected into it as rs2::pointcloud does; else the cloud's colors (_device_pc_colors)
     void viewer_model::prepare_device_cloud()
     {
         rs2::video_frame tex_frame{ rs2::frame() };
@@ -5195,16 +5321,16 @@ namespace rs2
 
         auto profile = last_device_points.get_profile().as<video_stream_profile>();
         auto colors = _device_pc_colors.as<video_frame>();
-        if (!profile || (!colors && tex_uid < 0) || last_device_points.size() != size_t(profile.width()) * profile.height())
+        size_t step = 0, count = 0;
+        auto xyz = device_cloud_xyz( last_device_points, step, count );
+        if (!profile || (!colors && tex_uid < 0) || !xyz || count != size_t(profile.width()) * profile.height())
             return;
 
-        auto vertices = last_device_points.get_vertices();
-        _host_points_xyz.resize(last_device_points.size());
-        for (size_t i = 0; i < _host_points_xyz.size(); ++i)
+        _host_points_xyz.resize(count);
+        for (size_t i = 0; i < count; ++i, xyz += step)
         {
-            const auto& v = vertices[i];
-            const bool valid = v.z > 0.f && std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
-            _host_points_xyz[i] = valid ? v : rs2::vertex{ 0.f, 0.f, 0.f };
+            const bool valid = xyz[2] > 0.f && std::isfinite(xyz[0]) && std::isfinite(xyz[1]) && std::isfinite(xyz[2]);
+            _host_points_xyz[i] = valid ? rs2::vertex{ xyz[0], xyz[1], xyz[2] } : rs2::vertex{ 0.f, 0.f, 0.f };
         }
 
         auto host_points = make_textured_host_points( last_device_points, _host_points_xyz.data(), tex_frame, tex_uid );

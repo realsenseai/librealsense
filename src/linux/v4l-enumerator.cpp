@@ -25,6 +25,7 @@
 
 #include <dirent.h>
 #include <fcntl.h>
+#include <glob.h>
 #include <sys/stat.h>
 #include <sys/sysmacros.h>
 #include <unistd.h>
@@ -286,6 +287,16 @@ namespace librealsense
         {
             std::vector<node_info> uvc_nodes = get_mipi_rs_enum_nodes();
             bool is_mipi_rs_enum_nodes_empty = uvc_nodes.empty();
+            glob_t rs_links = {};  // a stale node behind an rs link must not trigger the scan of all video nodes
+            if (is_mipi_rs_enum_nodes_empty && glob("/dev/video-rs-*", 0, nullptr, &rs_links) == 0)
+            {
+                for (size_t i = 0; i < rs_links.gl_pathc; ++i)
+                {
+                    if (access(rs_links.gl_pathv[i], F_OK) == 0) // dangling links are ignored
+                        is_mipi_rs_enum_nodes_empty = false;
+                }
+            }
+            globfree(&rs_links);
 
             // Carries a fallback MIPI camera's PID/VID from its depth node to its sibling nodes across the loop
             camera_identifier_v4l_mipi mipi_id;

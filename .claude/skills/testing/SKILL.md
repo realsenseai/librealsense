@@ -177,6 +177,13 @@ pytest tests gated with `@pytest.mark.context("nightly")` are skipped unless the
 python3 -m pytest -v live/hw-reset/pytest-stress.py --context nightly
 ```
 
+To run one file as nightly and the rest as gating, as LibCI does for each test file a PR changes, name it
+by its path under `unit-tests/`:
+
+```bash
+python3 -m pytest -v live/options --context "changed:live/options/pytest-rgb-ae-metadata.py"
+```
+
 A test that also scales its iteration count or timeout for weekly runs reads the context through the
 `test_context_var` fixture, so pass both words to get nightly collection plus weekly behaviour:
 
@@ -193,7 +200,7 @@ C++ tests use a `//#test:donotrun:<context>` directive in the source file, evalu
 python3 run-unit-tests.py --repeat 3       # repeat each test 3 times
 python3 run-unit-tests.py --retry 2        # retry failed tests up to 2 times
 
-python3 -m pytest --repeat 3               # pytest: repeat each file's tests 3 times
+python3 -m pytest --repeat 3               # pytest: repeat each file's tests 3 times (pytest-fw-update.py runs once)
 python3 -m pytest --reruns 2               # pytest: retry a failed test up to 2 times
 ```
 

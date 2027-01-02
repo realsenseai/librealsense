@@ -44,10 +44,16 @@ void points::export_to_ply( const std::string & fname, const frame_holder & text
     auto video_stream_profile = dynamic_cast< video_stream_profile_interface * >( stream_profile );
     if( ! video_stream_profile )
         throw librealsense::invalid_value_exception( "stream must be video stream" );
-    const auto vertices = get_vertices();
+    // XYZRGB: each point's x, y, z and its own color (black when it has none), 16 B apart
+    const bool colored = is_colored();
+    const auto colored_vertices = get_colored_vertices();
+    const auto xyz = get_vertices();
+    auto vertices = [&]( size_t i ) -> const float3 &
+    { return colored ? *reinterpret_cast< const float3 * >( colored_vertices[i].xyz ) : xyz[i]; };
     const auto texcoords = get_texture_coordinates();
     const frame_holder no_texture;
     const frame_holder & texture = texcoords ? texture_in : no_texture;  // device cloud: vertices only
+    const bool has_color = texture || colored;
     std::vector< float3 > new_vertices;
     std::vector< std::tuple< uint8_t, uint8_t, uint8_t > > new_tex;
     std::map< int, int > index2reducedIndex;
@@ -57,12 +63,17 @@ void points::export_to_ply( const std::string & fname, const frame_holder & text
     new_tex.reserve( vertex_count );
     assert( vertex_count );
     for( size_t i = 0; i < vertex_count; ++i )
-        if( fabs( vertices[i].x ) >= MIN_DISTANCE || fabs( vertices[i].y ) >= MIN_DISTANCE
-            || fabs( vertices[i].z ) >= MIN_DISTANCE )
+        if( fabs( vertices( i ).x ) >= MIN_DISTANCE || fabs( vertices( i ).y ) >= MIN_DISTANCE
+            || fabs( vertices( i ).z ) >= MIN_DISTANCE )
         {
             index2reducedIndex[int( i )] = (int)new_vertices.size();
-            new_vertices.push_back( { vertices[i].x, -1 * vertices[i].y, -1 * vertices[i].z } );
-            if( texture )
+            new_vertices.push_back( { vertices( i ).x, -1 * vertices( i ).y, -1 * vertices( i ).z } );
+            if( colored )
+            {
+                auto & bgra = colored_vertices[i].bgra;
+                new_tex.emplace_back( bgra[2], bgra[1], bgra[0] );
+            }
+            else if( texture )
             {
                 auto color = get_texcolor( texture, texcoords[i].x, texcoords[i].y );
                 new_tex.push_back( color );
@@ -78,11 +89,11 @@ void points::export_to_ply( const std::string & fname, const frame_holder & text
         {
             auto a = y * width + x, b = y * width + x + 1, c = ( y + 1 ) * width + x,
                  d = ( y + 1 ) * width + x + 1;
-            if( vertices[a].z && vertices[b].z && vertices[c].z && vertices[d].z
-                && std::abs( vertices[a].z - vertices[b].z ) < threshold
-                && std::abs( vertices[a].z - vertices[c].z ) < threshold
-                && std::abs( vertices[b].z - vertices[d].z ) < threshold
-                && std::abs( vertices[c].z - vertices[d].z ) < threshold )
+            if( vertices( a ).z && vertices( b ).z && vertices( c ).z && vertices( d ).z
+                && std::abs( vertices( a ).z - vertices( b ).z ) < threshold
+                && std::abs( vertices( a ).z - vertices( c ).z ) < threshold
+                && std::abs( vertices( b ).z - vertices( d ).z ) < threshold
+                && std::abs( vertices( c ).z - vertices( d ).z ) < threshold )
             {
                 if( index2reducedIndex.count( a ) == 0 || index2reducedIndex.count( b ) == 0
                     || index2reducedIndex.count( c ) == 0 || index2reducedIndex.count( d ) == 0 )
@@ -106,7 +117,7 @@ void points::export_to_ply( const std::string & fname, const frame_holder & text
     out << "property float" << sizeof( float ) * 8 << " x\n";
     out << "property float" << sizeof( float ) * 8 << " y\n";
     out << "property float" << sizeof( float ) * 8 << " z\n";
-    if( texture )
+    if( has_color )
     {
         out << "property uchar red\n";
         out << "property uchar green\n";
@@ -125,7 +136,7 @@ void points::export_to_ply( const std::string & fname, const frame_holder & text
         out.write( reinterpret_cast< const char * >( &( new_vertices[i].y ) ), sizeof( float ) );
         out.write( reinterpret_cast< const char * >( &( new_vertices[i].z ) ), sizeof( float ) );
 
-        if( texture )
+        if( has_color )
         {
             uint8_t x, y, z;
             std::tie( x, y, z ) = new_tex[i];
@@ -148,19 +159,30 @@ void points::export_to_ply( const std::string & fname, const frame_holder & text
     }
 }
 
-// Device point cloud (RS2_STREAM_POINT_CLOUD, D5xx EP12 Mapping): the bare W x H vertex array, 12 B per
-// point, with no texture coordinates after it.
+// Device point cloud (RS2_STREAM_POINT_CLOUD, D5xx EP12 Mapping): the bare W x H vertex array, 12 B (XYZ) or
+// 16 B (XYZRGB) per point, with no texture coordinates after it.
 bool points::is_device_cloud() const
 {
     auto profile = get_stream();
     return profile && profile->get_stream_type() == RS2_STREAM_POINT_CLOUD;
 }
 
+bool points::is_colored() const
+{
+    auto profile = get_stream();
+    return profile && profile->get_format() == RS2_FORMAT_XYZRGB32F;
+}
+
+const rs2_colored_vertex * points::get_colored_vertices() const
+{
+    return reinterpret_cast< const rs2_colored_vertex * >( get_frame_data() );
+}
+
 size_t points::get_vertex_count() const
 {
     if( is_device_cloud() )
     {
-        size_t count = get_frame_data_size() / sizeof( float3 );
+        size_t count = get_frame_data_size() / ( is_colored() ? sizeof( rs2_colored_vertex ) : sizeof( float3 ) );
         auto vsp = dynamic_cast< video_stream_profile_interface * >( get_stream().get() );
         if( vsp )
             count = std::min( count, size_t( vsp->get_width() ) * vsp->get_height() );

@@ -27,11 +27,13 @@ const char * rs2_nn_target_to_string( rs2_nn_target target );
 
 /**
  * Upload an NN model package from the Perception Service to the device.
- * The Perception sensor must not be streaming. When the install is done the SDK resets the camera: the device
- * disconnects and must be opened again, as after a firmware update. Firmware update on the device is refused while it
- * installs a model, uploaded by any process. If the upload does not complete, wait a minute before resetting or
- * reconnecting the camera: it may still be writing the model. Currently only RS2_NN_TARGET_FLASH, slot 0 and
- * activate != 0 are supported.
+ * No NN stream (Object Detection) may be streaming; other streams, e.g. Occupancy, may. When the install is done the
+ * SDK resets the camera: the device disconnects and must be opened again, as after a firmware update. Firmware update
+ * on the device is refused while it installs a model, uploaded by any process. If the upload does not complete, wait
+ * a minute before resetting or reconnecting the camera: it may still be writing the model. Currently only
+ * RS2_NN_TARGET_FLASH and activate != 0 are supported, to slot 0 (Object Detection weights) or slot 2 (a custom
+ * network: a code + weights package). A full firmware update replaces slot 2 with the image's content: upload the
+ * custom network again after one.
  * \param[in]  device       Device extendable to RS2_EXTENSION_NN_LOADER
  * \param[in]  file         Package content, sent as is
  * \param[in]  file_size    Package size in bytes
@@ -52,7 +54,7 @@ void rs2_nn_upload_cpp( const rs2_device * device, const void * file, int file_s
                         int activate, rs2_update_progress_callback * callback, rs2_error ** error );
 
 /**
- * Check whether the device supports NN model upload (product, firmware, not locked)
+ * Check whether the device supports NN model upload (product, firmware)
  * \param[in]  device       Device extendable to RS2_EXTENSION_NN_LOADER
  * \param[out] reason       If non-null, receives the reason when not supported, as a null-terminated string
  * \param[in]  reason_size  Size of the reason buffer
@@ -60,6 +62,18 @@ void rs2_nn_upload_cpp( const rs2_device * device, const void * file, int file_s
  * \return                  Non-zero if an upload is supported
  */
 int rs2_nn_is_upload_supported( const rs2_device * device, char * reason, int reason_size, rs2_error ** error );
+
+/**
+ * Describe the NN model stored in a slot, as JSON: "present", "generation" (CRC-32 of the metadata, as in
+ * each Custom NN frame), "frame_size", "frame_height" and, when present, "metadata" (the model's own description of
+ * its inputs and outputs). This is the stored model, which the camera runs from its next boot. Currently only slot 2
+ * (a custom network) is described.
+ * \param[in]  device       Device extendable to RS2_EXTENSION_NN_LOADER
+ * \param[in]  slot         Model slot
+ * \param[out] error        If non-null, receives any error that occurs during this call, otherwise, errors are ignored
+ * \return                  The JSON text; release with rs2_delete_raw_data
+ */
+const rs2_raw_data_buffer * rs2_nn_get_model_info( const rs2_device * device, int slot, rs2_error ** error );
 
 #ifdef __cplusplus
 }

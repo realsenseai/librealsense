@@ -77,6 +77,7 @@ import time
 
 _device_by_sn = dict()
 _context = None
+slow_switch_links = {}  # UniFi port -> Mbps below 1 Gbps, read by query() while every port is on
 
 
 class Device:
@@ -355,6 +356,11 @@ def query( monitor_changes=True, hub_reset=False, recycle_ports=True, disable_dd
                 device = Device( sn, dev )
                 _device_by_sn[sn] = device
 
+    # Camera ports are switched off after query() (map_unknown_ports), so read the link speeds now
+    global slow_switch_links
+    unifi = getattr( hub, 'hubs', {} ).get( 'UniFi Switch', hub )
+    slow_switch_links = unifi._log_port_link_speeds() if hasattr( unifi, '_log_port_link_speeds' ) else {}
+
     if rslog:
         rs.log_to_console(rs.log_severity.none) # disable debug logging
 
@@ -415,7 +421,7 @@ def by_product_line( product_line, ignored_products ):
     """
     :param product_line: The product line we're interested in, as a string ("L500", etc.)
     :param ignored_products: List of products we want to ignore. e.g. ['D455', 'D457', etc.]
-    :return: A set of device serial-numbers
+    :return: The matching serial-numbers, sorted so a device() marker picks the same camera on every run
     """
     global _device_by_sn
     result = set()
@@ -426,14 +432,14 @@ def by_product_line( product_line, ignored_products ):
                     break
             else:
                 result.add(device.serial_number)
-    return result
+    return sorted(result)
 
 
 def by_name( name, ignored_products ):
     """
     :param name: Part of the product name to search for ("L515" would match "Intel RealSense L515")
     :param ignored_products: List of products we want to ignore. e.g. ['D455', 'D457', etc.]
-    :return: A set of device serial-numbers
+    :return: The matching serial-numbers, sorted so a device() marker picks the same camera on every run
     """
     global _device_by_sn
     result = set()
@@ -442,7 +448,7 @@ def by_name( name, ignored_products ):
         for device in _device_by_sn.values():
             if device.name and device.name.upper().find( name.upper() ) >= 0:
                 result.add(device.serial_number)
-    return result
+    return sorted(result)
 
 def by_spec( spec, ignored_products ):
     """
@@ -658,6 +664,9 @@ def enable_only( serial_numbers, recycle = False, timeout = MAX_ENUMERATION_TIME
             hub.enable_ports( wanted_ports, disable_other_ports = disable_other_ports )
         #
         if not _wait_for( serial_numbers, timeout = timeout ):
+            if _context:  # a missing context must not hide the timeout
+                log.w( 'hub ports:', { port: hub.port_state( port ) for port in wanted_ports }, '; context sees:',
+                       [d.get_info( rs.camera_info.serial_number ) for d in _context.query_devices() if d.supports( rs.camera_info.serial_number )] )
             raise TimeoutError( f'devices did not enumerate within {timeout}s after hub enable: {serial_numbers}' )
         #
     elif recycle:

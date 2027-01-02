@@ -22,8 +22,9 @@ For opening a PR, pushing commits to one, or updating its description, see the `
 - Formatting-only churn (hunks that vanish when whitespace is ignored).
 - New dependencies (`CMakeLists.txt`, `CMake/`, `third-party/`, `find_package` / `FetchContent`, `requirements*.txt`).
 - Public API changes (`include/librealsense2/`, `src/realsense.def`, wrappers) — these must follow the `add-api` skill.
+- API/ABI breaks without the minor version bump the `add-api` skill requires, or any break aimed at a patch / hotfix branch.
 
-**What to flag.** Real bugs, performance problems, dead code and unused constants, and new tests that CI never builds or runs (check the gating CMake option, context marker and `.github/workflows/`).
+**What to flag.** Real bugs, performance problems, dead code and unused constants, and new tests that CI never builds or runs (check the gating CMake option, context marker and `.github/workflows/`). Check tests against `pytest-infra` → Test Design Rules, C++ against `cpp-coding` → Applied Naming Conventions, Design and Comments (in particular names taken from the implementation, and FW status or measurements written into the code), and a new option against the `add-api` device-option checklist.
 
 **Comments.** One point per comment. Verify the premise in the code before calling something a bug. Read the surrounding code at the head commit, not just the diff.
 

@@ -54,6 +54,7 @@ namespace librealsense
         std::string read_option_description(const uint32_t sensor_index, const rs2_option& id);
         std::shared_ptr<info_container> read_info_snapshot(const std::string& topic);
         std::shared_ptr<stream_profile_interface> read_next_stream_profile();
+        static std::vector< uint8_t > parse_pose_payload( std::map< std::string, std::string > const & kv );
         std::set<uint32_t> read_sensor_indices(uint32_t device_index) const;
 
         // Stream profile parsing helpers

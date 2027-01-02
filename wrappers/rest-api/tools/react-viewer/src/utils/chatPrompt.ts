@@ -1,15 +1,16 @@
 // System prompt builder and response parser for AI camera configuration chat
 
-import { optionLabel, streamKey } from '../api/types'
+import { isStreaming } from '../api/types'
 import type { ControlGroup, DeviceState, SensorInfo, StreamConfig } from '../api/types'
 
 /**
  * Proposed settings from AI response
  */
 export interface ProposedSettings {
-  deviceSerial: string
+  deviceId: string
   streamConfigs?: StreamConfig[]
   optionChanges?: Array<{
+    sensorIndex?: number  // as the REST API addresses a sensor; names need not be unique
     sensorId: string
     optionId: string
     value: number | boolean | string
@@ -42,12 +43,13 @@ When proposing settings changes, include them in a JSON block that can be parsed
 
 \`\`\`settings
 {
-  "deviceSerial": "device_serial_number",
+  "deviceId": "device_id",
   "streamAction": "start|stop",
   "streamConfigs": [
     {
       "sensor_id": "sensor_name",
       "stream_type": "Depth|Color|Infrared|...",
+      "stream_name": "Depth|Color|Infrared 1|...",
       "format": "Z16|RGB8|...",
       "resolution": { "width": 640, "height": 480 },
       "framerate": 30,
@@ -56,6 +58,7 @@ When proposing settings changes, include them in a JSON block that can be parsed
   ],
   "optionChanges": [
     {
+      "sensorIndex": 0,
       "sensorId": "sensor_name",
       "optionId": "option_name",
       "value": 50
@@ -102,13 +105,13 @@ When proposing settings changes, include them in a JSON block that can be parsed
 function buildDeviceContext(deviceStates: Record<string, DeviceState>): string {
   const deviceDescriptions: string[] = []
   
-  for (const [serial, state] of Object.entries(deviceStates)) {
-    const { device, sensors, controls, streamConfigs, isStreaming } = state
+  for (const [deviceId, state] of Object.entries(deviceStates)) {
+    const { device, sensors, controls, streamConfigs } = state
     
-    let desc = `### ${device.name} (Serial: ${serial})
-- Status: ${isStreaming ? 'STREAMING' : 'STOPPED'}
-- Firmware: ${device.firmware_version || 'Unknown'}
-- USB Type: ${device.usb_type || 'Unknown'}
+    let desc = `### ${device.info.name} (ID: ${deviceId})
+- Status: ${isStreaming(state) ? 'STREAMING' : 'STOPPED'}
+- Firmware: ${device.info.firmware_version || 'Unknown'}
+- USB Type: ${device.info.usb_type_descriptor || 'Unknown'}
 
 **Sensors:**
 ${formatSensors(sensors)}
@@ -117,7 +120,7 @@ ${formatSensors(sensors)}
 ${formatStreamConfigs(streamConfigs)}
 
 **Available Options:**
-${formatOptions(controls)}
+${formatOptions(controls, sensors)}
 `
     deviceDescriptions.push(desc)
   }
@@ -129,19 +132,19 @@ function formatSensors(sensors: SensorInfo[]): string {
   if (!sensors.length) return '  (none loaded)'
   
   return sensors.map(s => {
-    const profiles = s.supported_stream_profiles || []
-    const streamTypes = [...new Set(profiles.map(streamKey))]
+    const profiles = s.stream_profiles || []
+    const streamTypes = [...new Set(profiles.map(p => p.stream_name))]
 
     // Build available resolutions and FPS for each stream type
     const streamDetails = streamTypes.map(type => {
-      const typeProfiles = profiles.filter(p => streamKey(p) === type)
+      const typeProfiles = profiles.filter(p => p.stream_name === type)
       const resolutions = [...new Set(typeProfiles.flatMap(p => p.width === 0 ? [] : [`${p.width}x${p.height}`]))]
         .slice(0, 5).join(', ') // Limit to 5 resolutions
       const fps = [...new Set(typeProfiles.map(p => p.fps))].sort((a, b) => a - b).join(', ')
       return `${type} (${resolutions} @ ${fps} fps)`
     })
     
-    return `  - ${s.name}:\n      ${streamDetails.join('\n      ') || 'No streams'}`
+    return `  - ${s.name} (sensor ${s.sensor_index}):\n      ${streamDetails.join('\n      ') || 'No streams'}`
   }).join('\n')
 }
 
@@ -150,23 +153,24 @@ function formatStreamConfigs(configs: StreamConfig[]): string {
   if (!enabled.length) return '  (no streams enabled)'
   
   return enabled.map(c => 
-    `  - ${c.stream_type}: ${c.resolution.width}x${c.resolution.height} @ ${c.framerate}fps (${c.format})`
+    `  - ${c.stream_name}: ${c.resolution.width}x${c.resolution.height} @ ${c.framerate}fps (${c.format})`
   ).join('\n')
 }
 
-function formatOptions(controls: Record<string, ControlGroup>): string {
+function formatOptions(controls: Record<string, ControlGroup>, sensors: SensorInfo[]): string {
   const formatted: string[] = []
 
   // A sensor's own controls only: the chatbot sets options by sensor and option name.
   for (const group of Object.values(controls)) {
     if (group.section !== 'Controls') continue
     // Only show key options to keep context manageable
-    const keyOptions = group.options.filter(o => isKeyOption(optionLabel(o.option_id)))
+    const keyOptions = group.options.filter(o => isKeyOption(o.name))
     if (keyOptions.length) {
-      formatted.push(`  ${group.sensorId}:`)
+      const name = sensors.find(s => s.sensor_index === group.sensorIndex)?.name
+      formatted.push(`  ${name ? `${name} (sensor ${group.sensorIndex})` : `sensor ${group.sensorIndex}`}:`)
       keyOptions.forEach(o => {
         formatted.push(
-          `    - ${optionLabel(o.option_id)}: ${o.current_value} [${o.min_value}-${o.max_value}]`
+          `    - ${o.name}: ${o.current_value} [${o.min_value}-${o.max_value}]`
         )
       })
     }
@@ -202,10 +206,10 @@ export function parseProposedSettings(content: string): ProposedSettings | undef
     const parsed = JSON.parse(settingsJson)
     
     // Validate required fields
-    if (!parsed.deviceSerial) return undefined
+    if (!parsed.deviceId) return undefined
     
     return {
-      deviceSerial: parsed.deviceSerial,
+      deviceId: parsed.deviceId,
       streamConfigs: parsed.streamConfigs,
       optionChanges: parsed.optionChanges,
       streamAction: parsed.streamAction,

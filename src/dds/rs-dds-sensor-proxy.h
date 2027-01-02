@@ -56,6 +56,7 @@ class dds_sensor_proxy : public software_sensor
 
     std::shared_ptr< roi_sensor_interface > _roi_support;
     std::set< std::string > _embedded_filter_names;
+    std::map< rs2_option, rs2_stream > _option_owners;
 
 protected:
     struct streaming_impl
@@ -70,6 +71,7 @@ private:
     std::map< std::string, streaming_impl > _streaming_by_name;
 
     formats_converter _formats_converter;
+    formats_converter::source_formats _requested_wire_formats;  // set only while open_with_wire_formats() runs its open()
     stream_profiles _active_converted_profiles;
 
 public:
@@ -84,12 +86,15 @@ public:
     void add_dds_stream( sid_index sidx, std::shared_ptr< realdds::dds_stream > const & stream );
 
     void open( const stream_profiles & profiles ) override;
+    std::vector< rs2_format > get_wire_formats( const stream_profile_interface & profile ) const override;
+    void open_with_wire_formats( const stream_profiles & requests, const std::vector< rs2_format > & wire_formats ) override;
     void start( rs2_frame_callback_sptr callback ) override;
     void stop();
     void close() override;
 
     void add_option( std::shared_ptr< realdds::dds_option > option );
     void add_local_options(); // Should be called after all dds options are added
+    rs2_stream get_option_stream( rs2_option option ) const override;
 
     void add_processing_block( std::string const & filter_name );
     virtual void add_embedded_filter(std::shared_ptr< realdds::dds_embedded_filter > embedded_filter);

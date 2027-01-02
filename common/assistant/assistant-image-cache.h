@@ -4,6 +4,7 @@
 #pragma once
 
 #include "assistant-sse-event.h"
+#include "assistant-workers.h"
 #include <string>
 #include <vector>
 #include <memory>
@@ -30,23 +31,27 @@ namespace rs2
         // Fetches and decodes images (including animated GIFs) by URL, caching the result so a
         // repeated URL isn't re-fetched. Fetch+decode runs on a background thread; texture upload
         // happens back on the UI thread via `invoke`, since GL calls aren't thread-safe.
-        class assistant_image_cache : public std::enable_shared_from_this<assistant_image_cache>
+        class assistant_image_cache
         {
         public:
+            ~assistant_image_cache() { shutdown(); }
+
             // Returns the cache entry for `url`, creating it (and kicking off a background fetch)
             // the first time it's seen. Never null - check ->state before using the textures.
             cached_image* get_or_load(const std::string& url, invoke_fn invoke);
+
+            // Aborts every in-flight fetch and waits for its thread. Call before the viewer exits.
+            void shutdown() { _workers.shutdown(); }
 
         private:
             void fetch(const std::string& url, invoke_fn invoke);
 
             // Applies a finished fetch to the cache entry - always via invoke(), so _entries is
-            // only ever mutated from the UI thread. Static since it's called with `me` already
-            // captured as a shared_ptr, not through a live `this`.
-            static void apply_fetch_result(std::shared_ptr<assistant_image_cache> me, const std::string& url,
-                invoke_fn invoke, assistant_detail::decoded_image decoded);
+            // only ever mutated from the UI thread.
+            void apply_fetch_result(const std::string& url, invoke_fn invoke, assistant_detail::decoded_image decoded);
 
             std::unordered_map<std::string, cached_image> _entries;
+            request_workers _workers;
         };
     }
 }

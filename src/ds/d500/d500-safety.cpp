@@ -186,7 +186,7 @@ namespace librealsense
             make_attribute_parser(&md_safety_info::frame_counter, 
                 md_safety_info_attributes::frame_counter_attribute, md_prop_offset));
 
-        raw_safety_ep->register_metadata(RS2_FRAME_METADATA_SAFETY_DEPTH_FRAME_COUNTER,
+        raw_safety_ep->register_metadata(RS2_FRAME_METADATA_DEPTH_FRAME_COUNTER,
             make_attribute_parser(&md_safety_info::depth_frame_counter, 
                 md_safety_info_attributes::depth_frame_counter_attribute, md_prop_offset));
         

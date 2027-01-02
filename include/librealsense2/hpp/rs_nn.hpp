@@ -29,11 +29,14 @@ namespace rs2
         }
 
         /**
-         * Upload an NN model package, sent to the device as is. Stop the Perception sensor first. When the install
-         * is done the SDK resets the camera: the device disconnects and must be opened again, as after a firmware
-         * update. Firmware update on the device is refused while it installs a model, uploaded by any process. If
-         * the upload does not complete, wait a minute before resetting or reconnecting the camera: it may still be
-         * writing the model. Currently only RS2_NN_TARGET_FLASH, slot 0 and activate = true are supported.
+         * Upload an NN model package, sent to the device as is. Stop any NN stream (Object Detection) first; other
+         * streams, e.g. Occupancy, may run. When the install is done the SDK resets the camera: the device
+         * disconnects and must be opened again, as after a firmware update. Firmware update on the device is refused
+         * while it installs a model, uploaded by any process. If the upload does not complete, wait a minute before
+         * resetting or reconnecting the camera: it may still be writing the model. Currently only
+         * RS2_NN_TARGET_FLASH and activate = true are supported, to slot 0 (Object Detection weights) or slot 2 (a
+         * custom network: a code + weights package). A full firmware update replaces slot 2 with the image's
+         * content: upload the custom network again after one.
          */
         void nn_upload( const std::vector< uint8_t > & file,
                         rs2_nn_target target = RS2_NN_TARGET_FLASH,
@@ -68,7 +71,7 @@ namespace rs2
         }
 
         /**
-         * Whether the device supports NN model upload (product, firmware, not locked)
+         * Whether the device supports NN model upload (product, firmware)
          * \param[out] reason  If non-null, receives why not
          */
         bool is_upload_supported( std::string * reason = nullptr ) const
@@ -80,6 +83,22 @@ namespace rs2
             if( reason )
                 *reason = buf;
             return supported;
+        }
+
+        /**
+         * The NN model stored in a slot, as JSON (see rs2_nn_get_model_info); slot 2 holds a custom network
+         */
+        std::string get_model_info( int slot = 2 ) const
+        {
+            rs2_error * e = nullptr;
+            auto buffer = rs2_nn_get_model_info( _dev.get(), slot, &e );
+            error::handle( e );  // before owning the buffer: on error it is null
+            std::shared_ptr< const rs2_raw_data_buffer > info( buffer, rs2_delete_raw_data );
+            auto data = rs2_get_raw_data( info.get(), &e );
+            error::handle( e );
+            auto size = rs2_get_raw_data_size( info.get(), &e );
+            error::handle( e );
+            return std::string( reinterpret_cast< const char * >( data ), size );
         }
 
     private:

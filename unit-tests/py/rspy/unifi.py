@@ -116,8 +116,6 @@ class UniFiSwitch(device_hub.device_hub):
 
         self.mac_port_dict = None
 
-        self._log_port_link_speeds()
-
     def _init_mac_port_dict(self):
         """
         Initialize mac_port_dict which maps MAC addresses to port numbers
@@ -181,15 +179,18 @@ class UniFiSwitch(device_hub.device_hub):
             info = self._get_port_link_info()
         except Exception as e:
             log.w(f"could not read UniFi port link speeds: {e}")
-            return
+            return {}
+        slow = {}
         for port, i in sorted(info.items()):
             if not i['up']:
                 continue
             msg = f"UniFi port {port} link: {i['speed_mbps']} Mbps {i['duplex']}".rstrip()
             if i['speed_mbps'] < self.GIGABIT_MBPS:
                 log.w(f"{msg} -- below 1 Gbps! suspect cable/port/crimp on this link")
+                slow[port] = i['speed_mbps']
             else:
                 log.d(msg)
+        return slow
 
     def get_name(self):
         """

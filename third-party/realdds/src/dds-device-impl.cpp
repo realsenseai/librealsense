@@ -668,10 +668,11 @@ json dds_device::impl::query_embedded_filter(const std::shared_ptr< dds_embedded
 void dds_device::impl::write_control_message( json const & j, json * reply )
 {
     assert( _control_writer != nullptr );
+    // Locked before writing: a reply that arrives before its _replies entry exists is dropped
+    std::unique_lock< std::mutex > lock( _replies_mutex );
     auto this_sequence_number = topics::flexible_msg( j ).write_to( *_control_writer );
     if( reply )
     {
-        std::unique_lock< std::mutex > lock( _replies_mutex );
         auto & actual_reply = _replies[this_sequence_number];  // create it; initialized to null json
         if( ! _replies_cv.wait_for( lock,
                                     std::chrono::milliseconds( _reply_timeout_ms ),
@@ -740,6 +741,24 @@ void dds_device::impl::create_notifications_reader()
 
     _notifications_reader->run( rqos );
 }
+
+rsutils::subscription dds_device::impl::on_metadata_available( on_metadata_available_callback && cb )
+{
+    // A failing subscriber must not keep the metadata from the ones after it
+    return _on_metadata_available.subscribe(
+        [this, cb = std::move( cb )]( std::shared_ptr< const json > const & md )
+        {
+            try
+            {
+                cb( md );
+            }
+            catch( std::exception const & e )
+            {
+                LOG_DEBUG( "[" << debug_name() << "] metadata subscriber exception: " << e.what() );
+            }
+        } );
+}
+
 
 void dds_device::impl::create_metadata_reader()
 {

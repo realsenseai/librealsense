@@ -63,6 +63,8 @@ namespace rs2
         std::shared_ptr<texture_buffer> upload_frame(frame&& f);
         bool is_stream_visible() const;
         void update_ae_roi_rect(const rect& stream_rect, const mouse_info& mouse, std::string& error_message);
+        // Redraws the last mask when a class color changed: a paused one gets no new frame to show it on
+        void refresh_segmentation_colors();
         void show_frame(const rect& stream_rect, const mouse_info& g, std::string& error_message);
         rect get_normalized_zoom(const rect& stream_rect, const mouse_info& g, bool is_middle_clicked, float zoom_val);
 
@@ -76,10 +78,23 @@ namespace rs2
                                char const * units,
                                char const * title = nullptr,
                                float y_offset = 0.f );
+        // X, Y, Z and roll, pitch, yaw of a pose, in the style of the IMU values; returns the height drawn
+        float show_pose_values( ImVec2 pos, const rs2_pose & pose );
         void show_stream_pose(ImFont* font, const rect& stream_rect, const rs2_pose& pose_data,
             rs2_stream stream_type, bool fullScreen, float y_offset, viewer_model& viewer);
 
         void snapshot_frame(const char* filename,viewer_model& viewer) const;
+
+        struct value_row
+        {
+            std::string name;
+            float value;
+            std::string units;
+            std::string tooltip;
+            ImVec4 fg, bg;
+            int precision;
+        };
+        float show_value_rows( ImVec2 pos, char const * title, const std::vector< value_row > & rows );
 
         void draw_stream_metadata( const double timestamp,
                                   const rs2_timestamp_domain timestamp_domain,
@@ -147,6 +162,8 @@ namespace rs2
         bool show_metadata = false;
         bool show_safety_zones_2d = true;
         bool show_distance_grid_2d = true;
+        bool overlay_on_color = true;  // segmentation mask drawn over its color stream
+        static constexpr float overlay_alpha = 0.5f;  // its opacity there
         int distance_grid_cell_size_cm = 5;
 
         bool show_crosshair     = false;
@@ -175,7 +192,7 @@ namespace rs2
         void create_graph(rs2_stream stream_type);
         void show_metadata_by_default(const rs2::stream_profile& p);
         void add_depth_mapping_metadata_descriptions(std::map<rs2_frame_metadata_value, std::string>& descriptions) const;
-        std::string adapt_depth_mapping_metadata_name(const std::string& name, bool safety_camera) const;
+        std::string adapt_depth_mapping_metadata_name(const std::string& name) const;
         void add_dds_metadata_descriptions(std::map<rs2_frame_metadata_value, std::string>& descriptions) const;
         void deal_d585S_metadata_md_values_special_cases(const frame& f);
         std::string get_meaning(const rs2_frame_metadata_value& md_val, const std::vector<std::string>& reasons, const std::string& reason_for_zero = "") const;

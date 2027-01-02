@@ -21,6 +21,12 @@ pytestmark = [
     pytest.mark.context( "nightly" ),
 ]
 
+# GMSL delivers the compressed payload in a full-raster buffer, so the size check cannot pass there
+_PADDED = pytest.mark.known_issue( "RSDEV-17103", device_type="GMSL",
+                                   reason="GMSL reports the buffer size, not the encoded size" )
+MJPEG = pytest.param( rs.format.mjpeg, marks=_PADDED )
+H264 = pytest.param( rs.format.h264, marks=_PADDED )
+
 W, H, FPS = 1280, 720, 30
 DURATION_S = 4
 MIN_RATIO = 0.75   # frames received / frames expected
@@ -87,7 +93,7 @@ def check_compressed(sizes, name, fmt):
         assert len( sizes[name] ) > 1, f"{name} {fmt} frame sizes should vary, all were {sizes[name]}"
 
 
-@pytest.mark.parametrize( "fmt", [rs.format.rgb8, rs.format.nv12, rs.format.mjpeg, rs.format.h264] )
+@pytest.mark.parametrize( "fmt", [rs.format.rgb8, rs.format.nv12, MJPEG, H264] )
 def test_both_colors_stream(depth_sensor, fmt):
     sizes = {}
     frames = stream( depth_sensor, [color( depth_sensor, 1, fmt ), color( depth_sensor, 2, fmt )], sizes )
@@ -99,7 +105,7 @@ def test_both_colors_stream(depth_sensor, fmt):
     check_compressed( sizes, "Color 2", fmt )
 
 
-@pytest.mark.parametrize( "fmt", [rs.format.rgb8, rs.format.mjpeg, rs.format.h264] )
+@pytest.mark.parametrize( "fmt", [rs.format.rgb8, MJPEG, H264] )
 @pytest.mark.parametrize( "index", [1, 2] )
 def test_one_color_streams_alone(depth_sensor, index, fmt):
     """Requesting one color stream delivers that stream only, at its full rate."""

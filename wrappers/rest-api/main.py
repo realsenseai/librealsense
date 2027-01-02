@@ -10,7 +10,6 @@ def _prefer_local_pyrealsense2() -> None:
     # wheel — newer devices (e.g. D585 Prototype, PID 0x0C08) may not be
     # recognized by the published wheel and only show up when loading the
     # module built from this branch.
-    import logging
     import os
     repo_root = Path(__file__).resolve().parent.parent.parent
     build_dir = repo_root / "build"
@@ -32,19 +31,9 @@ def _prefer_local_pyrealsense2() -> None:
         seen.add(key)
         target_dirs.append(key)
     sys.path[0:0] = target_dirs
-    chosen = candidates[0]
-    if any(part.lower() == "debug" for part in chosen.relative_to(build_dir).parts):
-        # Debug SDK is 10-20x slower per call (measured: colorize 46.7ms vs
-        # 5.5ms at 720p) — streaming will be slow. Warn loudly, never silently.
-        logging.warning(
-            "[pyrealsense2] loading a DEBUG local build: %s — expect low "
-            "streaming FPS; build Release or remove build/Debug to use an "
-            "optimized SDK", target_dirs[0],
-        )
-    else:
-        # print(), not logging.info(): this runs before logging is configured,
-        # and an unconfigured root logger drops INFO records.
-        print(f"[pyrealsense2] preferring local build: {target_dirs[0]}")
+    # print(), not logging.info(): this runs before logging is configured,
+    # and an unconfigured root logger drops INFO records.
+    print(f"[pyrealsense2] preferring local build: {target_dirs[0]}")
     if hasattr(os, "add_dll_directory"):
         for key in target_dirs:
             try:
@@ -55,18 +44,20 @@ def _prefer_local_pyrealsense2() -> None:
 
 _prefer_local_pyrealsense2()
 
-import asyncio
+import logging
+
 import uvicorn
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
+from app.api.endpoints.health import SDK_WARNINGS
 from app.api.router import api_router
 from app.core.errors import setup_exception_handlers
 from config import settings
-import socketio
-from app.services.socketio import sio
-from app.services.rs_manager import RealSenseManager
+
+for warning in SDK_WARNINGS:  # a Debug SDK build: the client shows these too
+    logging.warning(warning)
 
 
 # --- Create FastAPI App ---
@@ -102,18 +93,6 @@ _set_app_name = getattr(getattr(rs, "rum", None), "set_app_name", None) or (lamb
 _set_app_name("rest-api")
 
 
-@app.on_event("startup")
-async def startup_event():
-    """Store the main event loop for use in synchronous callbacks."""
-    loop = asyncio.get_running_loop()
-    RealSenseManager.set_event_loop(loop)
-
-
-# --- Combine FastAPI and Socket.IO into a single ASGI App ---
-# Mount the Socket.IO app (`sio`) onto the FastAPI app (`app`)
-# The result `combined_app` is what Uvicorn will run.
-combined_app = socketio.ASGIApp(socketio_server=sio, other_asgi_app=app, socketio_path='socket')
-
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser(description=settings.PROJECT_NAME)
@@ -134,17 +113,19 @@ if __name__ == "__main__":
     if is_bundled:
         # When bundled, pass the app object directly (string import doesn't work)
         uvicorn.run(
-            combined_app,
+            app,
             host=args.host,
             port=args.port,
-            log_level="info"
+            log_level="info",
+            ws_per_message_deflate=False,  # compressing every raw frame costs a core and caps the fps
         )
     else:
         # In development, use string reference to enable reload
         uvicorn.run(
-            "main:combined_app",
+            "main:app",
             host=args.host,
             port=args.port,
             reload=reload_enabled,
-            log_level="debug"
+            log_level="debug",
+            ws_per_message_deflate=False,  # compressing every raw frame costs a core and caps the fps
         )
