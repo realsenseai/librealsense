@@ -84,7 +84,7 @@ namespace librealsense
             delta_default_val,
             &_spatial_delta_param, "Step-size boundary, the threshold used to preserve edges. Lower = keeps sharp edges, higher = smooths across them");
 
-        auto weak_spatial_filter_delta = std::weak_ptr<ptr_option<uint8_t>>();
+        auto weak_spatial_filter_delta = std::weak_ptr<ptr_option<uint8_t>>(spatial_filter_delta);
         spatial_filter_delta->on_set([this, weak_spatial_filter_delta](float val)
         {
             auto strong_spatial_filter_delta = weak_spatial_filter_delta.lock();
