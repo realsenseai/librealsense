@@ -5,6 +5,7 @@
 
 #include "v4l-mipi-logic.h"
 #include "v4l-product-ids.h"
+#include <src/platform/health-report-format.h>
 #include <src/platform/hid-data.h>
 #include <src/core/time-service.h>
 #include <src/core/notification.h>
@@ -523,9 +524,10 @@ namespace librealsense
                                                 void* md_start = buf_mgr.metadata_start();
 
                                                 // IMU node (mi=4) delivers data with no metadata node, synthesize the metadata from the payload.
-                                                // Frame size is 64 bytes on D400 but 256 on D500, which may bundle two reports: each is its own frame.
+                                                // Frame size is 64 bytes, or 256 on D500 and on a D400 that sends health reports. D500 may bundle two reports: each is its own frame.
                                                 auto frame_start = buffer->get_frame_start();
-                                                if (md_size == 0 && _info.mi == 4)
+                                                bool const is_imu_node = md_size == 0 && _info.mi == 4;
+                                                if (is_imu_node && ! is_health_report(frame_start, frame_sz))
                                                 {
                                                     auto const reports = v4l_mipi_logic::get_imu_reports(frame_start, frame_sz);
                                                     if (reports.empty())

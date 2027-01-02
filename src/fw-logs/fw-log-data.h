@@ -52,6 +52,9 @@ namespace librealsense
         };
 #pragma pack( pop )
 
+        constexpr const uint8_t fw_logs_magic_number = 0xA0;
+        constexpr const uint8_t extended_fw_logs_magic_number = 0xA5;
+
         struct fw_log_data
         {
             rs2_log_severity severity = RS2_LOG_SEVERITY_NONE;

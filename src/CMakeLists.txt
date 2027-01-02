@@ -3,6 +3,7 @@
 string(REPLACE ${PROJECT_SOURCE_DIR}/ "" _rel_path ${CMAKE_CURRENT_LIST_DIR})
 include(${_rel_path}/core/CMakeLists.txt)
 include(${_rel_path}/ds/CMakeLists.txt)
+include(${_rel_path}/health/CMakeLists.txt)
 include(${_rel_path}/intent/CMakeLists.txt)
 include(${_rel_path}/media/CMakeLists.txt)
 include(${_rel_path}/proc/CMakeLists.txt)
@@ -119,6 +120,7 @@ target_sources(${LRS_TARGET}
         "${CMAKE_CURRENT_LIST_DIR}/platform/frame-object.h"
         "${CMAKE_CURRENT_LIST_DIR}/platform/hid-data.h"
         "${CMAKE_CURRENT_LIST_DIR}/platform/hid-device.h"
+        "${CMAKE_CURRENT_LIST_DIR}/platform/health-report-format.h"
         "${CMAKE_CURRENT_LIST_DIR}/platform/hid-raw-device.h"
         "${CMAKE_CURRENT_LIST_DIR}/platform/hid-device-info.h"
         "${CMAKE_CURRENT_LIST_DIR}/platform/mipi-device.h"

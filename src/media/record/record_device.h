@@ -15,6 +15,8 @@
 
 namespace librealsense
 {
+    class health_monitor_interface;
+
     class record_device : public device_interface,
                           public extendable_interface,
                           public info_container
@@ -58,13 +60,23 @@ namespace librealsense
 
         void write_header();
         std::chrono::nanoseconds get_capture_time() const;
+        std::chrono::high_resolution_clock::duration get_recording_time(std::chrono::high_resolution_clock::time_point time) const;
         void write_data(size_t sensor_index, frame_holder f, std::function<void(std::string const&)> on_error);
         void write_sensor_extension_snapshot(size_t sensor_index, rs2_extension ext, std::shared_ptr<extension_snapshot> snapshot, std::function<void(std::string const&)> on_error);
         void write_notification(size_t sensor_index, const notification& n);
+        void write_health_report(const health::health_report& report);
+        void write_health_report(device_serializer::nanoseconds time, const health::health_report& report);
+        void write_early_health_reports();
         std::vector<std::shared_ptr<record_sensor>> create_record_sensors(std::shared_ptr<device_interface> m_device);
         template <typename T> device_serializer::snapshot_collection get_extensions_snapshots(T* extendable);
         template <typename T, typename Ext> void try_add_snapshot(T* extendable, device_serializer::snapshot_collection& snapshots);
         std::shared_ptr<device_interface> m_device;
+        std::shared_ptr<health_monitor_interface> m_health; // null when the device has none
+        int m_health_listener = 0;
+        // These are for the write thread only
+        bool m_is_clock_running = false;
+        std::vector<std::pair<std::chrono::high_resolution_clock::time_point, health::health_report>> m_early_health_reports;
+        device_serializer::nanoseconds m_last_health_time{ 1000 }; // not 0, which is for what precedes the recording
         std::vector<std::shared_ptr<record_sensor>> m_sensors;
 
         rsutils::lazy< std::shared_ptr< dispatcher > > m_write_thread;
@@ -78,7 +90,7 @@ namespace librealsense
         bool m_is_recording;
         uint64_t m_cached_data_size;
         std::once_flag m_first_call_flag;
-        void initialize_recording();
+        void initialize_recording(std::chrono::high_resolution_clock::time_point start);
     };
 
     MAP_EXTENSION(RS2_EXTENSION_RECORD, record_device);

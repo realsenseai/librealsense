@@ -20,6 +20,7 @@
 #include <src/perception-sensor.h>
 #include <src/points.h>
 #include <src/labeled-points.h>
+#include <src/media/health-report-message.h>
 #include <src/context.h>
 #include <src/object-detection-frame.h>
 #include <rsutils/json.h>
@@ -155,6 +156,20 @@ namespace librealsense
                 auto sensor_id = ros2_topic::get_sensor_identifier(msg->topic_name);
                 auto notification = create_notification(msg);
                 return std::make_shared<serialized_notification>(timestamp, sensor_id, notification);
+            }
+
+            // 4. Health reports
+            if (is_health_topic(topic))
+            {
+                try
+                {
+                    return std::make_shared<serialized_health_report>(ts, health_report_from_message(deserialize_message<std::string>(msg)));
+                }
+                catch (const std::exception& e)
+                {
+                    LOG_WARNING(e.what());
+                    continue;
+                }
             }
 
             LOG_ERROR("read_next_data: unknown message type on topic: " << topic);
@@ -1195,6 +1210,24 @@ namespace librealsense
         // /device_{device_index}/sensor_{sensor_index}/notification/{notification_type}
         auto re = std::regex((rsutils::string::from() << "^/device_" << get_device_index() << "/sensor_\\d+/notification/[^/]+$").str());
         return filter_topics_by_regex(re);
+    }
+
+    std::set<rs2_health_channel> ros2_reader::get_health_channels() const
+    {
+        return find_health_channels(get_device_index(),
+            [this](const std::string& name)
+            {
+                return std::any_of(_topics_cache.begin(), _topics_cache.end(),
+                    [&](const rosbag2_storage::TopicMetadata& topic) { return topic.name == name; });
+            });
+    }
+
+    std::vector<std::string> ros2_reader::get_health_topics() const
+    {
+        std::vector<std::string> topics;
+        for (auto channel : get_health_channels())
+            topics.push_back(health_topic(get_device_index(), channel));
+        return topics;
     }
 
     std::shared_ptr<info_container> ros2_reader::read_info_snapshot(const std::string& topic)

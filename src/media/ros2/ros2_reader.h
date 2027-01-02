@@ -20,6 +20,7 @@ namespace librealsense
     public:
         ros2_reader(const std::string& file, const std::shared_ptr<context> ctx);
         std::shared_ptr<serialized_data> read_next_data() override;
+        std::set<rs2_health_channel> get_health_channels() const override;
 
     private:
         static std::vector<std::string> split_string(const std::string& s, char delimiter);
@@ -48,6 +49,7 @@ namespace librealsense
         std::vector<std::string> get_stream_topics() const override;
         std::vector<std::string> get_option_topics() const override;
         std::vector<std::string> get_notification_topics() const override;
+        std::vector<std::string> get_health_topics() const override;
 
         // Topic parsing helpers
         bool is_stream_topic(const std::string& topic, stream_identifier& sid) const override;

@@ -1,6 +1,7 @@
 // License: Apache 2.0. See LICENSE file in root directory.
 // Copyright(c) 2017 RealSense, Inc. All Rights Reserved.
 
+#include <src/core/health-monitor-interface.h>
 #include <core/debug.h>
 #include <core/motion.h>
 #include <core/advanced_mode.h>
@@ -10,6 +11,9 @@
 #include <src/platform/backend-device-group.h>
 
 using namespace librealsense;
+
+// Kept in memory until the first frame, about 0.3 MB. All four channels at 100 ms send this many in 25 s
+static constexpr size_t MAX_EARLY_HEALTH_REPORTS = 1000;
 
 librealsense::record_device::record_device(std::shared_ptr<librealsense::device_interface> device,
                                       std::shared_ptr<librealsense::device_serializer::writer> serializer):
@@ -32,6 +36,17 @@ librealsense::record_device::record_device(std::shared_ptr<librealsense::device_
     write_header();  // up front, so a recording that gets no frames still loads
     (*m_write_thread)->start(); //Start thread before creating the sensors (since they might write right away)
     m_sensors = create_record_sensors(m_device);
+    // Next to the application's callback, so its order with the recording doesn't matter
+    m_health = As<health_monitor_interface>(m_device);
+    if (!m_health)
+        if (auto extendable = As<extendable_interface>(m_device))
+        {
+            void* ext = nullptr;
+            if (extendable->extend_to(RS2_EXTENSION_HEALTH_MONITOR, &ext) && ext)
+                m_health = std::shared_ptr<health_monitor_interface>(m_device, static_cast<health_monitor_interface*>(ext));
+        }
+    if (m_health)
+        m_health_listener = m_health->add_listener([this](const health::health_report& report) { write_health_report(report); });
     LOG_DEBUG("Created record_device");
 }
 
@@ -77,10 +92,13 @@ std::vector<std::shared_ptr<librealsense::record_sensor>> librealsense::record_d
 
 librealsense::record_device::~record_device()
 {
+    if (m_health)
+        m_health->remove_listener(m_health_listener);
     for (auto&& s : m_sensors)
     {
         s->disable_recording();
     }
+    (*m_write_thread)->invoke([this](dispatcher::cancellable_timer) { write_early_health_reports(); });
     flush_write_thread( **m_write_thread );
     (*m_write_thread)->stop();
     //Just in case someone still holds a reference to the sensors,
@@ -148,7 +166,7 @@ void librealsense::record_device::write_data(size_t sensor_index, librealsense::
 
     std::call_once(m_first_call_flag, [this]()
     {
-        initialize_recording();
+        initialize_recording(std::chrono::high_resolution_clock::now());
     });
 
     //TODO: restore: uint64_t data_size = frame.frame->get_frame_data_size();
@@ -169,6 +187,11 @@ void librealsense::record_device::write_data(size_t sensor_index, librealsense::
         if (m_is_recording == false)
         {
             return; //Recording is paused
+        }
+        if (!m_is_clock_running)
+        {
+            m_is_clock_running = true;
+            write_early_health_reports();
         }
         try
         {
@@ -327,6 +350,60 @@ void librealsense::record_device::write_notification(size_t sensor_index, const 
 
 }
 
+void record_device::write_health_report(const health::health_report& report)
+{
+    auto now = std::chrono::high_resolution_clock::now();
+    (*m_write_thread)->invoke([this, now, report](dispatcher::cancellable_timer t)
+    {
+        if (m_is_recording == false)
+        {
+            return; //Recording is paused
+        }
+        // Reports wait for the first recorded frame, or for the limit when no frame comes: either one starts the clock
+        if (m_is_clock_running)
+        {
+            write_health_report(get_recording_time(now), report);
+            return;
+        }
+        m_early_health_reports.emplace_back(now, report);
+        if (m_early_health_reports.size() < MAX_EARLY_HEALTH_REPORTS)
+            return;
+        // A first frame that is still on its way here, or that a pause dropped, has already set the start time
+        std::call_once(m_first_call_flag, [this]() { initialize_recording(m_early_health_reports.front().first); });
+        m_is_clock_running = true;
+        write_early_health_reports();
+    });
+}
+
+std::chrono::high_resolution_clock::duration record_device::get_recording_time(std::chrono::high_resolution_clock::time_point time) const
+{
+    return std::max(time - m_capture_time_base - m_record_total_pause_duration, std::chrono::high_resolution_clock::duration::zero());
+}
+
+void record_device::write_health_report(device_serializer::nanoseconds time, const health::health_report& report)
+{
+    m_last_health_time = std::max(time, m_last_health_time + device_serializer::nanoseconds(1));
+    try
+    {
+        m_ros_writer->write_health_report(0, m_last_health_time, report);
+    }
+    catch (const std::exception& e)
+    {
+        LOG_ERROR("Failed to write a health report: " << e.what());
+    }
+}
+
+// Those from before the clock started are written at its start. When it never started, they are written as they came
+void record_device::write_early_health_reports()
+{
+    for (auto const& early : m_early_health_reports)
+    {
+        auto time = m_is_clock_running ? get_recording_time(early.first) : early.first - m_early_health_reports.front().first;
+        write_health_report(time, early.second);
+    }
+    m_early_health_reports.clear();
+}
+
 template <rs2_extension E, typename P>
 bool librealsense::record_device::extend_to_aux(std::shared_ptr<P> p, void** ext)
 {
@@ -365,6 +442,10 @@ bool librealsense::record_device::extend_to(rs2_extension extension_type, void**
 
     case RS2_EXTENSION_ADVANCED_MODE   :
         *ext = As< typename ExtensionToType< RS2_EXTENSION_ADVANCED_MODE >::type >( m_device ).get();
+        return *ext;
+
+    case RS2_EXTENSION_HEALTH_MONITOR  :
+        *ext = m_health.get();
         return *ext;
 
     //Other cases are not extensions that we expect a device to have.
@@ -446,10 +527,10 @@ std::shared_ptr<matcher> record_device::create_matcher(const frame_holder& frame
     return m_device->create_matcher(frame);
 }
 
-void record_device::initialize_recording()
+void record_device::initialize_recording(std::chrono::high_resolution_clock::time_point start)
 {
     //Expected to be called once when recording to file actually starts
-    m_capture_time_base = std::chrono::high_resolution_clock::now();
+    m_capture_time_base = start;
     m_cached_data_size = 0;
     LOG_DEBUG( "Recording capture time base set to: " << m_capture_time_base.time_since_epoch().count() );
 

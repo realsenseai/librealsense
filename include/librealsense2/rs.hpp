@@ -18,6 +18,7 @@
 #include "hpp/rs_nn.hpp"
 #include "hpp/rs_rum.hpp"
 #include "hpp/rs_intent.hpp"
+#include "hpp/rs_health.hpp"
 
 namespace rs2
 {

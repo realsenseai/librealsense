@@ -10,6 +10,7 @@
 #include "stream-model.h"
 #include "post-processing-filters.h"
 #include "notifications.h"
+#include "health-model.h"
 #include "skybox.h"
 #include "measurement.h"
 #include "updates-model.h"
