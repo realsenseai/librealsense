@@ -86,10 +86,12 @@ if not the SDK will use a timer polling approach which is less sensitive for dev
    ```
    Notice: You can always remove permissions by running: `./scripts/setup_udev_rules.sh --uninstall`
 
-3. Build and apply patched kernel modules (**optional** — needed only for newly released cameras):
+3. Build and apply patched kernel modules (**optional** — see below for when it is needed):
 
     Most RealSense cameras are fully supported by the stock kernel and **do not require patching** — support for them, including per-frame metadata, is already part of the mainline _uvcvideo_ driver. \
-    Patching is only required for newly released camera models that are not yet recognized by the distribution kernel's _uvcvideo_ driver (without it, streaming works but per-frame metadata is not available).
+    Patching is only required in two cases:
+    - Newly released camera models that are not yet recognized by the distribution kernel's _uvcvideo_ driver (without it, streaming works but per-frame metadata is not available).
+    - D585 pose over USB on kernels 5.4 to 6.5. Use `patch-realsense-ubuntu-lts-hwe.sh`, also on kernels 5.4 and 5.11: `patch-realsense-ubuntu-lts.sh` does not include this fix.
 
     * Ubuntu 20/22/24 (focal/jammy/noble) with LTS kernel 5.15, 5.19, 6.5, 6.8, 6.11, 6.14, 7.0 \
       `./scripts/patch-realsense-ubuntu-lts-hwe.sh`
