@@ -215,7 +215,7 @@ def test_filter_toggles_while_perception_streams(test_device, filter_type, perce
 def test_decimation_locked_while_perception_measures_distance(perception_sensor, perception_profile,
                                                              distance_option, embedded_filter):
     if distance_option is None:
-        pytest.skip( "D555 over USB does not lock decimation while OD measures distance" )
+        pytest.skip( "The decimation lock is checked on D555 over DDS and D585" )
     embedded_filter.set( 0.0 )
     # Older FW can fall back to detection without distance while the option still reads 1.
     perception_sensor.set_option( distance_option, 1.0 )
@@ -246,8 +246,8 @@ def test_filter_enables_while_perception_opened_not_streaming(test_device, filte
     # Covers the open()->start() window: the perception sensor is opened but not yet streaming
     skip_if_open_perception_blocks_set( test_device[0], filter_type )
     embedded_filter.set( 0.0 )
-    if distance_option is not None:
-        perception_sensor.set_option( distance_option, 0.0 )
+    if distance_option is not None and "D585" in test_device[0].get_info( rs.camera_info.name ):
+        perception_sensor.set_option( distance_option, 0.0 )   # the D585 locks decimation already once OD opens
     perception_sensor.open( perception_profile )
     try:
         embedded_filter.set( 1.0 )
