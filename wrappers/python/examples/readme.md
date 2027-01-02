@@ -18,7 +18,7 @@ These Examples demonstrate how to use the python wrapper of the SDK.
 12. [Global Intent](./d500-intent.py) - Declares the streams and control values an intent capable device (D585, D535) will be used with, streams under the Intent, and runs a pipeline under one.
 ## Pointcloud Visualization
 
-1. [OpenCV software renderer](https://github.com/realsenseai/librealsense/blob/development/wrappers/python/examples/opencv_pointcloud_viewer.py)
+1. [OpenCV software renderer](https://github.com/realsenseai/librealsense/blob/development/wrappers/python/examples/opencv_pointcloud_viewer.py) - keep [pointcloud_rasterizer.py](./pointcloud_rasterizer.py) next to the viewer when copying this example.
 2. [PyGlet pointcloud renderer](https://github.com/realsenseai/librealsense/blob/development/wrappers/python/examples/pyglet_pointcloud_viewer.py) - requires `pip install pyglet`
 
 ## Interactive Examples:
