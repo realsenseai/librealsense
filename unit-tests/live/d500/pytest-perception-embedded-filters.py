@@ -6,7 +6,7 @@
 # The decimation and temporal embedded filters (DPP) run on the camera CPU, so they no longer
 # compete with object detection for the DSP. The SDK must not reject either order: enabling a
 # filter and then starting perception, or toggling a filter while perception is opened or streaming.
-# The exception is Decimation on D555 DDS when OD measures distance (on by default), because OD
+# The exception is Decimation on D555 DDS and D585 when OD measures distance (on by default), because OD
 # runs a private Depth stream and Decimation cannot change while Depth is running.
 #
 # The test adapts to the device at runtime: it skips when the perception stream or a
@@ -46,7 +46,7 @@ ENABLED = rs.option.embedded_filter_enabled
 DPP_MIN_FW = rsutils.version( "7.59.46680" )  # first FW that runs DPP on the CPU by default
 DUAL_RGB_GMSL_DPP_MIN_FW = rsutils.version( "7.62.0.0" )  # older FW cannot read the DPP filters in dual RGB over GMSL
 OD_FRAME_TIMEOUT_MS = 5000
-DECIMATION_SET_REJECTION = "set-filter.*Option value error"
+DECIMATION_SET_REJECTION = "set-filter.*Option value error|Numerical result out of range"  # DDS | UVC
 
 
 @pytest.fixture
@@ -130,10 +130,11 @@ def embedded_filter(test_device, depth_sensor, filter_type):
 
 
 @pytest.fixture
-def d555_distance_option(test_device, perception_sensor, filter_type):
+def distance_option(test_device, perception_sensor, filter_type):
+    """The OD distance option where it locks decimation: D555 over DDS and D585; None elsewhere"""
     dev, _ = test_device
-    if ( filter_type != rs.embedded_filter_type.decimation or not is_dds_dev( dev )
-         or "D555" not in dev.get_info( rs.camera_info.name ) ):
+    name = dev.get_info( rs.camera_info.name )
+    if filter_type != rs.embedded_filter_type.decimation or not ( "D585" in name or "D555" in name and is_dds_dev( dev ) ):
         yield None
         return
     distance = rs.option.object_detection_distance
@@ -164,11 +165,10 @@ def skip_if_open_perception_blocks_set(dev, filter_type):
         pytest.skip( "D585 dual RGB does not support changing decimation while perception is open" )
 
 
-# With the dedicated RGB sensor, the FW rejects a decimation change during object detection after a reset. It accepts one
-# once object detection was opened with decimation on, so a pass depends on test order.
-decimation_set_rejected_while_perception_open = pytest.mark.known_issue(
-    "RSDEV-17984", device="D585", reason="the FW rejects the decimation DPP SET while object detection is open" )
-FILTERS_WITH_KNOWN_ISSUES_WHILE_OPEN = with_decimation_marks( decimation_set_rejected_while_perception_open )
+# Older D585 FW turned the OD distance off instead of rejecting a decimation change, so a pass depended on test order.
+decimation_lock_old_fw = pytest.mark.known_issue( "RSDEV-17984", device="D585", fw_below="7.63.59186", run=False,
+                                                  reason="the FW does not lock decimation while OD measures distance" )
+FILTERS_WITH_KNOWN_ISSUES_WHILE_OPEN = with_decimation_marks( decimation_lock_old_fw )
 
 
 # Setting decimation before perception opens is supported, but older FW rejected restoring it right after perception closed.
@@ -190,12 +190,12 @@ def test_perception_starts_with_filter_enabled(test_device, filter_type, percept
 
 @pytest.mark.parametrize( "filter_type", FILTERS_WITH_KNOWN_ISSUES_WHILE_OPEN, ids=lambda t: t.name )
 def test_filter_toggles_while_perception_streams(test_device, filter_type, perception_sensor, perception_profile,
-                                               embedded_filter, d555_distance_option):
+                                               embedded_filter, distance_option):
     skip_if_open_perception_blocks_set( test_device[0], filter_type )
     embedded_filter.set( 0.0 )
     frames = None
-    if d555_distance_option is not None:
-        perception_sensor.set_option( d555_distance_option, 0.0 )
+    if distance_option is not None:
+        perception_sensor.set_option( distance_option, 0.0 )
         frames = rs.frame_queue( 1 )
     start_perception( perception_sensor, perception_profile, frames )
     try:
@@ -209,14 +209,16 @@ def test_filter_toggles_while_perception_streams(test_device, filter_type, perce
         stop_perception( perception_sensor )
 
 
-@pytest.mark.device_type( "DDS" )
-@pytest.mark.device_exclude( "D585" )
-@pytest.mark.parametrize( "filter_type", [rs.embedded_filter_type.decimation], ids=lambda t: t.name )
-def test_decimation_locked_while_d555_perception_measures_distance(perception_sensor, perception_profile,
-                                                                  d555_distance_option, embedded_filter):
+@pytest.mark.device_exclude( "Dual RGB" )   # by design dual RGB rejects decimation changes while perception is open
+@pytest.mark.parametrize( "filter_type", [pytest.param( rs.embedded_filter_type.decimation, marks=decimation_lock_old_fw )],
+                          ids=lambda t: t.name )
+def test_decimation_locked_while_perception_measures_distance(perception_sensor, perception_profile,
+                                                             distance_option, embedded_filter):
+    if distance_option is None:
+        pytest.skip( "D555 over USB does not lock decimation while OD measures distance" )
     embedded_filter.set( 0.0 )
     # Older FW can fall back to detection without distance while the option still reads 1.
-    perception_sensor.set_option( d555_distance_option, 1.0 )
+    perception_sensor.set_option( distance_option, 1.0 )
     frames = rs.frame_queue( 1 )
     start_perception( perception_sensor, perception_profile, frames )
     try:
@@ -239,10 +241,13 @@ def test_decimation_locked_while_d555_perception_measures_distance(perception_se
 
 
 @pytest.mark.parametrize( "filter_type", FILTERS_WITH_KNOWN_ISSUES_WHILE_OPEN, ids=lambda t: t.name )
-def test_filter_enables_while_perception_opened_not_streaming(test_device, filter_type, perception_sensor, perception_profile, embedded_filter):
+def test_filter_enables_while_perception_opened_not_streaming(test_device, filter_type, perception_sensor, perception_profile,
+                                                             embedded_filter, distance_option):
     # Covers the open()->start() window: the perception sensor is opened but not yet streaming
     skip_if_open_perception_blocks_set( test_device[0], filter_type )
     embedded_filter.set( 0.0 )
+    if distance_option is not None:
+        perception_sensor.set_option( distance_option, 0.0 )
     perception_sensor.open( perception_profile )
     try:
         embedded_filter.set( 1.0 )
