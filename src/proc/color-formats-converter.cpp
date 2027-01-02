@@ -975,6 +975,12 @@ namespace librealsense
             __m128i s0 = _mm_loadu_si128(src++);
             __m128i s1 = _mm_loadu_si128(src++);
 
+            if (FORMAT == RS2_FORMAT_Y8)
+            {
+                __m128i y8 = _mm_packus_epi16(_mm_srli_epi16(s0, 8), _mm_srli_epi16(s1, 8));
+                _mm_storeu_si128(dst++, y8);
+                continue;
+            }
 
             // Shuffle all Y components to the low order bytes of the register, and all U/V components to the high order bytes
             const __m128i evens_odd1s_odd3s = _mm_setr_epi8(1, 3, 5, 7, 9, 11, 13, 15, 0, 4, 8, 12, 2, 6, 10, 14); // to get yyyyyyyyuuuuvvvv
@@ -1090,6 +1096,19 @@ namespace librealsense
         auto dst = reinterpret_cast<uint8_t *>(d[0]);
         for (; n; n -= 16, src += 32)
         {
+            if (FORMAT == RS2_FORMAT_Y8)
+            {
+                uint8_t out[16] = {
+                    src[1], src[3], src[5], src[7],
+                    src[9], src[11], src[13], src[15],
+                    src[17], src[19], src[21], src[23],
+                    src[25], src[27], src[29], src[31],
+                };
+                std::memcpy(dst, out, sizeof out);
+                dst += sizeof out;
+                continue;
+            }
+
             int16_t y[16] = {
                 src[1], src[3], src[5], src[7],
                 src[9], src[11], src[13], src[15],
@@ -1197,6 +1216,17 @@ namespace librealsense
     {
         switch (dst_format)
         {
+        case RS2_FORMAT_YUYV:
+        {
+            auto in = reinterpret_cast< const uint16_t * >( s );
+            auto out = reinterpret_cast< uint16_t * >( d[0] );
+            for( size_t i = 0; i < static_cast< size_t >( w ) * h; ++i )
+                out[i] = ( ( in[i] >> 8 ) & 0x00FF ) | ( ( in[i] << 8 ) & 0xFF00 );
+            break;
+        }
+        case RS2_FORMAT_Y8:
+            unpack_uyvy<RS2_FORMAT_Y8>(d, s, w, h, actual_size);
+            break;
         case RS2_FORMAT_RGB8:
             unpack_uyvy<RS2_FORMAT_RGB8>(d, s, w, h, actual_size);
             break;

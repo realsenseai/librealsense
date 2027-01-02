@@ -72,8 +72,20 @@ def sdk_convert(raw, in_fmt, out_fmt, width=W, height=H):
         return np.asanyarray(out_frame.get_data()).reshape(height, width, channels).copy()
 
 
+def sdk_convert_bytes(raw, in_fmt, out_fmt, width=W, height=H):
+    bpp = 2 if in_fmt in _FOUR_TWO_TWO else 1
+    with sw.sensor("test") as s:
+        stream = s.video_stream("Color", rs.stream.color, in_fmt, bpp, width, height)
+        s.start(stream)
+        f = stream.frame()
+        f.pixels = raw
+        received = s.publish(f)
+        out_frame = _CONVERTERS[in_fmt](out_fmt).process(received)
+        return bytes(out_frame.get_data())
+
+
 INPUTS  = [rs.format.yuyv, rs.format.uyvy, rs.format.nv12, rs.format.m420]
-# Y8/Y16 can be added — SDK supports them from YUYV/NV12/M420 but not from UYVY.
+# Y8/Y16 can be added: SDK supports them from YUYV/NV12/M420; UYVY Y8 is covered below.
 OUTPUTS = [rs.format.rgb8, rs.format.rgba8, rs.format.bgr8, rs.format.bgra8]
 
 @pytest.mark.parametrize("in_fmt",  INPUTS,  ids=[f.name for f in INPUTS])
@@ -88,6 +100,23 @@ def test_sdk_vs_cv2(in_fmt, out_fmt):
     mean = np.abs(diff).mean()
     log.info(f"{in_fmt} -> {out_fmt}  mean |d|={mean:.2f}")
     assert mean <= TOL_MEAN, f"{in_fmt} -> {out_fmt} mean |d|={mean:.2f} > {TOL_MEAN}"
+
+
+@pytest.mark.parametrize("out_fmt", [rs.format.yuyv, rs.format.y8], ids=["yuyv", "y8"])
+def test_uyvy_to_packed_outputs(out_fmt):
+    raw = np.random.default_rng(2601).integers(0, 256, size=W * H * 2, dtype=np.uint8).tobytes()
+    out = sdk_convert_bytes(raw, rs.format.uyvy, out_fmt)
+    if out_fmt == rs.format.yuyv:
+        expected = bytearray()
+        for i in range(0, len(raw), 2):
+            expected.extend([raw[i + 1], raw[i]])
+        expected = bytes(expected)
+    else:
+        expected = raw[1::2]
+    if out != expected:
+        raise AssertionError(
+            f"{rs.format(out_fmt)}: first {out[:16].hex()} != expected {expected[:16].hex()}"
+        )
 
 
 @pytest.mark.parametrize("width", [16, 18])
