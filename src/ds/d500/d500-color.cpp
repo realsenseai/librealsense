@@ -245,7 +245,7 @@ namespace librealsense
         color_ep.register_pu(RS2_OPTION_HUE);
 
         // Only a FW with the pose tracker answers the overlay command
-        if( ds::is_tracker_pid( _pid ) )
+        if( ds::d5x5_family_pids.count( _pid ) )
         {
             auto overlay = std::make_shared< tracker_overlay_option >( _hw_monitor );
             try
