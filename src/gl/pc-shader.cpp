@@ -102,7 +102,9 @@ static const char* fragment_shader_text =
 "}\n"
 "void main(void) {\n"
 "    if (valid > 0.0) discard;\n"
-"    vec4 color = texture2D(textureSampler, sampledUvs);\n"
+"    // Texture coordinates are pixel / size, the center of a texel is half a texel further\n"
+"    vec2 half_texel = 0.5 / vec2(textureSize(textureSampler, 0));\n"
+"    vec4 color = texture2D(textureSampler, min(sampledUvs + half_texel, 1.0 - half_texel));\n"
 "    if (shaded > 0.0) {\n"
 "    vec3 light0 = vec3(0.0, 1.0, 0.0);"
 "    vec3 light1 = vec3(0.5, -1.0, 0.0);"
@@ -720,6 +722,16 @@ namespace librealsense
                         glBindTexture(GL_TEXTURE_2D, curr_tex);
                         glEnable(GL_TEXTURE_2D);
 
+                        // Texture coordinates are pixel / size, the center of a texel is half a texel further
+                        GLint tex_width = 0, tex_height = 0;
+                        glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &tex_width);
+                        glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &tex_height);
+                        glMatrixMode(GL_TEXTURE);
+                        glPushMatrix();
+                        glLoadIdentity();
+                        if (tex_width && tex_height)
+                            glTranslatef(0.5f / tex_width, 0.5f / tex_height, 0.f);
+
                         if (_filled_opt->query() > 0.f)
                         {
                             glBegin(GL_QUADS);
@@ -754,6 +766,8 @@ namespace librealsense
                             glEnd();
                         }
 
+                        glPopMatrix();
+                        glMatrixMode(GL_MODELVIEW);
                         glDisable(GL_TEXTURE_2D);
                         glPopMatrix();
                     }

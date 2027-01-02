@@ -196,8 +196,10 @@ void align_gl::render(const rs2::points& model,
 
         matrix4 projection;
         int viewport[4];
+        // Intrinsics put the center of pixel x at x, OpenGL puts it at x + 0.5: move the principal point by half a pixel.
+        // It is subtracted because the principal point is passed as size - pp
         build_opengl_projection_for_intrinsics(projection, viewport,
-            intr.fx, intr.fy, 0.0, intr.width - intr.ppx, intr.height - intr.ppy, width, height, 0.001, 100);
+            intr.fx, intr.fy, 0.0, intr.width - intr.ppx - 0.5, intr.height - intr.ppy - 0.5, width, height, 0.001, 100);
         projection(3, 2) *= -1.f;
         projection(2, 3) *= -1.f;
         projection(2, 2) *= -1.f;

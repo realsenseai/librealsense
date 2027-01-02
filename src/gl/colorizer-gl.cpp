@@ -43,20 +43,17 @@ static const char* fragment_shader_text =
 "    if (disparity > 0.0) {;\n"
 "       d = dx;\n"
 "    } else {\n"
-"       d = nd * 256.0;\n"
+"       d = nd * 255.0;\n"
 "    }\n"
 "    if (d > 0.0){\n"
 "        float f = 0.0;\n"
 "        if (equalize > 0.0){\n"
-"            float x;\n"
-"            float y;\n"
 "            vec4 hist;\n"
 "            if (disparity > 0.0) {;\n"
 "               hist = texture2D(histSampler, vec2(d / max_disparity, 0.0));\n"
 "            } else {\n"
-"               x = dx * 0.99;\n"
-"               y = dy + (1.0 / 256.0);\n"
-"               hist = texture2D(histSampler, vec2(x, y));\n"
+"               // Low and high depth bytes are the column and row of the 256 x 256 histogram\n"
+"               hist = texture2D(histSampler, (vec2(dx, dy) * 255.0 + 0.5) / 256.0);\n"
 "            }\n"
 "            f = hist.x;\n"
 "        } else {\n"
@@ -68,7 +65,7 @@ static const char* fragment_shader_text =
 "        }\n"
 "        f = clamp(f, 0.0, 0.99);\n"
 "        vec4 color = texture2D(cmSampler, vec2(f, 0.0));\n"
-"        gl_FragColor = vec4(color.x / 256.0, color.y / 256.0, color.z / 256.0, opacity);\n"
+"        gl_FragColor = vec4(color.xyz / 255.0, opacity);\n"
 "    } else {\n"
 "        gl_FragColor = vec4(0.0, 0.0, 0.0, opacity);\n"
 "    }\n"
@@ -295,7 +292,7 @@ namespace librealsense
                         {
                             update_histogram(_hist_data, reinterpret_cast<const uint16_t*>(f.get_data()), _width, _height, stride_in_bytes);
                             populate_floating_histogram(_fhist_data, _hist_data);
-                            glTexImage2D(GL_TEXTURE_2D, 0, GL_R32F, 0xFF, 0xFF, 0, GL_RED, GL_FLOAT, _fhist_data);
+                            glTexImage2D(GL_TEXTURE_2D, 0, GL_R32F, 0x100, 0x100, 0, GL_RED, GL_FLOAT, _fhist_data);
                         }
 
                         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
