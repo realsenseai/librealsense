@@ -7,6 +7,7 @@
 #include <src/platform/platform-utils.h>
 
 #include "d500-device.h"
+#include "d500-color.h"
 #include "d500-mipi-device.h"
 #include "d500-private.h"
 #include "d500-options.h"
@@ -175,10 +176,38 @@ namespace librealsense
         try
         {
             group_multiple_fw_calls(*this, [&]() {
-                _depth_units = get_option(RS2_OPTION_DEPTH_UNITS).query();
+                auto color = _owner->_is_mipi_device && _owner->get_pid() == ds::D585_3C_PROTO_PID
+                    ? As< d500_color >( _owner )
+                    : nullptr;
+                // Issue the Depth/IR start commands before the synchronous query
+                // can block on the RGB graph. User callbacks are enabled in start().
+                bool const query_after_open = color && color->get_color_sensor().is_opened()
+                    && !is_opened();
+                if( !query_after_open )
+                    _depth_units = get_option( RS2_OPTION_DEPTH_UNITS ).query();
                 set_frame_metadata_modifier([&](frame_additional_data& data) {data.depth_units = _depth_units.load(); });
 
                 synthetic_sensor::open(requests);
+
+                if( query_after_open )
+                {
+                    try
+                    {
+                        _depth_units = get_option( RS2_OPTION_DEPTH_UNITS ).query();
+                    }
+                    catch( const std::exception & )
+                    {
+                        try
+                        {
+                            synthetic_sensor::close();
+                        }
+                        catch( const std::exception & close_error )
+                        {
+                            LOG_ERROR( "Failed to close Depth after the depth units query failed: " << close_error.what() );
+                        }
+                        throw;
+                    }
+                }
 
                 if( _owner && _owner->_thermal_monitor )
                     _owner->_thermal_monitor->update( true );
