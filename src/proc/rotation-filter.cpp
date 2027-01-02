@@ -85,6 +85,12 @@ namespace librealsense {
         if (auto tgt = prepare_target_frame( f, source, target_profile, tgt_type ))
         {
             auto format = profile.format();
+            if( format == RS2_FORMAT_UYVY && ( local_value == 90 || local_value == -90 ) )
+            {
+                LOG_ERROR( "Rotating UYVY format is disabled for 90 or -90 degrees" );
+                return f;
+            }
+
             if( format == RS2_FORMAT_YUYV && ( local_value == 90 || local_value == -90 ) )
             {
                 LOG_ERROR( "Rotating YUYV format is disabled for 90 or -90 degrees" );
