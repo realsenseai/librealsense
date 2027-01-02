@@ -91,7 +91,14 @@ namespace librealsense {
                 return f;
             }
 
-            if( format == RS2_FORMAT_YUYV )
+            if( format == RS2_FORMAT_UYVY && local_value == 180 )
+            {
+                rotate_UYVY_frame( static_cast< uint8_t * >( const_cast< void * >( tgt.get_data() ) ),
+                                   static_cast< const uint8_t * >( src.get_data() ),
+                                   src.get_width(),
+                                   src.get_height() );
+            }
+            else if( format == RS2_FORMAT_YUYV )
             {
                 rotate_YUYV_frame( static_cast< uint8_t * >( const_cast< void * >( tgt.get_data() ) ),
                                    static_cast< const uint8_t * >( src.get_data() ),
@@ -287,6 +294,19 @@ namespace librealsense {
         }
     }
 
+
+    void rotation_filter::rotate_UYVY_frame( uint8_t * const out, const uint8_t * source, int width, int height )
+    {
+        int frame_size = width * height * 2;
+        for( int i = 0; i < frame_size; i += 4 )
+        {
+            int flipped_index = frame_size - 4 - i;
+            out[flipped_index] = source[i];
+            out[flipped_index + 1] = source[i + 3];
+            out[flipped_index + 2] = source[i + 2];
+            out[flipped_index + 3] = source[i + 1];
+        }
+    }
 
     void rotation_filter::rotate_YUYV_frame( uint8_t * const out, const uint8_t * source, int width, int height ) 
     {
