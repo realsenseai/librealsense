@@ -5,8 +5,6 @@
 #include "core/notification.h"
 #include "librealsense-exception.h"
 
-#include <rsutils/string/from.h>
-
 #include <memory>
 
 
@@ -63,14 +61,16 @@ namespace librealsense
                 }
                 try
                 {
-                    auto val = static_cast< uint8_t >( _option->query() );
-                    _consecutive_failures = 0;
-
-                    if( val != 0 )
+                    // Each read consumes one error. A second nonzero value can be a new
+                    // event, even if its code is identical. Keep the two-read budget
+                    // so a continuously asserted error cannot monopolize the poller.
+                    for( int read = 0; read < 2; ++read )
                     {
-                        LOG_DEBUG( "Error detected from FW, error ID: " <<  std::to_string(val)  );
-                        // First reset the value in the FW.
-                        auto reseted_val = static_cast< uint8_t >( _option->query() );
+                        auto const code = static_cast< uint8_t >( _option->query() );
+                        _consecutive_failures = 0;
+                        if( ! code )
+                            break;
+
                         auto strong = _notifications_processor.lock();
                         if( ! strong )
                         {
@@ -79,27 +79,8 @@ namespace librealsense
                             return;
                         }
 
-                        strong->raise_notification( _decoder->decode( val ) );
-
-                        // Reading from last-error control is supposed to set it to zero in the
-                        // firmware If this is not happening there is some issue
-                        // Note: if an error will be raised between the 2 queries, this will cause
-                        // the error polling loop to stop
-                        if( reseted_val != 0 )
-                        {
-                            std::string error_str = rsutils::string::from()
-                                                 << "Error polling loop is not behaving as expected! "
-                                                    "expecting value : 0 got : "
-                                                 << std::to_string( val ) << "\nShutting down error polling loop";
-                            LOG_ERROR( error_str );
-                            notification postcondition_failed{
-                                RS2_NOTIFICATION_CATEGORY_HARDWARE_ERROR,
-                                0,
-                                RS2_LOG_SEVERITY_WARN,
-                                error_str };
-                            strong->raise_notification( postcondition_failed );
-                            _silenced = true;
-                        }
+                        LOG_DEBUG( "Error detected from FW, error ID: " << std::to_string( code ) );
+                        strong->raise_notification( _decoder->decode( code ) );
                     }
                 }
                 catch( const std::exception & ex )
