@@ -30,8 +30,9 @@ public:
     // a plain std::vector<uint8_t>. The pointer is always CPU-readable.
     std::vector< uint8_t, frame_data_allocator > data;
     // composite_frame hides these methods. frame_archive<T> uses T's storage methods.
-    size_t storage_size() const { return data.size(); }
+    size_t storage_size() const { return data.capacity(); }  // a frame can hold less than its buffer
     void resize_storage( size_t bytes ) { data.resize( bytes ); }
+    void shrink_to_payload( size_t bytes ) { data.resize( bytes ); set_data_size( bytes ); }  // keeps the whole buffer
     frame_additional_data additional_data;
     std::shared_ptr< metadata_parser_map > metadata_parsers = nullptr;
     

@@ -28,6 +28,7 @@ namespace librealsense
             control_range get_xu_range(const extension_unit& xu, uint8_t control, int len) const override;
             control_range get_pu_range(rs2_option option) const override;
             void set_metadata_attributes(buffers_mgr& buf_mgr, __u32 bytesused, uint8_t* md_start) override;
+            __u32 get_payload_size(const v4l2_buffer& buf, const buffer& video) const override;
             bool is_platform_jetson() const override;
             bool is_platform_camss() const override;
             // Same as with MMAP video buffers: metadata comes from the metadata node, never the video buffer.

@@ -108,6 +108,8 @@ namespace librealsense
             virtual void stop_data_capture() override;
             virtual void acquire_metadata(buffers_mgr & buf_mgr,fd_set &fds, bool compressed_format = false) override;
             virtual void set_metadata_attributes(buffers_mgr& buf_mgr, __u32 bytesused, uint8_t* md_start);
+            // Bytes of the dequeued video buffer that hold the frame; what the driver reports, unless it can't tell
+            virtual __u32 get_payload_size(const v4l2_buffer& buf, const buffer&) const { return buf.bytesused; }
             void assign_device_capabilities();
             void subscribe_to_ctrl_event(uint32_t control_id);
             void unsubscribe_from_ctrl_event(uint32_t control_id);

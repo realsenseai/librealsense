@@ -9,6 +9,7 @@ import threading
 import pytest
 import pyrealsense2 as rs
 from profiles_helper import profile
+from rspy.pytest.device_helpers import require_compressed_frame_size
 import logging
 log = logging.getLogger(__name__)
 
@@ -20,6 +21,7 @@ pytestmark = [
 
 W, H, FPS = 1280, 720, 30
 FRAMES = 30
+HOLD = 6   # frames kept while streaming, more than the SDK hands out without a copy
 
 
 def color_sensor(dev):
@@ -30,8 +32,19 @@ def color_sensor(dev):
     return index, sensor
 
 
-def stream_compressed( dev, ctx, fmt ):
-    """Streams FRAMES color frames of fmt, returning the first frame's leading bytes and every frame's size."""
+def check_start(frame, fmt):
+    """The frame starts as an encoded one does."""
+    head = bytes(frame.get_data())[:8]
+    if fmt == rs.format.mjpeg:
+        assert head[:2] == b'\xff\xd8', f"JPEG frame does not start with SOI: {head.hex()}"
+    else:
+        zeros = len(head) - len(head.lstrip(b'\0'))   # Annex B start code; leading zero bytes may precede it
+        assert zeros >= 2 and head[zeros:zeros + 1] == b'\1', f"H.264 frame has no start code: {head.hex()}"
+
+
+def stream_compressed( dev, ctx, fmt, hold=0 ):
+    """Streams FRAMES color frames of fmt, keeping the last `hold` of them as a slow application does. Checks each
+    one's start and returns their sizes, and whether they are on the GPU."""
     index, sensor = color_sensor(dev)
     profile(sensor, rs.stream.color, index, fmt, W, H, FPS)   # skips where the driver does not publish compressed color
 
@@ -40,37 +53,38 @@ def stream_compressed( dev, ctx, fmt ):
     cfg.enable_device(dev.get_info(rs.camera_info.serial_number))
     cfg.enable_stream(rs.stream.color, index, W, H, fmt, FPS)
     pipe.start(cfg)
-    head, sizes = None, []
+    sizes, held, on_gpu = [], [], False
     try:
         for i in range(FRAMES):
             color = pipe.wait_for_frames().get_color_frame(index)
             assert color.get_profile().format() == fmt
-            if i == 0:
-                head = bytes(color.get_data())[:8]
+            check_start(color, fmt)
+            on_gpu = bool(rs.gpu_frame(color))
             sizes.append(color.get_data_size())
+            assert color.get_frame_metadata(rs.frame_metadata_value.raw_frame_size) == sizes[-1]
+            held = (held + [color])[-hold:] if hold else []
+        for frame, size in zip(held, sizes[-hold:]):   # later frames did not overwrite a kept one
+            check_start(frame, fmt)
+            assert frame.get_data_size() == size
     finally:
+        held = frame = color = None
         pipe.stop()
     log.debug(f"{fmt} frame sizes: {min(sizes)}..{max(sizes)}, {len(set(sizes))} distinct")
-    return head, sizes
+    return sizes, on_gpu
 
 
 @pytest.mark.parametrize("fmt", [rs.format.mjpeg, rs.format.h264])
 def test_compressed_color_passthrough(test_device, fmt):
     dev, ctx = test_device
-    head, _ = stream_compressed(dev, ctx, fmt)
-    if fmt == rs.format.mjpeg:
-        assert head[:2] == b'\xff\xd8', "JPEG frame does not start with SOI"
-    else:
-        zeros = len(head) - len(head.lstrip(b'\0'))   # Annex B start code; leading zero bytes may precede it
-        assert zeros >= 2 and head[zeros:zeros + 1] == b'\1', f"H.264 frame has no start code: {head.hex()}"
+    stream_compressed(dev, ctx, fmt)
 
 
-@pytest.mark.known_issue("RSDEV-17103", device_type="GMSL",
-                         reason="GMSL hands the payload over in a full-raster buffer, so every frame measures width*height")
+@pytest.mark.parametrize("hold", [0, HOLD])
 @pytest.mark.parametrize("fmt", [rs.format.mjpeg, rs.format.h264])
-def test_compressed_color_frame_size(test_device, fmt):
+def test_compressed_color_frame_size(test_device, fmt, hold):
     dev, ctx = test_device
-    _, sizes = stream_compressed(dev, ctx, fmt)
+    sizes, on_gpu = stream_compressed(dev, ctx, fmt, hold)
+    require_compressed_frame_size(dev, on_gpu)
     assert 0 < max(sizes) < W * H, f"{fmt} frames are not compressed: {max(sizes)} bytes"
     if fmt == rs.format.h264:   # IDR and P frames differ in size; a JPEG of a static scene can repeat its size
         assert len(set(sizes)) > 1, f"{fmt} frame sizes should vary, all were {sizes[0]}"

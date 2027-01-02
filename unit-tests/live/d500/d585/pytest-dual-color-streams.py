@@ -10,6 +10,7 @@
 import pytest
 import pyrealsense2 as rs
 from profiles_helper import profile
+from rspy.pytest.device_helpers import require_compressed_frame_size
 import threading
 import time
 import logging
@@ -21,15 +22,10 @@ pytestmark = [
     pytest.mark.context( "nightly" ),
 ]
 
-# GMSL delivers the compressed payload in a full-raster buffer, so the size check cannot pass there
-_PADDED = pytest.mark.known_issue( "RSDEV-17103", device_type="GMSL",
-                                   reason="GMSL reports the buffer size, not the encoded size" )
-MJPEG = pytest.param( rs.format.mjpeg, marks=_PADDED )
-H264 = pytest.param( rs.format.h264, marks=_PADDED )
-
 W, H, FPS = 1280, 720, 30
 DURATION_S = 4
 MIN_RATIO = 0.75   # frames received / frames expected
+ON_GPU = "on GPU"
 
 
 @pytest.fixture
@@ -48,14 +44,20 @@ def color(sensor, index, fmt=rs.format.rgb8):
     return profile( sensor, rs.stream.color, index, fmt )
 
 
+def add_size(sizes, f):
+    """Adds the frame's data size to its stream's, and whether the frame is on the GPU to ON_GPU."""
+    sizes.setdefault( f.get_profile().stream_name(), set() ).add( f.get_data_size() )
+    sizes.setdefault( ON_GPU, set() ).add( bool( rs.gpu_frame( f ) ) )
+
+
 def stream(sensor, profiles, sizes=None):
     """Stream the profiles for DURATION_S; return {stream name: [frame numbers]} in arrival order. Frame data sizes
-    go to `sizes` by stream name when given."""
+    go to `sizes` by stream name when given (see add_size)."""
     frames = {}
     def on_frame(f):
         frames.setdefault( f.get_profile().stream_name(), [] ).append( f.get_frame_number() )
         if sizes is not None:
-            sizes.setdefault( f.get_profile().stream_name(), set() ).add( f.get_data_size() )
+            add_size( sizes, f )
     sensor.open( profiles )
     sensor.start( on_frame )
     time.sleep( DURATION_S )
@@ -85,36 +87,38 @@ def test_both_colors_enumerated(depth_sensor):
     assert colors[1] == colors[2], "Color 1 and Color 2 publish different profiles"
 
 
-def check_compressed(sizes, name, fmt):
+def check_compressed(dev, sizes, names, fmt):
     """Compressed frames arrive at their encoded size, under width*height; H.264 sizes also vary (IDR vs P frames)."""
-    if fmt in (rs.format.mjpeg, rs.format.h264):
+    if fmt not in (rs.format.mjpeg, rs.format.h264):
+        return
+    require_compressed_frame_size( dev, all( sizes[ON_GPU] ) )
+    for name in names:
         assert 0 < max( sizes[name] ) < W * H, f"{name} {fmt} frames are not compressed: {max( sizes[name] )} bytes"
-    if fmt == rs.format.h264:
-        assert len( sizes[name] ) > 1, f"{name} {fmt} frame sizes should vary, all were {sizes[name]}"
+        if fmt == rs.format.h264:
+            assert len( sizes[name] ) > 1, f"{name} {fmt} frame sizes should vary, all were {sizes[name]}"
 
 
-@pytest.mark.parametrize( "fmt", [rs.format.rgb8, rs.format.nv12, MJPEG, H264] )
-def test_both_colors_stream(depth_sensor, fmt):
+@pytest.mark.parametrize( "fmt", [rs.format.rgb8, rs.format.nv12, rs.format.mjpeg, rs.format.h264] )
+def test_both_colors_stream(test_device, depth_sensor, fmt):
     sizes = {}
     frames = stream( depth_sensor, [color( depth_sensor, 1, fmt ), color( depth_sensor, 2, fmt )], sizes )
     assert set( frames ) == {"Color 1", "Color 2"}, f"unexpected streams delivered: {sorted( frames )}"
     n1 = check_stream( frames, "Color 1" )
     n2 = check_stream( frames, "Color 2" )
     assert abs( n1 - n2 ) <= FPS * DURATION_S * 0.1, f"Color 1 ({n1}) and Color 2 ({n2}) rates differ"
-    check_compressed( sizes, "Color 1", fmt )
-    check_compressed( sizes, "Color 2", fmt )
+    check_compressed( test_device[0], sizes, ("Color 1", "Color 2"), fmt )
 
 
-@pytest.mark.parametrize( "fmt", [rs.format.rgb8, MJPEG, H264] )
+@pytest.mark.parametrize( "fmt", [rs.format.rgb8, rs.format.mjpeg, rs.format.h264] )
 @pytest.mark.parametrize( "index", [1, 2] )
-def test_one_color_streams_alone(depth_sensor, index, fmt):
+def test_one_color_streams_alone(test_device, depth_sensor, index, fmt):
     """Requesting one color stream delivers that stream only, at its full rate."""
     name = f"Color {index}"
     sizes = {}
     frames = stream( depth_sensor, [color( depth_sensor, index, fmt )], sizes )
     assert set( frames ) == {name}, f"unexpected streams delivered: {sorted( frames )}"
     check_stream( frames, name )
-    check_compressed( sizes, name, fmt )
+    check_compressed( test_device[0], sizes, (name,), fmt )
 
 
 def test_colors_in_different_raw_formats(test_device, depth_sensor):
@@ -131,19 +135,21 @@ def test_colors_in_different_raw_formats(test_device, depth_sensor):
         check_stream( frames, "Color 2" )
 
 
-@pytest.mark.parametrize( "fmt", [rs.format.rgb8, rs.format.nv12] )
-def test_colors_held_by_slow_consumer(depth_sensor, fmt):
+@pytest.mark.parametrize( "fmt", [rs.format.rgb8, rs.format.nv12, rs.format.mjpeg, rs.format.h264] )
+def test_colors_held_by_slow_consumer(test_device, depth_sensor, fmt):
     """Each color stream has its own frame pools, converted or passed through: holding frames of one does not
     starve the other."""
     HOLD = 12   # frames kept per stream, as a slow viewer does; both colors together exceed one pool (16)
     held = {}
     frames = {}
+    sizes = {}
     lock = threading.Lock()
     done = False
     def on_frame(f):
         name = f.get_profile().stream_name()
         with lock:
             frames.setdefault( name, [] ).append( f.get_frame_number() )
+            add_size( sizes, f )
             if done:
                 return
             q = held.setdefault( name, [] )
@@ -162,6 +168,7 @@ def test_colors_held_by_slow_consumer(depth_sensor, fmt):
     depth_sensor.close()
     for name in ("Depth", "Color 1", "Color 2"):
         check_stream( frames, name )
+    check_compressed( test_device[0], sizes, ("Color 1", "Color 2"), fmt )
 
 
 def test_colors_with_depth_and_infrared(depth_sensor):

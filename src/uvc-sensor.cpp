@@ -295,7 +295,8 @@ void uvc_sensor::open( const stream_profiles & requests )
                 {
                     auto const format = stream.base->get_format();
                     bool const dual_raw16 = format == RS2_FORMAT_RAW16 && streams.size() > 1;
-                    if( format != RS2_FORMAT_NV12 && format != RS2_FORMAT_Y8I && format != RS2_FORMAT_Z16 && ! dual_raw16 )
+                    if( format != RS2_FORMAT_NV12 && format != RS2_FORMAT_Y8I && format != RS2_FORMAT_Z16
+                        && format != RS2_FORMAT_MJPEG && format != RS2_FORMAT_H264 && ! dual_raw16 )
                         continue;
                     auto const & video = dynamic_cast< video_stream_profile_interface const & >( *stream.profile );
                     auto const type = stream.base->get_stream_type();
@@ -426,8 +427,9 @@ void uvc_sensor::open( const stream_profiles & requests )
                         expected_size = compute_frame_expected_size( width, height, bpp );
 
                     // Compressed and perception streams carry variable-length payloads; copy the data as received.
-                    if( val_in_range( req_profile_base->get_format(), { RS2_FORMAT_MJPEG, RS2_FORMAT_H264 } )
-                        || is_perception || is_depth_mapping )
+                    const bool is_compressed
+                        = val_in_range( req_profile_base->get_format(), { RS2_FORMAT_MJPEG, RS2_FORMAT_H264 } );
+                    if( is_compressed || is_perception || is_depth_mapping )
                     {
                         expected_size = f.frame_size;
                         fr->additional_data.raw_size = static_cast< uint32_t >( f.frame_size );
@@ -460,11 +462,19 @@ void uvc_sensor::open( const stream_profiles & requests )
                                        && ! padded_lines
                                        && expected_size == sizeof( uint8_t ) * f.frame_size
                                        && zc_inflight->load( std::memory_order_relaxed ) < ZC_MAX_INFLIGHT;
+
+                    // Every compressed frame has its own size, and freeing GPU-mapped memory waits for the GPU. Copy into
+                    // a buffer of one size, which the next frames reuse, and shrink the frame to its payload.
+                    size_t buffer_size = expected_size;
+                    if( is_compressed && ! do_zc && capture_zerocopy_enabled() )
+                        buffer_size = std::max< size_t >( expected_size, compute_frame_expected_size( width, height, bpp ) );
                     frame_holder fh = _source.alloc_frame(
                         { frame_type, req_profile_base->get_stream_index(), extension },
-                        expected_size,
+                        buffer_size,
                         std::move( fr->additional_data ),
                         ! do_zc );  // requires_memory=false for zero-copy: the frame points at the backend buffer
+                    if( fh.frame && buffer_size != expected_size )
+                        static_cast< frame * >( fh.frame )->shrink_to_payload( expected_size );
                     auto diff = time_service::get_time() - system_time;
                     if( diff > 10 )
                         LOG_DEBUG( "!! Frame allocation took " << diff << " msec" );
