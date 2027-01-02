@@ -820,13 +820,22 @@ namespace librealsense
                 ); // L+R
             }
 
-            // Qualcomm CAMSS delivers Y12I as sent, 3 bytes per pixel as over USB; Jetson and IPU6 pad each pixel to 4
+            // Qualcomm CAMSS delivers Y12I as sent, 3 bytes per pixel as over USB; Jetson and IPU6 pad each pixel to 4,
+            // and IPU7 also reverses its bytes
             if ( !_is_mipi_device || raw_depth_sensor->get_uvc_device()->is_platform_camss() )
             {
                 depth_sensor.register_processing_block(
                     { RS2_FORMAT_Y12I },
                     { {RS2_FORMAT_Y16, RS2_STREAM_INFRARED, 1}, {RS2_FORMAT_Y16, RS2_STREAM_INFRARED, 2} },
                     []() {return std::make_shared<y12i_to_y16y16>(); }
+                );
+            }
+            else if ( raw_depth_sensor->get_uvc_device()->is_platform_ipu7() )
+            {
+                depth_sensor.register_processing_block(
+                    { RS2_FORMAT_Y12I },
+                    { {RS2_FORMAT_Y16, RS2_STREAM_INFRARED, 1}, {RS2_FORMAT_Y16, RS2_STREAM_INFRARED, 2} },
+                    []() {return std::make_shared<y12i_to_y16y16_ipu7>(); }
                 );
             }
             else

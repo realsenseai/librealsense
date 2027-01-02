@@ -419,7 +419,7 @@ namespace librealsense
                                 }
 
                                 // Drop partial and overflow frames (assumes D4XX metadata only)
-                                bool partial_frame = (!skip_partial_frame_check && (buf.bytesused < buffer->get_full_length() - MAX_META_DATA_SIZE));
+                                bool partial_frame = (!skip_partial_frame_check && (buf.bytesused + _buffer_spare_size < buffer->get_full_length() - MAX_META_DATA_SIZE));
                                 bool overflow_frame = (buf.bytesused ==  buffer->get_length_frame_only() + MAX_META_DATA_SIZE);
                                 if (_dev.buf_type == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE) {
                                     /* metadata size is one line of profile, temporary disable validation */
@@ -1212,6 +1212,16 @@ namespace librealsense
                 LOG_INFO("Video node was successfully configured to " << fourcc_to_string(fmt.fmt.pix.pixelformat) << " format" <<", fd " << std::dec << _fd);
 
             LOG_INFO("Trying to configure fourcc " << fourcc_to_string(fmt.fmt.pix.pixelformat));
+
+            // The IPU7 driver sizes its buffers with spare room after the image, for its DMA to overrun into;
+            // a frame never fills that part. All its formats are packed, so the image is height full lines.
+            _buffer_spare_size = 0;
+            if (_dev.buf_type == V4L2_BUF_TYPE_VIDEO_CAPTURE && is_platform_ipu7())
+            {
+                uint32_t image_size = fmt.fmt.pix.bytesperline * fmt.fmt.pix.height;
+                if (fmt.fmt.pix.sizeimage > image_size)
+                    _buffer_spare_size = fmt.fmt.pix.sizeimage - image_size;
+            }
         }
 
         void v4l_uvc_device::subscribe_to_ctrl_event( uint32_t control_id )

@@ -544,6 +544,7 @@ namespace librealsense
                     usb_spec get_usb_specification() const override { return _mux->carrier().get_usb_specification(); }
                     bool is_platform_jetson() const override { return _mux->carrier().is_platform_jetson(); }
                     bool is_platform_camss() const override { return _mux->carrier().is_platform_camss(); }
+                    bool is_platform_ipu7() const override { return _mux->carrier().is_platform_ipu7(); }
 
                 private:
                     // The node's controls belong to its own user; a muxed stream's live on the camera's control node

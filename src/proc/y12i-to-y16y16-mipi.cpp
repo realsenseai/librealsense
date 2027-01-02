@@ -40,4 +40,16 @@ namespace librealsense
     {
         unpack_y16_y16_from_y12i_10_mipi(dest, source, width, height, actual_size);
     }
+
+    struct y12i_pixel_ipu7 { uint8_t lh : 8, rh : 4, ll : 4, rl : 8, padding : 8; int l() const { return lh << 4 | ll; } int r() const { return rh << 8 | rl; } };
+
+    y12i_to_y16y16_ipu7::y12i_to_y16y16_ipu7(int left_idx, int right_idx)
+        : y12i_to_y16y16_mipi("Y12I to Y16L Y16R Transform", left_idx, right_idx) {}
+
+    void y12i_to_y16y16_ipu7::process_function( uint8_t * const dest[], const uint8_t * source, int width, int height, int actual_size, int input_size)
+    {
+        split_frame(dest, width * height, reinterpret_cast<const y12i_pixel_ipu7*>(source),
+            [](const y12i_pixel_ipu7& p) -> uint16_t { return p.l() << 6 | p.l() >> 4; },  // 10-bit to 16-bit, as above
+            [](const y12i_pixel_ipu7& p) -> uint16_t { return p.r() << 6 | p.r() >> 4; });
+    }
 }

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Create symbolic links for video nodes and for metadata nodes - /dev/video-rs-[<sensor>|<sensor>-md]-[camera-index]
-# This script intended for mipi devices on Jetson, IPU6 and Qualcomm CAMSS (RB3 Gen 2).
+# This script intended for mipi devices on Jetson, IPU6, IPU7 and Qualcomm CAMSS (RB3 Gen 2).
 # After running this script in enumeration mode, it will create links as follow for example:
 # Example of the output:
 #
@@ -44,6 +44,18 @@
 # mipi	0	color	Metadata	/dev/video24	/dev/video-rs-color-md-0
 # mipi	0	ir	Metadata	/dev/video25	/dev/video-rs-ir-md-0
 #  i2c 	0	d4xx   	Firmware 	/dev/d4xx-dfu-17-0012	/dev/d4xx-dfu-0
+#
+# Intel IPU7 (Panther Lake):
+# $ ./rs-enum.sh
+# Bus	Camera	Sensor	Node Type	Video Node	RS Link
+#  i2c 	0	d4xx   	Firmware 	/dev/d4xx-dfu-14-0010	/dev/d4xx-dfu-0
+# mipi	0	depth	Streaming	/dev/video0	/dev/video-rs-depth-0
+# mipi	0	depth	Metadata	/dev/video24	/dev/video-rs-depth-md-0
+# mipi	0	color	Streaming	/dev/video1	/dev/video-rs-color-0
+# mipi	0	color	Metadata	/dev/video25	/dev/video-rs-color-md-0
+# mipi	0	ir	Streaming	/dev/video2	/dev/video-rs-ir-0
+# mipi	0	ir	Metadata	/dev/video26	/dev/video-rs-ir-md-0
+# mipi	0	imu	Streaming	/dev/video3	/dev/video-rs-imu-0
 
 # Dependency: v4l-utils
 v4l2_util=$(which v4l2-ctl)
@@ -471,6 +483,42 @@ process_camss_device() {
   done
 }
 
+# Helper function: "number /dev/videoN" of the IPU7 nodes of one kind (Capture or Meta), if any
+ipu7_nodes() {
+  local n
+  for n in /sys/class/video4linux/video*; do
+    sed -nE "s#^Intel IPU7 ISYS $1 ([0-9]+)\$#\1 /dev/${n##*/}#p" "${n}/name" 2>/dev/null
+  done
+}
+
+# Helper function: link each capture node whose Sensor control names a D4XX stream ("D4XX depth 16-0010"), and
+# the metadata node of the same number; cameras are numbered by I2C address
+# Input: the capture nodes, from ipu7_nodes
+process_ipu7_nodes() {
+  local num vid i2c sensor name cam=-1 last=""
+  local -A md_nodes
+  while read -r num vid; do
+    [[ -n "${num}" ]] && md_nodes[${num}]=${vid}
+  done <<< "$(ipu7_nodes Meta)"
+
+  [[ $quiet -eq 0 ]] && printf "Bus\tCamera\tSensor\tNode Type\tVideo Node\tRS Link\n"
+  while read -r i2c num sensor vid; do
+    name=${camera_names[${sensor:-none}]}
+    [[ -z "${name}" ]] && continue
+    if [[ "${i2c}" != "${last}" ]]; then
+      last=${i2c}
+      cam=$((cam + 1))
+      create_dfu_link "${cam}" "${i2c}"
+    fi
+    create_video_link "${vid}" "/dev/video-rs-${name}-${cam}" "mipi" "${cam}" "${name}" "Streaming"
+    if [[ -n "${md_nodes[${num}]}" && ${metadata_enabled} -eq 1 ]]; then
+      create_video_link "${md_nodes[${num}]}" "/dev/video-rs-${name}-md-${cam}" "mipi" "${cam}" "${name}" "Metadata"
+    fi
+  done <<< "$(while read -r num vid; do
+    ${v4l2_util} -d "${vid}" -C sensor 2>/dev/null | sed -nE "s#.*'D4XX ([a-z]+) ([0-9a-f-]+)'.*#\2 ${num} \1 ${vid}#p"
+  done <<< "$1" | sort -k1,1 -k2,2n)"
+}
+
 # Check for Tegra devices by looking for RS mux in v4l2-ctl output
 rs_devices=$(detect_rs_devices)
 
@@ -504,6 +552,13 @@ mdev=$(camss_media_device)
 if [ -n "${mdev}" ]; then
   process_camss_device "${mdev}"
   exit 0 # exit for CAMSS
+fi
+
+# Intel IPU7/IPU8
+ipu7_vids=$(ipu7_nodes Capture)
+if [ -n "${ipu7_vids}" ]; then
+  process_ipu7_nodes "${ipu7_vids}"
+  exit 0 # exit for IPU7
 fi
 
 #ADL-P IPU6

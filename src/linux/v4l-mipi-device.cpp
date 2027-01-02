@@ -281,5 +281,14 @@ namespace librealsense
             std::string driver_str = reinterpret_cast<char*>(cap.driver);
             return driver_str.find("camss") != std::string::npos;
         }
+
+        bool v4l_mipi_device::is_platform_ipu7() const
+        {
+            v4l2_capability cap = get_dev_capabilities(_name);
+
+            // The driver string is "isys", the card "ipu7" (also on IPU8)
+            return std::string(reinterpret_cast<char*>(cap.driver)) == "isys"
+                && std::string(reinterpret_cast<char*>(cap.card)) == "ipu7";
+        }
     }  // namespace platform
 }  // namespace librealsense
