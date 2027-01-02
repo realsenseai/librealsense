@@ -122,3 +122,68 @@ def test_rotation_filter():
         # Stop and close the sensor after each angle test
         depth_sensor.stop()
         depth_sensor.close()
+
+
+################################################################################################
+def test_rotation_filter_yuyv_180():
+    w, h = 8, 2
+    y = (np.arange(w * h, dtype=np.uint8).reshape(h, w) + 10).astype(np.uint8)
+    u = np.empty((h, w), dtype=np.uint8)
+    v = np.empty((h, w), dtype=np.uint8)
+    raw = bytearray()
+    for row in range(h):
+        for x in range(0, w, 2):
+            u_val = 100 + row * 10 + x
+            v_val = 150 + row * 10 + x
+            u[row, x:x + 2] = u_val
+            v[row, x:x + 2] = v_val
+            raw.extend([int(y[row, x]), u_val, int(y[row, x + 1]), v_val])
+
+    def encode(y_plane, u_plane, v_plane):
+        out = bytearray()
+        for row in range(h):
+            for x in range(0, w, 2):
+                out.extend([int(y_plane[row, x]), int(u_plane[row, x]),
+                            int(y_plane[row, x + 1]), int(v_plane[row, x])])
+        return bytes(out)
+
+    expected = encode(np.rot90(y, 2), np.rot90(u, 2), np.rot90(v, 2))
+
+    intr = rs.intrinsics()
+    intr.width, intr.height = w, h
+    intr.ppx, intr.ppy = w / 2, h / 2
+    intr.fx, intr.fy = 4.0, 4.0
+    intr.model = rs.distortion.none
+    intr.coeffs = [0, 0, 0, 0, 0]
+
+    dev = rs.software_device()
+    sensor = dev.add_sensor("Color")
+    vs = rs.video_stream()
+    vs.type, vs.index, vs.uid = rs.stream.color, 0, 0
+    vs.width, vs.height, vs.fps = w, h, 30
+    vs.bpp, vs.fmt, vs.intrinsics = 2, rs.format.yuyv, intr
+    profile = sensor.add_video_stream(vs).as_video_stream_profile()
+
+    queue = rs.frame_queue(4)
+    sensor.open(profile)
+    sensor.start(queue)
+    try:
+        frame = rs.software_video_frame()
+        frame.pixels = bytes(raw)
+        frame.bpp = 2
+        frame.stride = w * 2
+        frame.timestamp = 1.0
+        frame.domain = rs.timestamp_domain.hardware_clock
+        frame.frame_number = 1
+        frame.profile = profile
+        sensor.on_video_frame(frame)
+        source = queue.wait_for_frame()
+        rotation = rs.rotation_filter([rs.stream.color])
+        rotation.set_option(rs.option.rotation, 180)
+        result = rotation.process(source)
+        actual = np.frombuffer(bytes(result.get_data()), dtype=np.uint8).tobytes()
+    finally:
+        sensor.stop()
+        sensor.close()
+
+    assert actual == expected
