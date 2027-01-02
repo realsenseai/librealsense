@@ -114,19 +114,18 @@ def calculate_boundingbox_points(point_cloud, calibration_info_devices, depth_th
 	height : double
 		The height of the bounding box calculated in the world coordinates of the pointcloud
 	"""
-	# Calculate the dimensions of the filtered and summed up point cloud
-	# Some dirty array manipulations are gonna follow
-	if point_cloud.shape[1] > 500:
-		# Get the bounding box in 2D using the X and Y coordinates
-		coord = np.c_[point_cloud[0,:], point_cloud[1,:]].astype('float32')
+	# The calibrated chessboard is at z=0. A top-down view may see only
+	# the lid, so the lowest visible point need not be near the base.
+	above_plane = point_cloud[2, :] < -depth_threshold
+	if np.count_nonzero(above_plane) > 500:
+		coord = point_cloud[:2, above_plane].T.astype('float32')
 		min_area_rectangle = cv2.minAreaRect(coord)
 		bounding_box_world_2d = cv2.boxPoints(min_area_rectangle)
-		# Caculate the height of the pointcloud
-		height = max(point_cloud[2,:]) - min(point_cloud[2,:]) + depth_threshold
+		height = -np.min(point_cloud[2, above_plane])
 
 		# Get the upper and lower bounding box corner points in 3D
 		height_array = np.array([[-height], [-height], [-height], [-height], [0], [0], [0], [0]])
-		bounding_box_world_3d = np.column_stack((np.row_stack((bounding_box_world_2d,bounding_box_world_2d)), height_array))
+		bounding_box_world_3d = np.column_stack((np.vstack((bounding_box_world_2d,bounding_box_world_2d)), height_array))
 
 		# Get the bounding box points in the image coordinates
 		bounding_box_points_color_image={}
@@ -141,7 +140,7 @@ def calculate_boundingbox_points(point_cloud, calibration_info_devices, depth_th
 				bounding_box_color_image_point = rs.rs2_transform_point_to_point(calibration_info[2], bounding_box_point)			
 				color_pixel.append(rs.rs2_project_point_to_pixel(calibration_info[1][rs.stream.color], bounding_box_color_image_point))
 			
-			bounding_box_points_color_image[device] = np.row_stack( color_pixel )
+			bounding_box_points_color_image[device] = np.vstack( color_pixel )
 		return bounding_box_points_color_image, min_area_rectangle[1][0], min_area_rectangle[1][1], height
 	else : 
 		return {},0,0,0
