@@ -21,6 +21,7 @@ struct uvc_device_info
     std::string unique_id;
     std::string device_path;
     std::string dfu_device_path; // for mipi multiple cameras
+    std::string subdev_path; // mipi sensor subdev holding the controls, e.g. on a media-controller pipeline
     std::string serial;
     usb_spec usb_conn_spec = usb_undefined;
     uint32_t uvc_capabilities = 0;

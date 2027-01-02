@@ -125,16 +125,7 @@ namespace librealsense
                 }
 
                 set_format(profile);
-
-                v4l2_streamparm parm = {};
-                parm.type = _dev.buf_type;
-                if(xioctl(_fd, VIDIOC_G_PARM, &parm) < 0)
-                    throw linux_backend_exception("xioctl(VIDIOC_G_PARM) failed");
-
-                parm.parm.capture.timeperframe.numerator = 1;
-                parm.parm.capture.timeperframe.denominator = profile.fps;
-                if(xioctl(_fd, VIDIOC_S_PARM, &parm) < 0)
-                    throw linux_backend_exception("xioctl(VIDIOC_S_PARM) failed");
+                set_frame_rate(profile.fps);
 
                 // Init memory mapped IO
                 negotiate_kernel_buffers(static_cast<size_t>(buffers));
@@ -1212,6 +1203,19 @@ namespace librealsense
                 LOG_INFO("Video node was successfully configured to " << fourcc_to_string(fmt.fmt.pix.pixelformat) << " format" <<", fd " << std::dec << _fd);
 
             LOG_INFO("Trying to configure fourcc " << fourcc_to_string(fmt.fmt.pix.pixelformat));
+        }
+
+        void v4l_uvc_device::set_frame_rate(uint32_t fps)
+        {
+            v4l2_streamparm parm = {};
+            parm.type = _dev.buf_type;
+            if(xioctl(_fd, VIDIOC_G_PARM, &parm) < 0)
+                throw linux_backend_exception("xioctl(VIDIOC_G_PARM) failed");
+
+            parm.parm.capture.timeperframe.numerator = 1;
+            parm.parm.capture.timeperframe.denominator = fps;
+            if(xioctl(_fd, VIDIOC_S_PARM, &parm) < 0)
+                throw linux_backend_exception("xioctl(VIDIOC_S_PARM) failed");
         }
 
         void v4l_uvc_device::subscribe_to_ctrl_event( uint32_t control_id )

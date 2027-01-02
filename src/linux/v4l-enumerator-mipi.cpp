@@ -85,6 +85,15 @@ namespace librealsense
                               [&lower](char a, char b) { return lower(a) == lower(b); });
         }
 
+        static bool can_open(const std::string& path)
+        {
+            int fd = open(path.c_str(), O_RDONLY | O_NONBLOCK);
+            if (fd < 0)
+                return false;
+            ::close(fd);
+            return true;
+        }
+
         bool get_devname_from_mipi_dfu_path(const path_and_identifier& dfu_path, std::string& dev_name)
         {
             DIR * dev_dir = opendir("/dev");
@@ -292,7 +301,8 @@ namespace librealsense
 
         uvc_device_info get_info_from_mipi_device_path(const std::string& video_path, const std::string& name,
                                                                        camera_identifier_v4l_mipi& mipi_id,
-                                                                       const std::string& fallback_dfu_path)
+                                                                       const std::string& fallback_dfu_path,
+                                                                       const std::string& subdev_path)
         {
             auto dev_name = "/dev/" + name;
 
@@ -303,7 +313,7 @@ namespace librealsense
             try
             {
                 if (v4l_mipi_logic::is_device_depth_node(dev_name))
-                    mipi_id.resolve(dev_name);
+                    mipi_id.resolve(subdev_path.empty() ? dev_name : subdev_path);
             }
             catch(const std::exception & e)
             {
@@ -323,6 +333,7 @@ namespace librealsense
             info.mi = mi;
             info.id = dev_name;
             info.device_path = video_path;
+            info.subdev_path = subdev_path;
             // unique id for MIPI: This will assign sensor set for each camera. It cannot be generated as in usb,
             // because the params busnum, devpath and devnum are not available via mipi.
             // Assign unique id for mipi by appending camera id to bus_info (bus_info is same for each mipi port)
@@ -333,14 +344,6 @@ namespace librealsense
             // Prefer the chardev owned by this camera's i2c client: on a multi-camera GMSL
             // rig every camera exposes its own /dev/d4xx-dfu-<adapter>-<addr>, so taking
             // whichever one opens first would initiate DFU against the wrong camera.
-            auto can_open = [](const std::string& path)
-            {
-                int vfd = open(path.c_str(), O_RDONLY | O_NONBLOCK);
-                if (vfd < 0)
-                    return false;
-                ::close(vfd);
-                return true;
-            };
             const std::string cam_i2c_id = mipi_card_to_i2c_id(card);
             std::string first_available_dfu;
             unsigned openable_dfu_count = 0;
@@ -410,25 +413,21 @@ namespace librealsense
                 mipi_id.reset(); // reset per camera; depth node sets it, siblings inherit
                 for (const auto& vs : video_sensors)
                 {
-                    int vfd = -1;
                     std::string device_path = v4l_mipi_logic::rs_enum_video_node_name(vs, i, false);
                     std::string device_md_path = v4l_mipi_logic::rs_enum_video_node_name(vs, i, true);
                     std::string video_path = "/dev/" + device_path;
                     std::string video_md_path = "/dev/" + device_md_path;
                     std::string dfu_device_path = v4l_mipi_logic::rs_enum_dfu_node_path(i);
+                    std::string subdev_path_candidate = "/dev/" + v4l_mipi_logic::rs_enum_subdev_node_name(vs, i);
+                    std::string subdev_path = can_open(subdev_path_candidate) ? subdev_path_candidate : std::string();
                     uvc_device_info info{};
 
                     // Get Video node
-                    // Check if file on video_path is exists
-                    vfd = open(video_path.c_str(), O_RDONLY | O_NONBLOCK);
-
-                    if (vfd < 0) // file does not exists, continue to the next one
+                    if (!can_open(video_path))
                         continue;
-                    else
-                        ::close(vfd); // file exists, close file and continue to assign it
                     try
                     {
-                        info = get_info_from_mipi_device_path(video_path, device_path, mipi_id, dfu_device_path);
+                        info = get_info_from_mipi_device_path(video_path, device_path, mipi_id, dfu_device_path, subdev_path);
                     }
                     catch(const std::exception & e)
                     {
@@ -444,13 +443,8 @@ namespace librealsense
                     mipi_rs_enum_nodes.emplace_back(info, video_path);
 
                     // Get metadata node
-                    // Check if file on video_md_path is exists
-                    vfd = open(video_md_path.c_str(), O_RDONLY | O_NONBLOCK);
-
-                    if (vfd < 0) // file does not exists, continue to the next one
+                    if (!can_open(video_md_path))
                         continue;
-                    else
-                        ::close(vfd); // file exists, close file and continue to assign it
 
                     try
                     {

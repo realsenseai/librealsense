@@ -34,6 +34,8 @@ namespace librealsense
             bool has_metadata() const override { return false; }
 
         protected:
+            // Node the controls are issued on
+            virtual int control_fd() const { return _fd; }
             void streamoff() const override;
             void map_device_descriptor() override;
         };
